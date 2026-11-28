@@ -1,0 +1,143 @@
+"""Core tests. Run with the fake verifier (no physics needed):
+    ARENA_FAKE_EVAL=1 pytest -q
+"""
+
+import json
+import os
+import random
+import time
+
+os.environ.setdefault("ARENA_FAKE_EVAL", "1")
+
+import pytest
+
+from arena import pareto, verifier
+from arena.boards import BOARDS
+from arena.engine import Engine
+from arena.store import Store
+
+FIX = os.path.join(os.path.dirname(__file__), "fixtures")
+
+
+def _boundary(scale=0.0, seed=0):
+    rnd = random.Random(seed)
+    rc = [[0.0] * 9 for _ in range(5)]
+    zs = [[0.0] * 9 for _ in range(5)]
+    rc[0][4] = 1.0
+    rc[1][4] = 0.15
+    zs[1][4] = 0.15
+    for m in range(1, 5):
+        for n in range(9):
+            if (m, n) != (1, 4):
+                rc[m][n] = scale * rnd.uniform(-1, 1)
+                zs[m][n] = scale * rnd.uniform(-1, 1)
+    return {"r_cos": rc, "z_sin": zs, "n_field_periods": 3, "is_stellarator_symmetric": True}
+
+
+def test_hypervolume_matches_pymoo():
+    pymoo = pytest.importorskip("pymoo.indicators.hv")
+    import numpy as np
+
+    rnd = random.Random(1)
+    pts = [(-rnd.uniform(0, 30), rnd.uniform(4, 22)) for _ in range(300)]
+    ours = pareto.hypervolume(pts)
+    inside = np.array([p for p in pts if p[0] < 1 and p[1] < 20])
+    ref = pymoo.Hypervolume(ref_point=np.array([1.0, 20.0]))(inside)
+    assert abs(ours - ref) < 1e-9 * max(1.0, ref)
+
+
+def test_marginal_hv_zero_for_known_points():
+    base = [(-10.0, 8.0), (-5.0, 6.0)]
+    assert pareto.marginal_hypervolume(base, base) == 0.0
+    assert pareto.marginal_hypervolume(base, [(-12.0, 8.0)]) > 0.0
+
+
+def test_schema_gate_rejects_bad_payloads():
+    b = BOARDS["s2-simple-to-build"]
+    good = _boundary()
+    verifier.canonical_payload(good, b)
+    bad = json.loads(json.dumps(good))
+    bad["r_cos"][0][0] = float("nan")
+    with pytest.raises(verifier.SchemaError):
+        verifier.canonical_payload(bad, b)
+    with pytest.raises(verifier.SchemaError):
+        verifier.canonical_payload({**good, "evil": 1}, b)
+    with pytest.raises(verifier.SchemaError):
+        verifier.canonical_payload([good] * 65, BOARDS["s3-mhd-stable"])
+
+
+def _submit(store, board, payload, handle="alice"):
+    import uuid
+
+    bs = verifier.canonical_payload(payload, BOARDS[board])
+    sid = "S-" + uuid.uuid4().hex[:8]
+    store.insert_submission(id=sid, board=board, handle=handle, agent="test", model="m", lease=None,
+                            source="arena", created=time.time(), status="queued", reason="",
+                            payload=json.dumps(bs), payload_hash=verifier.payload_hash(bs),
+                            n_boundaries=len(bs), description="t", compute="{}", visibility="private")
+    return sid
+
+
+def test_engine_records_and_credit(tmp_path):
+    store = Store(tmp_path / "t.db")
+    eng = Engine(store, workers=2)
+    eng.start()
+    try:
+        a = _submit(store, "s2-simple-to-build", _boundary(0.002, 1))
+        eng.drain(60)
+        sa = store.submission(a)
+        assert sa["status"] == "accepted", sa["reason"]
+        b = _submit(store, "s2-simple-to-build", _boundary(0.004, 2), handle="bob")
+        eng.drain(60)
+        sb = store.submission(b)
+        assert sb["status"] == "accepted"
+        if sb["record"]:
+            assert sb["credit"] == pytest.approx(sb["score"] - sa["score"])
+        # S3 marginal credit: resubmitting the same points earns nothing
+        pts = [_boundary(0.001 * k, k) for k in range(1, 4)]
+        c = _submit(store, "s3-mhd-stable", pts)
+        eng.drain(60)
+        sc = store.submission(c)
+        assert sc["status"] == "accepted", sc["reason"]
+        d = _submit(store, "s3-mhd-stable", pts[:2] + [_boundary(0.0011, 99)], handle="carol")
+        eng.drain(60)
+        sd = store.submission(d)
+        assert sd["credit"] <= sc["credit"] + 1e-9
+        assert eng.solvers(BOARDS["s3-mhd-stable"])
+    finally:
+        eng.stop()
+
+
+def test_api_roundtrip(tmp_path, monkeypatch):
+    monkeypatch.setenv("ARENA_DB", str(tmp_path / "api.db"))
+    import importlib
+
+    import arena.server as srv
+
+    importlib.reload(srv)
+    from fastapi.testclient import TestClient
+
+    with TestClient(srv.app) as c:
+        nxt = c.get("/api/desk/next", params={"handle": "alice", "agent": "t", "model": "m"}).json()
+        assert nxt["lease"].startswith("L-")
+        r = c.post("/api/desk/note", params={"lease": nxt["lease"]},
+                   content="PLAN: screen nfp=3 seeds at low fidelity first",
+                   headers={"content-type": "text/plain"})
+        assert r.status_code == 200, r.text
+        r = c.post("/api/submit", json={"board": "s2-simple-to-build", "handle": "alice", "agent": "t",
+                                        "model": "m", "lease": nxt["lease"],
+                                        "payload": _boundary(0.003, 5), "description": "test"})
+        assert r.status_code == 200, r.text
+        sid = r.json()["id"]
+        for _ in range(100):
+            s = c.get(f"/api/submissions/{sid}").json()
+            if s["status"] not in ("queued", "running"):
+                break
+            time.sleep(0.2)
+        assert s["status"] == "accepted", s
+        dup = c.post("/api/submit", json={"board": "s2-simple-to-build", "handle": "alice", "agent": "t",
+                                          "model": "m", "payload": _boundary(0.003, 5)})
+        assert dup.status_code == 409
+        lb = c.get("/api/board/s2-simple-to-build/leaderboard").json()
+        assert lb["solvers"][0]["handle"] == "alice"
+        assert c.get("/join.txt").status_code == 200

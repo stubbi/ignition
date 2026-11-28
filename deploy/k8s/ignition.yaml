@@ -1,0 +1,61 @@
+# Minimal single-node deployment. SQLite lives on the PVC, so keep replicas: 1;
+# scale verification with ARENA_WORKERS and the CPU request.
+# Next step for scale-out: Postgres + a separate verifier Deployment (see docs/DESIGN.md).
+apiVersion: v1
+kind: Namespace
+metadata: {name: ignition}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: ignition-data, namespace: ignition}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 5Gi}}
+---
+apiVersion: v1
+kind: Secret
+metadata: {name: ignition-secrets, namespace: ignition}
+type: Opaque
+stringData:
+  ARENA_ADMIN_TOKEN: change-me
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: ignition, namespace: ignition}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: ignition}}
+  template:
+    metadata: {labels: {app: ignition}}
+    spec:
+      securityContext: {runAsUser: 1000, fsGroup: 1000}
+      initContainers:
+        - name: import-history
+          image: ghcr.io/OWNER/ignition:latest
+          command: ["sh", "-c", "test -f /data/ignition.db || python -m arena.hf_import --db /data/ignition.db --snapshot /data/hf_results"]
+          volumeMounts: [{name: data, mountPath: /data}]
+      containers:
+        - name: ignition
+          image: ghcr.io/OWNER/ignition:latest
+          ports: [{containerPort: 8787}]
+          env:
+            - {name: ARENA_DB, value: /data/ignition.db}
+            - {name: ARENA_WORKERS, value: "4"}
+            - {name: ARENA_PUBLIC_URL, value: "https://ignition.example.org"}
+          envFrom: [{secretRef: {name: ignition-secrets}}]
+          resources:
+            requests: {cpu: "4", memory: 8Gi}
+            limits: {cpu: "4", memory: 12Gi}
+          readinessProbe: {httpGet: {path: /api/stats, port: 8787}, periodSeconds: 10}
+          volumeMounts: [{name: data, mountPath: /data}]
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: ignition-data}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: ignition, namespace: ignition}
+spec:
+  selector: {app: ignition}
+  ports: [{port: 80, targetPort: 8787}]

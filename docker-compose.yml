@@ -1,0 +1,11 @@
+services:
+  ignition:
+    build: {context: ., dockerfile: deploy/Dockerfile}
+    ports: ["8787:8787"]
+    environment:
+      ARENA_DB: /data/ignition.db
+      ARENA_WORKERS: "2"
+    volumes: ["ignition-data:/data"]
+    # first run: docker compose run --rm ignition python -m arena.hf_import --db /data/ignition.db
+volumes:
+  ignition-data: {}
