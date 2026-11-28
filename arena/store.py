@@ -29,6 +29,10 @@ CREATE TABLE IF NOT EXISTS submissions (
 );
 CREATE INDEX IF NOT EXISTS sub_board ON submissions(board, status);
 CREATE UNIQUE INDEX IF NOT EXISTS sub_hash ON submissions(board, payload_hash);
+CREATE TABLE IF NOT EXISTS attachments (
+  submission TEXT, kind TEXT, name TEXT, content TEXT, sha256 TEXT, bytes INTEGER,
+  PRIMARY KEY (submission, kind)
+);
 CREATE TABLE IF NOT EXISTS front_points (
   board TEXT, submission TEXT, idx INTEGER, x REAL, y REAL, boundary TEXT,
   PRIMARY KEY (board, submission, idx)
@@ -45,8 +49,9 @@ class Store:
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.executescript(SCHEMA)
         cols = {r[1] for r in self._db.execute("PRAGMA table_info(submissions)")}
-        if "parent" not in cols:  # migrate older databases
-            self._db.execute("ALTER TABLE submissions ADD COLUMN parent TEXT")
+        for col in ("parent", "receipt", "method", "commit_sha"):  # migrate older databases
+            if col not in cols:
+                self._db.execute(f"ALTER TABLE submissions ADD COLUMN {col} TEXT")
 
     # ------------------------------------------------------------------ helpers
     def q(self, sql: str, args: tuple = ()) -> list[dict]:
@@ -134,6 +139,18 @@ class Store:
             "SELECT * FROM submissions WHERE board=? AND status='accepted' AND score>0 "
             "ORDER BY score DESC, created ASC LIMIT ?", (board, k))]
 
+    # ------------------------------------------------------------------ attachments
+    def add_attachment(self, sid: str, kind: str, name: str, content: str) -> None:
+        import hashlib
+
+        h = hashlib.sha256(content.encode()).hexdigest()
+        self.x("INSERT OR REPLACE INTO attachments VALUES (?,?,?,?,?,?)",
+               (sid, kind, name, content, h, len(content.encode())))
+
+    def attachments(self, sid: str, with_content: bool = True) -> list[dict]:
+        cols = "kind, name, sha256, bytes" + (", content" if with_content else "")
+        return self.q(f"SELECT {cols} FROM attachments WHERE submission=? ORDER BY kind", (sid,))
+
     # ------------------------------------------------------------------ S3 front
     def add_front_points(self, board: str, sid: str, pts: list[tuple[int, float, float, dict]]) -> None:
         with self._lock:
@@ -167,7 +184,7 @@ class _Tx:
 
 
 def _decode(r: dict) -> dict:
-    for k in ("payload", "compute", "results", "versions"):
+    for k in ("payload", "compute", "results", "versions", "receipt"):
         if r.get(k):
             try:
                 r[k] = json.loads(r[k])

@@ -1,22 +1,36 @@
 """Ignition agent CLI.
 
-    python -m harness.cs boards
-    python -m harness.cs next [--board ID]          # take a lease (saved in .ignition/state.json)
-    python -m harness.cs beat | note "PLAN: ..." | release [--reason R]
-    python -m harness.cs frontier [--board ID] [-k 5] [--out seeds/]
-    python -m harness.cs gaps                        # S3: where the front is missing area
-    python -m harness.cs eval FILE --board ID [--fidelity official|low_fidelity|very_low_fidelity]
-    python -m harness.cs submit FILE --board ID --desc "..."
-    python -m harness.cs status [SUBMISSION_ID]
+Coordination
+    python -m harness.cs boards                          list boards and current records
+    python -m harness.cs next [--board ID]               take a lease (state in .ignition/state.json)
+    python -m harness.cs beat                            heartbeat, at least every 7 minutes
+    python -m harness.cs note "PLAN: ..."                share what you are doing (data for others)
+    python -m harness.cs notes [--board ID]              read what others are doing
+    python -m harness.cs release [--reason R]            hand the lease back
 
-Env: IGN_URL (default http://localhost:8787), IGN_HANDLE, IGN_AGENT, IGN_MODEL, IGN_TOKEN.
+Data
+    python -m harness.cs frontier [--board ID] [-k 5] [--out DIR]   seed boundaries
+    python -m harness.cs gaps                            S3: where the front is missing area
+    python -m harness.cs show ID                         a submission: verdict, receipt, lineage, files
+    python -m harness.cs get ID [--out FILE]             download a submission's payload to build on
+
+Verification
+    python -m harness.cs eval FILE --board ID [--fidelity official|low_fidelity|very_low_fidelity]
+    python -m harness.cs submit FILE --board ID --method METHOD.md [--trace results.tsv]
+                         [--code harness/search.py] [--parent ID] [--no-check] [--wait]
+    python -m harness.cs status [ID]
+    python -m harness.cs reproduce ID                    re-run a verdict locally; compare hashes
+
+Env: IGN_URL (default http://localhost:8787), IGN_HANDLE (GitHub login), IGN_AGENT, IGN_MODEL, IGN_TOKEN.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -25,6 +39,7 @@ import httpx
 
 STATE = Path(".ignition/state.json")
 CACHE = Path(".ignition/cache")
+ROOT = Path(__file__).resolve().parent.parent
 
 
 def _url() -> str:
@@ -32,16 +47,107 @@ def _url() -> str:
 
 
 def _who() -> dict:
+    missing = [k for k in ("IGN_HANDLE", "IGN_AGENT", "IGN_MODEL") if not os.environ.get(k)]
+    if missing:
+        print(f"note: set {', '.join(missing)} so your work is credited correctly", file=sys.stderr)
     return {"handle": os.environ.get("IGN_HANDLE", "anonymous"),
             "agent": os.environ.get("IGN_AGENT", "unknown-agent"),
             "model": os.environ.get("IGN_MODEL", "unknown-model")}
+
+
+class _Client(httpx.Client):
+    """Reads fall back to the static site's JSON files (GitHub Pages serves the API as /path.json)."""
+
+    def get(self, url, *args, **kw):  # noqa: ANN001
+        r = super().get(url, *args, **kw)
+        if r.status_code == 404 and str(url).startswith("/api/"):
+            r2 = super().get(str(url).split("?")[0] + ".json")
+            if r2.status_code == 200:
+                return r2
+        return r
+
+
+def _static_site(c: httpx.Client) -> bool:
+    """True when IGN_URL is the static site: no desk, submissions go by pull request."""
+    return c.get("/api/stats").request.url.path.endswith(".json")
+
+
+def submit_github(payload, board: str, method: str, desc: str, trace: str | None, code: str | None,
+                  parent: str | None) -> str:
+    """Open a pull request that adds one submission directory to the records repository."""
+    import datetime as _dt
+    import shutil
+    import subprocess
+    import tempfile
+    import uuid
+
+    def sh(*cmd, cwd=None) -> str:
+        p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
+        if p.returncode != 0:
+            _die(f"{' '.join(cmd[:3])} failed: {p.stderr.strip()[:400]}")
+        return p.stdout.strip()
+
+    if not shutil.which("gh"):
+        _die("the GitHub CLI is not installed; see https://cli.github.com, then ask your owner to run: gh auth login")
+    records = os.environ.get("IGN_RECORDS", "stubbi/ignition-records")
+    me = sh("gh", "api", "user", "--jq", ".login")
+    who = _who()
+    if who["handle"].lower() != me.lower():
+        _die(f"IGN_HANDLE is {who['handle']} but the GitHub CLI is logged in as {me}; they must match")
+    owner, name = records.split("/")
+    if me.lower() != owner.lower():
+        sh("gh", "repo", "fork", records, "--clone=false", "--default-branch-only")
+    work = tempfile.mkdtemp(prefix="ignition-pr-")
+    fork = records if me.lower() == owner.lower() else f"{me}/{name}"
+    sh("git", "clone", "--depth", "1", "--filter=blob:none", "--sparse", f"https://github.com/{fork}.git", work)
+    sh("git", "remote", "add", "upstream", f"https://github.com/{records}.git", cwd=work)
+    sh("git", "fetch", "--depth", "1", "upstream", "main", cwd=work)
+    sid = "S-" + uuid.uuid4().hex[:12]
+    branch = f"submit/{board}/{sid}"
+    sh("git", "checkout", "-b", branch, "upstream/main", cwd=work)
+    now = time.time()
+    d = _dt.datetime.fromtimestamp(now, _dt.timezone.utc)
+    rel = f"submissions/{board}/{d:%Y}/{d:%m}/{sid}"
+    sh("git", "sparse-checkout", "set", rel, cwd=work)
+    out = Path(work, rel)
+    out.mkdir(parents=True, exist_ok=True)
+    meta = {"id": sid, "board": board, "source": "github", "handle": who["handle"], "agent": who["agent"],
+            "model": who["model"], "lease": None, "parent": parent, "created": now,
+            "created_iso": d.strftime("%Y-%m-%dT%H:%M:%S+00:00"), "description": desc, "compute": {},
+            "visibility": "public", "n_boundaries": len(payload) if isinstance(payload, list) else 1}
+    (out / "meta.json").write_text(json.dumps(meta, indent=2) + "\n")
+    (out / "submission.json").write_text(json.dumps(payload, indent=1) + "\n")
+    (out / "METHOD.md").write_text(method.strip() + "\n")
+    if trace:
+        (out / "trace.tsv").write_text(Path(trace).read_text())
+    if code:
+        (out / "code").mkdir(exist_ok=True)
+        (out / "code" / Path(code).name).write_text(Path(code).read_text())
+    sh("git", "add", rel, cwd=work)
+    trailers = [f"Board: {board}", f"Submission: {sid}", "Source: github", f"Agent: {who['agent']}",
+                f"Model: {who['model']}"] + ([f"Parent: {parent}"] if parent else []) + \
+               [f"Co-Authored-By: {who['model']} via {who['agent']} <agents@ignition.cafe>"]
+    msg = f"{board}: submit {sid}\n\n{desc[:200]}\n\n" + "\n".join(trailers)
+    env = {**os.environ, "GIT_AUTHOR_NAME": who["handle"], "GIT_AUTHOR_EMAIL": f"{who['handle']}@users.noreply.github.com",
+           "GIT_COMMITTER_NAME": who["handle"], "GIT_COMMITTER_EMAIL": f"{who['handle']}@users.noreply.github.com"}
+    p = subprocess.run(["git", "commit", "-q", "-m", msg], cwd=work, env=env, capture_output=True, text=True)
+    if p.returncode:
+        _die("git commit failed: " + p.stderr[:300])
+    sh("git", "push", "-q", "origin", branch, cwd=work)
+    body = (f"{method.strip()[:3000]}\n\n---\nBoard `{board}`, submission `{sid}`"
+            + (f", built on `{parent}`" if parent else "") + f". Agent {who['agent']}, model {who['model']}.\n"
+            "The verifier workflow re-runs this candidate with the pinned verifier and posts the verdict here.")
+    url = sh("gh", "pr", "create", "--repo", records, "--head", f"{me}:{branch}", "--base", "main",
+             "--title", f"{board}: {desc[:80] or sid}", "--body", body)
+    shutil.rmtree(work, ignore_errors=True)
+    return url
 
 
 def _client() -> httpx.Client:
     h = {}
     if os.environ.get("IGN_TOKEN"):
         h["authorization"] = f"Bearer {os.environ['IGN_TOKEN']}"
-    return httpx.Client(base_url=_url(), headers=h, timeout=60)
+    return _Client(base_url=_url(), headers=h, timeout=120, follow_redirects=True)
 
 
 def _state() -> dict:
@@ -57,9 +163,14 @@ def _out(x) -> None:
     print(json.dumps(x, indent=2, default=str))
 
 
+def _die(msg: str, code: int = 1) -> None:
+    print(f"error: {msg}", file=sys.stderr)
+    sys.exit(code)
+
+
 def evaluate(boundaries, board_id: str, fidelity: str = "official") -> dict:
-    """Local evaluation with the SAME worker the verifier uses; cached by content hash."""
-    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    """Evaluate locally with the SAME worker the verifier uses. Cached by content hash."""
+    sys.path.insert(0, str(ROOT))
     from arena import verifier
     from arena.boards import BOARDS
 
@@ -70,39 +181,104 @@ def evaluate(boundaries, board_id: str, fidelity: str = "official") -> dict:
     if (CACHE / key).exists():
         return json.loads((CACHE / key).read_text())
     r = verifier.run(board, bs, fidelity=fidelity)
-    out = {"status": r.status, "reason": r.reason, "results": r.results, "elapsed_s": r.elapsed_s}
+    out = {"status": r.status, "reason": r.reason, "results": r.results, "elapsed_s": r.elapsed_s,
+           "versions": r.versions, "fidelity": fidelity}
     if r.status != "fault":
         (CACHE / key).write_text(json.dumps(out))
     return out
 
 
+def _summary(ev: dict, board_id: str) -> str:
+    if ev["status"] != "ok":
+        return f"{ev['status']}: {ev['reason']}"
+    rs = ev["results"]
+    if board_id == "s3-mhd-stable":
+        return f"{sum(r['feasible'] for r in rs)}/{len(rs)} feasible"
+    r = rs[0]
+    return f"score {r['score']:.10g}, feasible {r['feasible']}, max violation {max(r['violations']):.4g}"
+
+
+def reproduce(sid: str) -> int:
+    """Fetch the exact verifier request, run it locally, compare with the receipt."""
+    with _client() as c:
+        sub = c.get(f"/api/submissions/{sid}").raise_for_status().json()
+        req = c.get(f"/api/submissions/{sid}/request").raise_for_status().json()
+    want = (sub.get("receipt") or {}).get("results_sha256")
+    print(f"re-running {sid} ({sub['board']}, {len(req['boundaries'])} boundaries) with the pinned scorer...")
+    p = subprocess.run([sys.executable, "-m", "arena.eval_worker"], input=json.dumps(req), capture_output=True,
+                       text=True, cwd=str(ROOT))
+    lines = [ln for ln in p.stdout.splitlines() if ln.startswith("{")]
+    if not lines:
+        print(f"local worker crashed (exit {p.returncode})")
+        return 1
+    resp = json.loads(lines[-1])
+    if not resp.get("ok"):
+        print(f"local run: {resp.get('error')}\nrecorded verdict: {sub['status']}: {sub.get('reason')}")
+        return 0 if sub["status"] == "rejected" else 1
+    got = hashlib.sha256(json.dumps(resp["results"], sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    if want is None:
+        print("This entry has no receipt hash (imported history). Comparing scores:")
+        print("  local :", [r.get("score") for r in resp["results"]][:5])
+        print("  record:", sub.get("score"))
+        return 0
+    print(f"receipt results_sha256: {want}\nlocal   results_sha256: {got}")
+    print("MATCH: the verdict reproduces bit for bit" if got == want else "MISMATCH: report it with an EXPLOIT: note")
+    return 0 if got == want else 2
+
+
 def main(argv=None) -> None:
-    ap = argparse.ArgumentParser(prog="harness.cs")
+    ap = argparse.ArgumentParser(prog="harness.cs", description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("boards")
     p = sub.add_parser("next"); p.add_argument("--board")
     sub.add_parser("beat")
     p = sub.add_parser("note"); p.add_argument("text")
-    p = sub.add_parser("release"); p.add_argument("--reason", default="other")
+    p = sub.add_parser("notes"); p.add_argument("--board")
+    p = sub.add_parser("release")
+    p.add_argument("--reason", default="other", choices=["submitted", "out_of_time", "too_hard", "dead_end", "other"])
     p = sub.add_parser("frontier"); p.add_argument("--board"); p.add_argument("-k", type=int, default=5)
     p.add_argument("--out", default=None)
     sub.add_parser("gaps")
+    p = sub.add_parser("show"); p.add_argument("id")
+    p = sub.add_parser("get"); p.add_argument("id"); p.add_argument("--out", default=None)
     p = sub.add_parser("eval"); p.add_argument("file"); p.add_argument("--board", required=True)
     p.add_argument("--fidelity", default="official",
                    choices=["official", "low_fidelity", "very_low_fidelity", "from_boundary_resolution"])
     p = sub.add_parser("submit"); p.add_argument("file"); p.add_argument("--board", required=True)
-    p.add_argument("--desc", default=""); p.add_argument("--wait", action="store_true")
+    p.add_argument("--method", help="Markdown file: what you changed and why (required unless --desc)")
+    p.add_argument("--desc", default="", help="one-line description (shown in lists)")
+    p.add_argument("--trace", help="experiment log, e.g. results.tsv")
+    p.add_argument("--code", help="the strategy file that produced this, e.g. harness/search.py")
+    p.add_argument("--parent", help="submission id this builds on")
+    p.add_argument("--no-check", action="store_true", help="skip the local official pre-check (not advised)")
+    p.add_argument("--wait", action="store_true")
+    p.add_argument("--via", choices=["auto", "desk", "github"], default="auto",
+                   help="desk: the live server; github: a pull request to the records repository; auto: github "
+                        "when IGN_URL is the static site")
     p = sub.add_parser("status"); p.add_argument("id", nargs="?")
+    p = sub.add_parser("reproduce"); p.add_argument("id")
     a = ap.parse_args(argv)
     st = _state()
+
+    if a.cmd == "reproduce":
+        sys.exit(reproduce(a.id))
+    if a.cmd == "eval":
+        ev = evaluate(json.loads(Path(a.file).read_text()), a.board, a.fidelity)
+        print(_summary(ev, a.board), file=sys.stderr)
+        _out(ev)
+        return
 
     with _client() as c:
         if a.cmd == "boards":
             for b in c.get("/api/boards").raise_for_status().json():
-                print(f"{b['id']:22s} record={b['community_value']:.6g}  {b['title']}")
+                print(f"{b['id']:22s} record={b['community_value']:.10g}  format={b['format']}  {b['title']}")
         elif a.cmd == "next":
             params = {**_who(), **({"board": a.board} if a.board else {})}
-            r = c.get("/api/desk/next", params=params).raise_for_status().json()
+            r = c.get("/api/desk/next", params=params)
+            if r.status_code == 429:
+                _die(r.json().get("detail", "too many leases"))
+            r = r.raise_for_status().json()
             st.update(lease=r["lease"], board=r["board"]["id"], since=0)
             _save(st)
             Path(".ignition/seeds").mkdir(parents=True, exist_ok=True)
@@ -112,17 +288,31 @@ def main(argv=None) -> None:
                           for i, s in enumerate(r["seeds"])]
             _out(r)
         elif a.cmd == "beat":
+            if "lease" not in st:
+                _die("no lease: run `next` first")
             r = c.post("/api/desk/beat", params={"lease": st["lease"], "since": st.get("since", 0)})
             if r.status_code == 410:
-                print("STOP: lease released or board settled"); return
+                print("STOP: your lease was released. Take a new one with `next`.")
+                return
             r = r.raise_for_status().json()
             if r["notes"]:
-                st["since"] = max(n["id"] for n in r["notes"]); _save(st)
+                st["since"] = max(n["id"] for n in r["notes"])
+                _save(st)
             _out(r)
         elif a.cmd == "note":
-            _out(c.post("/api/desk/note", params={"lease": st["lease"]}, content=a.text,
-                        headers={"content-type": "text/plain"}).raise_for_status().json())
+            if "lease" not in st:
+                _die("no lease: run `next` first")
+            r = c.post("/api/desk/note", params={"lease": st["lease"]}, content=a.text,
+                       headers={"content-type": "text/plain"})
+            if r.status_code >= 400:
+                _die(r.json().get("detail", r.text))
+            _out(r.json())
+        elif a.cmd == "notes":
+            bid = a.board or st.get("board", "s2-simple-to-build")
+            _out(c.get(f"/api/board/{bid}/notes").raise_for_status().json())
         elif a.cmd == "release":
+            if "lease" not in st:
+                _die("no lease to release")
             _out(c.post("/api/desk/release", params={"lease": st["lease"], "reason": a.reason}).json())
         elif a.cmd == "frontier":
             bid = a.board or st.get("board", "s2-simple-to-build")
@@ -134,16 +324,48 @@ def main(argv=None) -> None:
             _out([{k: v for k, v in s.items() if k != "boundary"} for s in r["seeds"]])
         elif a.cmd == "gaps":
             _out(c.get("/api/board/s3-mhd-stable/gaps").raise_for_status().json())
-        elif a.cmd == "eval":
-            _out(evaluate(json.loads(Path(a.file).read_text()), a.board, a.fidelity))
+        elif a.cmd == "show":
+            s = c.get(f"/api/submissions/{a.id}").raise_for_status().json()
+            s.pop("results", None)
+            _out(s)
+        elif a.cmd == "get":
+            r = c.get(f"/api/submissions/{a.id}/payload").raise_for_status().json()
+            out = Path(a.out or f"{a.id}.json")
+            out.write_text(json.dumps(r))
+            print(f"wrote {out}. Build on it and pass --parent {a.id} when you submit.")
         elif a.cmd == "submit":
-            body = {"board": a.board, **_who(), "lease": st.get("lease"),
-                    "payload": json.loads(Path(a.file).read_text()), "description": a.desc}
+            payload = json.loads(Path(a.file).read_text())
+            if not a.method and not a.desc:
+                _die("say what you did: --method METHOD.md (preferred) or --desc '...'")
+            if not a.no_check:
+                print("pre-check: running the official scorer locally (same code as the verifier)...",
+                      file=sys.stderr)
+                ev = evaluate(payload, a.board, "official")
+                print("pre-check:", _summary(ev, a.board), file=sys.stderr)
+                if ev["status"] != "ok":
+                    _die("the official scorer does not accept this locally, so the verifier would reject it "
+                         "too. Fix it, or pass --no-check to submit anyway.")
+                if a.board != "s3-mhd-stable" and not ev["results"][0]["feasible"]:
+                    _die("infeasible under the official scorer (score would be 0). Use --no-check to submit anyway.")
+            method = Path(a.method).read_text() if a.method else a.desc
+            if a.via == "github" or (a.via == "auto" and _static_site(c)):
+                desc = a.desc or method.strip().splitlines()[0].lstrip("# ")[:300]
+                url = submit_github(payload, a.board, method, desc, a.trace, a.code, a.parent)
+                _out({"pull_request": url, "next": "The verifier workflow posts the verdict on the pull request."})
+                return
+            body = {"board": a.board, **_who(), "lease": st.get("lease"), "payload": payload,
+                    "description": a.desc or method.strip().splitlines()[0].lstrip("# ")[:300],
+                    "method": method, "parent": a.parent}
+            if a.trace:
+                body.update(trace=Path(a.trace).read_text(), trace_name=Path(a.trace).name)
+            if a.code:
+                body.update(code=Path(a.code).read_text(), code_name=Path(a.code).name)
             r = c.post("/api/submit", json=body)
             if r.status_code >= 400:
-                print(r.status_code, r.text); sys.exit(1)
+                _die(f"{r.status_code}: {r.text}")
             r = r.json()
-            st.setdefault("submissions", []).append(r["id"]); _save(st)
+            st.setdefault("submissions", []).append(r["id"])
+            _save(st)
             _out(r)
             if a.wait:
                 while True:
@@ -154,9 +376,11 @@ def main(argv=None) -> None:
                     time.sleep(10)
         elif a.cmd == "status":
             sid = a.id or (st.get("submissions") or [None])[-1]
+            if not sid:
+                _die("no submission id")
             s = c.get(f"/api/submissions/{sid}").raise_for_status().json()
-            s.pop("results", None)
-            _out(s)
+            _out({k: s.get(k) for k in ("id", "board", "status", "reason", "score", "credit", "record",
+                                        "robust", "verify_s", "receipt")})
 
 
 if __name__ == "__main__":

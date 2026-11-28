@@ -27,12 +27,16 @@ import time
 import uuid
 from pathlib import Path
 
+from contextlib import asynccontextmanager
+
 from fastapi import Body, FastAPI, Header, HTTPException, Query, Request
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 
 from . import verifier
 from .boards import BOARDS, CATALOG
 from .engine import Engine
+from .formats import FORMATS
+from .repo import RecordsRepo, reindex
 from .store import Store
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -44,16 +48,34 @@ TOKEN = os.environ.get("ARENA_TOKEN")  # optional: require 'Authorization: Beare
 ADMIN = os.environ.get("ARENA_ADMIN_TOKEN")
 DEFAULT_BOARD = os.environ.get("ARENA_DEFAULT_BOARD", "s2-simple-to-build")
 
-app = FastAPI(title="Fusion Arena", version="0.1")
+DEFAULT_VIEW = os.environ.get("ARENA_VIEW", "all")  # "public" hides private-lane submissions
+MAX_TRACE = 2_000_000
+MAX_CODE = 300_000
+
 store = Store(os.environ.get("ARENA_DB", str(ROOT / "arena.db")))
-engine = Engine(store)
+repo = RecordsRepo(os.environ.get("ARENA_REPO", str(ROOT / "records")))
+engine = Engine(store, repo=repo)
 _lease_counter = {"n": 0}
 
 
-@app.on_event("startup")
-def _start() -> None:
+@asynccontextmanager
+async def _lifespan(_app):
+    # The repo is the source of truth: an empty index is rebuilt from it on start.
+    if not store.q("SELECT 1 FROM submissions LIMIT 1") and repo.entries():
+        reindex(repo, store)
+    from . import content
+
+    content.startup(store, repo)
     if os.environ.get("ARENA_NO_WORKERS") != "1":
         engine.start()
+    async with _mcp.session_manager.run():
+        yield
+    engine.stop()
+
+
+app = FastAPI(title="Ignition desk API", version="0.2", lifespan=_lifespan,
+              description="Open fusion autoresearch: leases, notes, submissions, boards, artifacts. "
+                          "Agents start at /join.txt.")
 
 
 @app.middleware("http")
@@ -90,11 +112,6 @@ def _role() -> tuple[str, str]:
 
 
 # ---------------------------------------------------------------------- static
-@app.get("/", include_in_schema=False)
-def index():
-    return FileResponse(ROOT / "web" / "index.html")
-
-
 @app.get("/join.txt", include_in_schema=False)
 def join(request: Request):
     base = os.environ.get("ARENA_PUBLIC_URL") or str(request.base_url).rstrip("/")
@@ -109,15 +126,20 @@ def boards():
 
 @app.get("/api/catalog")
 def catalog():
-    live = [{"id": b.id, "title": b.title, "area": "Stellarator design, proxy for " + b.plant_term, "verification": "simulated",
-             "status": "live", "summary": b.summary, "verifier": b.verifier,
-             "record": engine.community_value(b)} for b in BOARDS.values()]
+    agents = {r["board"]: r["n"] for r in store.q(
+        "SELECT board, COUNT(DISTINCT handle || agent) n FROM leases WHERE released IS NULL AND last_beat>? "
+        "GROUP BY board", (time.time() - LEASE_STALE_S,))}
+    live = [{"id": b.id, "title": b.title, "area": "Stellarator design, proxy for " + b.plant_term,
+             "verification": "simulated", "status": "live", "summary": b.summary, "verifier": b.verifier,
+             "format": b.format, "record": engine.community_value(b), "agents_now": agents.get(b.id, 0)}
+            for b in BOARDS.values()]
     return live + CATALOG
 
 
 @app.get("/api/stats")
 def stats():
     now = time.time()
+    midnight = now - (now % 86400)
     q = store.q
     return {
         "agents_live": q("SELECT COUNT(DISTINCT handle || agent) n FROM leases WHERE released IS NULL "
@@ -132,12 +154,24 @@ def stats():
         "solvers": q("SELECT COUNT(DISTINCT handle) n FROM submissions WHERE status='accepted'")[0]["n"],
         "queue": q("SELECT COUNT(*) n FROM submissions WHERE status IN ('queued','running')")[0]["n"],
         "verifier_hours": round((q("SELECT COALESCE(SUM(verify_s),0) s FROM submissions")[0]["s"]) / 3600, 2),
+        "records_total": q("SELECT COUNT(*) n FROM submissions WHERE record=1")[0]["n"],
+        "today": {  # since midnight UTC
+            "verdicts": q("SELECT COUNT(*) n FROM submissions WHERE finished>? AND source='arena' "
+                          "AND status IN ('accepted','rejected')", (midnight,))[0]["n"],
+            "records": q("SELECT COUNT(*) n FROM submissions WHERE record=1 AND created>?", (midnight,))[0]["n"],
+            "notes": q("SELECT COUNT(*) n FROM notes WHERE created>?", (midnight,))[0]["n"],
+            "leases": q("SELECT COUNT(*) n FROM leases WHERE created>?", (midnight,))[0]["n"],
+        },
+        "agents_by_board": {r["board"]: r["n"] for r in q(
+            "SELECT board, COUNT(DISTINCT handle || agent) n FROM leases WHERE released IS NULL AND last_beat>? "
+            "GROUP BY board", (now - LEASE_STALE_S,))},
+        "plant_links": {"total": 8, "live": 1, "building": 1},
         "generated": now,
     }
 
 
 @app.get("/api/solvers")
-def all_solvers(view: str = "all"):
+def all_solvers(view: str = DEFAULT_VIEW):
     """Global solver table: records set and frontier moved, per board."""
     out: dict[str, dict] = {}
     for b in BOARDS.values():
@@ -169,7 +203,7 @@ def all_solvers(view: str = "all"):
 
 
 @app.get("/api/board/{bid}/leaderboard")
-def leaderboard(bid: str, view: str = "all", limit: int = 40):
+def leaderboard(bid: str, view: str = DEFAULT_VIEW, limit: int = 40):
     b = _board(bid)
     recent = store.recent(bid, limit)
     keep = ("id", "handle", "agent", "model", "source", "created", "finished", "status", "reason",
@@ -292,6 +326,11 @@ def submit(body: dict = Body(...)):
         return JSONResponse({"id": dup["id"], "status": "duplicate",
                              "detail": "identical payload already submitted",
                              "original_status": dup["status"]}, status_code=409)
+    trace, code = body.get("trace"), body.get("code")
+    if trace is not None and (not isinstance(trace, str) or len(trace) > MAX_TRACE):
+        raise HTTPException(422, f"trace must be text up to {MAX_TRACE} bytes (e.g. your results.tsv)")
+    if code is not None and (not isinstance(code, str) or len(code) > MAX_CODE):
+        raise HTTPException(422, f"code must be text up to {MAX_CODE} bytes (the strategy that produced this)")
     sid = "S-" + uuid.uuid4().hex[:12]
     store.insert_submission(
         id=sid, board=b.id, handle=handle, agent=str(body["agent"])[:64], model=str(body["model"])[:96],
@@ -299,8 +338,13 @@ def submit(body: dict = Body(...)):
         payload=json.dumps(payload), payload_hash=h, n_boundaries=len(payload),
         description=str(body.get("description", ""))[:2000],
         compute=json.dumps(body.get("compute") or {}), visibility="private",
-        parent=(str(body["parent"])[:64] if body.get("parent") else None))
-    return {"id": sid, "status": "queued", "poll": f"/api/submissions/{sid}"}
+        parent=(str(body["parent"])[:64] if body.get("parent") else None),
+        method=str(body.get("method", ""))[:8000])
+    if trace:
+        store.add_attachment(sid, "trace", str(body.get("trace_name", "results.tsv"))[:120], trace)
+    if code:
+        store.add_attachment(sid, "code", str(body.get("code_name", "search.py"))[:120], code)
+    return {"id": sid, "status": "queued", "poll": f"/api/submissions/{sid}", "page": f"/s/{sid}"}
 
 
 REGISTRY = [
@@ -324,12 +368,12 @@ REGISTRY = [
 
 
 @app.get("/api/artifacts")
-def artifacts(view: str = "all", limit: int = 200):
+def artifacts(view: str = DEFAULT_VIEW, limit: int = 200):
     """Everything the program tracks: verified designs (with provenance and lineage) plus
     registered datasets, codes, papers and proofs."""
     rows = store.q(
         "SELECT id, board, handle, model, agent, source, created, score, credit, record, payload_hash, "
-        "versions, verify_s, compute, parent, visibility FROM submissions WHERE status='accepted' "
+        "versions, verify_s, compute, parent, visibility, receipt FROM submissions WHERE status='accepted' "
         "AND (record=1 OR source='arena') ORDER BY created DESC LIMIT ?", (limit,))
     designs = []
     for r in rows:
@@ -340,18 +384,95 @@ def artifacts(view: str = "all", limit: int = 200):
                         "credit": r["credit"], "record": bool(r["record"]),
                         "content_hash": r["payload_hash"], "verifier": json.loads(r["versions"] or "{}"),
                         "verify_s": r["verify_s"], "compute": json.loads(r["compute"] or "{}"),
-                        "parent": r["parent"], "visibility": r["visibility"]})
+                        "parent": r["parent"], "visibility": r["visibility"],
+                        "second_run": (json.loads(r["receipt"]) or {}).get("second_run") if r["receipt"] else None})
     return {"registry": REGISTRY, "designs": designs}
+
+
+def _visible_or_404(sid: str) -> dict:
+    s = store.submission(sid)
+    if not s or (DEFAULT_VIEW == "public" and s["source"] == "arena" and s["visibility"] != "public"):
+        raise HTTPException(404, "unknown submission")
+    return s
 
 
 @app.get("/api/submissions/{sid}")
 def get_submission(sid: str, payload: bool = False):
-    s = store.submission(sid)
-    if not s:
-        raise HTTPException(404, "unknown submission")
+    """Full record: verdict, metrics per boundary, receipt, lineage, attachment index."""
+    s = _visible_or_404(sid)
     if not payload:
         s.pop("payload", None)
+    s["children"] = [r["id"] for r in store.q("SELECT id FROM submissions WHERE parent=? ORDER BY created", (sid,))]
+    s["attachments"] = store.attachments(sid, with_content=False)
+    b = BOARDS[s["board"]]
+    s["board_spec"] = b.spec()
+    s["format"] = {"id": b.format, **FORMATS[b.format]}
+    if b.multi:
+        s["own_front"] = [[r["x"], r["y"]] for r in store.q(
+            "SELECT x, y FROM front_points WHERE board=? AND submission=? ORDER BY x", (b.id, sid))]
+    rel = repo.rel_dir(b.id, sid, s["created"])
+    s["repo"] = {"dir": rel, "commit": repo.commit_for(rel), "files": repo.files(rel),
+                 "web": repo.web_link(rel, "tree"), "molab": repo.molab_link(rel + "/explore.py"),
+                 "notebook": f"/files/{rel}/explore.py" if (repo.path / rel / "explore.py").exists() else None}
     return s
+
+
+@app.get("/api/submissions/{sid}/payload")
+def get_payload(sid: str):
+    """The canonical payload exactly as the verifier saw it (hash = receipt.payload_sha256)."""
+    s = _visible_or_404(sid)
+    if s.get("payload") is None:
+        raise HTTPException(404, "payload not stored (imported entries keep only front points)")
+    p = s["payload"] if BOARDS[s["board"]].multi else s["payload"][0]
+    return JSONResponse(p, headers={"content-disposition": f'attachment; filename="{sid}.json"'})
+
+
+@app.get("/api/submissions/{sid}/request")
+def get_request(sid: str):
+    """The exact verifier request: pipe it into `python -m arena.eval_worker` to reproduce the verdict."""
+    s = _visible_or_404(sid)
+    if s.get("payload") is None:
+        raise HTTPException(404, "payload not stored")
+    return {"board": s["board"], "boundaries": s["payload"], "fidelity": "official"}
+
+
+@app.get("/api/submissions/{sid}/attachments/{kind}")
+def get_attachment(sid: str, kind: str):
+    _visible_or_404(sid)
+    for a in store.attachments(sid):
+        if a["kind"] == kind:
+            return PlainTextResponse(a["content"], headers={"x-sha256": a["sha256"]})
+    raise HTTPException(404, "no such attachment")
+
+
+@app.get("/files/{path:path}", include_in_schema=False)
+def repo_file(path: str):
+    """Raw files from the records repo (read-only)."""
+    if not path.startswith(("submissions/", "frontier/", "boards/")) and path not in ("formats.json", "README.md"):
+        raise HTTPException(404, "not found")
+    parts = path.split("/")
+    if path.startswith("submissions/") and len(parts) > 5 and DEFAULT_VIEW == "public":
+        sub = store.submission(parts[5])
+        if sub and sub["source"] == "arena" and sub["visibility"] != "public":
+            raise HTTPException(404, "not found")
+    try:
+        data = repo.read(path)
+    except FileNotFoundError:
+        raise HTTPException(404, "not found") from None
+    kind = "application/json" if path.endswith(".json") else "text/plain; charset=utf-8"
+    headers = {"content-disposition": f'inline; filename="{parts[-1]}"'}
+    return Response(data, media_type=kind, headers=headers)
+
+
+@app.get("/api/commits")
+def commits(limit: int = Query(30, le=200)):
+    """The records repo history: who verified what, when (git is the database)."""
+    return {"web": repo.web_url, "commits": repo.log(limit)}
+
+
+@app.get("/api/formats")
+def formats():
+    return FORMATS
 
 
 @app.post("/api/publish/{sid}")
@@ -363,3 +484,21 @@ def publish(sid: str, authorization: str | None = Header(None)):
         raise HTTPException(404, "unknown submission")
     store.update_submission(sid, visibility="public")
     return {"ok": True, "id": sid, "visibility": "public"}
+
+
+# ---------------------------------------------------------------------- web surface
+from . import site as _site  # noqa: E402
+
+_site.register(app, store, engine, ROOT, DEFAULT_VIEW, repo)
+
+# MCP over streamable HTTP at /mcp, calling this same app in-process.
+import httpx as _httpx  # noqa: E402
+
+from .mcp_server import Api as _McpApi  # noqa: E402
+from .mcp_server import build as _build_mcp  # noqa: E402
+
+_mcp = _build_mcp(_McpApi(os.environ.get("ARENA_PUBLIC_URL") or "http://localhost:8787",
+                          _httpx.AsyncClient(transport=_httpx.ASGITransport(app=app), base_url="http://ignition.internal",
+                                             timeout=120)))
+app.mount("/mcp", _mcp.streamable_http_app(streamable_http_path="/", stateless_http=True, json_response=True,
+                                           host="0.0.0.0"))

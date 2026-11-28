@@ -12,8 +12,11 @@ Credit
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import random
+import socket
 import threading
 import time
 import traceback
@@ -25,12 +28,39 @@ from .store import Store
 
 EPS = 1e-12
 RESCORE_RECORDS = os.environ.get("ARENA_RESCORE_RECORDS", "1") == "1"
+AUDIT_RATE = float(os.environ.get("ARENA_AUDIT_RATE", "0.1"))  # share of non-record verdicts re-run
+
+
+def _results_hash(results: list[dict]) -> str:
+    return hashlib.sha256(json.dumps(results, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def receipt(sub: dict, res, rescore=None, why: str = "") -> dict:
+    """A verification receipt: everything needed to check the verdict independently."""
+    r = {
+        "payload_sha256": sub["payload_hash"],
+        "results_sha256": _results_hash(res.results),
+        "verifier": res.versions,
+        "fidelity": "official",
+        "elapsed_s": res.elapsed_s,
+        "host": socket.gethostname(),
+        "verified_at": time.time(),
+        "second_run": None,
+    }
+    if rescore is not None:
+        r["second_run"] = {
+            "why": why, "status": rescore.status,
+            "results_sha256": _results_hash(rescore.results) if rescore.results else None,
+            "match": bool(rescore.results) and _results_hash(rescore.results) == r["results_sha256"],
+            "elapsed_s": rescore.elapsed_s, "host": socket.gethostname()}
+    return r
 MAX_ATTEMPTS = 2
 
 
 class Engine:
-    def __init__(self, store: Store, workers: int | None = None):
+    def __init__(self, store: Store, workers: int | None = None, repo=None):
         self.store = store
+        self.repo = repo  # RecordsRepo: every verdict becomes a commit (git is the source of truth)
         self.workers = workers or int(os.environ.get("ARENA_WORKERS", os.cpu_count() or 1))
         self._pool = ThreadPoolExecutor(max_workers=self.workers, thread_name_prefix="verify")
         self._stop = threading.Event()
@@ -77,6 +107,7 @@ class Engine:
     def _process_safe(self, sub: dict) -> None:
         try:
             self.process(sub)
+            self.commit(sub["id"])
         except Exception as e:
             traceback.print_exc()
             self.store.update_submission(sub["id"], status="fault", reason=f"engine error: {e}",
@@ -96,6 +127,7 @@ class Engine:
             return
         if res.status == "rejected":
             self.store.update_submission(sub["id"], status="rejected", reason=res.reason,
+                                         receipt=json.dumps(receipt(sub, res)),
                                          attempts=attempts, verify_s=res.elapsed_s,
                                          versions=json.dumps(res.versions), finished=time.time())
             return
@@ -103,6 +135,14 @@ class Engine:
             self._finalize_multi(sub, board, res, attempts)
         else:
             self._finalize_single(sub, board, res, attempts)
+
+    def _second_run(self, sub: dict, board: Board, is_record: bool):
+        """Records are always re-run in a fresh process; other verdicts are audited at random."""
+        if is_record and RESCORE_RECORDS:
+            return verifier.run(board, sub["payload"]), "record re-score"
+        if random.random() < AUDIT_RATE:
+            return verifier.run(board, sub["payload"]), "random audit"
+        return None, ""
 
     def _finalize_single(self, sub: dict, board: Board, res: verifier.RunResult, attempts: int) -> None:
         r = res.results[0]
@@ -118,16 +158,16 @@ class Engine:
             best = self.store.best(board.id)
             prev = best["score"] if best else 0.0
             is_record = r["feasible"] and score > prev + EPS
-            if is_record and RESCORE_RECORDS:
-                again = verifier.run(board, sub["payload"])
-                if again.status != "ok" or abs(float(again.results[0]["score"] or 0) - score) > 1e-9:
-                    self.store.update_submission(
-                        sub["id"], status="fault", attempts=attempts, finished=time.time(),
-                        reason="record not reproducible in a fresh process "
-                               f"({again.status}: {again.reason or again.results[0]['score']})")
-                    return
+            again, why = self._second_run(sub, board, is_record)
+            rc = receipt(sub, res, again, why)
+            if again is not None and not rc["second_run"]["match"]:
+                self.store.update_submission(
+                    sub["id"], status="fault", attempts=attempts, finished=time.time(),
+                    receipt=json.dumps(rc), results=json.dumps(res.results),
+                    reason=f"{why}: the second run did not reproduce the first bit for bit")
+                return
             self.store.update_submission(
-                sub["id"], status="accepted", reason=("NEW RECORD - " if is_record else "") + reason,
+                sub["id"], status="accepted", receipt=json.dumps(rc), reason=("NEW RECORD - " if is_record else "") + reason,
                 attempts=attempts, score=score, objective=r["objective"], feasibility=r["feasibility"],
                 credit=(score - prev) if is_record else 0.0, record=int(is_record), robust=int(robust),
                 prev_record=prev, results=json.dumps(res.results), verify_s=res.elapsed_s,
@@ -143,15 +183,14 @@ class Engine:
             base_hv = pareto.hypervolume(base)
             gain = pareto.marginal_hypervolume(base, new_pts)
             is_record = gain > 1e-9
-            if is_record and RESCORE_RECORDS:
-                again = verifier.run(board, sub["payload"])
-                pts2 = [(float(r["point"][0]), float(r["point"][1]))
-                        for r in again.results if r["feasible"]] if again.status == "ok" else []
-                if again.status != "ok" or abs(pareto.hypervolume(pts2) - own_hv) > 1e-7:
-                    self.store.update_submission(
-                        sub["id"], status="fault", attempts=attempts, finished=time.time(),
-                        reason="record not reproducible in a fresh process")
-                    return
+            again, why = self._second_run(sub, board, is_record)
+            rc = receipt(sub, res, again, why)
+            if again is not None and not rc["second_run"]["match"]:
+                self.store.update_submission(
+                    sub["id"], status="fault", attempts=attempts, finished=time.time(),
+                    receipt=json.dumps(rc), results=json.dumps(res.results),
+                    reason=f"{why}: the second run did not reproduce the first bit for bit")
+                return
             front_after = set(pareto.front(base + new_pts))
             keep = [(i, x, y, sub["payload"][i]) for (i, r), (x, y) in zip(feas, new_pts)
                     if (x, y) in front_after]
@@ -160,11 +199,34 @@ class Engine:
                       if is_record else
                       f"verified: {len(feas)}/{len(res.results)} feasible, no area added to the front")
             self.store.update_submission(
-                sub["id"], status="accepted", reason=reason, attempts=attempts, score=own_hv,
+                sub["id"], status="accepted", receipt=json.dumps(rc), reason=reason, attempts=attempts,
+                score=own_hv,
                 objective=None, feasibility=max([r["feasibility"] for r in res.results] or [0.0]),
                 credit=gain, record=int(is_record), robust=int(robust), prev_record=base_hv,
                 results=json.dumps(res.results), verify_s=res.elapsed_s,
                 versions=json.dumps(res.versions), finished=time.time())
+
+    def commit(self, sid: str) -> None:
+        """Write a finished verdict to the records repo (accepted and rejected alike)."""
+        if self.repo is None:
+            return
+        s = self.store.submission(sid)
+        if not s or s["status"] not in ("accepted", "rejected"):
+            return
+        board = BOARDS[s["board"]]
+        atts = self.store.attachments(sid)
+        front, frontier = None, None
+        if board.multi:
+            front = [[p["x"], p["y"]] for p in self.store.front_points(board.id)]
+            front = [list(p) for p in pareto.front([tuple(p) for p in front])]
+            if s.get("record"):
+                frontier = {"board": board.id, "hypervolume": pareto.hypervolume([tuple(p) for p in front]),
+                            "points": front, "updated_by": sid}
+        elif s.get("record"):
+            frontier = {"board": board.id, "record": s["score"], "submission": sid, "handle": s["handle"],
+                        "boundary": s["payload"][0] if s.get("payload") else None}
+        sha = self.repo.write_submission(s, board, atts, front=front, frontier=frontier)
+        self.store.update_submission(sid, commit_sha=sha)
 
     # ------------------------------------------------------------------ views
     def community_value(self, board: Board) -> float:

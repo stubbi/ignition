@@ -1,0 +1,26 @@
+# Tests and brand checks on every pull request and on main.
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - run: sudo apt-get update && sudo apt-get install -y libnetcdf-dev
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.10", cache: pip}
+      - run: pip install -r requirements.txt
+      - name: Tests (statements pinned to the reference code, verifier pipeline, site)
+        run: ARENA_FAKE_EVAL=1 python -m pytest -q
+      - name: Colour contrast and colour-vision checks
+        run: python scripts/brand_check.py

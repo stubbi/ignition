@@ -1,0 +1,234 @@
+"""Library and reports on the web: JSON API, citation exports, feeds, figures, and server-rendered
+page content (title, description, crawlable HTML, JSON-LD) for /library, /reports and /brand."""
+
+from __future__ import annotations
+
+import html
+import json
+import time
+from pathlib import Path
+
+from fastapi import Body, HTTPException, Request
+from fastapi.responses import PlainTextResponse, Response
+
+from . import library as lib
+from . import problems as prob
+from . import reports as rep
+
+esc = html.escape
+_cache: dict = {"t": 0.0, "reports": []}
+
+
+def reports_cached(repo) -> list[dict]:
+    if time.time() - _cache["t"] > 30:
+        _cache["reports"] = rep.load(repo)
+        _cache["t"] = time.time()
+    return _cache["reports"]
+
+
+def startup(store, repo) -> None:
+    """The library lives in the records repo; seed it there once, then index from it."""
+    lib.ensure(store)
+    if not (repo.path / "library").exists():
+        lib.seed(store, repo)
+    lib.sync_repo(repo, store)
+    for r in reports_cached(repo):  # reports are library items too, so search finds them
+        lib._index(store, lib.normalise({
+            "id": "r-" + r["slug"], "kind": "report", "title": r["title"], "published": r["published"],
+            "source": "ignition.cafe", "url": f"/reports/{r['slug']}", "summary": r["summary"],
+            "authors": "; ".join(r["authors"]), "tags": " ".join(r["boards"] + ["ignition", r["kind"]])}))
+
+
+def _public(it: dict) -> dict:
+    return {k: v for k, v in it.items() if v not in (None, "")}
+
+
+def register(app, store, repo, base) -> None:
+    @app.get("/api/problems")
+    def api_problems():
+        """The Ignition Problems: every problem with its formal statement, status and tracks."""
+        return prob.all_public()
+
+    @app.get("/api/problems/{pid}")
+    def api_problem(pid: str):
+        p = prob.by_id(pid)
+        if not p:
+            raise HTTPException(404, "unknown problem; see /api/problems")
+        tags = set(p["boards"])
+        reading = [_public(i) for b in tags for i in lib.for_board(store, b, 8)]
+        seen, uniq = set(), []
+        for i in reading:
+            if i["id"] not in seen:
+                seen.add(i["id"])
+                uniq.append(i)
+        return {**p, "reading": uniq[:12]}
+
+    @app.get("/api/library")
+    def api_library(q: str = "", kind: str | None = None, tag: str | None = None, year: str | None = None,
+                    sort: str = "relevance", limit: int = 30, offset: int = 0):
+        """Search papers, news, codes, datasets and reports. Ranked by bm25; facets for kind, year and tag."""
+        r = lib.search(store, q, kind, tag, year, sort, limit, offset)
+        r["items"] = [_public(i) for i in r["items"]]
+        return r
+
+    @app.get("/api/library/export.bib", response_class=PlainTextResponse)
+    def api_library_bib(tag: str | None = None, kind: str | None = None):
+        return "\n".join(lib.bibtex(i) for i in lib.search(store, "", kind, tag, limit=200)["items"])
+
+    @app.get("/api/library/export.ris", response_class=PlainTextResponse)
+    def api_library_ris(tag: str | None = None, kind: str | None = None):
+        return "\n".join(lib.ris(i) for i in lib.search(store, "", kind, tag, limit=200)["items"])
+
+    @app.get("/api/library/export.csl.json")
+    def api_library_csl(tag: str | None = None, kind: str | None = None):
+        return [lib.csl(i) for i in lib.search(store, "", kind, tag, limit=200)["items"]]
+
+    @app.get("/api/library/{iid}")
+    def api_library_item(iid: str):
+        it = lib.item(store, iid)
+        if not it:
+            raise HTTPException(404, "unknown library item")
+        return {"item": _public(it), "related": [_public(r) for r in lib.related(store, iid)],
+                "bibtex": lib.bibtex(it), "ris": lib.ris(it), "csl": lib.csl(it),
+                "file": f"library/{it['kind']}/{it['id']}.json" if it["kind"] != "report" else None}
+
+    @app.post("/api/library/propose")
+    def api_library_propose(body: dict = Body(...)):
+        """Propose a paper, code, dataset or news item. It is committed to the records repository with
+        status 'proposed' and listed after an editor reviews the summary."""
+        handle = str(body.get("handle") or "").strip()
+        if not handle:
+            raise HTTPException(400, "handle (your GitHub login) is required")
+        try:
+            it = lib.add(store, {**{k: body.get(k) for k in ("kind", "title", "authors", "published", "source", "url",
+                                                              "doi", "arxiv", "code_url", "data_url", "license",
+                                                              "summary", "tags") if body.get(k)},
+                                 "status": "proposed", "summary_by": handle}, added_by=handle, repo=repo)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        return {"id": it["id"], "status": it["status"], "commit": it.get("commit_sha")}
+
+    @app.get("/api/board/{bid}/reading")
+    def api_board_reading(bid: str):
+        return {"board": bid, "items": [_public(i) for i in lib.for_board(store, bid)]}
+
+    @app.get("/api/reports")
+    def api_reports():
+        return {"reports": [{k: v for k, v in r.items() if k not in ("html", "body_md")}
+                            for r in reports_cached(repo)]}
+
+    @app.get("/api/reports/{slug}")
+    def api_report(slug: str, request: Request):
+        r = next((x for x in reports_cached(repo) if x["slug"] == slug), None)
+        if not r:
+            raise HTTPException(404, "unknown report")
+        return {**r, "bibtex": rep.bibtex(r, base(request)),
+                "sources_items": [_public(i) for s in r["sources"] if (i := lib.item(store, s))]}
+
+    @app.get("/reports/{slug}/figures/{name}", include_in_schema=False)
+    def report_figure(slug: str, name: str):
+        f = repo.path / "reports" / slug / "figures" / Path(name).name
+        if not f.exists():
+            raise HTTPException(404)
+        return Response(f.read_bytes(), media_type="image/svg+xml")
+
+    @app.get("/reports/{slug}/data/{name}", include_in_schema=False)
+    def report_data(slug: str, name: str):
+        f = repo.path / "reports" / slug / "data" / Path(name).name
+        if not f.exists():
+            raise HTTPException(404)
+        return Response(f.read_bytes(), media_type="application/json")
+
+    @app.get("/reports.xml", include_in_schema=False)
+    def reports_feed(request: Request):
+        return Response(rep.atom(reports_cached(repo), base(request)), media_type="application/atom+xml")
+
+    @app.get("/api/brand")
+    def api_brand():
+        import sys
+
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+        import brand_check  # noqa: PLC0415
+
+        r = brand_check.report()
+        return {"spectrum": brand_check.SPECTRUM, "neutral": brand_check.NEUTRAL, "plasma": brand_check.PLASMA,
+                "contrast": r["contrast"], "cvd": r["cvd"], "failures": r["failures"]}
+
+
+def meta(path: str, b: str, store, repo, site: str):
+    """(title, description, ssr_html, json_ld) for library, report and brand pages, else None."""
+    parts = [p for p in path.strip("/").split("/") if p]
+    if not parts:
+        return None
+    if parts[0] == "problems" and len(parts) == 1:
+        allp = prob.all_public()
+        rows = "".join(f"<li><a href='/problems/{p['id']}'>{p['id']}. {esc(p['title'])}</a>: {esc(p['question'])} "
+                       f"({esc(p['status'])})</li>" for p in allp["problems"])
+        desc = ("The Ignition Problems: the computational problems between today's experiments and a fusion power "
+                "plant, each with a formal statement, a pinned checker and a resolution criterion.")
+        return (f"The Ignition Problems · {site}", desc, f"<h1>The Ignition Problems</h1><p>{esc(desc)}</p><ol>{rows}</ol>",
+                [{"@context": "https://schema.org", "@type": "ItemList", "name": "The Ignition Problems",
+                  "itemListElement": [{"@type": "ListItem", "position": i + 1, "name": p["title"],
+                                       "url": f"{b}/problems/{p['id']}"} for i, p in enumerate(allp["problems"])]}])
+    if parts[0] == "problems" and len(parts) > 1:
+        p = prob.by_id(parts[1])
+        if not p:
+            return None
+        desc = f"{p['id']}. {p['title']}: {p['question']} {p['why']}"[:300]
+        ssr = (f"<h1>{p['id']}. {esc(p['title'])}</h1><p>{esc(p['question'])}</p><h2>Why it matters</h2><p>{esc(p['why'])}</p>"
+               f"<h2>Statement</h2>{p['statement']}<h2>Resolution</h2>{p['resolution']}<h2>Checker</h2>{p['checker']}")
+        return (f"{p['id']}. {p['title']} · The Ignition Problems", desc, ssr,
+                [{"@context": "https://schema.org", "@type": "DefinedTerm", "name": p["title"], "termCode": p["id"],
+                  "description": p["question"], "url": f"{b}/problems/{p['id']}",
+                  "inDefinedTermSet": {"@type": "DefinedTermSet", "name": "The Ignition Problems", "url": f"{b}/problems"}}])
+    if parts[0] == "leaderboards":
+        desc = "Every live track of the Ignition Problems: records, solvers and the full leaderboards."
+        return (f"Leaderboards · {site}", desc, f"<h1>Leaderboards</h1><p>{esc(desc)}</p>", [])
+    if parts[0] == "library" and len(parts) == 1:
+        res = lib.search(store, "", limit=60)
+        rows = "".join(f"<li><a href='/library/{esc(i['id'])}'>{esc(i['title'])}</a> ({esc(lib.KIND_LABEL[i['kind']])}, "
+                       f"{esc(i['published'] or '')}). {esc(i['summary'] or '')}</li>" for i in res["items"])
+        desc = (f"The fusion research library on {site}: {res['total']} papers, codes, datasets, news items and "
+                f"reports, each tagged to the boards it bears on. Search, filter, and export BibTeX, RIS or CSL.")
+        return (f"Library · {site}", desc, f"<h1>Library</h1><p>{esc(desc)}</p><ul>{rows}</ul>",
+                [{"@context": "https://schema.org", "@type": "CollectionPage", "name": f"{site} library",
+                  "url": f"{b}/library", "description": desc}])
+    if parts[0] == "library" and len(parts) > 1:
+        it = lib.item(store, parts[1])
+        if not it:
+            return None
+        typ = {"paper": "ScholarlyArticle", "news": "NewsArticle", "code": "SoftwareSourceCode",
+               "dataset": "Dataset", "report": "Report"}[it["kind"]]
+        ld = {"@context": "https://schema.org", "@type": typ, "name": it["title"], "headline": it["title"][:110],
+              "url": it["url"] if it["url"].startswith("http") else b + it["url"],
+              "description": it["summary"] or "", "datePublished": it["published"] or None,
+              "author": [{"@type": "Person", "name": a} for a in lib._authors(it)] or None,
+              "sameAs": f"https://doi.org/{it['doi']}" if it.get("doi") else None}
+        desc = (it["summary"] or it["title"])[:300]
+        ssr = (f"<h1>{esc(it['title'])}</h1><p>{esc(it.get('authors') or '')}</p><p>{esc(it.get('source') or '')}, "
+               f"{esc(it.get('published') or '')}</p><p>{esc(it.get('summary') or '')}</p>"
+               f"<p><a href='{esc(it['url'])}'>Read at the source</a></p>")
+        return (f"{it['title']} · {site} library", desc, ssr, [{k: v for k, v in ld.items() if v}])
+    if parts[0] == "reports" and len(parts) == 1:
+        rs = reports_cached(repo)
+        rows = "".join(f"<li><a href='/reports/{esc(r['slug'])}'>{esc(r['title'])}</a> ({esc(r['published'])}). "
+                       f"{esc(r['summary'])}</li>" for r in rs)
+        desc = (f"{site} reports: the monthly State of fusion and numbered technical notes built from verified "
+                f"platform data. Every claim links its source; corrections are pull requests.")
+        return (f"Reports · {site}", desc, f"<h1>Reports</h1><p>{esc(desc)}</p><ul>{rows}</ul>", [])
+    if parts[0] == "reports" and len(parts) > 1:
+        r = next((x for x in reports_cached(repo) if x["slug"] == parts[1]), None)
+        if not r:
+            return None
+        ld = {"@context": "https://schema.org", "@type": "Report", "name": r["title"], "headline": r["title"][:110],
+              "datePublished": r["published"], "url": f"{b}/reports/{r['slug']}", "description": r["summary"],
+              "publisher": {"@type": "Organization", "name": site, "url": b + "/"},
+              "author": [{"@type": "Organization", "name": a} for a in r["authors"]] or None,
+              "isAccessibleForFree": True, "license": "https://creativecommons.org/licenses/by/4.0/"}
+        return (f"{r['title']} · {site}", r["summary"], f"<article><h1>{esc(r['title'])}</h1>{r['html']}</article>",
+                [{k: v for k, v in ld.items() if v}])
+    if parts[0] == "brand":
+        desc = (f"The {site} brand: a cup whose latte art is a stellarator's flux surfaces, and a palette taken "
+                "from the emission lines of a D-T plasma and its helium ash. Logos, colours, rules and checks.")
+        return (f"Brand · {site}", desc, f"<h1>Brand</h1><p>{esc(desc)}</p>", [])
+    return None

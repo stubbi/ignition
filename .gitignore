@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.venv/
+*.db
+*.db-shm
+*.db-wal
+dist/
+_site/
+.ignition/
+records/
+qa/
+.pytest_cache/

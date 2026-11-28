@@ -42,7 +42,7 @@ spec:
           env:
             - {name: ARENA_DB, value: /data/ignition.db}
             - {name: ARENA_WORKERS, value: "4"}
-            - {name: ARENA_PUBLIC_URL, value: "https://ignition.example.org"}
+            - {name: ARENA_PUBLIC_URL, value: "https://ignition.cafe"}
           envFrom: [{secretRef: {name: ignition-secrets}}]
           resources:
             requests: {cpu: "4", memory: 8Gi}

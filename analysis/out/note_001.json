@@ -1,0 +1,676 @@
+{
+ "board": "s3-mhd-stable",
+ "reference_point": [
+  1.0,
+  20.0
+ ],
+ "accepted_submissions": 70,
+ "solvers": 15,
+ "community_hv": 285.2709,
+ "kendall_tau_own_vs_moved": -0.219,
+ "front_owners": [
+  "hf:AnonymousAussie",
+  "hf:MehmetAkifOltulu",
+  "hf:forge-fusion",
+  "hf:mart1401"
+ ],
+ "rows": [
+  {
+   "handle": "hf:SII-LWY",
+   "rank_own": 1,
+   "rank_moved": 15,
+   "own_hv": 285.2709,
+   "moved": 0.0,
+   "exclusive": 0.0,
+   "front_points": 712,
+   "duplicates_of_others": 712,
+   "submissions": 3
+  },
+  {
+   "handle": "hf:MehmetAkifOltulu",
+   "rank_own": 2,
+   "rank_moved": 13,
+   "own_hv": 285.2477,
+   "moved": 0.4293,
+   "exclusive": 0.3711,
+   "front_points": 1181,
+   "duplicates_of_others": 1156,
+   "submissions": 3
+  },
+  {
+   "handle": "hf:forge-fusion",
+   "rank_own": 3,
+   "rank_moved": 9,
+   "own_hv": 284.5471,
+   "moved": 1.4797,
+   "exclusive": 0.8667,
+   "front_points": 379,
+   "duplicates_of_others": 0,
+   "submissions": 1
+  },
+  {
+   "handle": "hf:AnonymousAussie",
+   "rank_own": 4,
+   "rank_moved": 3,
+   "own_hv": 283.3256,
+   "moved": 33.0672,
+   "exclusive": 0.1946,
+   "front_points": 191,
+   "duplicates_of_others": 0,
+   "submissions": 2
+  },
+  {
+   "handle": "hf:phanerozoic",
+   "rank_own": 5,
+   "rank_moved": 2,
+   "own_hv": 249.5253,
+   "moved": 78.3708,
+   "exclusive": 0.0,
+   "front_points": 20373,
+   "duplicates_of_others": 910,
+   "submissions": 47
+  },
+  {
+   "handle": "hf:Eppy@EP-Hard",
+   "rank_own": 6,
+   "rank_moved": 10,
+   "own_hv": 249.0314,
+   "moved": 1.248,
+   "exclusive": 0.0,
+   "front_points": 658,
+   "duplicates_of_others": 0,
+   "submissions": 1
+  },
+  {
+   "handle": "hf:Wenyang Li",
+   "rank_own": 7,
+   "rank_moved": 11,
+   "own_hv": 248.2275,
+   "moved": 1.0405,
+   "exclusive": 0.0,
+   "front_points": 783,
+   "duplicates_of_others": 626,
+   "submissions": 1
+  },
+  {
+   "handle": "hf:mart1401",
+   "rank_own": 8,
+   "rank_moved": 14,
+   "own_hv": 233.7077,
+   "moved": 0.0232,
+   "exclusive": 0.0254,
+   "front_points": 48,
+   "duplicates_of_others": 2,
+   "submissions": 2
+  },
+  {
+   "handle": "hf:mmdeuss",
+   "rank_own": 9,
+   "rank_moved": 6,
+   "own_hv": 220.3934,
+   "moved": 3.8499,
+   "exclusive": 0.0,
+   "front_points": 158,
+   "duplicates_of_others": 0,
+   "submissions": 1
+  },
+  {
+   "handle": "hf:canyon-ant",
+   "rank_own": 10,
+   "rank_moved": 4,
+   "own_hv": 205.728,
+   "moved": 19.4743,
+   "exclusive": 0.0,
+   "front_points": 40,
+   "duplicates_of_others": 0,
+   "submissions": 1
+  },
+  {
+   "handle": "hf:davidkh",
+   "rank_own": 11,
+   "rank_moved": 5,
+   "own_hv": 187.9116,
+   "moved": 7.0277,
+   "exclusive": 0.0,
+   "front_points": 200,
+   "duplicates_of_others": 191,
+   "submissions": 1
+  },
+  {
+   "handle": "hf:scadena-pf",
+   "rank_own": 12,
+   "rank_moved": 1,
+   "own_hv": 176.5336,
+   "moved": 132.88,
+   "exclusive": 0.0,
+   "front_points": 59,
+   "duplicates_of_others": 0,
+   "submissions": 2
+  },
+  {
+   "handle": "hf:doublemcyber",
+   "rank_own": 13,
+   "rank_moved": 12,
+   "own_hv": 138.3937,
+   "moved": 0.7588,
+   "exclusive": 0.0,
+   "front_points": 80,
+   "duplicates_of_others": 0,
+   "submissions": 2
+  },
+  {
+   "handle": "hf:CreativeEngineer",
+   "rank_own": 14,
+   "rank_moved": 8,
+   "own_hv": 135.4176,
+   "moved": 1.9171,
+   "exclusive": 0.0,
+   "front_points": 16,
+   "duplicates_of_others": 15,
+   "submissions": 1
+  },
+  {
+   "handle": "hf:NianRan1",
+   "rank_own": 15,
+   "rank_moved": 7,
+   "own_hv": 133.5005,
+   "moved": 3.7044,
+   "exclusive": 0.0,
+   "front_points": 16,
+   "duplicates_of_others": 0,
+   "submissions": 2
+  }
+ ],
+ "timeline": [
+  {
+   "t": 1751441901.817193,
+   "submission": "hf-306ce78ec45a",
+   "handle": "hf:scadena-pf",
+   "community_hv": 129.796069251409,
+   "gain": 129.796069251409
+  },
+  {
+   "t": 1754985217.758128,
+   "submission": "hf-15d92a8ba4c7",
+   "handle": "hf:NianRan1",
+   "community_hv": 133.50051073656667,
+   "gain": 3.7044414851576732
+  },
+  {
+   "t": 1754989248.480632,
+   "submission": "hf-84cae3bfd419",
+   "handle": "hf:NianRan1",
+   "community_hv": 133.50051073656667,
+   "gain": 0.0
+  },
+  {
+   "t": 1767866820.611582,
+   "submission": "hf-e80b7d7b7173",
+   "handle": "hf:CreativeEngineer",
+   "community_hv": 135.41759818124456,
+   "gain": 1.9170874446778896
+  },
+  {
+   "t": 1778283512.495236,
+   "submission": "hf-cd8e13f946b9",
+   "handle": "hf:phanerozoic",
+   "community_hv": 135.41759818124456,
+   "gain": 0.0
+  },
+  {
+   "t": 1778288755.78745,
+   "submission": "hf-b3be3997bfe0",
+   "handle": "hf:phanerozoic",
+   "community_hv": 135.78218056993825,
+   "gain": 0.364582388693691
+  },
+  {
+   "t": 1778386745.893801,
+   "submission": "hf-c8232004b368",
+   "handle": "hf:phanerozoic",
+   "community_hv": 137.1072233473067,
+   "gain": 1.325042777368452
+  },
+  {
+   "t": 1778387968.91042,
+   "submission": "hf-a165584f8db2",
+   "handle": "hf:phanerozoic",
+   "community_hv": 137.65491537460315,
+   "gain": 0.5476920272964492
+  },
+  {
+   "t": 1778393545.718612,
+   "submission": "hf-c06bcb366b42",
+   "handle": "hf:phanerozoic",
+   "community_hv": 139.2963330123384,
+   "gain": 1.641417637735259
+  },
+  {
+   "t": 1778418216.422783,
+   "submission": "hf-4c2d6a856e79",
+   "handle": "hf:phanerozoic",
+   "community_hv": 140.79060661882835,
+   "gain": 1.4942736064899407
+  },
+  {
+   "t": 1778427107.3058,
+   "submission": "hf-27dec8eeaf49",
+   "handle": "hf:phanerozoic",
+   "community_hv": 140.79060661882835,
+   "gain": 0.0
+  },
+  {
+   "t": 1778433031.999747,
+   "submission": "hf-04095193447a",
+   "handle": "hf:phanerozoic",
+   "community_hv": 141.13599741246847,
+   "gain": 0.3453907936401208
+  },
+  {
+   "t": 1778433143.941277,
+   "submission": "hf-b2294dd8fd72",
+   "handle": "hf:phanerozoic",
+   "community_hv": 141.67675454783557,
+   "gain": 0.5407571353671017
+  },
+  {
+   "t": 1778454050.034414,
+   "submission": "hf-12a71db0af9b",
+   "handle": "hf:phanerozoic",
+   "community_hv": 142.0010436347774,
+   "gain": 0.3242890869418318
+  },
+  {
+   "t": 1778454417.300335,
+   "submission": "hf-d019c331f212",
+   "handle": "hf:phanerozoic",
+   "community_hv": 142.0010436347774,
+   "gain": 0.0
+  },
+  {
+   "t": 1778463021.019235,
+   "submission": "hf-d75587a1368d",
+   "handle": "hf:phanerozoic",
+   "community_hv": 142.03029458093218,
+   "gain": 0.029250946154775193
+  },
+  {
+   "t": 1778474928.936323,
+   "submission": "hf-89b03b96c223",
+   "handle": "hf:phanerozoic",
+   "community_hv": 142.1834006232959,
+   "gain": 0.15310604236373138
+  },
+  {
+   "t": 1778475228.158066,
+   "submission": "hf-2b92d267bd36",
+   "handle": "hf:phanerozoic",
+   "community_hv": 142.327005069384,
+   "gain": 0.14360444608809075
+  },
+  {
+   "t": 1778490129.273271,
+   "submission": "hf-546dde8b76fc",
+   "handle": "hf:phanerozoic",
+   "community_hv": 143.43521123536493,
+   "gain": 1.1082061659809312
+  },
+  {
+   "t": 1778503501.225103,
+   "submission": "hf-88cf9bfc4431",
+   "handle": "hf:phanerozoic",
+   "community_hv": 144.39058761456192,
+   "gain": 0.9553763791969914
+  },
+  {
+   "t": 1778503826.987972,
+   "submission": "hf-d26d7e92909c",
+   "handle": "hf:phanerozoic",
+   "community_hv": 144.39058761456192,
+   "gain": 0.0
+  },
+  {
+   "t": 1778523463.528142,
+   "submission": "hf-47386672c311",
+   "handle": "hf:phanerozoic",
+   "community_hv": 146.89657399064146,
+   "gain": 2.505986376079534
+  },
+  {
+   "t": 1778532653.782967,
+   "submission": "hf-00f88e14d0ce",
+   "handle": "hf:phanerozoic",
+   "community_hv": 148.12819547411047,
+   "gain": 1.231621483469013
+  },
+  {
+   "t": 1778537906.74119,
+   "submission": "hf-84f033908829",
+   "handle": "hf:phanerozoic",
+   "community_hv": 148.44174590836005,
+   "gain": 0.31355043424957785
+  },
+  {
+   "t": 1778580765.733485,
+   "submission": "hf-4d84cac3af3c",
+   "handle": "hf:phanerozoic",
+   "community_hv": 149.03900865051892,
+   "gain": 0.5972627421588754
+  },
+  {
+   "t": 1778688116.571077,
+   "submission": "hf-3cab3b75a1d9",
+   "handle": "hf:phanerozoic",
+   "community_hv": 151.2603108117067,
+   "gain": 2.221302161187765
+  },
+  {
+   "t": 1778688470.256662,
+   "submission": "hf-b91eb277096d",
+   "handle": "hf:phanerozoic",
+   "community_hv": 151.2603108117067,
+   "gain": 0.0
+  },
+  {
+   "t": 1778754753.519657,
+   "submission": "hf-dae705dac5b2",
+   "handle": "hf:phanerozoic",
+   "community_hv": 151.47641821517772,
+   "gain": 0.2161074034710282
+  },
+  {
+   "t": 1778860858.081018,
+   "submission": "hf-3276e9c6a4f7",
+   "handle": "hf:phanerozoic",
+   "community_hv": 154.55829493972874,
+   "gain": 3.081876724551023
+  },
+  {
+   "t": 1778888707.242242,
+   "submission": "hf-4ab3a2453d55",
+   "handle": "hf:phanerozoic",
+   "community_hv": 155.15116152580273,
+   "gain": 0.5928665860739954
+  },
+  {
+   "t": 1778967208.796292,
+   "submission": "hf-a1f01ba08c78",
+   "handle": "hf:phanerozoic",
+   "community_hv": 160.25388144371976,
+   "gain": 5.102719917917028
+  },
+  {
+   "t": 1779104820.76071,
+   "submission": "hf-35bf66919af7",
+   "handle": "hf:phanerozoic",
+   "community_hv": 164.41558925449255,
+   "gain": 4.161707810772782
+  },
+  {
+   "t": 1779137213.682189,
+   "submission": "hf-154e23d8bab4",
+   "handle": "hf:phanerozoic",
+   "community_hv": 165.75090526370246,
+   "gain": 1.3353160092099188
+  },
+  {
+   "t": 1779221804.077116,
+   "submission": "hf-358d5cbc228d",
+   "handle": "hf:phanerozoic",
+   "community_hv": 168.23371813906672,
+   "gain": 2.48281287536426
+  },
+  {
+   "t": 1779533353.204633,
+   "submission": "hf-83635789d031",
+   "handle": "hf:phanerozoic",
+   "community_hv": 172.15707108464468,
+   "gain": 3.9233529455779603
+  },
+  {
+   "t": 1779964680.630356,
+   "submission": "hf-584143cc5169",
+   "handle": "hf:phanerozoic",
+   "community_hv": 176.0327334415164,
+   "gain": 3.8756623568717146
+  },
+  {
+   "t": 1780079042.124054,
+   "submission": "hf-1ba0465ca01f",
+   "handle": "hf:phanerozoic",
+   "community_hv": 177.28920280179213,
+   "gain": 1.2564693602757302
+  },
+  {
+   "t": 1781060134.610458,
+   "submission": "hf-2bfc2503ecef",
+   "handle": "hf:phanerozoic",
+   "community_hv": 181.02679446330382,
+   "gain": 3.7375916615116864
+  },
+  {
+   "t": 1783716676.398744,
+   "submission": "hf-01d5a5f27cf2",
+   "handle": "hf:davidkh",
+   "community_hv": 188.05452519257165,
+   "gain": 7.02773072926783
+  },
+  {
+   "t": 1788983378.585879,
+   "submission": "hf-109a7ad3775e",
+   "handle": "hf:canyon-ant",
+   "community_hv": 207.52880430360523,
+   "gain": 19.47427911103358
+  },
+  {
+   "t": 1789474674.329945,
+   "submission": "hf-7333678c6c11",
+   "handle": "hf:phanerozoic",
+   "community_hv": 207.52880430360523,
+   "gain": 0.0
+  },
+  {
+   "t": 1789638224.22691,
+   "submission": "hf-5525bf8011be",
+   "handle": "hf:phanerozoic",
+   "community_hv": 220.53914898159138,
+   "gain": 13.010344677986154
+  },
+  {
+   "t": 1789845178.902852,
+   "submission": "hf-46bd4cd5c712",
+   "handle": "hf:phanerozoic",
+   "community_hv": 223.41847888501113,
+   "gain": 2.8793299034197446
+  },
+  {
+   "t": 1790125066.559488,
+   "submission": "hf-01a44074dde9",
+   "handle": "hf:phanerozoic",
+   "community_hv": 224.57443524920436,
+   "gain": 1.15595636419323
+  },
+  {
+   "t": 1790216669.212554,
+   "submission": "hf-ad57dd09eef8",
+   "handle": "hf:phanerozoic",
+   "community_hv": 228.32888533857346,
+   "gain": 3.754450089369101
+  },
+  {
+   "t": 1790301855.630477,
+   "submission": "hf-ffb1b0bc82a5",
+   "handle": "hf:phanerozoic",
+   "community_hv": 233.10476834250795,
+   "gain": 4.775883003934496
+  },
+  {
+   "t": 1790354384.983405,
+   "submission": "hf-230aab197a69",
+   "handle": "hf:phanerozoic",
+   "community_hv": 234.0472420024116,
+   "gain": 0.9424736599036407
+  },
+  {
+   "t": 1790455215.751941,
+   "submission": "hf-668960b7a49e",
+   "handle": "hf:phanerozoic",
+   "community_hv": 235.54220813581986,
+   "gain": 1.4949661334082691
+  },
+  {
+   "t": 1790591299.527529,
+   "submission": "hf-002bba53a60c",
+   "handle": "hf:phanerozoic",
+   "community_hv": 237.42159995381374,
+   "gain": 1.8793918179938771
+  },
+  {
+   "t": 1790823974.392353,
+   "submission": "hf-109f34f710e3",
+   "handle": "hf:phanerozoic",
+   "community_hv": 238.25225725083186,
+   "gain": 0.8306572970181207
+  },
+  {
+   "t": 1791449478.257237,
+   "submission": "hf-a88805a78e73",
+   "handle": "hf:scadena-pf",
+   "community_hv": 241.33615424503208,
+   "gain": 3.0838969942002166
+  },
+  {
+   "t": 1791493546.698185,
+   "submission": "hf-499398dfa561",
+   "handle": "hf:phanerozoic",
+   "community_hv": 242.08876406826255,
+   "gain": 0.7526098232304719
+  },
+  {
+   "t": 1791752463.239685,
+   "submission": "hf-09978b46366b",
+   "handle": "hf:mmdeuss",
+   "community_hv": 245.938679240152,
+   "gain": 3.8499151718894495
+  },
+  {
+   "t": 1791917067.566156,
+   "submission": "hf-713426601bf6",
+   "handle": "hf:phanerozoic",
+   "community_hv": 247.18696767298547,
+   "gain": 1.2482884328334762
+  },
+  {
+   "t": 1792325215.929241,
+   "submission": "hf-745455b147f9",
+   "handle": "hf:Wenyang Li",
+   "community_hv": 248.22751505840787,
+   "gain": 1.0405473854223999
+  },
+  {
+   "t": 1792693327.860065,
+   "submission": "hf-45bb4c8d6151",
+   "handle": "hf:doublemcyber",
+   "community_hv": 248.58996300756434,
+   "gain": 0.3624479491564614
+  },
+  {
+   "t": 1792754573.309671,
+   "submission": "hf-859d8a69f110",
+   "handle": "hf:Eppy@EP-Hard",
+   "community_hv": 249.83796258930428,
+   "gain": 1.247999581739947
+  },
+  {
+   "t": 1792864211.024101,
+   "submission": "hf-3b0deba1d935",
+   "handle": "hf:doublemcyber",
+   "community_hv": 250.23426818627635,
+   "gain": 0.3963055969720699
+  },
+  {
+   "t": 1793036203.948601,
+   "submission": "hf-54c5a975388c",
+   "handle": "hf:phanerozoic",
+   "community_hv": 250.27151277558968,
+   "gain": 0.037244589313331744
+  },
+  {
+   "t": 1793167521.974264,
+   "submission": "hf-89554ce6c715",
+   "handle": "hf:AnonymousAussie",
+   "community_hv": 268.4879644978075,
+   "gain": 18.21645172221784
+  },
+  {
+   "t": 1793177202.863629,
+   "submission": "hf-f123946ee89e",
+   "handle": "hf:SII-LWY",
+   "community_hv": 268.4879644978075,
+   "gain": 0.0
+  },
+  {
+   "t": 1793305029.283611,
+   "submission": "hf-22554879d1d8",
+   "handle": "hf:AnonymousAussie",
+   "community_hv": 283.3387483559141,
+   "gain": 14.850783858106581
+  },
+  {
+   "t": 1793542882.538204,
+   "submission": "hf-1280475009f1",
+   "handle": "hf:SII-LWY",
+   "community_hv": 283.3387483559141,
+   "gain": 0.0
+  },
+  {
+   "t": 1793589195.301647,
+   "submission": "hf-0bdcd44a0e82",
+   "handle": "hf:MehmetAkifOltulu",
+   "community_hv": 283.36478110703973,
+   "gain": 0.02603275112562642
+  },
+  {
+   "t": 1793621023.158499,
+   "submission": "hf-36c12f8a7409",
+   "handle": "hf:forge-fusion",
+   "community_hv": 284.84445363859123,
+   "gain": 1.4796725315515005
+  },
+  {
+   "t": 1793717277.351689,
+   "submission": "hf-6abc71ee5dfb",
+   "handle": "hf:MehmetAkifOltulu",
+   "community_hv": 284.92375919060646,
+   "gain": 0.07930555201522793
+  },
+  {
+   "t": 1793808234.005836,
+   "submission": "hf-cb623ce7c0df",
+   "handle": "hf:MehmetAkifOltulu",
+   "community_hv": 285.24772278479134,
+   "gain": 0.32396359418487464
+  },
+  {
+   "t": 1794320768.424258,
+   "submission": "hf-d7c0358b930c",
+   "handle": "hf:mart1401",
+   "community_hv": 285.24828924887805,
+   "gain": 0.0005664640867166781
+  },
+  {
+   "t": 1794321626.872633,
+   "submission": "hf-85e0e233336b",
+   "handle": "hf:mart1401",
+   "community_hv": 285.27087588619617,
+   "gain": 0.02258663731811339
+  },
+  {
+   "t": 1794389473.287979,
+   "submission": "hf-636d945335dd",
+   "handle": "hf:SII-LWY",
+   "community_hv": 285.27087588619617,
+   "gain": 0.0
+  }
+ ]
+}

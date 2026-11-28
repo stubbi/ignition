@@ -1,0 +1,80 @@
+{
+ "spectrum": {
+  "d-alpha": {
+   "nm": 656.1,
+   "line": "Deuterium Balmer-alpha",
+   "role": "Live, frontier, focus, primary action",
+   "light": "#C4245C",
+   "dark": "#F2618F"
+  },
+  "he-d3": {
+   "nm": 587.6,
+   "line": "Helium I D3",
+   "role": "Records (helium is what D-T fusion makes)",
+   "light": "#E3A21A",
+   "dark": "#F4C25A",
+   "text_light": "#7A4D00",
+   "mark_light": "#B47C00"
+  },
+  "h-beta": {
+   "nm": 486.1,
+   "line": "Balmer-beta",
+   "role": "Verified by the pinned verifier",
+   "light": "#0C5E8C",
+   "dark": "#4FC3D9"
+  },
+  "h-gamma": {
+   "nm": 434.0,
+   "line": "Balmer-gamma",
+   "role": "Proved in Lean",
+   "light": "#6B2FBF",
+   "dark": "#AE9CFF"
+  }
+ },
+ "neutral": {
+  "light": {
+   "paper": "#EEF1F4",
+   "panel": "#F8FAFB",
+   "ink": "#13203A",
+   "body-ink": "#2B3850",
+   "muted": "#566274",
+   "rule": "#CCD3DC",
+   "warn": "#9A4A00"
+  },
+  "dark": {
+   "paper": "#0E1726",
+   "panel": "#152137",
+   "ink": "#E8EDF5",
+   "body-ink": "#C8D2DF",
+   "muted": "#9CA9BB",
+   "rule": "#2B3950",
+   "warn": "#E39A4E"
+  }
+ },
+ "plasma": [
+  "#0D0887",
+  "#5302A3",
+  "#8B0AA5",
+  "#B83289",
+  "#DB5C68",
+  "#F48849",
+  "#FEBC2A",
+  "#F0F921"
+ ],
+ "rings": {
+  "light": [
+   "#7E03A8",
+   "#CC4778",
+   "#E8663D"
+  ],
+  "dark": [
+   "#B83289",
+   "#F0605D",
+   "#FCA636"
+  ]
+ },
+ "axis": {
+  "light": "#E3A21A",
+  "dark": "#F7D03C"
+ }
+}

@@ -1,0 +1,37 @@
+# Proposes new plasma-physics papers from arXiv once a day as a pull request. Editors write or check the
+# summary, set the tags and merge; nothing enters the library without review.
+name: Library intake
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+  pull-requests: write
+jobs:
+  arxiv:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - id: pin
+        run: echo "ref=$(jq -r .ref verifier.lock.json)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with: {repository: "${{ vars.CODE_REPO || 'stubbi/ignition' }}", ref: "${{ steps.pin.outputs.ref }}", path: ignition, persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.10", cache: pip, cache-dependency-path: ignition/requirements-site.txt}
+      - run: pip install -r ignition/requirements-site.txt
+      - name: Fetch new papers into a branch
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          branch="library/arxiv-$(date -u +%Y%m%d)"
+          git checkout -b "$branch"
+          git config user.name "Ignition library" && git config user.email "library@ignition.cafe"
+          PYTHONPATH=ignition python -m arena.library sync --repo . --db /tmp/lib.db
+          PYTHONPATH=ignition python -m arena.library arxiv --repo . --db /tmp/lib.db --days 2
+          if [ "$(git rev-list --count origin/main..HEAD)" = "0" ]; then echo "nothing new"; exit 0; fi
+          git push -u origin "$branch"
+          gh pr create --title "Library: new papers from arXiv, $(date -u +%Y-%m-%d)" \
+            --body "Proposed entries carry the first sentence of the arXiv abstract (CC0). Write a summary in your own words, check the tags, set status to listed, and merge." \
+            --label library

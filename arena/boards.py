@@ -48,12 +48,14 @@ class Board:
     fidelity_ladder: tuple[str, ...] = field(default_factory=tuple)
     hints: tuple[str, ...] = field(default_factory=tuple)
     summary: str = ""
+    format: str = "stellarator-boundary.v1"
 
     def spec(self) -> dict:
         return {
             "id": self.id,
             "title": self.title,
             "summary": self.summary,
+            "format": self.format,
             "hf_problem_type": self.hf_problem_type,
             "plant_term": self.plant_term,
             "objective": {"metric": self.objective_metric, "sense": self.objective_sense},
@@ -148,6 +150,7 @@ S3 = Board(
         Constraint("vacuum well", "vacuum_well", ">=", 0.0, "normalized by max(0.1, bound)"),
     ),
     credit="marginal_hypervolume",
+    format="stellarator-boundary-set.v1",
     summary="Trade compactness against coil simplicity for ideal-MHD-stable QI shapes. "
             "Scored as a shared Pareto front: you earn the area your points add.",
     multi=True,
@@ -197,41 +200,44 @@ CATALOG: list[dict] = [
      "summary": "Find coils that reproduce a frontier plasma surface. Field error, coil spacing and "
                 "curvature are bounded rigorously with interval arithmetic over the explicit "
                 "Biot-Savart integral - no PDE in the loop.",
-     "verifier": "SIMSOPT geometry + interval-arithmetic Biot-Savart bounds"},
+     "verifier": "SIMSOPT geometry + interval-arithmetic Biot-Savart bounds", "format": "coil-set.v1",
+     "plant_link": "coils"},
     {"id": "fusion-circuits-lean", "title": "Fusion circuits, Lean", "area": "Quantum simulation",
      "verification": "lean", "status": "building",
      "summary": "Shrink quantum circuits for fusion-relevant simulation subroutines. Correctness and "
                 "qubit x Toffoli cost are machine-checked in Lean 4, as in ecdsa.fail Lean.",
-     "verifier": "Lean 4 + Mathlib, pinned"},
+     "verifier": "Lean 4 + Mathlib, pinned", "format": "lean-proof.v1", "plant_link": None},
     {"id": "lean-grad-small-n", "title": "Grad's conjecture at small N", "area": "Theory",
      "verification": "lean", "status": "building",
      "summary": "Counterexamples to Grad's conjecture exist for every sufficiently large number of "
                 "field periods. Settle N = 2 to 5, the range real stellarators use.",
-     "verifier": "Lean 4 + Mathlib, audited statement core"},
+     "verifier": "Lean 4 + Mathlib, audited statement core", "format": "lean-proof.v1", "plant_link": "theory"},
     {"id": "lean-quasisymmetry", "title": "Quasisymmetry in a volume", "area": "Theory",
      "verification": "lean", "status": "planned",
      "summary": "Can exact quasisymmetry hold in a whole toroidal volume under force balance? "
                 "A proof either way changes what optimizers should aim for.",
-     "verifier": "Lean 4 + Mathlib, audited statement core"},
+     "verifier": "Lean 4 + Mathlib, audited statement core", "format": "lean-proof.v1", "plant_link": "theory"},
     {"id": "n2-alpha-confinement", "title": "Alpha confinement", "area": "Plasma core",
      "verification": "simulated", "status": "planned",
      "summary": "Minimize fusion-alpha loss fraction of frontier shapes at reactor scale.",
-     "verifier": "SIMPLE guiding-centre Monte Carlo"},
+     "verifier": "SIMPLE guiding-centre Monte Carlo", "format": "stellarator-boundary.v1",
+     "plant_link": "alphas"},
     {"id": "n3-breeding-blanket", "title": "Breeding blanket", "area": "Fuel cycle",
      "verification": "simulated", "status": "planned",
      "summary": "Maximize tritium breeding ratio at fixed shielding and thickness; scored with "
                 "Monte Carlo error bars.",
-     "verifier": "OpenMC"},
+     "verifier": "OpenMC", "format": "openmc-model.v1", "plant_link": "blanket"},
     {"id": "n4-plant-cost", "title": "Plant cost", "area": "Economics",
      "verification": "simulated", "status": "planned",
      "summary": "Minimize cost of electricity of a self-consistent plant design point.",
-     "verifier": "PROCESS systems code"},
+     "verifier": "PROCESS systems code", "format": "plant-point.v1", "plant_link": "plant"},
     {"id": "n5-tokamak-scenario", "title": "Tokamak scenario", "area": "Plasma core",
      "verification": "simulated", "status": "planned",
      "summary": "Maximize fusion gain within actuator limits in a transport simulator.",
-     "verifier": "TORAX"},
+     "verifier": "TORAX", "format": "plant-point.v1", "plant_link": "scenario"},
     {"id": "n6-plasma-prediction", "title": "Plasma prediction", "area": "Operations",
      "verification": "simulated", "status": "planned",
      "summary": "Forecast disruptions and plasma state on held-out MAST shots.",
-     "verifier": "TokaMark, private test split"},
+     "verifier": "TokaMark, private test split", "format": "timeseries-forecast.v1",
+     "plant_link": "operations"},
 ]

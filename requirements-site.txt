@@ -1,0 +1,7 @@
+# The website, API, MCP server and static build. No physics.
+fastapi==0.162.5
+uvicorn==0.54.0
+httpx==0.29.0
+markdown==3.10.3
+mcp==2.3.0
+marimo==0.25.2

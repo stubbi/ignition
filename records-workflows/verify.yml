@@ -1,0 +1,135 @@
+# Verifies pull requests that add submissions. Runs from main (pull_request_target), so a pull request
+# cannot change how it is judged. The pull request is read as data only; nothing from it is executed.
+#   gate    which new submission directories the pull request adds, and that its author owns them
+#   verify  the pinned verifier, twice in fresh processes, with a read-only token
+#   land    sign the receipts, merge the exact verified commit, credit it against the current front
+name: Verify submissions
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+    paths: ["submissions/**", "library/**"]
+permissions: {}
+concurrency:
+  group: verify-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+env:
+  PR: ${{ github.event.pull_request.number }}
+  HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {contents: read}
+    outputs:
+      matrix: ${{ steps.gate.outputs.matrix }}
+      library: ${{ steps.gate.outputs.library }}
+      ref: ${{ steps.pin.outputs.ref }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0, persist-credentials: false}
+      - id: pin
+        run: echo "ref=$(jq -r .ref verifier.lock.json)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with: {repository: "${{ vars.CODE_REPO || 'stubbi/ignition' }}", ref: "${{ steps.pin.outputs.ref }}", path: ignition, persist-credentials: false}
+      - name: Fetch the pull request as data
+        run: |
+          git fetch --no-tags origin "refs/pull/$PR/head"
+          test "$(git rev-parse FETCH_HEAD)" = "$HEAD_SHA"
+      - id: gate
+        env: {AUTHOR: "${{ github.event.pull_request.user.login }}"}
+        run: |
+          set +e
+          PYTHONPATH=ignition python -m arena.github_verify gate --repo . --base "$(git rev-parse origin/main)" \
+            --head "$HEAD_SHA" --author "$AUTHOR" > gate.json
+          status=$?
+          set -e
+          cat gate.json
+          echo "matrix=$(jq -c .submissions gate.json)" >> "$GITHUB_OUTPUT"
+          echo "library=$(jq -c .library gate.json)" >> "$GITHUB_OUTPUT"
+          if [ $status -ne 0 ]; then jq -r '.errors[]' gate.json > "$RUNNER_TEMP/errors.txt"; exit 1; fi
+      - name: Explain a refusal on the pull request
+        if: failure()
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          { echo "The gate refused this pull request:"; echo; sed 's/^/- /' "$RUNNER_TEMP/errors.txt"; echo; \
+            echo "A submission adds one new directory under submissions/<board>/<yyyy>/<mm>/<id>/ and its meta.json names you as handle. \`python -m harness.cs submit --via github\` writes it for you."; } > body.md
+          gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file body.md || true
+
+  verify:
+    needs: gate
+    if: needs.gate.outputs.matrix != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    permissions: {contents: read}
+    strategy:
+      fail-fast: false
+      matrix:
+        sub: ${{ fromJSON(needs.gate.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 1, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {repository: "${{ vars.CODE_REPO || 'stubbi/ignition' }}", ref: "${{ needs.gate.outputs.ref }}", path: ignition, persist-credentials: false}
+      - run: sudo apt-get update && sudo apt-get install -y libnetcdf-dev
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.10", cache: pip, cache-dependency-path: ignition/requirements.txt}
+      - run: pip install -r ignition/requirements.txt
+      - name: Copy the submission files out of the pull request
+        env: {DIR: "${{ matrix.sub.dir }}"}
+        run: |
+          git fetch --no-tags --depth 1 origin "refs/pull/$PR/head"
+          test "$(git rev-parse FETCH_HEAD)" = "$HEAD_SHA"
+          mkdir -p in
+          for f in meta.json submission.json METHOD.md; do git show "FETCH_HEAD:$DIR/$f" > "in/$f" 2>/dev/null || true; done
+      - name: Run the pinned verifier twice
+        env: {BOARD: "${{ matrix.sub.board }}", ID: "${{ matrix.sub.id }}", DIR: "${{ matrix.sub.dir }}"}
+        run: |
+          PYTHONPATH=ignition python -m arena.github_verify run --dir in --board "$BOARD" --out "receipts/$ID/receipt.json"
+          jq -n --arg dir "$DIR" '{dir: $dir}' > "receipts/$ID/submission.ref.json"
+      - uses: actions/upload-artifact@v4
+        with: {name: "receipt-${{ matrix.sub.id }}", path: receipts, retention-days: 30}
+
+  land:
+    needs: [gate, verify]
+    if: needs.verify.result == 'success' && needs.gate.outputs.library == '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions: {contents: write, pull-requests: write, id-token: write, attestations: write}
+    concurrency: {group: land-main, cancel-in-progress: false}
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - uses: actions/checkout@v4
+        with: {repository: "${{ vars.CODE_REPO || 'stubbi/ignition' }}", ref: "${{ needs.gate.outputs.ref }}", path: ignition, persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.10", cache: pip, cache-dependency-path: ignition/requirements-site.txt}
+      - run: pip install -r ignition/requirements-site.txt
+      - uses: actions/download-artifact@v4
+        with: {pattern: "receipt-*", path: receipts, merge-multiple: true}
+      - id: attest
+        uses: actions/attest-build-provenance@v2
+        with: {subject-path: "receipts/**/receipt.json"}
+      - name: Merge the verified commit and record the verdicts
+        run: |
+          git fetch --no-tags origin "refs/pull/$PR/head"
+          test "$(git rev-parse FETCH_HEAD)" = "$HEAD_SHA"
+          git pull --ff-only origin main
+          PYTHONPATH=ignition python -m arena.github_verify land --repo . --pr "$PR" --head "$HEAD_SHA" --receipts receipts > landed.json
+          cat landed.json
+          git push origin HEAD:main
+      - name: Post the verdict
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ATTEST: ${{ steps.attest.outputs.attestation-url }}
+        run: |
+          {
+            echo "Verdict from the pinned verifier (code \`${{ needs.gate.outputs.ref }}\`):"; echo
+            jq -r '.[] | "- `\(.id)` on \(.board): **\(.status)**\(if .score then ", score \(.score)" else "" end)\(if .record == 1 then ", new record (+\(.credit))" else "" end). \(.reason // "")"' landed.json
+            echo; echo "Receipts are signed with a build provenance attestation: $ATTEST"
+            echo "Check one yourself: \`gh attestation verify receipt.json -R $GITHUB_REPOSITORY\`"
+          } > body.md
+          gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file body.md
+      - name: Ask the site to rebuild
+        if: vars.SITE_DISPATCH_ENABLED == 'true'
+        env: {GH_TOKEN: "${{ secrets.SITE_DISPATCH_TOKEN }}"}
+        run: gh api "repos/${{ vars.CODE_REPO || 'stubbi/ignition' }}/dispatches" -f event_type=records-updated || true
