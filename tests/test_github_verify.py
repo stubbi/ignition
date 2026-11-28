@@ -64,8 +64,19 @@ def test_run_and_land_write_the_verdict(tmp_path):
     rc = gv.run_dir(str(work), "s2-simple-to-build", str(rcdir / "receipt.json"))
     assert rc["second"]["match"]
     (rcdir / "submission.ref.json").write_text(json.dumps({"dir": str(rel)}))
+    # What the land job keeps in the same working tree: the pinned code checkout, receipts, its own output.
+    code = repo.path / "ignition"
+    subprocess.run(["git", "init", "-q", str(code)], check=True)
+    (code / "x.py").write_text("")
+    sh(code, "git", "add", "x.py")
+    sh(code, "git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "code")
+    (repo.path / "receipts").mkdir()
+    (repo.path / "receipts" / "r.json").write_text("{}")
+    (repo.path / "landed.json").write_text("")
     out = gv.land(str(repo.path), 7, head, str(tmp_path / "receipts"))
     assert out[0]["status"] in ("accepted", "rejected") and out[0]["commit_sha"]
+    tracked = repo.git("ls-files").split()
+    assert not [f for f in tracked if f.split("/")[0] in ("ignition", "receipts", "landed.json")], tracked
     receipt = json.loads((repo.path / rel / "receipt.json").read_text())
     assert receipt["status"] == out[0]["status"]
     log = repo.git("log", "--format=%s", "-3")

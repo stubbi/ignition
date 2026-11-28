@@ -1,5 +1,6 @@
 # Verifies pull requests that add submissions. Runs from main (pull_request_target), so a pull request
 # cannot change how it is judged. The pull request is read as data only; nothing from it is executed.
+# Python always starts inside the pinned code checkout, so no file from this repository is on its import path.
 #   gate    which new submission directories the pull request adds, and that its author owns them
 #   verify  the pinned verifier, twice in fresh processes, with a read-only token
 #   land    sign the receipts, merge the exact verified commit, credit it against the current front
@@ -25,11 +26,11 @@ jobs:
       library: ${{ steps.gate.outputs.library }}
       ref: ${{ steps.pin.outputs.ref }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {fetch-depth: 0, persist-credentials: false}
       - id: pin
         run: echo "ref=$(jq -r .ref verifier.lock.json)" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {repository: "${{ vars.CODE_REPO || 'stubbi/ignition' }}", ref: "${{ steps.pin.outputs.ref }}", path: ignition, persist-credentials: false}
       - name: Fetch the pull request as data
         run: |
@@ -39,8 +40,9 @@ jobs:
         env: {AUTHOR: "${{ github.event.pull_request.user.login }}"}
         run: |
           set +e
-          PYTHONPATH=ignition python -m arena.github_verify gate --repo . --base "$(git rev-parse origin/main)" \
-            --head "$HEAD_SHA" --author "$AUTHOR" > gate.json
+          base=$(git rev-parse origin/main)
+          (cd ignition && python -m arena.github_verify gate --repo "$GITHUB_WORKSPACE" --base "$base" \
+            --head "$HEAD_SHA" --author "$AUTHOR") > gate.json
           status=$?
           set -e
           cat gate.json
@@ -66,12 +68,12 @@ jobs:
       matrix:
         sub: ${{ fromJSON(needs.gate.outputs.matrix) }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {fetch-depth: 1, persist-credentials: false}
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {repository: "${{ vars.CODE_REPO || 'stubbi/ignition' }}", ref: "${{ needs.gate.outputs.ref }}", path: ignition, persist-credentials: false}
       - run: sudo apt-get update && sudo apt-get install -y libnetcdf-dev
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with: {python-version: "3.10", cache: pip, cache-dependency-path: ignition/requirements.txt}
       - run: pip install -r ignition/requirements.txt
       - name: Copy the submission files out of the pull request
@@ -84,9 +86,10 @@ jobs:
       - name: Run the pinned verifier twice
         env: {BOARD: "${{ matrix.sub.board }}", ID: "${{ matrix.sub.id }}", DIR: "${{ matrix.sub.dir }}"}
         run: |
-          PYTHONPATH=ignition python -m arena.github_verify run --dir in --board "$BOARD" --out "receipts/$ID/receipt.json"
+          (cd ignition && python -m arena.github_verify run --dir "$GITHUB_WORKSPACE/in" --board "$BOARD" \
+            --out "$GITHUB_WORKSPACE/receipts/$ID/receipt.json")
           jq -n --arg dir "$DIR" '{dir: $dir}' > "receipts/$ID/submission.ref.json"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: {name: "receipt-${{ matrix.sub.id }}", path: receipts, retention-days: 30}
 
   land:
@@ -97,24 +100,25 @@ jobs:
     permissions: {contents: write, pull-requests: write, id-token: write, attestations: write}
     concurrency: {group: land-main, cancel-in-progress: false}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {fetch-depth: 0}
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {repository: "${{ vars.CODE_REPO || 'stubbi/ignition' }}", ref: "${{ needs.gate.outputs.ref }}", path: ignition, persist-credentials: false}
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with: {python-version: "3.10", cache: pip, cache-dependency-path: ignition/requirements-site.txt}
       - run: pip install -r ignition/requirements-site.txt
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: {pattern: "receipt-*", path: receipts, merge-multiple: true}
       - id: attest
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with: {subject-path: "receipts/**/receipt.json"}
       - name: Merge the verified commit and record the verdicts
         run: |
           git fetch --no-tags origin "refs/pull/$PR/head"
           test "$(git rev-parse FETCH_HEAD)" = "$HEAD_SHA"
           git pull --ff-only origin main
-          PYTHONPATH=ignition python -m arena.github_verify land --repo . --pr "$PR" --head "$HEAD_SHA" --receipts receipts > landed.json
+          (cd ignition && python -m arena.github_verify land --repo "$GITHUB_WORKSPACE" --pr "$PR" --head "$HEAD_SHA" \
+            --receipts "$GITHUB_WORKSPACE/receipts") > landed.json
           cat landed.json
           git push origin HEAD:main
       - name: Post the verdict

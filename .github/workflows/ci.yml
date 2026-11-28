@@ -14,13 +14,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {persist-credentials: false}
       - run: sudo apt-get update && sudo apt-get install -y libnetcdf-dev
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with: {python-version: "3.10", cache: pip}
       - run: pip install -r requirements.txt
       - name: Tests (statements pinned to the reference code, verifier pipeline, site)
         run: ARENA_FAKE_EVAL=1 python -m pytest -q
       - name: Colour contrast and colour-vision checks
         run: python scripts/brand_check.py
+      - name: Lint the workflows, including the ones the records repository runs
+        run: |
+          pip install actionlint-py==1.7.12.24 shellcheck-py==0.11.0.1
+          actionlint .github/workflows/*.yml records-workflows/*.yml

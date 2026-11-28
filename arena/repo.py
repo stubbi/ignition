@@ -196,9 +196,12 @@ class RecordsRepo:
                 bset = payload
                 res = sub.get("results") if isinstance(sub.get("results"), list) else None
                 (d / "explore.py").write_text(make_notebook(sub, board, bset, res, front))
+            touched = [rel]
             if frontier is not None:
                 (self.path / "frontier" / f"{board.id}.json").write_text(json.dumps(frontier, indent=1) + "\n")
-            self.git("add", "-A")
+                touched.append(f"frontier/{board.id}.json")
+            # Only what this call wrote: a CI job keeps checkouts and scratch files in the same working tree.
+            self.git("add", "-A", "--", *map(str, touched))
             name, email = author_of(sub["handle"])
             score = sub.get("score")
             title = (f"{board.id}: {sub['status']}"
@@ -464,7 +467,7 @@ def verify_pr(repo: RecordsRepo, base: str) -> int:
         bad += res.status == "fault"
         print(f"{rel}: {sub['status']} {sub.get('reason')}")
     if dirs:
-        repo.git("add", "-A")
+        repo.git("add", "-A", "--", *dirs)
         repo._commit("verifier: receipts for " + ", ".join(Path(x).name for x in dirs),
                      BOT_NAME, BOT_EMAIL, time.time(), time.time())
     return 1 if bad else 0

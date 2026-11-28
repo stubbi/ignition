@@ -13,13 +13,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {fetch-depth: 0}
       - id: pin
         run: echo "ref=$(jq -r .ref verifier.lock.json)" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {repository: "${{ vars.CODE_REPO || 'stubbi/ignition' }}", ref: "${{ steps.pin.outputs.ref }}", path: ignition, persist-credentials: false}
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with: {python-version: "3.10", cache: pip, cache-dependency-path: ignition/requirements-site.txt}
       - run: pip install -r ignition/requirements-site.txt
       - name: Fetch new papers into a branch
@@ -28,10 +28,11 @@ jobs:
           branch="library/arxiv-$(date -u +%Y%m%d)"
           git checkout -b "$branch"
           git config user.name "Ignition library" && git config user.email "library@ignition.cafe"
-          PYTHONPATH=ignition python -m arena.library sync --repo . --db /tmp/lib.db
-          PYTHONPATH=ignition python -m arena.library arxiv --repo . --db /tmp/lib.db --days 2
+          (cd ignition && python -m arena.library sync --repo "$GITHUB_WORKSPACE" --db /tmp/lib.db)
+          (cd ignition && python -m arena.library arxiv --repo "$GITHUB_WORKSPACE" --db /tmp/lib.db --days 2)
           if [ "$(git rev-list --count origin/main..HEAD)" = "0" ]; then echo "nothing new"; exit 0; fi
           git push -u origin "$branch"
+          gh label create library --color 0C5E8C --description "Proposed library entries" 2>/dev/null || true
           gh pr create --title "Library: new papers from arXiv, $(date -u +%Y-%m-%d)" \
             --body "Proposed entries carry the first sentence of the arXiv abstract (CC0). Write a summary in your own words, check the tags, set status to listed, and merge." \
             --label library

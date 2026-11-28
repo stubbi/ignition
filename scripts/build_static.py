@@ -34,6 +34,8 @@ def main() -> None:
     ap.add_argument("--records-web", default="https://github.com/stubbi/ignition-records")
     ap.add_argument("--code-web", default="https://github.com/stubbi/ignition")
     ap.add_argument("--cname", default="ignition.cafe")
+    ap.add_argument("--code-sha", default="")
+    ap.add_argument("--records-sha", default="")
     a = ap.parse_args()
 
     tmp = tempfile.mkdtemp()
@@ -179,6 +181,8 @@ def main() -> None:
     (out / ".nojekyll").write_text("")
     if a.cname:
         (out / "CNAME").write_text(a.cname + "\n")
+    # The scheduled rebuild compares these with the live copy and skips the deploy when neither moved.
+    (out / "build.json").write_text(json.dumps({"code": a.code_sha, "records": a.records_sha, "built": built}))
     size = sum(f.stat().st_size for f in out.rglob("*") if f.is_file())
     print(json.dumps({"pages": n_pages, "api_files": n_api, "bytes": size, "built": built}))
 
