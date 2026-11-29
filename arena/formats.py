@@ -46,7 +46,7 @@ FORMATS: dict[str, dict] = {
         "title": "Lean 4 proof",
         "status": "building",
         "file": "Proof.lean",
-        "schema": ("One Lean 4 file that imports Mathlib and the mission's pinned statement module, "
+        "schema": ("One Lean 4 file that imports Mathlib and the problem's pinned statement module, "
                    "proving exactly the stated theorem. No sorry, no new axioms."),
         "spec_url": "https://lean-lang.org/",
         "viewers": ["lean-source", "open-in-lean4web", "dependency-graph"],

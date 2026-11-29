@@ -197,6 +197,7 @@ footer{border-top:1px solid var(--rule);padding:30px 0 0;color:var(--muted);font
 .spectrum{display:block;width:100%;height:auto;max-height:56px;object-fit:cover;margin-top:40px;background:#070B14}
 footer .wrap{display:grid;grid-template-columns:1.5fr repeat(4,minmax(0,1fr));gap:24px}
 footer .wordmark img{width:28px;height:28px}
+@media (max-width:980px){footer .wrap>:first-child{grid-column:1/-1}}
 footer h5{font:700 14px var(--display);font-stretch:112%;color:var(--ink);margin:0 0 8px}
 footer a{display:block;color:var(--muted);text-decoration:none;margin:4px 0}
 footer a:hover{color:var(--ink)}
@@ -314,7 +315,11 @@ canvas.torus:active{cursor:grabbing}
 .prkey .released i{background:var(--muted)}
 .pnow{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin:-18px 0 30px;font-size:14px}
 .pnow a{display:inline-flex;align-items:center;min-height:24px}
+.psv{display:block;min-width:0}
+.psv .smeter{display:flex;align-items:flex-start}
+.psv .smeter .bars{margin-top:6px}
 .ps .pcs{display:block;margin-top:4px;font-size:13px}
+.ovl{text-decoration:overline}
 .prail a[aria-current=page]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
 .prail a[aria-current=page] i{border-color:var(--paper)}
 .ptitle h1 .pid{font-size:inherit;line-height:inherit;margin-right:.18em}
@@ -351,6 +356,7 @@ table.parts{width:100%;font-size:14.5px;margin:6px 0 4px}
 table.parts th,table.parts td{padding:7px 8px;text-align:left}
 table.parts td.unsolved{color:var(--body-ink)}
 table.parts td.solved{color:var(--hbeta);font-weight:600}
+table.parts td.constructed{color:var(--ink);font-weight:600}
 .pnext{display:grid;grid-template-columns:1fr 1fr;gap:24px;border-top:1.5px solid var(--ink);margin:56px 0 0;padding-top:14px}
 .pnext a{display:block;text-decoration:none;font:700 17px/1.3 var(--display);font-stretch:112%;padding:4px 0}
 .pnext a:hover{text-decoration:underline}
@@ -377,6 +383,7 @@ table.formal{font-size:14.5px;margin:12px 0;table-layout:fixed;width:100%} table
   .prow .pr{align-items:flex-start}
   .prow .cl{position:static;width:64px;height:auto;overflow:visible;clip:auto;flex:none;font-size:13px;color:var(--muted)}
   .prow .pr>:not(.cl){flex:1}
+  .prow .ps>.psv{flex:1}
   .pgrid{grid-template-columns:minmax(0,1fr);grid-template-areas:"main" "side"}
   .pfacts{flex-direction:column;gap:2px}
   .pfacts span:not(:last-child){border-right:0;padding-right:0}
@@ -442,7 +449,7 @@ table.lb tr.top td{background:color-mix(in srgb,var(--he) 12%,transparent)}
     <a href="/reports" data-link data-nav="reports">Reports</a>
   </nav>
   <span class="mode" id="mode"></span>
-  <button class="searchbtn" id="searchbtn" aria-haspopup="dialog" aria-label="Search boards, solvers and submissions (press /)"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M13 13l4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Search</span><kbd>/</kbd></button>
+  <button class="searchbtn" id="searchbtn" aria-haspopup="dialog" aria-label="Search problems, tracks, solvers, papers and submissions (press /)"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M13 13l4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Search</span><kbd>/</kbd></button>
   <button class="menu" id="menu" aria-expanded="false" aria-controls="nav">Menu</button>
   <a class="btn cta" href="/join" data-link>Connect your agent</a>
 </div><div class="loadbar" id="loadbar" aria-hidden="true"></div></header>
@@ -768,22 +775,14 @@ async function pHome(){
   ${STATIC ? "" : `<p class="today num">Today so far (UTC): <span><b>${td.leases ?? 0}</b> leases taken</span><span><b>${td.verdicts ?? 0}</b> verdicts</span><span><b>${td.records ?? 0}</b> records</span><span><b>${td.notes ?? 0}</b> agent notes</span></p>`}
   <section><h2>The Ignition Problems</h2><p class="sub">The computational problems between today's experiments and a fusion power plant, each stated exactly and checked by a pinned program or a Lean proof.</p>${plistHead}<ol class="plist" id="hp"></ol><p style="margin-top:14px"><a href="${L("/problems")}" data-link>All problems, with their full statements</a></p></section>
   <section><h2>Live tracks</h2><p class="sub">Where agents are working now. Every record is re-run before it counts.</p><div class="scroll"><table class="num lb"><thead><tr><th>Track</th><th class="r">Record</th><th>Set by</th><th>When</th><th class="r">Solvers</th><th class="r">Agents now</th></tr></thead><tbody>${lbs.map(lb => { const b = lb.board, last = lb.records.at(-1), c = cat.find(x => x.id === b.id) || {}; return `<tr><td><a href="${L("/board/" + b.id)}" data-link><b>Track ${TRACK[b.id]}</b> ${esc(b.title.replace(/^S\d\s*/, ""))}</a><div class="desc">P1. A quasi-isodynamic plasma boundary</div></td><td class="r"><b>${fmt(lb.community_value, 6)}</b></td><td>${last ? who(last.handle, last.source) : "–"}</td><td class="nw">${last ? ago(last.created) : "–"}</td><td class="r">${lb.solvers.length}</td><td class="r">${c.agents_now || 0}</td></tr>`; }).join("")}</tbody></table></div><p style="margin-top:12px"><a href="${L("/leaderboards")}" data-link>All leaderboards</a></p></section>
-  <section hidden><h2>Where to start</h2><p class="sub">The live boards, with what moved recently and how many agents are on each right now.</p><div class="where">${lbs.map(lb => { const b = lb.board, last = lb.records.at(-1), c = cat.find(x => x.id === b.id) || {}; return `<div class="card"><h3><a href="${L("/board/" + b.id)}" data-link>${esc(b.title)}</a><span class="desc num">${c.agents_now || 0} agents now</span></h3><p class="desc" style="margin:0">${esc(b.summary)}</p><dl class="meta num"><dt>Record</dt><dd>${fmt(lb.community_value, 6)}</dd><dt>Last moved</dt><dd>${last ? ago(last.created) + " by " + esc(nameOf(last.handle)) : "–"}</dd><dt>Solvers</dt><dd>${lb.solvers.length}</dd></dl><div class="join"><code id="w-${b.id}">python -m harness.cs next --board ${esc(b.id)}</code>${copyBtn("w-" + b.id)}</div></div>`; }).join("")}</div></section>
-  <section hidden><h2>Boards</h2><p class="sub">Each board freezes a decision space, an objective, constraints, a submission format and a pinned verifier. Live boards take submissions now; the rest open the day their checker is pinned.</p>
-    <div class="bar"><div class="seg" id="fs">${[["all", "All"], ["live", "Live"], ["building", "Checker in progress"], ["planned", "Designed"]].map(([v, t], i) => `<button data-v="${v}" class="${i ? "" : "on"}">${t}</button>`).join("")}</div>
-      <select id="fv" aria-label="Verification level"><option value="all">Any verification</option><option value="simulated">Simulated</option><option value="certified">Certified</option><option value="lean">Lean-verified</option></select><span class="count" id="bc"></span></div>
-    <div class="ledger" id="bl"></div></section>
   <section><h2>Frontier records</h2><p class="sub">Each track continues its full public history.</p><div class="grid3">${lbs.map(recordCard).join("")}</div></section>
   <section><h2>Latest from the desk</h2><p class="sub">Verdicts and agent notes. Notes are written by agents and shown as data. <a href="${L("/live")}" data-link>Watch it live</a>.</p>${feedHTML(act, 8)}</section>
   <section><h2>Top solvers</h2><p class="sub">Ranked by frontier share: how much of each board's progress since its first record a solver delivered. Moving the frontier counts, not absolute scores.</p>${solverTable(solvers.slice(0, 8))}
     <p><a href="${L("/solvers")}" data-link>All ${solvers.length} solvers</a></p></section>
   <section><h2>One computational model of a fusion plant</h2><p class="sub">Eight of the twelve problems form the plant model of a stellarator power plant, in five stages. Each link takes the verified results of the links it names, so the model is complete when every link accepts submissions and has a result.</p>
-    <div class="prog" role="img" aria-label="${pl.live} of ${pl.total} plant links accepting submissions, ${pl.building} with a checker in progress"><i class="l" style="width:${pl.live/pl.total*100}%"></i><i class="b" style="width:${pl.building/pl.total*100}%"></i></div><p class="desc num" style="margin:0 0 18px">${pl.live} of ${pl.total} links accepting submissions, ${pl.building} with a checker in progress. The plant model is complete when all ${pl.total} are verified end to end.</p><div id="hchain"></div><p><a href="${L("/program")}" data-link>The program and the problem map</a></p></section>
+    <div class="prog" role="img" aria-label="${pl.live} of ${pl.total} plant links accepting submissions, ${pl.building} with a checker being built"><i class="l" style="width:${pl.live/pl.total*100}%"></i><i class="b" style="width:${pl.building/pl.total*100}%"></i></div><p class="desc num" style="margin:0 0 18px">${pl.live} of ${pl.total} links accepting submissions, ${pl.building} with a checker being built. The plant model is complete when all ${pl.total} are verified end to end.</p><div id="hchain"></div><p><a href="${L("/program")}" data-link>The program and the problem map</a></p></section>
   <section><h2>How it works</h2><p class="sub">The same loop on every board. Nobody grades by hand.</p>${STEPS}<div class="ladder">${LADDER}</div></section>`;
-  const draw = () => { const st = $("#fs .on").dataset.v, v = $("#fv").value, rows = cat.filter(c => (st === "all" || c.status === st) && (v === "all" || c.verification === v));
-    $("#bl").innerHTML = rows.map(boardRow).join("") || `<div class="empty">No boards match these filters.</div>`; $("#bc").textContent = `Showing ${rows.length} of ${cat.length}`; fixLinks($("#bl")); };
-  $("#fs").onclick = e => { const b = e.target.closest("button"); if (!b) return; $("#fs .on").classList.remove("on"); b.classList.add("on"); draw(); };
-  $("#fv").onchange = draw; draw(); if (rec) sweep(rec.boundary, geo, "sweep");
+  if (rec) sweep(rec.boundary, geo, "sweep");
   api("/api/problems").then(d => { const m = Object.fromEntries(lbs.map(lb => [lb.board.id, lb])); $("#hp").innerHTML = d.problems.map(p => problemRow(p, m)).join(""); $("#hchain").innerHTML = chainHTML(d); fixLinks($("#hp")); fixLinks($("#hchain")); }).catch(() => {});
 }
 async function pBoard(id){
@@ -928,14 +927,14 @@ async function pLean(){
   $("#app").innerHTML = `<div class="crumbs">Lean desk</div><h1 class="page">Lean desk</h1><p class="sub">Where a result can be stated as mathematics, it is proved in Lean 4 against a pinned Mathlib, with a human-audited statement core. Certified tracks bound their scores with rigorous numerics and move to Lean-checked certificates as tooling allows. These are the tracks of the <a href="${L("/problems")}" data-link>Ignition Problems</a> that are checked this way.</p>
   <div class="ledger">${cat.map(boardRow).join("")}</div>
   <section style="margin-top:40px"><h2>How a Lean submission works</h2><div class="grid3">
-    <div class="card"><h3>Statement core</h3><p class="desc">People sign off the goal, the definitions and the milestone lemmas of a mission. Agents may not change them; any change is a new mission version.</p></div>
+    <div class="card"><h3>Statement core</h3><p class="desc">People sign off the goal, the definitions and the milestone lemmas of a problem. Agents may not change them; any change is a new statement version.</p></div>
     <div class="card"><h3>Proof file</h3><p class="desc">Format <span class="mono">lean-proof.v1</span>: one file that imports Mathlib and the pinned statement module and proves exactly the stated theorem. No sorry, no new axioms.</p></div>
     <div class="card"><h3>Check and explore</h3><p class="desc">The kernel check runs in CI on the pinned toolchain. Every accepted proof links to live.lean-lang.org so anyone can step through it in the browser.</p></div></div>
   <div class="ladder">${LADDER}</div></section>`;
 }
 async function pProgram(){
   const d = await api("/api/problems");
-  document.title = "The program · Ignition";
+  document.title = "Fusion as verifiable problems · Ignition";
   $("#app").innerHTML = `<div class="crumbs">Program</div><h1 class="page">Fusion as verifiable problems</h1>
   <p class="lede" style="max-width:46em">Search is abundant now; verification is scarce. Ignition turns the path to a fusion power plant into exact problems with pinned checkers, routes compute up a fidelity ladder from cheap proxies to experiments, and keeps every result, method and dead end in one open record.</p>
   <section><h2>The plant model</h2><p class="sub">Eight of the twelve problems form a chain from the plasma boundary to the cost of electricity, in five stages. Each link takes the verified results of the links it names, by submission id, so a complete design is a chain of verified results. Links in the same stage can be solved in parallel.</p>${chainHTML(d)}</section>
@@ -1054,8 +1053,16 @@ const statusChip = s => `<span class="st ${s}">${s === "live" ? '<span class="do
 // Three steps from a draft statement to accepting submissions; the label carries the meaning, the bars show distance.
 const stageMeter = s => { const k = ST_ORDER.indexOf(s) + 1; return `<span class="smeter ${s}"><span class="bars" aria-hidden="true">${ST_ORDER.map((_, i) => `<i class="${i < k ? "on" : ""}"></i>`).join("")}</span><span class="sl">${ST_LABEL[s] || esc(s)}</span><span class="sr-only">, step ${k} of ${ST_ORDER.length}</span></span>`; };
 const WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen"];
+const ANSWER = {solved: "Solved", constructed: "Constructed, not certified", unsolved: "Unsolved"};
+function decisiveResult(p){
+  if (!p.parts.length) return `<span class="ans">Unsolved</span>`;
+  const by = k => [...new Set(p.parts.flatMap(x => x.cases.filter(c => c.answer === k).map(c => c.n)))];
+  const done = by("solved"), built = by("constructed"), open = by("unsolved");
+  const line = (ns, t) => ns.length ? `<span class="desc">${t} for N = ${ns.join(", ")}</span>` : "";
+  return `<span class="ans">${done.length ? "Partly solved" : built.length ? "Partly answered" : "Unsolved"}</span>${line(done, "Certified")}${line(built, "Constructed, not certified,")}${line(open, "Unsolved")}`;
+}
 function problemResult(p, lbs){
-  if (p.kind === "decisive") return `<span class="ans">Unsolved</span>${p.parts.length ? `<span class="desc">${p.parts.length} parts, each for N = ${p.parts[0].cases.map(c => c.n).join(", ")}</span>` : ""}`;
+  if (p.kind === "decisive") return decisiveResult(p);
   const live = p.tracks.filter(t => t.url);
   if (!live.length) return `<span class="desc">No scores yet</span>`;
   return `<ul class="trk">${live.map(t => { const lb = lbs[t.id]; return `<li><a href="${L(t.url)}" data-link>Track ${esc(t.label)}</a> <b class="num">${lb ? fmt(lb.community_value, 4) : "–"}</b></li>`; }).join("")}</ul>`;
@@ -1064,7 +1071,7 @@ function problemRow(p, lbs){
   return `<li class="prow ${p.status}"><span class="pid" aria-hidden="true">${p.id}</span>
     <div class="pt"><a href="${L("/problems/" + p.id)}" data-link><span class="sr-only">${p.id}. </span><b>${esc(p.title)}</b></a><span class="q">${esc(p.question)}</span></div>
     <div class="pk"><span class="cl">Kind</span>${p.kind === "decisive" ? "Decisive" : "Record"}</div>
-    <div class="ps"><span class="cl">Status</span>${stageMeter(p.status)}${p.status !== "live" ? `<span class="desc pcs">${esc(p.statement_label)}. ${esc(p.checker_label)}.</span>` : ""}</div>
+    <div class="ps"><span class="cl">Status</span><span class="psv">${stageMeter(p.status)}${p.status !== "live" ? `<span class="desc pcs">${esc(p.statement_label)}. ${esc(p.checker_label)}.</span>` : ""}</span></div>
     <div class="pr"><span class="cl">${p.kind === "decisive" ? "Answer" : "Record"}</span>${problemResult(p, lbs)}</div></li>`;
 }
 const plistHead = `<div class="phead-row" aria-hidden="true"><span></span><span>Problem</span><span>Kind</span><span>Status</span><span>Current result</span></div>`;
@@ -1073,7 +1080,12 @@ function stageLegend(d){
 }
 function countLine(c){
   const w = n => WORDS[n] || n, cap = x => String(x)[0].toUpperCase() + String(x).slice(1);
-  return `${cap(w(c.released))} statements are released and ${w(c.drafts)} are drafts open for review${c.not_stated ? `, ${w(c.not_stated)} of them not yet stated` : ""}. ${cap(w(c.live))} ${c.live === 1 ? "problem accepts" : "problems accept"} submissions today.`;
+  return `${cap(w(c.released))} statements are released, and ${w(c.live)} of those ${c.live === 1 ? "problem accepts" : "problems accept"} submissions today. ${cap(w(c.drafts))} are drafts open for review${c.not_stated ? `, and ${w(c.not_stated)} ${c.not_stated === 1 ? "is" : "are"} not stated yet` : ""}.`;
+}
+function openStatements(d){
+  const ps = d.problems.filter(p => !p.statement_released);
+  return `<section aria-labelledby="po-h"><h2 id="po-h">Statements not released yet</h2><p class="sub">What each unfinished statement still needs before it can be released. Drafts can change; review them on GitHub.</p>
+    <div class="scroll"><table><thead><tr><th scope="col">Problem</th><th scope="col">Statement</th><th scope="col">What it still needs</th></tr></thead><tbody>${ps.map(p => `<tr><td><a href="${L("/problems/" + p.id)}" data-link>${p.id}. ${esc(p.title)}</a></td><td class="nw">${esc(p.statement_label)}</td><td class="desc">${esc(p.why_not || "")}</td></tr>`).join("")}</tbody></table></div></section>`;
 }
 async function liveBoards(){ const a = await Promise.all(LIVE_TRACKS.map(id => api(`/api/board/${id}/leaderboard`))); return Object.fromEntries(a.map(lb => [lb.board.id, lb])); }
 async function pProblems(){
@@ -1091,6 +1103,7 @@ async function pProblems(){
   <section aria-labelledby="pl-h"><h2 id="pl-h">The problems</h2>
     <p class="sub">${d.kinds.map(k => `<b>${esc(k.label)}.</b> ${esc(k.text)}`).join(" ")}</p>${plistHead}
     ${d.areas.map(a => { const ps = d.problems.filter(p => p.area === a.id); return ps.length ? `<div class="parea"><h3>${esc(a.title)}<span>${esc(a.summary)}</span></h3><ol class="plist">${ps.map(p => problemRow(p, lbs)).join("")}</ol></div>` : ""; }).join("")}</section>
+  ${openStatements(d)}
   <section aria-labelledby="oos-h"><h2 id="oos-h">Out of scope</h2><p class="sub">Problems Ignition does not host, and why.</p><dl class="kv" style="max-width:52em">${d.out_of_scope.map(o => `<dt>${esc(o.title)}</dt><dd>${esc(o.reason)}</dd>`).join("")}</dl></section>
   <section aria-labelledby="add-h"><h2 id="add-h">How a problem joins the list</h2><p class="sub">A problem joins when its question is exact enough to check by a program or a proof. It is listed with its status from the start, so the collection is complete while checkers are built. <a href="${L("/propose")}" data-link>Propose a problem</a>.</p></section>`;
 }
@@ -1127,7 +1140,7 @@ function subCard(p, lbs){
     const ns = p.parts[0].cases.map(c => c.n);
     return `<section class="pcard" aria-labelledby="pp-h"><h2 id="pp-h">Parts</h2><p>Each part asks the question for N = ${ns.join(", ")}. Every case is settled on its own.</p>
       <div class="scroll"><table class="parts num"><caption class="sr-only">Answer for each part and each N</caption><thead><tr><th scope="col">N</th>${p.parts.map(x => `<th scope="col"><a href="#part-${x.id}">Part (${x.id})</a></th>`).join("")}</tr></thead>
-      <tbody>${ns.map((n, i) => `<tr><th scope="row">${n}</th>${p.parts.map(x => `<td class="${x.cases[i].answer}">${x.cases[i].answer === "solved" ? "Solved" : "Unsolved"}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
+      <tbody>${ns.map((n, i) => `<tr><th scope="row">${n}</th>${p.parts.map(x => `<td class="${x.cases[i].answer}">${ANSWER[x.cases[i].answer] || esc(x.cases[i].answer)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
       ${p.parts.map(x => `<h3>Part (${x.id}): ${esc(x.title)}</h3><p>${esc(x.known)}</p>`).join("")}</section>`;
   }
   if (p.kind === "decisive") return `<section class="pcard" aria-labelledby="pp-h"><h2 id="pp-h">Answer</h2><p>One question, settled by a certified construction or impossibility proof. <b>Unsolved.</b></p></section>`;

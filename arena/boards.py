@@ -95,8 +95,8 @@ S1 = Board(
                    "absolute value since 0.2.6"),
     ),
     credit="record_delta",
-    summary="Make the plasma boundary as round as possible while keeping it compact, "
-            "D-shaped and twisted enough. The warm-up track; close to saturation.",
+    summary="Make the plasma boundary as round as possible while keeping it compact, strongly indented on the "
+            "inboard side (negative triangularity) and twisted enough. The warm-up track; close to saturation.",
     timeout_s=1800,
     fidelity_ladder=LADDER,
     hints=(
@@ -192,7 +192,8 @@ def normalized_violations(board: Board, m: dict) -> list[float]:
 
 # ----------------------------------------------------------------------------- catalog
 # Tracks that are stated but not yet verifiable here. Each belongs to one problem in arena/problems.py,
-# which also gives its status; the catalog holds only what the track itself fixes.
+# which also gives its status and, for a problem's only track, its name; the catalog holds only what the
+# track itself fixes.
 # verification: simulated | certified (validated numerics) | lean (proof-checked)
 CATALOG: list[dict] = [
     {"id": "s4-reactor-beta", "problem": "P1", "track": "S4", "title": "Stable at reactor pressure",
@@ -201,38 +202,38 @@ CATALOG: list[dict] = [
                 "ideal-MHD interchange and ballooning modes.",
      "verifier": "None chosen: VMEC++ at finite pressure with a Mercier and ballooning check are candidates",
      "format": "stellarator-boundary.v1"},
-    {"id": "n2-alpha-confinement", "problem": "P2", "title": "Alpha confinement",
+    {"id": "n2-alpha-confinement", "problem": "P2",
      "verification": "simulated",
      "summary": "Minimise the fraction of fusion alphas lost from a boundary scaled to reactor size.",
      "verifier": "SIMPLE guiding-centre tracing", "format": "stellarator-boundary.v1"},
-    {"id": "n1-coils-certified", "problem": "P4", "title": "Coils, certified",
+    {"id": "n1-coils-certified", "problem": "P4",
      "verification": "certified",
      "summary": "Find coils that reproduce a frontier plasma boundary. Field error, coil spacing and "
                 "curvature are bounded rigorously with interval arithmetic over the Biot-Savart integral.",
      "verifier": "SIMSOPT geometry with interval-arithmetic Biot-Savart bounds", "format": "coil-set.v1"},
-    {"id": "n5-tokamak-scenario", "problem": "P6", "title": "Tokamak scenario",
+    {"id": "n5-tokamak-scenario", "problem": "P6",
      "verification": "simulated",
      "summary": "Maximise fusion gain within actuator limits in a transport simulator.",
      "verifier": "TORAX", "format": "plant-point.v1"},
-    {"id": "n6-plasma-prediction", "problem": "P7", "title": "TokaMark tasks",
+    {"id": "n6-plasma-prediction", "problem": "P7",
      "verification": "simulated",
      "summary": "Forecast plasma state and disruptions on held-out MAST shots; each TokaMark task is a track.",
      "verifier": "TokaMark evaluation code", "format": "timeseries-forecast.v1"},
-    {"id": "n3-breeding-blanket", "problem": "P8", "title": "Breeding blanket",
+    {"id": "n3-breeding-blanket", "problem": "P8",
      "verification": "simulated",
      "summary": "Minimise blanket thickness at a tritium breeding ratio of at least 1.10, with Monte Carlo "
                 "error bars.",
      "verifier": "OpenMC with a pinned nuclear data library", "format": "openmc-model.v1"},
-    {"id": "n4-plant-cost", "problem": "P10", "title": "Plant cost",
+    {"id": "n4-plant-cost", "problem": "P10",
      "verification": "simulated",
      "summary": "Minimise the cost of electricity of a self-consistent plant design point.",
      "verifier": "An open systems code; PROCESS is the candidate", "format": "plant-point.v1"},
-    {"id": "lean-grad-small-n", "problem": "P11", "title": "Grad's conjecture at stellarator periods",
+    {"id": "lean-grad-small-n", "problem": "P11",
      "verification": "lean",
      "summary": "Equilibria with nested surfaces and only N-fold symmetry are proved to exist for every "
                 "sufficiently large N. Settle N = 2 to 5, the periods of most optimised stellarator designs.",
      "verifier": "Lean 4 with Mathlib, audited statement core", "format": "lean-proof.v1"},
-    {"id": "lean-quasisymmetry", "problem": "P12", "title": "Quasisymmetry in a volume",
+    {"id": "lean-quasisymmetry", "problem": "P12",
      "verification": "lean",
      "summary": "Can exact quasisymmetry hold on every surface of a non-symmetric equilibrium? A proof "
                 "either way tells optimisers what to aim for.",
