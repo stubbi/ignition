@@ -261,6 +261,8 @@ class Engine:
                                               "records": 0, "submissions": 0, "last": 0.0,
                                               "baseline": False})
             a["submissions"] += 1
+            if r["source"] == "arena":
+                a["source"] = "arena"  # any desk entry, whose name nobody checked, means no photo for the row
             if r["record"] and not r["prev_record"]:
                 a["baseline"] = True  # the first record on a board is the baseline, not progress
             else:

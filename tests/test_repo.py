@@ -88,3 +88,19 @@ def test_reindex_skips_and_reports_a_record_it_cannot_read(tmp_path, capsys):
     assert "symbolic link" in reasons["S-000000000100"] and "not a plain file" in reasons["S-000000000100"]
     err = capsys.readouterr().err
     assert all(f"skipped {b}" in err for b in bad), err
+
+
+def test_an_imported_result_never_claims_a_verifier_version(tmp_path):
+    rp = repomod.RecordsRepo(tmp_path / "records")
+    b = BOARDS["s2-simple-to-build"]
+    old = {"id": "hf-0123456789ab", "handle": "hf:someone", "source": "hf", "created": 1751400000.0,
+           "finished": 1751400000.0, "status": "accepted", "score": 0.5, "visibility": "public",
+           "reason": "Imported from the Hugging Face ConStellaration leaderboard (scored there with "
+                     "constellaration 0.2.6). Re-verify with scripts/reproduce.py.",
+           "versions": {"constellaration": "0.2.6 (HF Space)"}, "payload": [_boundary(0.001, 1)],
+           "payload_hash": "hf:x", "n_boundaries": 1}
+    rp.write_submission(old, b, [])
+    store = Store(tmp_path / "ix.db")
+    repomod.reindex(rp, store)
+    s = store.submission("hf-0123456789ab")
+    assert s["versions"] == {} and "0.2.6" not in s["reason"] and "harness.cs reproduce" in s["reason"]

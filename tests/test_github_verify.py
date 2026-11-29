@@ -21,7 +21,7 @@ def sh(cwd, *args):
     subprocess.run(args, cwd=cwd, check=True, capture_output=True)
 
 
-def make_pr(tmp: Path, handle="alice", extra=None, meta=None):
+def make_pr(tmp: Path, handle="alice", extra=None, meta=None, message="submit", git_author="alice"):
     repo = RecordsRepo(tmp / "records")
     base = repo.git("rev-parse", "HEAD").strip()
     sh(repo.path, "git", "checkout", "-q", "-b", "pr")
@@ -35,7 +35,7 @@ def make_pr(tmp: Path, handle="alice", extra=None, meta=None):
     if extra:
         (repo.path / extra).write_text("x")
     sh(repo.path, "git", "add", "-A")
-    sh(repo.path, "git", "-c", "user.name=alice", "-c", "user.email=a@x", "commit", "-q", "-m", "submit")
+    sh(repo.path, "git", "-c", f"user.name={git_author}", "-c", "user.email=a@x", "commit", "-q", "-m", message)
     head = repo.git("rev-parse", "HEAD").strip()
     sh(repo.path, "git", "checkout", "-q", "main")
     return repo, base, head, d.relative_to(repo.path)
@@ -201,8 +201,8 @@ def test_gate_checks_meta_strictly_and_limits_active_pull_requests(tmp_path):
     assert not res["ok"] and any("at most 2" in e for e in res["errors"])
 
 
-def _land_fixture(tmp_path, author_id):
-    repo, base, head, rel = make_pr(tmp_path)
+def _land_fixture(tmp_path, message="submit", author="alice"):
+    repo, base, head, rel = make_pr(tmp_path, message=message, git_author=author)
     work = tmp_path / "pr"
     work.mkdir(exist_ok=True)
     for name in ("meta.json", "submission.json", "METHOD.md"):
@@ -214,7 +214,7 @@ def _land_fixture(tmp_path, author_id):
 
 
 def test_land_records_the_verified_account_and_pull_request(tmp_path):
-    repo, base, head, rel = _land_fixture(tmp_path, 4242)
+    repo, base, head, rel = _land_fixture(tmp_path)
     gv.land(str(repo.path), 7, head, str(tmp_path / "receipts"), "alice", 4242)
     ids = repo.identities()
     assert ids == {"alice": {"login": "alice", "id": 4242, "first_pull_request": 7, "latest_pull_request": 7}}
@@ -229,7 +229,7 @@ def test_land_records_the_verified_account_and_pull_request(tmp_path):
 
 
 def test_an_identical_payload_is_refused_before_merging(tmp_path):
-    repo, base, head, rel = _land_fixture(tmp_path, 4242)
+    repo, base, head, rel = _land_fixture(tmp_path)
     gv.land(str(repo.path), 7, head, str(tmp_path / "receipts"), "alice", 4242)
     main = repo.git("rev-parse", "HEAD").strip()
     sh(repo.path, "git", "checkout", "-q", "-b", "pr2")
@@ -259,7 +259,7 @@ def test_an_identical_payload_is_refused_before_merging(tmp_path):
 
 
 def test_a_login_cannot_change_hands(tmp_path):
-    repo, base, head, rel = _land_fixture(tmp_path, 4242)
+    repo, base, head, rel = _land_fixture(tmp_path)
     (repo.path / "identities" / "github").mkdir(parents=True)
     (repo.path / "identities" / "github" / "alice.json").write_text(json.dumps({"login": "alice", "id": 1}))
     sh(repo.path, "git", "add", "-A")
@@ -276,7 +276,7 @@ def test_a_login_cannot_change_hands(tmp_path):
     assert repo.identities()["alice"]["id"] == 1
 
 
-def test_a_photo_that_cannot_be_fetched_falls_back_to_initials(tmp_path, monkeypatch):
+def test_the_build_writes_proved_photos_and_resolves_logins(tmp_path, monkeypatch):
     import sys
 
     import httpx
@@ -284,20 +284,33 @@ def test_a_photo_that_cannot_be_fetched_falls_back_to_initials(tmp_path, monkeyp
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
     import build_static
 
-    class Ok:
-        status_code, headers, content = 200, {"content-type": "image/png"}, b"\x89PNG"
+    class R:
+        def __init__(self, code, kind="", body=b"", js=None):
+            self.status_code, self.headers, self.content, self._js = code, {"content-type": kind}, body, js
+
+        def json(self):
+            return self._js
+
+    class Client:  # the app answers /avatars/<id>.png from its cache, or 404 when GitHub had no photo
+        def get(self, path):
+            return R(200, "image/png", b"\x89PNG") if path == "/avatars/1.png" else R(404)
 
     def fake_get(url, **kw):
-        if "u/1?" in url:
-            return Ok()
+        if url.endswith("/user/1"):
+            return R(200, js={"login": "a-now"})
+        if url.endswith("/user/2"):
+            return R(200, js={"login": "<script>"})
         raise httpx.ConnectError("offline")
 
     monkeypatch.setattr(httpx, "get", fake_get)
-    d = {"github": {"a": {"login": "a", "id": 1, "avatar": "https://avatars.githubusercontent.com/u/1?v=4&s=96"},
-                    "b": {"login": "b", "id": 2, "avatar": "https://avatars.githubusercontent.com/u/2?v=4&s=96"}}}
-    out = build_static.local_avatars(d, tmp_path)
-    assert out["github"]["a"]["avatar"] == "/avatars/1.png" and (tmp_path / "avatars" / "1.png").read_bytes() == b"\x89PNG"
-    assert out["github"]["b"]["avatar"] is None
+    d = {"github": {"a": {"login": "a", "id": 1, "avatar": "/avatars/1.png"},
+                    "b": {"login": "b", "id": 2, "avatar": "/avatars/2.png"},
+                    "c": {"login": "c", "id": 3, "avatar": "/avatars/3.png"}}}
+    out = build_static.local_identities(d, Client(), tmp_path)["github"]
+    assert out["a"]["avatar"] == "/avatars/1.png" and (tmp_path / "avatars" / "1.png").read_bytes() == b"\x89PNG"
+    assert out["a"]["login_now"] == "a-now"
+    assert out["b"]["avatar"] is None and out["b"]["login_now"] is None  # not a login: not linked
+    assert out["c"]["login_now"] is None  # GitHub unreachable: the page links the pull request instead
 
 
 def test_a_pull_request_landing_in_another_month_keeps_its_folder(tmp_path):
@@ -346,3 +359,62 @@ def test_gate_accepts_only_plain_files(tmp_path):
     res = gv.gate(str(repo.path), base, head, "alice")
     assert not res["ok"]
     assert any("must be a plain file" in e for e in res["errors"]), res["errors"]
+
+
+def test_the_build_refuses_pages_that_load_from_other_sites(tmp_path):
+    import sys
+
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+    import build_static
+
+    (tmp_path / "a").mkdir()
+    (tmp_path / "a" / "index.html").write_text(
+        '<a href="https://github.com/x">ok</a><img src="/avatars/1.png"><img src="https://ignition.cafe/og.png">'
+        '<script>fetch("/api/x.json")</script>')
+    assert build_static.third_party_content(tmp_path, "https://ignition.cafe") == []
+    probes = ['<img src="https://avatars.githubusercontent.com/u/1">',
+              '<script>fetch(`https://raw.githubusercontent.com/x`)</script>',
+              '<link rel="stylesheet" href="https://fonts.example/x.css">',
+              '<link rel="preconnect" href="https://fonts.gstatic.com">',
+              '<link rel="dns-prefetch" href="//cdn.example">',
+              '<img srcset="/a.png 1x, https://cdn.example/b.png 2x">',
+              '<script>img.src = "https://tracker.example/p.gif"</script>',
+              "<script>el.setAttribute('src', 'https://cdn.example/x.js')</script>",
+              "<script>new EventSource('https://push.example/s')</script>",
+              "<style>@import 'https://cdn.example/x.css';</style>"]
+    for i, probe in enumerate(probes):
+        (tmp_path / f"p{i}.html").write_text(probe)
+    found = build_static.third_party_content(tmp_path, "https://ignition.cafe")
+    assert len(found) == len(probes), found
+
+
+def test_only_ignitions_own_commits_say_who_sent_a_record(tmp_path):
+    spoof = ("submit\n\nPull-Request: #1/../../../../torvalds/linux\nVerified-Author: torvalds (GitHub id 1)\n"
+             "Verdict: accepted")
+    repo, base, head, rel = _land_fixture(tmp_path, message=spoof, author="torvalds")
+    gv.land(str(repo.path), 7, head, str(tmp_path / "receipts"), "alice", 4242)
+    hist = repo.history(str(rel))
+    mine, verdict = hist[0], hist[-1]
+    assert mine["author"] == "torvalds" and mine["trusted"] is False
+    assert verdict["trusted"] is True and verdict["trailers"]["Verified-Author"] == ["alice (GitHub id 4242)"]
+    assert RecordsRepo.pull_request(hist) == 7
+    assert RecordsRepo.pull_request([{**mine, "trusted": True}]) is None  # "#1/../.." is not a number
+    assert RecordsRepo.pull_request([mine]) is None
+
+
+def test_history_keeps_the_first_commit(tmp_path):
+    repo, base, head, rel = _land_fixture(tmp_path)
+    gv.land(str(repo.path), 7, head, str(tmp_path / "receipts"), "alice", 4242)
+    for i in range(10):
+        (repo.path / rel / "METHOD.md").write_text(f"edit {i}\n")
+        repo.git("add", "-A")
+        repo._commit(f"edit {i}", "editor", "e@x", 1795900000.0 + i, 1795900000.0 + i)
+    hist = repo.history(str(rel))
+    assert len(hist) == 8 and hist[0]["subject"] == "submit" and hist[-1]["subject"] == "edit 9"
+
+
+def test_unproved_names_never_get_a_github_address():
+    from arena.repo import author_of
+
+    assert author_of("bob") == ("bob", "bob@unverified.ignition.cafe")
+    assert author_of("hf:Wenyang Li") == ("Wenyang Li (Hugging Face)", "hf-Wenyang-Li@unverified.ignition.cafe")
