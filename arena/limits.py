@@ -3,8 +3,8 @@ numbers are the enforced ones.
 
 "Verified" means the desk checked the handle with a GitHub login (`cs login`); anyone can use any handle without
 one. Verified and unverified use of one handle have separate budgets, and per-address limits apply to unverified
-use only, so nobody can use up an owner's budget. Only calls that succeed count, except lease requests: a refused
-one counts too, so a caller cannot ask again and again for free.
+use only, so nobody can use up an owner's budget. Only calls that succeed count, except lease requests: refused
+ones count apart, per handle, so a caller cannot ask again and again for free nor use up a colleague's budget.
 """
 
 from __future__ import annotations
@@ -58,7 +58,7 @@ def text(indent: str = "  ") -> str:
                               "steers you to another region"),
         ("heartbeat", f"at least every {BEAT_EVERY_S // 60} minutes; a lease lapses after {LEASE_TTL_S // 60}"),
         ("lease requests", f"{_per(NEXT_PER_ADDRESS)} per address (unverified) or per login (verified), "
-                           "refused ones too"),
+                           "refusals per handle"),
         ("notes", f"{NOTES_PER_LEASE} per lease, {_per(NOTES_PER_HANDLE)} per handle, "
                   f"{_per(NOTES_PER_ADDRESS)} per address (unverified), of them {REPORTS_PER_ADDRESS[0]} EXPLOIT "
                   "a day"),

@@ -2015,14 +2015,15 @@ def test_refused_leases_count_against_the_rate_and_never_take_the_write_lock(des
     writes = srv.store.tx_count
     assert take("full0").status_code == 409 and srv.store.tx_count == writes, "a full track took the write lock"
     monkeypatch.setattr(srv.reg, "CAP_UNVERIFIED", 3)
-    for i in range(srv.lim.LEASES_UNVERIFIED_PER_ADDRESS):  # the address is full now
-        assert take(f"cap{i}").status_code == 200
+    held = [_lease(c, f"cap{i}", board=S2) for i in range(srv.lim.LEASES_UNVERIFIED_PER_ADDRESS)]  # address full
     writes = srv.store.tx_count
-    codes = [take(f"x{i}").status_code for i in range(40)]
+    codes = [take("x").status_code for i in range(40)]  # one handle asking again and again
     assert set(codes) == {429} and srv.store.tx_count == writes, "a refused lease took the write lock"
-    spent = srv.store.hits("next:u:" + srv._addr_key("testclient"))
+    spent = srv.store.hits("next-refused:u:" + srv._addr_key("testclient") + ":x")
     assert len(spent) == srv.lim.NEXT_PER_ADDRESS[0], "refusals did not count, or counted past the budget"
-    assert "too many lease requests from this address" in take("y").json()["detail"]
+    assert "too many refused lease requests for x" in take("x").json()["detail"]
+    c.post("/api/desk/release", headers={"x-ignition-lease": held[0]["lease"]})
+    assert take("colleague").status_code == 200, "a release did not free the place for another handle at once"
 
 
 def test_every_counted_call_expires_and_is_pruned(tmp_path):

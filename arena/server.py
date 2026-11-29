@@ -710,10 +710,14 @@ def avatar(gid: int):
     return Response(hit.read_bytes(), media_type=kind, headers={"cache-control": "public, max-age=86400"})
 
 
-def _next_rate(request: Request, handle: str, verified: bool) -> "_Limit":
-    """Lease requests per caller, refused ones too: a refusal costs a read, and past the budget nothing at all."""
-    return _Limit("next:" + _caller_key(request, verified, handle), *lim.NEXT_PER_ADDRESS,
-                  "lease requests" + (f" by {handle}" if verified else " from this address"))
+def _next_rate(request: Request, handle: str, verified: bool) -> tuple["_Limit", "_Limit"]:
+    """Leases granted per caller, and refused requests per caller and handle. A refusal costs one read, past its
+    budget nothing at all, and never the budget of someone else on the same address."""
+    key = _caller_key(request, verified, handle)
+    return (_Limit("next:" + key, *lim.NEXT_PER_ADDRESS,
+                   "lease requests" + (f" by {handle}" if verified else " from this address")),
+            _Limit(f"next-refused:{key}:{handle.lower()}", *lim.NEXT_PER_ADDRESS,
+                   f"refused lease requests for {handle}" + ("" if verified else " from this address")))
 
 
 def _lease_caps(handle: str, verified: bool, ip: str, exclude: str | None = None) -> None:
@@ -773,7 +777,9 @@ def desk_next(request: Request, handle: str, agent: str, model: str, board: str 
         _board(board)
     old = _replaced(request)
     keep = old["id"] if old else None
-    rate = _next_rate(request, handle, verified).check()
+    rate, refused = _next_rate(request, handle, verified)
+    rate.check()
+    refused.check()
     _warm_regions(board)
 
     def pick(exclude: str | None = None):
@@ -798,7 +804,7 @@ def desk_next(request: Request, handle: str, agent: str, model: str, board: str 
             lid = store.new_lease(b.id, handle, agent, model, r["id"], role, _sha(secret), verified, ip)
             rate.hit()
     except HTTPException:
-        rate.hit()
+        refused.hit()
         raise
     lz = store.lease(lid)
     base = _base(request)
@@ -853,7 +859,7 @@ def desk_beat(request: Request, response: Response, lease: str | None = Query(No
             verified, why = bool(int(lz.get("verified") or 0)), "your lease had lapsed (no heartbeat for 15 minutes), " \
                                                                  "so the desk takes it again like a new one: "
             try:
-                budget = [_next_rate(request, lz["handle"], verified).check()]
+                budget = [_next_rate(request, lz["handle"], verified)[0].check()]
                 _lease_caps(lz["handle"], verified, ip)
                 _, r2, steered = reg.choose(store, engine, b.id, now, verified=verified, login=bool(GITHUB_CLIENT_ID))
             except HTTPException as e:
