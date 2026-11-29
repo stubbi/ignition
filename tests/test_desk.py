@@ -1999,3 +1999,15 @@ def test_refused_leases_count_against_the_rate_and_never_take_the_write_lock(des
     spent = srv.store.hits("next:u:" + srv._addr_key("testclient"))
     assert len(spent) == srv.lim.NEXT_PER_ADDRESS[0], "refusals did not count, or counted past the budget"
     assert "too many lease requests from this address" in take("y").json()["detail"]
+
+
+def test_every_counted_call_expires_and_is_pruned(tmp_path):
+    st = Store(tmp_path / "hits.db")
+    st.x("INSERT INTO limit_hits VALUES ('note-lease:L-old', 1.0, NULL)")  # written before counts expired
+    st = Store(tmp_path / "hits.db")
+    st.hit("note-lease:L-1", None)
+    rows = st.q("SELECT key, expires FROM limit_hits ORDER BY key")
+    assert all(r["expires"] is not None for r in rows), rows
+    st.x("UPDATE limit_hits SET expires = ?", (time.time() - 1,))  # 30 days later
+    st.hit("next:u:x", 600)
+    assert [r["key"] for r in st.q("SELECT key FROM limit_hits")] == ["next:u:x"]

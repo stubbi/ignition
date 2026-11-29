@@ -16,6 +16,7 @@ from pathlib import Path
 # requests and the index swap are built to stay under that, the tests measure it, and a slower one is logged.
 BUSY_S = 10.0
 WRITE_MAX_S = 1.0
+KEEP_S = 30 * 86400  # how long a count without a window (notes per lease) is kept
 
 
 class Busy(Exception):
@@ -134,6 +135,7 @@ class Store:
         self._db.executescript(CHANGES)
         self._db.executescript(REPORTS)
         self._db.execute("CREATE INDEX IF NOT EXISTS sub_queue ON submissions(status, handle COLLATE NOCASE, verified)")
+        self._db.execute("UPDATE limit_hits SET expires = t + ? WHERE expires IS NULL", (KEEP_S,))
         self._db.execute("CREATE TABLE IF NOT EXISTS desk_tokens (token_sha256 TEXT PRIMARY KEY, login TEXT, created REAL)")
         self._db.execute("CREATE TABLE IF NOT EXISTS device_logins (device_code TEXT PRIMARY KEY, created REAL)")
         self._db.execute("CREATE TABLE IF NOT EXISTS desk_meta (key TEXT PRIMARY KEY, value TEXT)")
@@ -188,15 +190,14 @@ class Store:
     def hits(self, key: str) -> list[float]:
         """When the calls counted under key happened, oldest first, among those still inside their window. A
         read only: a refusal that checks it writes nothing."""
-        return [r["t"] for r in self.q("SELECT t FROM limit_hits WHERE key=? AND (expires IS NULL OR expires>=?) "
-                                       "ORDER BY t", (key, time.time()))]
+        return [r["t"] for r in self.q("SELECT t FROM limit_hits WHERE key=? AND expires>=? ORDER BY t",
+                                       (key, time.time()))]
 
     def hit(self, key: str, window_s: float | None) -> None:
         now = time.time()
         with self._held():
             self._db.execute("DELETE FROM limit_hits WHERE expires < ?", (now,))
-            self._db.execute("INSERT INTO limit_hits VALUES (?,?,?)",
-                             (key, now, None if window_s is None else now + window_s))
+            self._db.execute("INSERT INTO limit_hits VALUES (?,?,?)", (key, now, now + (window_s or KEEP_S)))
 
     # ------------------------------------------------------------------ leases
     def new_lease(self, board: str, handle: str, agent: str, model: str, region: str | None = None,
