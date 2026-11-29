@@ -56,7 +56,14 @@ def kind(s: dict) -> str:
     if not own_receipt(s):
         r = rerun(s)
         return f"hf-{r}" if r else "hf"
-    return "infeasible" if str(s.get("reason") or "").lower().startswith("infeasible") else "verified"
+    if str(s.get("reason") or "").lower().startswith("infeasible"):
+        return "infeasible"
+    # An import's reason never says infeasible: a re-run that confirms a broken constraint is read off its numbers.
+    from .boards import BOARDS
+
+    b = BOARDS.get(s.get("board") or "")
+    f = s.get("feasibility")
+    return "infeasible" if s.get("source") == "hf" and b and not b.multi and f is not None and f > b.tolerance else "verified"
 
 
 def counts(rows: list[dict]) -> dict:
