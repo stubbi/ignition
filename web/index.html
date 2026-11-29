@@ -286,7 +286,7 @@ a.brow:hover .bname{text-decoration:underline}
 .kpis span{font-size:13px;color:var(--muted)}
 dl.kv{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 14px;font-size:14.5px}
 dl.kv dt{color:var(--muted)} dl.kv dd{margin:0;overflow-wrap:anywhere}
-dl.terms{margin-top:20px;max-width:52em}
+dl.terms{margin-top:16px;max-width:52em}
 ul.plain{margin:6px 0 0;padding-left:18px;font-size:14.5px}
 
 /* tables */
@@ -452,7 +452,7 @@ canvas.torus:active{cursor:grabbing}
 }
 
 /* problems: index, status scale, problem page */
-.pidx-head{max-width:46em;margin-bottom:34px}
+.pidx-head{max-width:46em;margin-bottom:16px}
 .pidx-head .lede{margin-bottom:10px}
 .smeter{display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:600;color:var(--ink);line-height:1.3}
 .smeter .bars{display:inline-flex;gap:2px;flex:none}
@@ -461,13 +461,8 @@ canvas.torus:active{cursor:grabbing}
 .smeter.live .bars i.on{background:var(--dalpha)}
 .stages{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 24px;border-top:1.5px solid var(--ink)}
 .stages li{padding:16px 0 4px}
-.stages .sh{display:flex;justify-content:space-between;align-items:center;gap:10px}
-.stages .n{font:800 28px/1 var(--display);font-stretch:112%;color:var(--muted)}
-.stages .live .n{color:var(--dalpha)}
-.stages p{margin:10px 0 0;font-size:14.5px;color:var(--body-ink)}
-.stages .ids{display:flex;flex-wrap:wrap;gap:6px}
-.stages .ids a{display:inline-flex;align-items:center;min-height:28px;padding:0 8px;border:1px solid var(--rule);border-radius:var(--r-sm);font:700 14px var(--display);font-stretch:112%;text-decoration:none;background:var(--panel)}
-.stages .ids a:hover{border-color:var(--ink)}
+.stages .sh{display:flex;align-items:center;gap:8px}
+.stages p{margin:8px 0 0;font-size:14.5px;color:var(--body-ink)}
 .parea h3{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;font-size:20px;margin:0;padding:26px 0 8px;border-bottom:1px solid var(--rule)}
 .parea h3 span{font:400 15px/1.4 var(--body);color:var(--muted)}
 .phead-row,.prow{display:grid;grid-template-columns:64px minmax(0,1fr) 140px 220px 200px;gap:20px}
@@ -516,6 +511,7 @@ canvas.torus:active{cursor:grabbing}
 .ptitle .lede{max-width:40em;margin-bottom:10px}
 .pfacts{display:flex;flex-wrap:wrap;gap:4px 12px;margin:0 0 30px;font-size:14px}
 .pfacts span:not(:last-child){border-right:1px solid var(--rule);padding-right:12px}
+.pfacts a{display:inline-flex;align-items:center;min-height:24px}
 .pgrid{display:grid;grid-template-columns:minmax(0,1fr) 340px;grid-template-areas:"main side";gap:0 56px;align-items:start}
 .pgrid>.pside{grid-area:side}
 .pgrid>.article{grid-area:main;max-width:46em}
@@ -534,6 +530,7 @@ canvas.torus:active{cursor:grabbing}
 .steps4 li{border-top:5px solid var(--rule);padding-top:6px;font-size:12.5px;line-height:1.3;color:var(--muted)}
 .steps4 li.done{border-top-color:var(--ink)}
 .steps4 li.now{border-top-color:var(--ink);color:var(--ink);font-weight:600}
+.steps4 a{display:inline-flex;align-items:center;min-height:24px;color:inherit}
 .pstat.live .steps4 li.done,.pstat.live .steps4 li.now{border-top-color:var(--dalpha)}
 ul.tracks{list-style:none;margin:6px 0 0;padding:0}
 ul.tracks li{display:grid;gap:2px;padding:12px 0;border-top:1px solid var(--rule)}
@@ -1874,38 +1871,31 @@ function problemRow(p, lbs){
 }
 const plistHead = `<div class="phead-row" aria-hidden="true"><span></span><span>Problem</span><span>Kind</span><span>Status</span><span>Current result</span></div>`;
 function stageLegend(d){
-  return `<ol class="stages">${d.stages.map(st => `<li class="${st.id}"><div class="sh">${stageMeter(st.id)}<span class="n num">${st.problems.length}</span></div><p>${esc(st.text)}</p><p class="ids">${st.problems.length ? st.problems.map(id => `<a href="${L("/problems/" + id)}" data-link>${id}</a>`).join(" ") : "None yet"}</p></li>`).join("")}</ol>`;
+  return `<ol class="stages">${d.stages.map(st => `<li class="${st.id}" id="stage-${st.id}"><div class="sh">${stageMeter(st.id)}</div><p>${esc(st.text)}</p></li>`).join("")}</ol>`;
 }
 function countLine(c){
   const w = n => WORDS[n] || n, cap = x => String(x)[0].toUpperCase() + String(x).slice(1);
   return `${cap(w(c.released))} problems have a released statement, and ${w(c.live)} of them ${c.live === 1 ? "accepts" : "accept"} submissions today. ${cap(w(c.drafts))} ${c.drafts === 1 ? "has a draft" : "have a draft"} open for review${c.not_stated ? `, and ${w(c.not_stated)} ${c.not_stated === 1 ? "has" : "have"} no statement yet` : ""}.`;
 }
-const termList = ts => `<dl class="kv terms">${ts.map(t => `<dt>${esc(t.id[0].toUpperCase() + t.id.slice(1))}</dt><dd>${esc(t.text)}</dd>`).join("")}</dl>`;
-function openStatements(d){
-  const ps = d.problems.filter(p => !p.statement_released);
-  return `<section aria-labelledby="po-h"><h2 id="po-h">Statements not released yet</h2><p class="sub">What each unfinished statement still needs before it can be released. Drafts can change; review them on GitHub.</p>
-    <div class="scroll"><table><thead><tr><th scope="col">Problem</th><th scope="col">Statement</th><th scope="col">What it still needs</th></tr></thead><tbody>${ps.map(p => `<tr><td><a href="${L("/problems/" + p.id)}" data-link>${p.id}. ${esc(p.title)}</a></td><td class="nw">${esc(p.statement_label)}</td><td class="desc">${esc(p.why_not || "")}</td></tr>`).join("")}</tbody></table></div></section>`;
-}
+const termList = ts => `<dl class="kv terms">${ts.map(t => `<dt id="${t.anchor}">${esc(t.label)}</dt><dd>${esc(t.text)}</dd>`).join("")}</dl>`;
 async function liveBoards(){ const a = await Promise.all(LIVE_TRACKS.map(id => api(`/api/board/${id}/leaderboard`))); return Object.fromEntries(a.map(lb => [lb.board.id, lb])); }
 async function pProblems(){
   if (current().replace(/\/+$/, "") === "/boards" && PATHMODE) history.replaceState({}, "", "/problems");
   const [d, lbs] = await Promise.all([api("/api/problems"), liveBoards()]);
-  const unstated = d.problems.filter(p => !p.version && !p.draft).map(p => p.id);
   document.title = "The Ignition Problems";
   const n = d.problems.length, nw = WORDS[n] ? WORDS[n][0].toUpperCase() + WORDS[n].slice(1) : n;
+  const terms = [...d.kinds.map(k => ({anchor: "kind-" + k.id, label: k.label, text: k.text})), ...d.terms.map(t => ({anchor: "term-" + t.id, label: t.id[0].toUpperCase() + t.id.slice(1), text: t.text}))];
   $("#app").innerHTML = `<div class="crumbs">Problems</div>
   <div class="pidx-head"><h1 class="page">The Ignition Problems</h1>
-    <p class="lede">${nw} computational problems stand between today's experiments and a fusion power plant. Each is to be checked by a pinned program or a Lean proof${unstated.length ? `, except ${unstated.join(" and ")}, which ${unstated.length === 1 ? "has" : "have"} no statement yet because no trusted checker exists` : ""}. ${countLine(d.counts)}</p>
-    <p>${esc(d.scope)}</p>
-    <p class="desc">Collection published ${esc(d.released)}. ${esc(d.version_rule)}</p></div>
-  <section class="pstatus" aria-labelledby="pst-h"><h2 id="pst-h">Which problems accept submissions</h2>
-    <p class="sub">${esc(d.opening_rule)} Every problem moves through these ${WORDS[d.stages.length]} steps.</p>${stageLegend(d)}${termList(d.terms)}</section>
-  <section aria-labelledby="pl-h"><h2 id="pl-h">The problems</h2>
-    <p class="sub">${d.kinds.map(k => `<b>${esc(k.label)}.</b> ${esc(k.text)}`).join(" ")}</p>${plistHead}
+    <p class="lede">${nw} computational problems stand between today's experiments and a fusion power plant. ${countLine(d.counts)}</p></div>
+  <section aria-labelledby="pl-h"><h2 id="pl-h" class="sr-only">The problems</h2>${plistHead}
     ${d.areas.map(a => { const ps = d.problems.filter(p => p.area === a.id); return ps.length ? `<div class="parea"><h3>${esc(a.title)}<span>${esc(a.summary)}</span></h3><ol class="plist">${ps.map(p => problemRow(p, lbs)).join("")}</ol></div>` : ""; }).join("")}</section>
-  ${openStatements(d)}
-  <section aria-labelledby="oos-h"><h2 id="oos-h">Out of scope</h2><p class="sub">Problems Ignition does not host, and why.</p><dl class="kv" style="max-width:52em">${d.out_of_scope.map(o => `<dt>${esc(o.title)}</dt><dd>${esc(o.reason)}</dd>`).join("")}</dl></section>
-  <section aria-labelledby="add-h"><h2 id="add-h">How a problem joins the list</h2><p class="sub">A problem joins when its question is exact enough to check by a program or a proof. It is listed with its status from the start, so the collection is complete while checkers are built. <a href="${L("/propose")}" data-link>Propose a problem</a>.</p></section>`;
+  <section aria-labelledby="pst-h"><h2 id="pst-h">How a problem opens</h2><p class="sub">${esc(d.opening_rule)}</p>${stageLegend(d)}</section>
+  <section aria-labelledby="ptm-h"><h2 id="ptm-h">Terms</h2>${termList(terms)}</section>
+  <section aria-labelledby="pc-h"><h2 id="pc-h">The collection</h2><p class="sub">${esc(d.scope)}</p>
+    <p class="sub">A problem joins when its question is exact enough to check by a program or a proof. <a href="${L("/propose")}" data-link>Propose a problem</a>. Collection published ${esc(d.released)}.</p></section>
+  <section aria-labelledby="oos-h"><h2 id="oos-h">Out of scope</h2><dl class="kv terms">${d.out_of_scope.map(o => `<dt>${esc(o.title)}</dt><dd>${esc(o.reason)}</dd>`).join("")}</dl></section>`;
+  if (PATHMODE && location.hash) setTimeout(() => toAnchor(decodeURIComponent(location.hash.slice(1)), false));
 }
 /* The ranking column comes right after the solver, so a phone shows name and score together. */
 function lbTable(lb, n = 50){

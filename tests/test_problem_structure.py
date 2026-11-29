@@ -436,11 +436,11 @@ def test_the_version_rule_is_dated_and_names_every_text_edited_in_place():
         if e["key"].endswith("-edited"):
             assert f"{e['problem']} {e['version']}" in rule, e["problem"]
     html = (Path(__file__).parents[1] / "web/index.html").read_text()
-    assert "released text is never edited" not in html and "d.version_rule" in html
+    assert "released text is never edited" not in html
+    assert "d.version_rule" not in html, "each problem's Versions card lists the texts edited in place"
     assert "of those problem accepts" not in html and "1 ? \"problem accepts\"" not in html
 
 
-# Every commit a draft names was read from the upstream repository at that tag on 2026-11-29 (git ls-remote).
 def _sentences(html: str) -> set[str]:
     text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html))
     return {s.strip() for s in re.split(r"(?<=[.;:?])\s+", text) if len(s.split()) > 8}
@@ -473,6 +473,7 @@ def test_each_sentence_has_one_home():
         "pinned is defined once, in the terms"
 
 
+# Every commit a draft names was read from the upstream repository at that tag on 2026-11-29 (git ls-remote).
 _UPSTREAM = {"8a8ee83": "google-deepmind/torax tag v2.0.0", "c0ae5b2": "ukaea/PROCESS tag v3.4.2",
              "1a200f4": "UKAEA-IBM-STFC-Fusion-FMs/tokamark tag OS_v2.0",
              "1e7c489": "UKAEA-IBM-STFC-Fusion-FMs/tokamark_baseline tag OS_v2.0"}

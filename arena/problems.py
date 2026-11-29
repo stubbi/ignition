@@ -31,13 +31,11 @@ CODE_WEB = os.environ.get("ARENA_CODE_WEB", "https://github.com/stubbi/ignition"
 
 RELEASED = "2026-11-28"
 SCOPE = ("The collection covers a magnetic-confinement fusion power plant. Its reference design is a "
-         "quasi-isodynamic stellarator: eight of the problems form its plant model, from the plasma boundary to the "
-         "cost of electricity. The two operation problems, P6 and P7, are posed on tokamaks. A tokamak drives a large "
-         "current through its plasma, and ramping that current within limits and forecasting the disruptions it can "
-         "cause are the operation problems of a tokamak plant; a quasi-isodynamic stellarator needs no plasma "
-         "current. P6 and P7 use the public tokamak benchmarks that exist today. P11 and P12 settle mathematics that "
-         "stellarator design relies on. The problems are numbered by area: confinement (P1 to P3), magnets (P4), "
-         "exhaust (P5), operation (P6, P7), nuclear (P8, P9), the plant (P10) and mathematics (P11, P12).")
+         "quasi-isodynamic stellarator, and eight of the problems form its plant model, from the plasma boundary to the "
+         "cost of electricity. The operation problems, P6 and P7, are posed on tokamaks, because ramping a plasma "
+         "current within limits and forecasting its disruptions are the operation problems of a tokamak plant; a "
+         "quasi-isodynamic stellarator needs no plasma current. P6 and P7 use the public tokamak benchmarks that exist "
+         "today. P11 and P12 settle mathematics that stellarator design relies on.")
 AREAS = [
     ("confinement", "Confinement", "Shape a magnetic field that holds a burning plasma."),
     ("magnets", "Magnets", "Build the field with coils that can be manufactured."),
