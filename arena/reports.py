@@ -6,8 +6,14 @@ Reports live in the records repository under reports/<slug>/:
     figures/*.svg        figures, drawn with the site's colour tokens so they follow light/dark mode
 Corrections are pull requests; the page shows the git history of report.md.
 
-    python -m arena.reports draft --month 2026-11 --repo R --db D   # writes a draft with the platform section filled
+    python -m arena.reports draft --month 2026-11 --repo R   # a draft with the platform section filled
+    python -m arena.reports build --repo R [--check]         # regenerate data/ and figures/; check typed numbers
     python -m arena.reports list  --repo R
+
+A number in report.md that comes from the data is written with its source right after it, as an HTML comment
+that neither GitHub nor the site shows: `0.69558<!--=platform.boards.s2-simple-to-build.record_at_end:.5f-->`.
+The path starts with the data file's name (data/platform.json -> platform), then keys; `rows[rank_own=3]`
+picks the list element whose field has that value. `build --check` fails when the text no longer matches.
 """
 
 from __future__ import annotations
@@ -16,7 +22,6 @@ import argparse
 import json
 import os
 import re
-from calendar import monthrange
 from datetime import datetime, timezone
 from html import escape
 from pathlib import Path
@@ -45,14 +50,97 @@ def parse(text: str) -> tuple[dict, str]:
     return meta, text
 
 
+ANNOTATION = re.compile(r"(?P<text>[^\s|*(\[]*?)<!--=(?P<path>(?:[^:\s>\[]|\[[^\]]*\])+)(?::(?P<fmt>[^\s>]*))?-->")
+
+
+def strip_annotations(body: str) -> str:
+    return re.sub(r"<!--=[^>]*-->", "", body)
+
+
+def _lookup(data: dict, path: str):
+    """`platform.boards.s1.record_at_end` or `note_001.rows[rank_own=3].moved` against {stem: json}."""
+    parts = re.findall(r"[^.\[\]]+(?:\[[^\]]*\])?", path)
+    cur = data
+    for part in parts:
+        m = re.fullmatch(r"([^\[]+)(?:\[([^=\]]+)=([^\]]*)\])?", part)
+        if m is None or not isinstance(cur, dict) or m.group(1) not in cur:
+            raise KeyError(path)
+        cur = cur[m.group(1)]
+        if m.group(2):
+            cur = next((x for x in cur if str(x.get(m.group(2))) == m.group(3)), None)
+            if cur is None:
+                raise KeyError(path)
+    return cur
+
+
+def _shown(value, fmt: str | None) -> str:
+    if value is None:
+        return "-"
+    if fmt:
+        return format(value, fmt)
+    return value if isinstance(value, str) else json.dumps(value)
+
+
+def check_numbers(body: str, data: dict) -> list[str]:
+    """Every number in the text marked as coming from the data, compared with the data."""
+    bad = []
+    for m in ANNOTATION.finditer(body):
+        try:
+            want = _shown(_lookup(data, m.group("path")), m.group("fmt"))
+        except (KeyError, TypeError, ValueError):
+            bad.append(f"{m.group('path')}: not in the data")
+            continue
+        if m.group("text").replace("\u2212", "-") != want:
+            bad.append(f"{m.group('path')}: text says {m.group('text')!r}, data gives {want!r}")
+    return bad
+
+
+def _records_table(folder: Path) -> str:
+    f = folder / "data" / "records.json"
+    if not f.exists():
+        return ""
+    from .boards import BOARDS
+
+    data = json.loads(f.read_text())
+    rows = "".join(f"<tr><td>{escape(BOARDS[b].title if b in BOARDS else b)}</td><td>{escape(r['date'])}</td>"
+                   f"<td class=\"r num\">{r['value']}</td><td>{escape(r['set_by'])}</td></tr>"
+                   for b, rs in data.items() for r in rs[::-1])
+    return (f'<details class="figtable"><summary>The records in this figure, as a table</summary><div class="scroll">'
+            f'<table><thead><tr><th>Track</th><th>Date</th><th class="r">Record</th><th>Set by</th></tr></thead>'
+            f'<tbody>{rows}</tbody></table></div></details>')
+
+
+def _world_table(folder: Path) -> str:
+    f = folder / "data" / "world.json"
+    if not f.exists():
+        return ""
+    series = json.loads(f.read_text()).get("series", {})
+    rows = "".join(f"<tr><td>{escape(sr['title'])}</td><td>{escape(str(p['label']))}</td>"
+                   f"<td class=\"r num\">{p['value']:g}</td><td>{escape(sr['unit'])}</td>"
+                   f"<td>{escape(p.get('source', ''))}</td></tr>"
+                   for _, sr in sorted(series.items()) for p in sr["points"])
+    return (f'<details class="figtable"><summary>The numbers in this figure, with their sources</summary>'
+            f'<div class="scroll"><table><thead><tr><th>Series</th><th>When</th><th class="r">Value</th><th>Unit</th>'
+            f'<th>Source</th></tr></thead><tbody>{rows}</tbody></table></div></details>')
+
+
 def render(body: str, folder: Path) -> str:
-    """Markdown to HTML; <!--figure:name.svg--> inlines a figure so it inherits the page's colour tokens."""
-    html = md.markdown(body, extensions=["tables", "footnotes", "toc", "attr_list", "sane_lists"],
+    """Markdown to HTML. <!--figure:name.svg--> inlines a figure so it inherits the page's colour tokens;
+    <!--figure:name--> inlines every figures/name-*.svg as one figure laid out in a row (a column on a phone),
+    followed by its data as a table."""
+    html = md.markdown(strip_annotations(body), extensions=["tables", "footnotes", "toc", "attr_list", "sane_lists"],
                        extension_configs={"toc": {"permalink": False}})
 
     def fig(m: re.Match) -> str:
-        f = folder / "figures" / m.group(1)
-        return f'<div class="figure">{f.read_text()}</div>' if f.exists() else ""
+        name = m.group(1)
+        f = folder / "figures" / name
+        if f.suffix == ".svg":
+            return f'<div class="figure">{f.read_text()}</div>' if f.exists() else ""
+        panels = sorted((folder / "figures").glob(f"{name}-*.svg"))
+        if not panels:
+            return ""
+        return (f'<div class="figure figure-grid">{"".join(p.read_text() for p in panels)}</div>'
+                + (_records_table(folder) if name == "progress" else _world_table(folder) if name == "world" else ""))
 
     return re.sub(r"<!--figure:([\w.\-]+)-->", fig, html)
 
@@ -81,7 +169,8 @@ def load(repo) -> list[dict]:
             "published": meta.get("published", ""), "updated": str(meta.get("updated") or "") or None,
             "period": meta.get("period"), "authors": meta.get("authors", []),
             "agents": meta.get("agents", []), "sources": meta.get("sources", []), "boards": meta.get("boards", []),
-            "reading_minutes": max(1, round(words / 230)), "body_md": body, "html": render(body, f.parent),
+            "reading_minutes": max(1, round(words / 230)), "body_md": strip_annotations(body),
+            "html": render(body, f.parent),
             "history": hist, "rel": rel,
         })
     return sorted(out, key=lambda r: r["published"], reverse=True)
@@ -108,11 +197,12 @@ def atom(reports: list[dict], base: str) -> str:
 
 
 # ---------------------------------------------------------------------- the monthly draft
-def platform_month(store, month: str) -> dict:
-    """Everything the 'On Ignition' section quotes, for one calendar month (UTC), from the records only."""
-    from .report_figures import month_data
+def period_of(meta: dict, folder: Path) -> tuple[str, str]:
+    """`period: 2026-11-01 to 2026-11-28` in the front matter, or the calendar month in the folder name."""
+    from .report_figures import month_period
 
-    return month_data(store, month)
+    m = re.fullmatch(r"\s*(\d{4}-\d{2}-\d{2})\s+to\s+(\d{4}-\d{2}-\d{2})\s*", str(meta.get("period") or ""))
+    return (m.group(1), m.group(2)) if m else month_period(folder.name[:7])
 
 
 TEMPLATE = """---
@@ -136,10 +226,12 @@ source as a numbered footnote; every number about Ignition comes from data/platf
 
 1. The most important development of the month, with its number and its source.[^1]
 
-<!--figure:progress.svg-->
+<!--figure:progress-->
 
-*Figure 1. The record of each live track over time. The shaded band is {name}; larger dots are records set
-in that month. Regenerated from the records with `python -m arena.reports build`.*
+*Figure 1. The standing record of each live track of problem P1 since its first submission. The shaded band
+is {name}; larger dots are records set in that period. A record needs the track's stated record step. The
+table under the figure lists every record and who set it. Regenerated from the records with
+`python -m arena.reports build`.*
 
 ## Machines and experiments
 
@@ -149,7 +241,7 @@ in that month. Regenerated from the records with `python -m arena.reports build`
 
 ## On Ignition
 
-| Track | Submissions | Accepted | Records | Record at month end | Held by |
+| Track | Submissions | Accepted | Records | Record at {last} | Record set by |
 |---|---:|---:|---:|---:|---|
 {rows}
 
@@ -164,8 +256,9 @@ Each item says what would settle it and by when, so the next issue can mark it.
 ## Methods and data
 
 Sources were collected from {first} to {last}. Numbers about Ignition are computed from the records
-repository at commit `{snapshot}` in its public view (imported entries and published desk entries) and are in
-`data/platform.json`. The figure and the data regenerate with `python -m arena.reports build --repo <records>`.
+repository in its public view (imported entries and published desk entries), cut at the end of {last}, and are in
+`data/platform.json`. The figure and the data regenerate with `python -m arena.reports build --repo <records>`;
+CI fails when a committed file, or a number in this text marked as coming from the data, no longer matches.
 
 ## Corrections
 
@@ -176,37 +269,63 @@ in the repository.
 """
 
 
-def draft(store, repo, month: str) -> Path:
-    from .report_figures import progress_svg
+def draft(repo, month: str) -> Path:
+    """Write the month's draft (if there is none) and compute its data and figure the same way `build` does, so
+    a fresh draft always passes `build --check`."""
+    from .report_figures import month_period
 
-    data = platform_month(store, month)
+    first, last = month_period(month)
     y, m = map(int, month.split("-"))
     name = datetime(y, m, 1).strftime("%B %Y")
     folder = repo.path / "reports" / f"{month}-state-of-fusion"
-    (folder / "data").mkdir(parents=True, exist_ok=True)
-    (folder / "figures").mkdir(parents=True, exist_ok=True)
-    (folder / "data" / "platform.json").write_text(json.dumps(data, indent=1, sort_keys=True) + "\n")
-    (folder / "figures" / "progress.svg").write_text(progress_svg(store, month))
-    rows = "\n".join(f"| {b} | {v['submissions']} | {v['accepted']} | {v['records']} | "
-                     f"{'' if v['record_at_end'] is None else v['record_at_end']} | {v['record_holder_at_end'] or ''} |"
-                     for b, v in data["boards"].items())
     if not (folder / "report.md").exists():
+        from .boards import BOARDS
+
+        folder.mkdir(parents=True, exist_ok=True)
+        rows = "\n".join(
+            f"| {BOARDS[b].title} | 0<!--=platform.boards.{b}.submissions--> | 0<!--=platform.boards.{b}.accepted--> "
+            f"| 0<!--=platform.boards.{b}.records--> | 0<!--=platform.boards.{b}.record_at_end--> "
+            f"| -<!--=platform.boards.{b}.record_set_by--> |" for b in sorted(BOARDS))
         snap = repo.git("rev-parse", "--short=12", "HEAD").strip()
         (folder / "report.md").write_text(TEMPLATE.format(
-            name=name, first=f"{month}-01", last=f"{month}-{monthrange(y, m)[1]:02d}", rows=rows,
-            active=data["active_solvers"], new=data["new_solvers"], snapshot=snap,
-            boards=", ".join(data["boards"])))
+            name=name, first=first, last=last, rows=rows, active="0<!--=platform.active_solvers-->",
+            new="0<!--=platform.new_solvers-->", snapshot=snap, boards=", ".join(sorted(BOARDS))))
+    build(repo, folder.name)
+    fill_numbers(folder)
     return folder
+
+
+def fill_numbers(folder: Path) -> list[str]:
+    """Rewrite every annotated number in report.md from the data (for drafts; published text is checked, not
+    rewritten)."""
+    f = folder / "report.md"
+    data = {p.stem: json.loads(p.read_text()) for p in sorted((folder / "data").glob("*.json"))}
+    changed = []
+
+    def sub(m: re.Match) -> str:
+        try:
+            want = _shown(_lookup(data, m.group("path")), m.group("fmt"))
+        except (KeyError, TypeError, ValueError):
+            return m.group(0)
+        if want != m.group("text"):
+            changed.append(m.group("path"))
+        return want + m.group(0)[len(m.group("text")):]
+
+    f.write_text(ANNOTATION.sub(sub, f.read_text()))
+    return changed
 
 
 def _outputs(store, repo, folder: Path, meta: dict) -> dict[str, str]:
     """The files of one report that are computed from the records, by path relative to the report folder."""
-    from .report_figures import progress_svg
+    from .report_figures import period_data, period_records, progress_panels, world_panels
 
     if meta.get("kind") == "state":
-        month = str(meta.get("period") or folder.name)[:7]
-        return {"data/platform.json": json.dumps(platform_month(store, month), indent=1, sort_keys=True) + "\n",
-                "figures/progress.svg": progress_svg(store, month)}
+        first, last = period_of(meta, folder)
+        out = {"data/platform.json": json.dumps(period_data(store, first, last, repo), indent=1, sort_keys=True) + "\n",
+               "data/records.json": json.dumps(period_records(store, first, last, repo), indent=1, sort_keys=True) + "\n"}
+        out.update(progress_panels(store, first, last, repo))
+        out.update(world_panels(folder))
+        return out
     if folder.name == "note-001-own-hypervolume":
         import subprocess
         import sys
@@ -221,6 +340,9 @@ def _outputs(store, repo, folder: Path, meta: dict) -> dict[str, str]:
         out = {"data/note_001.json": (tmp / "note_001.json").read_text()}
         for f in sorted((tmp / "figures").glob("*.svg")):
             out[f"figures/{f.name}"] = f.read_text()
+        import shutil
+
+        shutil.rmtree(tmp, ignore_errors=True)
         return out
     return {}
 
@@ -234,23 +356,35 @@ def build(repo, slug: str | None = None, check: bool = False) -> list[str]:
     from .repo import reindex
     from .store import Store
 
-    store = Store(str(Path(tempfile.mkdtemp()) / "build.db"))
-    reindex(repo, store)
-    lib.ensure(store)
-    lib.sync_repo(repo, store)
-    differ = []
-    for f in sorted((repo.path / "reports").glob("*/report.md")):
-        if slug and f.parent.name != slug:
-            continue
-        meta, _ = parse(f.read_text())
-        for rel, content in _outputs(store, repo, f.parent, meta).items():
-            target = f.parent / rel
-            if not target.exists() or target.read_text() != content:
-                differ.append(str(target.relative_to(repo.path)))
-                if not check:
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    target.write_text(content)
-    return differ
+    import shutil
+
+    tmp = tempfile.mkdtemp(prefix="ignition-reports-")
+    try:
+        store = Store(str(Path(tmp) / "build.db"))
+        reindex(repo, store)
+        lib.ensure(store)
+        lib.sync_repo(repo, store)
+        differ = []
+        for f in sorted((repo.path / "reports").glob("*/report.md")):
+            if slug and f.parent.name != slug:
+                continue
+            text = f.read_text()
+            meta, body = parse(text)
+            outputs = _outputs(store, repo, f.parent, meta)
+            for rel, content in outputs.items():
+                target = f.parent / rel
+                if not target.exists() or target.read_text() != content:
+                    differ.append(str(target.relative_to(repo.path)))
+                    if not check:
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        target.write_text(content)
+            data = {Path(rel).stem: json.loads(c) for rel, c in outputs.items() if rel.startswith("data/")}
+            for p in sorted((f.parent / "data").glob("*.json")):
+                data.setdefault(p.stem, json.loads(p.read_text()))
+            differ += [f"{f.relative_to(repo.path)}: {e}" for e in check_numbers(body, data)]
+        return differ
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def main() -> None:
@@ -259,15 +393,14 @@ def main() -> None:
     ap.add_argument("--slug")
     ap.add_argument("--check", action="store_true", help="write nothing; exit 1 if a computed file is out of date")
     ap.add_argument("--repo", default=os.environ.get("ARENA_REPO", "records"))
-    ap.add_argument("--db", default=os.environ.get("ARENA_DB", "ignition.db"))
+    ap.add_argument("--db", help="unused; kept so older workflow lines still run")
     ap.add_argument("--month", default=datetime.now(timezone.utc).strftime("%Y-%m"))
     a = ap.parse_args()
     from .repo import RecordsRepo
-    from .store import Store
 
     repo = RecordsRepo(a.repo)
     if a.cmd == "draft":
-        print(draft(Store(a.db), repo, a.month))
+        print(draft(repo, a.month))
     elif a.cmd == "build":
         differ = build(repo, a.slug, a.check)
         print(json.dumps({"out_of_date" if a.check else "written": differ}))

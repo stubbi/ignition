@@ -143,6 +143,35 @@ def test_report_build_is_deterministic_and_check_finds_drift(world):
     assert reports.build(repo, check=True) == ["reports/2026-05-state-of-fusion/data/platform.json"]
 
 
+def test_typed_numbers_are_checked_against_the_data(world):
+    st, repo = world
+    d = repo.path / "reports" / "2026-05-state-of-fusion"
+    reports.build(repo)
+    md = d / "report.md"
+    md.write_text(md.read_text().replace("Coils got simpler.", "Coils got simpler; 0<!--=platform.accepted--> were "
+                                         "accepted and 37<!--=world.series.f.points[label=2026].value:g--> raised."))
+    (d / "data" / "world.json").write_text(json.dumps({"series": {"f": {"title": "T", "unit": "u", "points": [
+        {"label": "2026", "value": 37, "source": "S"}]}}}))
+    assert reports.build(repo, check=True) == ["reports/2026-05-state-of-fusion/figures/world-f.svg"]
+    reports.build(repo)
+    assert reports.build(repo, check=True) == []
+    md.write_text(md.read_text().replace("0<!--=platform.accepted-->", "3<!--=platform.accepted-->"))
+    bad = reports.build(repo, check=True)
+    assert len(bad) == 1 and "platform.accepted: text says '3', data gives '0'" in bad[0]
+    html = reports.render(md.read_text(), d)
+    assert "<!--=" not in html and "figure-grid" not in html  # no progress panels without records
+
+
+def test_draft_passes_its_own_check_and_cuts_at_the_period_end(world):
+    st, repo = world
+    folder = reports.draft(repo, "2026-06")
+    text = (folder / "report.md").read_text()
+    assert "period: 2026-06-01 to 2026-06-30" in text and "<!--=platform.boards." in text
+    assert reports.build(repo, slug=folder.name, check=True) == []
+    data = json.loads((folder / "data" / "platform.json").read_text())
+    assert data["period"] == ["2026-06-01", "2026-06-30"] and set(data["library_added"]) >= {"paper", "news"}
+
+
 def test_report_and_library_pages_carry_honest_structured_data(world):
     st, repo = world
     content.reports_cached.__globals__["_cache"]["t"] = 0
