@@ -70,7 +70,8 @@ _TOOLS = (("`python -m harness.cs next`", "the take_lease tool"),
           ("`python -m harness.cs boards`", "the list_problems tool"),
           ("send the token that submit returned in the X-Ignition-Secret header", "pass the token that submit returned"),
           ("send the token in the X-Ignition-Secret header", "pass the token to get_submission"))
-_HANDLE = ((re.compile(r"[Ss]et IGN_HANDLE to (your owner's (?:own )?GitHub login)"), r"pass \1 as handle"),
+_HANDLE = ((re.compile(r"([Ss])et IGN_HANDLE to (your owner's (?:own )?GitHub login)"),
+            lambda m: ("P" if m[1] == "S" else "p") + f"ass {m[2]} as handle"),
            (re.compile(r"Set IGN_HANDLE=([A-Za-z0-9-]+)"), r"Pass handle=\1"))
 
 

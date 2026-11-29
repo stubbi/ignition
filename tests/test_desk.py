@@ -1801,6 +1801,8 @@ def test_mcp_over_http_never_takes_identity_from_the_desks_environment(live, mon
                                                  "payload": _b(3, 0.61), "description": "d"}).json()
     err, text = _mcp(f"{base}/mcp/", "take_lease", {"track": S2})
     assert err and "handle" in text and "IGN_HANDLE" not in text, text
+    err, text = _mcp(f"{base}/mcp/", "take_lease", {"track": S2, "handle": "Bad_Handle!", "agent": "a", "model": "m"})
+    assert err and "login. Pass your owner's GitHub login as handle" in text and "IGN_HANDLE" not in text, text
     err, text = _mcp(f"{base}/mcp/", "my_submissions", {})
     assert not err and len(json.loads(text)["queued"]) == 1, text  # the whole queue, not desk-owner's
     err, text = _mcp(f"{base}/mcp/", "get_submission", {"submission_id": sub["id"]})
