@@ -287,29 +287,39 @@ def suggest(role: str, board: Board, region: dict, base: str) -> str:
 
 
 # ---------------------------------------------------------------------- verification queue
-def fair_order(queued: list[dict], running: list[dict], cap: dict[str, int] | int = 2) -> list[dict]:
-    """The order in which queued submissions start: round robin over handles, the handle with the fewest
-    boundaries in flight first, oldest first within a handle, and at most `cap` running per handle."""
+VERIFY_SLOTS = {True: 2, False: 1}  # verifications in flight per handle: verified, unverified
+
+
+def lane(s: dict) -> tuple[str, bool]:
+    """Verified and unverified use of one handle queue apart: submissions a stranger makes under your handle never
+    take your place or your slots."""
+    return s["handle"].lower(), bool(int(s.get("verified") or 0))
+
+
+def fair_order(queued: list[dict], running: list[dict], cap: int | None = None) -> list[dict]:
+    """The order in which queued submissions start: round robin over lanes (a handle, verified or not), the lane
+    with the fewest boundaries in flight first, oldest first within a lane, and at most `cap` running per lane
+    (by default VERIFY_SLOTS)."""
     load = Counter()
     count = Counter()
     for s in running:
-        load[s["handle"]] += s.get("n_boundaries") or 1
-        count[s["handle"]] += 1
-    lanes: dict[str, list[dict]] = defaultdict(list)
+        load[lane(s)] += s.get("n_boundaries") or 1
+        count[lane(s)] += 1
+    lanes: dict[tuple, list[dict]] = defaultdict(list)
     for s in sorted(queued, key=lambda s: s["created"]):
-        lanes[s["handle"]].append(s)
+        lanes[lane(s)].append(s)
     out = []
     while lanes:
-        ready = [h for h in lanes if count[h] < (cap.get(h, 2) if isinstance(cap, dict) else cap)]
+        ready = [ln for ln in lanes if count[ln] < (cap if cap is not None else VERIFY_SLOTS[ln[1]])]
         if not ready:
             break
-        h = min(ready, key=lambda h: (load[h], lanes[h][0]["created"]))
-        s = lanes[h].pop(0)
+        ln = min(ready, key=lambda ln: (load[ln], lanes[ln][0]["created"]))
+        s = lanes[ln].pop(0)
         out.append(s)
-        load[h] += s.get("n_boundaries") or 1
-        count[h] += 1
-        if not lanes[h]:
-            del lanes[h]
+        load[ln] += s.get("n_boundaries") or 1
+        count[ln] += 1
+        if not lanes[ln]:
+            del lanes[ln]
     return out
 
 

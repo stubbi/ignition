@@ -414,8 +414,9 @@ def _fill(repo: RecordsRepo, store) -> dict:
                 store.add_attachment(m["id"], "code", f.name, f.read_text())
                 break
         info = repo.commit_for(e["rel"])
-        if info:
-            store.update_submission(m["id"], commit_sha=info["sha"])
+        # Pull request authors are checked by GitHub; imported history carries its Hugging Face users.
+        store.update_submission(m["id"], commit_sha=info["sha"] if info else None,
+                                verified=int(m.get("source") in ("github", "hf")))
         counts[b.id] = counts.get(b.id, 0) + 1
     return {"entries": len(entries), **counts}
 

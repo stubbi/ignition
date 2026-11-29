@@ -123,10 +123,17 @@ def test_lead_rotation(tmp_path):
 
 
 def test_fair_queue_round_robin():
-    q = [{"id": "a1", "handle": "a", "created": 1, "n_boundaries": 1}, {"id": "a2", "handle": "a", "created": 2},
-         {"id": "a3", "handle": "a", "created": 3}, {"id": "b1", "handle": "b", "created": 4, "n_boundaries": 1}]
+    q = [{"id": "a1", "handle": "a", "created": 1, "n_boundaries": 1, "verified": 1},
+         {"id": "a2", "handle": "a", "created": 2, "verified": 1}, {"id": "a3", "handle": "a", "created": 3, "verified": 1},
+         {"id": "b1", "handle": "b", "created": 4, "n_boundaries": 1}]
     assert [x["id"] for x in reg.fair_order(q, [], 2)] == ["a1", "b1", "a2"]
-    assert [x["id"] for x in reg.fair_order(q, [{"handle": "a", "n_boundaries": 64}], {"a": 2, "b": 1})] == ["b1", "a1"]
+    assert [x["id"] for x in reg.fair_order(q, [{"handle": "a", "n_boundaries": 64, "verified": 1}])] == ["b1", "a1"]
+
+
+def test_fair_queue_keeps_a_handle_apart_from_strangers_using_it():
+    q = [{"id": f"s{i}", "handle": "alice", "verified": 0, "created": i} for i in range(3)]
+    q.append({"id": "a1", "handle": "alice", "verified": 1, "created": 10})
+    assert [x["id"] for x in reg.fair_order(q, [])] == ["s0", "a1"]
 
 
 def test_region_cache_follows_new_results(tmp_path):
@@ -239,6 +246,62 @@ def _private_record(srv, sid="S-hid", handle="secretive", score=70.0, prev=60.0)
     srv.store.insert_submission(id=sid, board=S2, handle=handle, source="arena", visibility="private",
                                 created=time.time(), status="accepted", score=score, credit=score - prev, record=1,
                                 prev_record=prev, payload_hash="h-" + sid, n_boundaries=1)
+
+
+def _token(srv, login):
+    """A desk token for login, as `cs login` would get it."""
+    tok = "ign_test_" + login
+    srv.store.x("INSERT OR REPLACE INTO desk_tokens VALUES (?,?,?)",
+                (hashlib.sha256(tok.encode()).hexdigest(), login, time.time()))
+    return {"authorization": f"Bearer {tok}"}
+
+
+def test_notes_show_verified_state_and_strangers_have_their_own_budget(desk):
+    srv, c, _, _ = desk
+    owner = _token(srv, "alice")
+    strange = [_lease(c, "alice", board=S2)["lease"] for _ in range(2)]
+    codes = [c.post("/api/desk/note", params={"lease": strange[i % 2]},
+                    json={"kind": "DEAD END" if i == 0 else "PLAN", "text": f"stranger note {i} under the name"})
+             .status_code for i in range(21)]
+    assert codes[:20] == [200] * 20 and codes[20] == 429
+    mine = c.get("/api/desk/next", params={"handle": "alice", "agent": "t", "model": "m", "board": S2}, headers=owner)
+    assert mine.status_code == 200 and mine.json()["verified"] is True
+    r = c.post("/api/desk/note", params={"lease": mine.json()["lease"]}, headers=owner,
+               json={"kind": "PLAN", "text": "the owner can still write"})
+    assert r.status_code == 200 and r.json()["verified"] is True, r.text
+    bob = _token(srv, "bob")
+    assert c.post("/api/desk/note", params={"lease": strange[0]}, headers=bob,
+                  json={"kind": "PLAN", "text": "another login on this lease"}).status_code == 403
+    for path, key in (("/api/activity", "notes"), ("/api/solver/alice", "notes"), ("/api/dead-ends", "notes"),
+                      (f"/api/board/{S2}/notes", "notes")):
+        flags = {n["verified"] for n in c.get(path).json()[key]}
+        assert False in flags, path
+        if path != "/api/dead-ends":
+            assert True in flags, path
+
+
+def test_strangers_do_not_fill_the_owners_queue_or_leases(desk, monkeypatch):
+    srv, c, _, _ = desk
+    srv.engine._stop.set()  # keep the queue still
+    time.sleep(0.7)
+    monkeypatch.setattr(srv, "MAX_QUEUED_PER_HANDLE", 2)
+
+    def send(x, headers=None):
+        return c.post("/api/submit", headers=headers or {}, json={
+            "board": S2, "handle": "alice", "agent": "t", "model": "m", "payload": _b(3, x), "description": "d"})
+
+    assert [send(0.30).status_code, send(0.31).status_code, send(0.32).status_code] == [200, 200, 429]
+    owner = _token(srv, "alice")
+    assert send(0.33, owner).status_code == 200, "a stranger's submissions filled the owner's queue"
+    for _ in range(3):
+        _lease(c, "alice")
+    assert c.get("/api/desk/next", params={"handle": "alice", "agent": "t", "model": "m"}).status_code == 429
+    srv.MAX_LEASES, before = 1, srv.MAX_LEASES
+    try:
+        r = c.get("/api/desk/next", params={"handle": "alice", "agent": "t", "model": "m"}, headers=owner)
+        assert r.status_code == 200, "a stranger's leases counted against the owner's"
+    finally:
+        srv.MAX_LEASES = before
 
 
 def test_frontier_share_counts_public_records_only(desk):

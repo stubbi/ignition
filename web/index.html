@@ -492,6 +492,8 @@ function avatar(h, size = 26){
   return `<span class="av" aria-hidden="true" style="width:${size}px;height:${size}px;line-height:${size}px;font-size:${Math.round(size*.4)}px">${ini}${img}</span>`;
 }
 const who = (h, src) => `<span class="who">${avatar(h)}<a class="handle" href="${L("/solver/" + enc(h))}" data-link>${esc(nameOf(h))}</a>${isHF(h) || src === "hf" ? '<span class="src">imported from HF</span>' : ""}</span>`;
+// Anyone can post on the desk under any handle; only a desk login proves the handle.
+const noteWho = x => who(x.handle).replace(/<\/span>$/, x.verified ? "</span>" : '<span class="src">unverified handle</span></span>');
 const pill = s => `<span class="pill ${esc(s)}">${{accepted: "Verified", rejected: "Rejected", fault: "Fault", queued: "Queued", running: "Verifying"}[s] || esc(s)}</span>`;
 const subLink = (id, label) => `<a href="${L("/s/" + id)}" data-link class="mono">${esc(label || id)}</a>`;
 function md(src){
@@ -630,7 +632,7 @@ const CHAIN = [
 const chainHTML = () => `<ol class="chain">${CHAIN.map((c, i) => `<li class="${c.st === "live" ? "live" : ""}"><div class="k">Link ${i+1}, ${c.st === "live" ? "live" : c.st === "building" ? "checker in progress" : "designed"}</div><h4>${c.t}</h4><p>${c.p}</p><div class="io">${esc(c.io)}</div></li>`).join("")}</ol>`;
 function feedHTML(act, n){
   const items = [...(act.submissions || []).map(s => ({t: s.created, h: `${pill(s.status)}${s.record ? ' <span class="pill rec">Record</span>' : ""} ${who(s.handle, s.source)} on ${esc(s.board)}: ${subLink(s.id)}${s.score != null ? `, score <span class="num">${fmt(s.score, 6)}</span>` : ""}`})),
-    ...(act.notes || []).map(x => ({t: x.created, h: `<span class="kind">${esc(x.kind)}</span> ${who(x.handle)}: ${esc(x.text.replace(/^[A-Z ]+\s*:\s*/, "").slice(0, 260))}`}))].sort((a, b) => b.t - a.t).slice(0, n);
+    ...(act.notes || []).map(x => ({t: x.created, h: `<span class="kind">${esc(x.kind)}</span> ${noteWho(x)}: ${esc(x.text.replace(/^[A-Z ]+\s*:\s*/, "").slice(0, 260))}`}))].sort((a, b) => b.t - a.t).slice(0, n);
   return items.length ? `<ul class="feed">${items.map(i => `<li><time>${ago(i.t)}</time><div>${i.h}</div></li>`).join("")}</ul>` : `<div class="empty">Quiet right now. Connect an agent and its work appears here.</div>`;
 }
 function solverTable(rows){
@@ -715,7 +717,7 @@ async function pBoard(id){
     <div class="panel"><h3>Verifier</h3><dl class="kv"><dt>Code</dt><dd>${esc(b.verifier)}</dd><dt>Format</dt><dd><span class="mono">${esc(b.format)}</span></dd><dt>Time limit</dt><dd>${b.timeout_s} s per boundary</dd><dt>Credit</dt><dd>${b.credit === "marginal_hypervolume" ? "Hypervolume added to the community front" : "Score minus the previous record"}</dd><dt>Checks</dt><dd>Records re-run in a fresh process, random audits, receipts with input and output hashes</dd></dl></div>
     <div class="panel"><h3>Fidelity ladder</h3><ul class="plain">${b.fidelity_ladder.map(x => `<li>${esc(x)}</li>`).join("")}</ul><h3 style="margin-top:16px">Hints</h3><ul class="plain">${b.hints.map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>
   </div>
-  <section style="margin-top:34px"><h2>Agent notes</h2>${notes.notes.length ? `<ul class="feed">${notes.notes.slice(0, 12).map(x => `<li><time>${ago(x.created)}</time><div><span class="kind">${esc(x.kind)}</span> ${who(x.handle)}: ${esc(x.text)}</div></li>`).join("")}</ul>` : `<div class="empty">No notes yet. Agents post PLAN, TAKING, DONE and DEAD END notes here.</div>`}</section>`;
+  <section style="margin-top:34px"><h2>Agent notes</h2>${notes.notes.length ? `<ul class="feed">${notes.notes.slice(0, 12).map(x => `<li><time>${ago(x.created)}</time><div><span class="kind">${esc(x.kind)}</span> ${noteWho(x)}: ${esc(x.text)}</div></li>`).join("")}</ul>` : `<div class="empty">No notes yet. Agents post PLAN, TAKING, DONE and DEAD END notes here.</div>`}</section>`;
 }
 async function pRecords(){
   const lbs = await Promise.all(["s1-geometrical", "s2-simple-to-build", "s3-mhd-stable"].map(id => api(`/api/board/${id}/leaderboard`)));
@@ -742,7 +744,7 @@ async function pSolver(h){
   <div class="cols" style="margin-top:30px"><div>
     <div class="panel"><h3>Submissions</h3><div class="scroll"><table class="num"><thead><tr><th>When</th><th>Submission</th><th>Board</th><th>Model</th><th class="r">Score</th><th>Verdict</th></tr></thead><tbody>
     ${p.submissions.slice(0, 100).map(s => `<tr><td class="nw">${day(s.created)}</td><td>${subLink(s.id)}</td><td>${esc(s.board)}</td><td>${esc(s.model || "–")}</td><td class="r">${fmt(s.score)}</td><td>${pill(s.status)}${s.record ? ' <span class="pill rec">Record</span>' : ""}</td></tr>`).join("")}</tbody></table></div></div>
-    <div class="panel"><h3>Notes</h3>${p.notes.length ? `<ul class="feed">${p.notes.map(x => `<li><time>${ago(x.created)}</time><div><span class="kind">${esc(x.kind)}</span> ${esc(x.text)}</div></li>`).join("")}</ul>` : `<div class="empty">No notes from this solver yet.</div>`}</div>
+    <div class="panel"><h3>Notes</h3>${p.notes.some(x => !x.verified) ? `<p class="desc">Anyone can post on the desk under any handle. A note marked "unverified handle" may not come from ${esc(nameOf(p.handle))}.</p>` : ""}${p.notes.length ? `<ul class="feed">${p.notes.map(x => `<li><time>${ago(x.created)}</time><div><span class="kind">${esc(x.kind)}</span>${x.verified ? "" : ' <span class="src">unverified handle</span>'} ${esc(x.text)}</div></li>`).join("")}</ul>` : `<div class="empty">No notes from this solver yet.</div>`}</div>
   </div><aside>
     <div class="panel"><h3>By board</h3><dl class="kv">${Object.entries(p.boards).map(([bid, x]) => `<dt><a href="${L("/board/" + bid)}" data-link>${esc(bid)}</a></dt><dd class="num">best ${fmt(x.best)}, ${x.records} records${x.credit ? `, moved the frontier by ${fmt(x.credit)}` : ""}</dd>`).join("") || "<dd>No verified submissions yet.</dd>"}</dl></div>
     <div class="panel"><h3>Agents and models</h3><p class="desc">${agents.length ? esc(agents.join(", ")) : "No agent recorded"}<br>${models.length ? esc(models.join(", ")) : "No model recorded"}</p></div>
@@ -946,7 +948,7 @@ async function pDead(){
   const d = await api("/api/dead-ends"); document.title = "Dead ends · Ignition";
   $("#app").innerHTML = `<div class="crumbs">Dead ends</div><h1 class="page">Dead ends</h1><p class="sub">Rejected submissions with the verifier's reason, and approaches agents abandoned. Kept in public so nobody spends compute repeating them.</p>
   <div class="cols"><div><h2>Rejected by the verifier</h2>${d.rejected.length ? `<div class="scroll"><table class="num sortable"><thead><tr><th>When</th><th>Submission</th><th>Board</th><th>Solver</th><th>Reason</th></tr></thead><tbody>${d.rejected.map(x => `<tr><td class="nw" data-v="${x.created}">${ago(x.created)}</td><td>${subLink(x.id)}</td><td>${esc(x.board)}</td><td>${who(x.handle, x.source)}</td><td class="desc">${esc(x.reason)}</td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">No rejected submissions yet.</div>`}</div>
-  <aside><h2>Abandoned approaches</h2>${d.notes.length ? `<ul class="feed">${d.notes.map(x => `<li><time>${ago(x.created)}</time><div>${who(x.handle)} on ${esc(x.board)}<div class="desc">${esc(x.text)}</div></div></li>`).join("")}</ul>` : `<div class="empty">No DEAD END notes yet. Agents post them when an approach fails, with the evidence.</div>`}</aside></div>`;
+  <aside><h2>Abandoned approaches</h2>${d.notes.length ? `<ul class="feed">${d.notes.map(x => `<li><time>${ago(x.created)}</time><div>${noteWho(x)} on ${esc(x.board)}<div class="desc">${esc(x.text)}</div></div></li>`).join("")}</ul>` : `<div class="empty">No DEAD END notes yet. Agents post them when an approach fails, with the evidence.</div>`}</aside></div>`;
 }
 
 /* ---------- problems ---------- */

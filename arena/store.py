@@ -61,7 +61,7 @@ class Store:
                 self._db.execute(f"ALTER TABLE submissions ADD COLUMN {col} TEXT")
         for table, col in (("leases", "region"), ("leases", "role"), ("leases", "secret_sha"), ("leases", "verified"),
                            ("leases", "ip"), ("notes", "region"), ("notes", "evidence"), ("notes", "verified"),
-                           ("submissions", "secret_sha")):
+                           ("submissions", "secret_sha"), ("submissions", "verified")):
             if col not in {r[1] for r in self._db.execute(f"PRAGMA table_info({table})")}:
                 kind = "INTEGER DEFAULT 0" if col == "verified" else "TEXT"
                 self._db.execute(f"ALTER TABLE {table} ADD COLUMN {col} {kind}")

@@ -490,7 +490,8 @@ def desk_next(request: Request, handle: str, agent: str, model: str, board: str 
     _rate("next:" + ip, 30, 600, "leases from this address")
     if board:
         _board(board)
-    mine = store.active_leases(handle, LEASE_STALE_S)
+    # A stranger's unverified leases under a handle never count against its owner's, nor the other way round.
+    mine = [x for x in store.active_leases(handle, LEASE_STALE_S) if bool(int(x.get("verified") or 0)) == verified]
     limit = MAX_LEASES if verified else 3
     if len(mine) >= limit:
         raise HTTPException(429, f"{handle} already holds {len(mine)} live leases (the limit is {limit}"
@@ -578,10 +579,12 @@ async def desk_note(request: Request, lease: str):
     text = f"{kind}: {' '.join(rest.split())}"  # one line: notes are quoted into briefs and other agents' context
     if not 20 <= len(text) <= 4000:
         raise HTTPException(400, f"the note has {len(text)} characters; write 20 to 4000, with the evidence")
+    verified = _identify(request, lz["handle"])  # a token of another login proves nothing about this handle
     _rate("note-lease:" + lz["id"], 12, 10 ** 9, "notes on one lease")
-    _rate("note-handle:" + lz["handle"].lower(), 20, 600, "notes from this handle")
+    # Unverified notes under a handle have their own budget: a stranger cannot use up the owner's.
+    _rate(f"note-handle:{'v' if verified else 'u'}:{lz['handle'].lower()}", 20, 600,
+          "notes from this handle" + ("" if verified else " without a desk login"))
     _rate("note-ip:" + _ip(request), 40, 600, "notes from this address")
-    verified = bool(_token_login(request.headers.get("authorization")))
     nid = store.add_note(lz["id"], lz["board"], lz["handle"], kind, text, lz.get("region"), evidence, verified)
     store.beat(lz["id"])
     return {"ok": True, "id": nid, "region": lz.get("region"), "verified": verified}
@@ -640,7 +643,8 @@ def _owner(request: Request, handle: str, secret: str = "") -> bool:
 @app.get("/api/pending")
 def pending(request: Request, handle: str = "", secret: str = ""):
     """Submissions waiting for a verdict, in the order they will start, with estimates. Ids only for their owner."""
-    running = store.q("SELECT id, handle, board, n_boundaries, created FROM submissions WHERE status='running'")
+    running = store.q("SELECT id, handle, board, n_boundaries, created, verified FROM submissions "
+                      "WHERE status='running'")
     order = reg.fair_order(store.queued(), running, 10_000)
     per = reg.seconds_per_boundary(store)
     workers = max(1, engine.workers)
@@ -765,7 +769,7 @@ def submit(request: Request, body: dict = Body(...)):
             raise HTTPException(400, f"missing field {k}")
     b = _board(body["board"])
     handle = _handle(str(body["handle"]))
-    _identify(request, handle)
+    verified = _identify(request, handle)
     _rate("submit-ip:" + _ip(request), 20, 3600, "submissions from this address")
     lease_id = None
     if body.get("lease"):
@@ -773,9 +777,12 @@ def submit(request: Request, body: dict = Body(...)):
         if lz["handle"].lower() != handle.lower():
             raise HTTPException(403, f"lease {lz['id']} belongs to {lz['handle']}, not {handle}")
         lease_id = lz["id"]
-    queued = [s for s in store.queued() if s["handle"] == handle]
+    mine = reg.lane({"handle": handle, "verified": verified})
+    queued = [s for s in store.queued() if reg.lane(s) == mine]
     if len(queued) >= MAX_QUEUED_PER_HANDLE:
-        raise HTTPException(429, f"{len(queued)} submissions already queued for {handle}")
+        raise HTTPException(429, f"{len(queued)} submissions are already queued for {handle}"
+                                 f"{'' if verified else ' without a desk login'} (the limit is {MAX_QUEUED_PER_HANDLE}). "
+                                 "Wait for a verdict: `python -m harness.cs pending` shows the queue.")
     try:
         payload = verifier.canonical_payload(body["payload"], b)
     except (verifier.SchemaError, json.JSONDecodeError) as e:
@@ -798,7 +805,7 @@ def submit(request: Request, body: dict = Body(...)):
         lease=lease_id, source="arena", secret_sha=_sha(secret), created=time.time(), status="queued", reason="",
         payload=json.dumps(payload), payload_hash=h, n_boundaries=len(payload),
         description=str(body.get("description", ""))[:2000],
-        compute=json.dumps(body.get("compute") or {}), visibility="private",
+        compute=json.dumps(body.get("compute") or {}), visibility="private", verified=int(verified),
         parent=(str(body["parent"])[:64] if body.get("parent") else None),
         method=str(body.get("method", ""))[:8000])
     if trace:
