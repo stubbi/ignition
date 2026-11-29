@@ -583,7 +583,10 @@ def reindex(repo: RecordsRepo, store) -> dict:
 
 
 DESK_ROW = "(source = 'arena' AND commit_sha IS NULL)"  # a desk's own submission: never one from the records
-SWAP_ROWS = 1000  # rows one swap transaction copies at most; a record with more goes in one of its own
+# What one swap transaction copies at most (a record with more goes in one of its own): measured on the real
+# records, 1000 front points (about 10 MB of boundaries) or 142 S3 rows held the database about 1 s.
+SWAP_ROWS = 300
+SWAP_BYTES = 4_000_000
 INDEXED = {"submissions": "id", "front_points": "submission", "attachments": "submission"}
 
 
@@ -626,22 +629,23 @@ def _differences(store, built: Path, only: set[str] | None = None) -> tuple[set[
 
 
 def _swap_in(store, built: Path, rows: set[str], parts: set[str], gone: set[str]) -> None:
-    """Copies what changed from the index built at `built`, in transactions of at most SWAP_ROWS rows, so none
-    holds the database long. First the front points and attachments of `parts` (those of `gone` deleted), a few
-    records at a time; then the submission rows one track at a time, so a track's records and credit chain change
-    together (a track with more than SWAP_ROWS changed rows changes in parts)."""
+    """Copies what changed from the index built at `built`, in transactions of at most SWAP_ROWS rows and
+    SWAP_BYTES bytes, so none holds the database long. First the front points and attachments of `parts` (those of
+    `gone` deleted), a few records at a time; then the submission rows one track at a time, so a track's records
+    and credit chain change together (a track with more changed rows than one transaction holds changes in
+    parts)."""
     if not rows and not parts and not gone:
         return
     from collections import Counter
 
-    def chunks(ids: list[str], cost: dict[str, int]):
-        batch, n = [], 0
+    def chunks(ids: list[str], rows_of: dict[str, int], bytes_of: dict[str, int]):
+        batch, n, size = [], 0, 0
         for i in ids:
-            if batch and n + cost[i] > SWAP_ROWS:
+            if batch and (n + rows_of[i] > SWAP_ROWS or size + bytes_of[i] > SWAP_BYTES):
                 yield batch
-                batch, n = [], 0
+                batch, n, size = [], 0, 0
             batch.append(i)
-            n += cost[i]
+            n, size = n + rows_of[i], size + bytes_of[i]
         if batch:
             yield batch
 
@@ -655,12 +659,20 @@ def _swap_in(store, built: Path, rows: set[str], parts: set[str], gone: set[str]
                 track.update({r[0]: r[1] for r in db.execute(
                     f"SELECT id, board FROM {schema}.submissions WHERE id IN (SELECT value FROM json_each(?))",
                     (every,))})
-            cost: Counter = Counter()
+            cost: Counter = Counter()  # rows and bytes of each record's parts, here and in the build
+            size: Counter = Counter()
             for schema in ("main", "fresh"):
-                for table in ("front_points", "attachments"):
-                    for r in db.execute(f"SELECT submission, COUNT(*) FROM {schema}.{table} WHERE submission IN "
-                                        "(SELECT value FROM json_each(?)) GROUP BY submission", (every,)):
+                for table, blob in (("front_points", "boundary"), ("attachments", "content")):
+                    for r in db.execute(f"SELECT submission, COUNT(*), SUM(length({blob})) FROM {schema}.{table} "
+                                        "WHERE submission IN (SELECT value FROM json_each(?)) GROUP BY submission",
+                                        (every,)):
                         cost[r[0]] += r[1]
+                        size[r[0]] += r[2] or 0
+            row_size: Counter = Counter()
+            for r in db.execute("SELECT id, COALESCE(length(payload), 0) + COALESCE(length(results), 0) + "
+                                "COALESCE(length(receipt), 0) + COALESCE(length(method), 0) FROM fresh.submissions "
+                                "WHERE id IN (SELECT value FROM json_each(?))", (every,)):
+                row_size[r[0]] = r[1]
 
             def copy(tables: tuple[str, ...], ids: list[str]) -> None:
                 j = json.dumps(ids)
@@ -675,11 +687,11 @@ def _swap_in(store, built: Path, rows: set[str], parts: set[str], gone: set[str]
             def order(ids) -> list[str]:
                 return sorted(ids, key=lambda i: (track.get(i, ""), i))
 
-            for batch in chunks(order(parts | gone), {i: max(1, cost[i]) for i in parts | gone}):
+            for batch in chunks(order(parts | gone), {i: max(1, cost[i]) for i in parts | gone}, size):
                 copy(("front_points", "attachments"), batch)
             for board in sorted({track.get(i, "") for i in rows | gone}):
                 ids = order(i for i in rows | gone if track.get(i, "") == board)
-                for batch in chunks(ids, dict.fromkeys(ids, 1)):
+                for batch in chunks(ids, dict.fromkeys(ids, 1), row_size):
                     copy(("submissions",), batch)
         finally:
             db.execute("DETACH DATABASE fresh")
