@@ -173,7 +173,9 @@ class Engine:
         """Block until the queue is empty (tests, CLI imports)."""
         t0 = time.time()
         while time.time() - t0 < timeout:
-            if not self._inflight and not self.store.queued():
+            # Queue first: the loop adds a submission to _inflight before it leaves 'queued', and removes it only
+            # after its verdict, so in this order no submission falls between the two checks.
+            if not self.store.queued() and not self._inflight:
                 return
             time.sleep(0.2)
         raise TimeoutError("queue did not drain")
