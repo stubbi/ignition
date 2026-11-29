@@ -322,3 +322,16 @@ def test_a_usage_error_exits_1_never_the_mismatch_code(argv, capsys):
     with pytest.raises(SystemExit) as e:
         cs.main(argv)
     assert e.value.code == 1 and "usage:" in capsys.readouterr().err
+
+
+def test_every_command_the_site_shows_is_one_the_command_line_has(capsys):
+    import re
+    from pathlib import Path
+
+    with pytest.raises(SystemExit):
+        cs.main(["--help"])
+    known = set(re.search(r"\{([a-z,]+)\}", capsys.readouterr().out).group(1).split(","))
+    html = (Path(cs.__file__).resolve().parent.parent / "web" / "index.html").read_text()
+    shown = set(re.findall(r"harness\.cs (\w+)", html))
+    assert "reproduce" in shown and shown <= known, shown - known
+    assert not re.search(r"(?<![.\w])cs (reproduce|submit|eval)\b", html), "a command is shown without python -m harness."
