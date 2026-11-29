@@ -4,10 +4,26 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import sys
 import threading
 import time
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
+
+# A write waits this long for another writer (another process on the file, or a thread of this one) before the
+# desk answers 503. It stays well above WRITE_MAX_S, the longest a write transaction may hold the database: the
+# requests and the index swap are built to stay under that, the tests measure it, and a slower one is logged.
+BUSY_S = 10.0
+WRITE_MAX_S = 1.0
+
+
+class Busy(Exception):
+    """Another writer held the database longer than the busy timeout: try again shortly."""
+
+
+def _is_busy(e: BaseException) -> bool:
+    return isinstance(e, sqlite3.OperationalError) and ("locked" in str(e) or "busy" in str(e))
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS leases (
@@ -98,7 +114,10 @@ class Store:
         self.path = str(path)
         self.instance = uuid.uuid4().hex  # with changes(), a cache key no other database or store shares
         self._lock = threading.RLock()
-        self._db = sqlite3.connect(self.path, check_same_thread=False, isolation_level=None)
+        self.busy_s = BUSY_S
+        self.tx_count = 0  # write transactions so far, and the longest hold: what the tests and logs check
+        self.tx_longest_s = 0.0
+        self._db = sqlite3.connect(self.path, check_same_thread=False, isolation_level=None, timeout=BUSY_S)
         self._db.row_factory = sqlite3.Row
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.executescript(SCHEMA)
@@ -130,12 +149,33 @@ class Store:
         self.x("INSERT OR REPLACE INTO desk_meta VALUES (?,?)", (key, value))
 
     # ------------------------------------------------------------------ helpers
+    def set_busy_timeout(self, seconds: float) -> None:
+        self.busy_s = seconds
+        with self._held():
+            self._db.execute(f"PRAGMA busy_timeout = {int(seconds * 1000)}")
+
+    def _acquire(self) -> None:
+        if not self._lock.acquire(timeout=self.busy_s):
+            raise Busy(f"the database stayed busy for {self.busy_s:g} s")
+
+    @contextmanager
+    def _held(self):
+        self._acquire()
+        try:
+            yield
+        except sqlite3.OperationalError as e:
+            if _is_busy(e):
+                raise Busy(str(e)) from e
+            raise
+        finally:
+            self._lock.release()
+
     def q(self, sql: str, args: tuple = ()) -> list[dict]:
-        with self._lock:
+        with self._held():
             return [dict(r) for r in self._db.execute(sql, args).fetchall()]
 
     def x(self, sql: str, args: tuple = ()) -> None:
-        with self._lock:
+        with self._held():
             self._db.execute(sql, args)
 
     def tx(self):
@@ -284,15 +324,37 @@ class _Tx:
         self.s = s
 
     def __enter__(self):
-        self.s._lock.acquire()
-        self.s._db.execute("BEGIN IMMEDIATE")
-        return self.s
+        s = self.s
+        s._acquire()
+        try:
+            s._db.execute("BEGIN IMMEDIATE")
+        except BaseException as e:  # the transaction never started: nothing else would release the lock
+            s._lock.release()
+            if _is_busy(e):
+                raise Busy(str(e)) from e
+            raise
+        self.t0 = time.monotonic()
+        return s
 
     def __exit__(self, et, ev, tb):
+        s = self.s
         try:
-            self.s._db.execute("ROLLBACK" if et else "COMMIT")
+            try:
+                s._db.execute("ROLLBACK" if et else "COMMIT")
+            except sqlite3.OperationalError as e:
+                if s._db.in_transaction:
+                    s._db.execute("ROLLBACK")
+                if _is_busy(e):
+                    raise Busy(str(e)) from e
+                raise
         finally:
-            self.s._lock.release()
+            held = time.monotonic() - self.t0
+            s.tx_count += 1
+            s.tx_longest_s = max(s.tx_longest_s, held)
+            s._lock.release()
+            if held > WRITE_MAX_S:
+                print(f"slow write: a transaction held the database {held:.2f} s (bound {WRITE_MAX_S} s)",
+                      file=sys.stderr)
 
 
 def _decode(r: dict) -> dict:

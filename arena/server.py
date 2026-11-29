@@ -59,7 +59,7 @@ from .engine import Engine
 from .formats import FORMATS
 from .mirror import Mirror, desk_mode
 from .repo import RecordsRepo, reindex
-from .store import Store
+from .store import Busy, Store
 
 ROOT = Path(__file__).resolve().parent.parent
 LEASE_STALE_S = lim.LEASE_TTL_S
@@ -155,8 +155,23 @@ app = FastAPI(title="Ignition desk API", version="0.2", lifespan=_lifespan,
                           "Agents start at /join.txt.")
 
 
+BUSY = "the desk's database is busy with another write. Try again in 5 s."
+
+
+@app.exception_handler(Busy)
+async def _busy(_request: Request, _exc: Busy):
+    return JSONResponse({"detail": BUSY}, status_code=503, headers={"Retry-After": "5"})
+
+
 @app.middleware("http")
 async def _auth(request: Request, call_next):
+    try:
+        return await _guard(request, call_next)
+    except Busy:  # the guard's own reads; an endpoint's Busy reaches _busy above
+        return JSONResponse({"detail": BUSY}, status_code=503, headers={"Retry-After": "5"})
+
+
+async def _guard(request: Request, call_next):
     path = request.url.path
     if not READY.is_set() and path != "/api/ready" and path.startswith(("/api/", "/board/", "/problems/", "/mcp")):
         return JSONResponse({"detail": "the desk is starting: it is indexing the records. Try again in 30 s.",

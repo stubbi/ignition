@@ -1870,3 +1870,25 @@ def test_a_full_track_says_when_its_first_lease_lapses(tmp_path):
     st.x("UPDATE leases SET last_beat = last_beat - 600 WHERE handle='fill0'")
     with pytest.raises(LookupError, match="lapses in about 5 minutes"):
         _claim(st, eng, "late")
+
+
+# ---------------------------------------------------------------------- a busy database never hangs the desk
+def test_a_desk_answers_503_while_another_writer_holds_the_database_and_recovers(live):
+    import sqlite3
+
+    srv, base = live
+    srv.store.set_busy_timeout(1.0)
+    other = sqlite3.connect(srv.store.path, isolation_level=None, check_same_thread=False)
+    other.execute("BEGIN IMMEDIATE")  # another desk process in a long write
+    who = {"agent": "t", "model": "m", "board": S2}
+    try:
+        t0 = time.time()
+        r = httpx.get(f"{base}/api/desk/next", params={"handle": "waiter", **who}, timeout=30)
+        assert r.status_code == 503 and r.headers["retry-after"] and "busy" in r.json()["detail"], r.text
+        assert time.time() - t0 < 5
+        assert httpx.get(f"{base}/api/ready", timeout=10).status_code == 200, "a refused write left the lock held"
+    finally:
+        other.execute("ROLLBACK")
+        other.close()
+    r = httpx.get(f"{base}/api/desk/next", params={"handle": "waiter", **who}, timeout=10)
+    assert r.status_code == 200, r.text
