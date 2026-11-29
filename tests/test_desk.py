@@ -1594,3 +1594,24 @@ def test_the_cli_reads_its_own_private_verdicts_keeps_one_lease_and_makes_no_ext
         assert rc == 0 and "nfp3-S-pub1" in out and "no desk serves this site" in err, err
     finally:
         stop()
+
+
+def test_the_change_counter_moves_on_every_public_change_and_no_private_one(tmp_path):
+    st, _ = _store(tmp_path)
+    st.public_only = True
+    g = st.changes()
+    st.insert_submission(id="S-priv", board=S2, handle="x", source="arena", visibility="private", created=time.time(),
+                         status="queued", payload_hash="pv", n_boundaries=1)
+    st.update_submission("S-priv", status="accepted", score=0.99)
+    assert st.changes() == g, "a private desk verdict invalidated the public caches"
+    st.x("UPDATE submissions SET rerun='{\"done\": 2}' WHERE id='S-0003'")
+    st.x("INSERT OR REPLACE INTO submissions (id, board, handle, source, created, status, payload_hash, visibility) "
+         "VALUES ('S-0004', ?, 'eve', 'hf', 1.0, 'accepted', 'h4', 'public')", (S2,))  # as the index rewrites a row
+    assert st.changes() == g + 2
+    st.update_submission("S-priv", visibility="public")  # published: now it counts
+    assert st.changes() == g + 3
+    st.add_front_points("s3-mhd-stable", "S-set", [(0, -8.0, 6.0, _b(3))])
+    st.add_front_points("s3-mhd-stable", "S-set", [(0, -8.0, 6.0, _b(3))])  # already there: nothing changed
+    assert st.changes() == g + 4
+    st.public_only = False
+    assert st.changes() > g + 4, "the full view missed the private changes"

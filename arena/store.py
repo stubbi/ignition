@@ -39,6 +39,31 @@ CREATE TABLE IF NOT EXISTS front_points (
 );
 """
 
+# A counter that every write to the results or the front points moves, whichever code makes the write (the index,
+# the engine, a test): caches built from the results key on it. Row `public` = 1 counts only the rows a desk shows,
+# so a desk's private verdicts never invalidate what is built from the public records. The triggers only UPDATE:
+# SQLite gives a trigger's INSERT the conflict policy of the statement that fired it (the index's INSERT OR REPLACE).
+CHANGES = """
+CREATE TABLE IF NOT EXISTS changes (public INTEGER PRIMARY KEY, n INTEGER NOT NULL DEFAULT 0);
+INSERT OR IGNORE INTO changes VALUES (0, 0), (1, 0);
+CREATE TRIGGER IF NOT EXISTS changes_sub_insert AFTER INSERT ON submissions BEGIN
+  UPDATE changes SET n = n + 1 WHERE public = 0 OR NEW.source != 'arena' OR NEW.visibility = 'public';
+END;
+CREATE TRIGGER IF NOT EXISTS changes_sub_update AFTER UPDATE ON submissions BEGIN
+  UPDATE changes SET n = n + 1 WHERE public = 0 OR NEW.source != 'arena' OR NEW.visibility = 'public'
+    OR OLD.source != 'arena' OR OLD.visibility = 'public';
+END;
+CREATE TRIGGER IF NOT EXISTS changes_sub_delete AFTER DELETE ON submissions BEGIN
+  UPDATE changes SET n = n + 1 WHERE public = 0 OR OLD.source != 'arena' OR OLD.visibility = 'public';
+END;
+CREATE TRIGGER IF NOT EXISTS changes_front_insert AFTER INSERT ON front_points BEGIN
+  UPDATE changes SET n = n + 1;
+END;
+CREATE TRIGGER IF NOT EXISTS changes_front_delete AFTER DELETE ON front_points BEGIN
+  UPDATE changes SET n = n + 1;
+END;
+"""
+
 
 class Store:
     # In desk mode the public numbers (best, top, accepted, the S3 front) leave out private desk verdicts.
@@ -50,6 +75,7 @@ class Store:
 
     def __init__(self, path: str | Path):
         self.path = str(path)
+        self.instance = uuid.uuid4().hex  # with changes(), a cache key no other database or store shares
         self._lock = threading.RLock()
         self._db = sqlite3.connect(self.path, check_same_thread=False, isolation_level=None)
         self._db.row_factory = sqlite3.Row
@@ -65,9 +91,14 @@ class Store:
             if col not in {r[1] for r in self._db.execute(f"PRAGMA table_info({table})")}:
                 kind = "INTEGER DEFAULT 0" if col == "verified" else "TEXT"
                 self._db.execute(f"ALTER TABLE {table} ADD COLUMN {col} {kind}")
+        self._db.executescript(CHANGES)
         self._db.execute("CREATE TABLE IF NOT EXISTS desk_tokens (token_sha256 TEXT PRIMARY KEY, login TEXT, created REAL)")
         self._db.execute("CREATE TABLE IF NOT EXISTS device_logins (device_code TEXT PRIMARY KEY, created REAL)")
         self._db.execute("CREATE TABLE IF NOT EXISTS desk_meta (key TEXT PRIMARY KEY, value TEXT)")
+
+    def changes(self) -> int:
+        """Moves on every change to the results or the front points (on a desk, to the public ones)."""
+        return self.q("SELECT n FROM changes WHERE public=?", (int(self.public_only),))[0]["n"]
 
     def meta(self, key: str) -> str | None:
         r = self.q("SELECT value FROM desk_meta WHERE key=?", (key,))

@@ -16,8 +16,6 @@ already in it.
 
 from __future__ import annotations
 
-import hashlib
-import json
 import random
 import re
 import time
@@ -80,19 +78,13 @@ def _periods(n: int) -> str:
     return f"{n} field period" + ("" if n == 1 else "s")
 
 
-def version(store, board: Board) -> str:
-    """A key that changes whenever anything regions and seeds are built from changes: any result's status, score,
-    record flag, parent, visibility, commit or re-run (a re-run commit rewrites a score in place), and the S3 front."""
-    rows = store.q("SELECT id, status, score, record, created, parent, visibility, commit_sha, rerun FROM submissions "
-                   "WHERE board=?" + store._pub() + " ORDER BY id", (board.id,))
-    h = hashlib.sha256(json.dumps(rows, default=str, separators=(",", ":")).encode())
-    if board.multi:
-        h.update(json.dumps(store.q("SELECT COUNT(*) n, TOTAL(x), TOTAL(y) FROM front_points WHERE board=?",
-                                    (board.id,))).encode())
-    return h.hexdigest()
+def version(store, board: Board) -> tuple[str, int]:
+    """A key that changes whenever anything regions and seeds are built from changes (Store.changes): a result's
+    status, score, re-run (a re-run commit rewrites a score in place), a new result, the S3 front."""
+    return store.instance, store.changes()
 
 
-_cache: dict[str, tuple[str, list[dict]]] = {}
+_cache: dict[str, tuple[tuple, list[dict]]] = {}
 
 
 def regions(store, engine, board: Board) -> list[dict]:

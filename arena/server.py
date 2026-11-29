@@ -970,7 +970,7 @@ def pending(request: Request, response: Response, handle: str = "",
             **_deprecated(response, "secret", "X-Ignition-Secret")}
 
 
-_hash_cache: dict[str, tuple[str, dict]] = {}
+_hash_cache: dict[str, tuple[tuple, dict]] = {}
 
 
 @app.get("/api/hashes/{bid}")
