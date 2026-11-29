@@ -30,14 +30,15 @@ def test_single_objective_series_is_a_running_record(tmp_path):
     assert v == sorted(v) and len(set(v)) == len(v)
     assert v[-1] == pytest.approx(eng.community_value(b))
     assert sum(g["gain"] for g in p["contributors"]) == pytest.approx(v[-1] - v[0])
-    assert [g["handle"] for g in p["contributors"]] == ["bob", "arena-x", "carol"]
+    assert [g["solver"] for g in p["contributors"]] == ["bob", "arena-x", "carol"]
+    assert [s["check"] for s in p["records"]] == ["pending", "pending", "pending", "pending"]
     assert len(p["points"]) == 5
 
     assert [s["gain"] for s in p["records"]] == pytest.approx([0.0, 0.10, 0.05, 0.05])
 
     pub = eng.progress(b, "public")
     assert "d" not in {s["id"] for s in pub["records"]} | {x["id"] for x in pub["points"]}
-    assert all(g["handle"] != "arena-x" for g in pub["contributors"])
+    assert all(g["solver"] != "arena-x" for g in pub["contributors"])
     assert sum(g["gain"] for g in pub["contributors"]) == pytest.approx(sum(s["gain"] for s in pub["records"]))
 
 
@@ -67,7 +68,8 @@ def test_multi_objective_fronts_grow_with_the_records(tmp_path):
     p = eng.progress(b, "all")
     assert [s["v"] for s in p["records"]] == pytest.approx([hv1, hv2])
     assert p["records"][-1]["v"] == pytest.approx(eng.community_value(b))
-    assert p["contributors"] == [{"handle": "bob", "source": "hf", "gain": pytest.approx(hv2 - hv1), "records": 1}]
+    assert [(g["solver"], g["records"]) for g in p["contributors"]] == [("bob", 1)]
+    assert p["contributors"][0]["gain"] == pytest.approx(hv2 - hv1)
 
     h = eng.front_history(b)
     assert h["axes"] == ["aspect_ratio", "L_gradB"] and h["reference_point"] == list(pareto.REFERENCE_POINT)
@@ -75,6 +77,7 @@ def test_multi_objective_fronts_grow_with_the_records(tmp_path):
     assert [f["hypervolume"] for f in h["fronts"]] == pytest.approx([hv1, hv2])
     assert h["fronts"][0]["points"] == [[8.0, 10.0], [12.0, 14.0]]
     assert h["fronts"][1]["points"] == [[8.0, 12.0], [12.0, 14.0], [16.0, 20.0]]
+    assert [f["size"] for f in h["fronts"]] == [2, 3]
 
 
 def test_chart_track_colours_match_the_checked_palette():
@@ -91,3 +94,57 @@ def test_chart_track_colours_match_the_checked_palette():
     for i, (track, v) in enumerate(TRACKS.items(), 1):
         assert light[f"t{i}"] == v["light"], track
         assert dark[f"t{i}"] == v["dark"], track
+
+
+def test_related_handles_count_as_one_solver(tmp_path):
+    store = Store(tmp_path / "a.db")
+    eng = Engine(store, workers=1)
+    b = BOARDS["s1-geometrical"]
+    _add(store, "a", b.id, 1, 0.90, record=1, prev=0.0, handle="hf:zed")
+    _add(store, "b", b.id, 2, 0.91, record=1, prev=0.90, handle="hf:DIL(T01)")
+    _add(store, "c", b.id, 3, 0.93, record=1, prev=0.91, handle="hf:DIL (T04)")
+    _add(store, "d", b.id, 4, 0.94, record=1, prev=0.93, handle="hf:zed")
+    p = eng.progress(b)
+    assert p["solvers"] == 2
+    dil = next(g for g in p["contributors"] if g["solver"] == "hf:DIL")
+    assert dil["label"] == "DIL" and dil["records"] == 2 and dil["gain"] == pytest.approx(0.03)
+    assert dil["handles"] == ["hf:DIL(T01)", "hf:DIL (T04)"] and dil["group_size"] == 12
+
+
+def test_alias_list_is_reviewed_and_unambiguous():
+    from arena import aliases
+
+    seen = set()
+    for g in aliases.GROUPS:
+        assert g["key"] in g["handles"], "the key is a real handle, so its solver page exists"
+        assert g["why"] and g["reviewed"] and g["label"]
+        assert not seen.intersection(g["handles"]), "a handle is in two groups"
+        seen.update(g["handles"])
+
+
+def test_checks_follow_receipts_and_reruns(tmp_path):
+    from arena.engine import _check
+
+    assert _check({"source": "hf", "receipt": None})[0] == "pending"
+    assert _check({"source": "arena", "receipt": 1})[0] == "here"
+    rv = {"status": "matched", "receipt": "abc", "run_url": "u", "delta": 0.0}
+    assert _check({"source": "hf", "reverify": rv}) == ("matched", rv)
+    assert _check({"source": "hf", "reverify": '{"status": "differs", "delta": 0.01}'})[0] == "differs"
+
+
+def test_drawn_front_keeps_the_area():
+    import random
+
+    from arena.engine import _draw_front
+
+    rnd = random.Random(1)
+    pts = [(-(a * 1.6 + rnd.random()), a) for a in sorted(rnd.uniform(5, 19) for _ in range(400))]
+    front = pareto.front(pts)
+    drawn = _draw_front(front, keep=100)
+    assert len(drawn) == 100 and drawn == sorted(drawn)
+
+    def area(th):
+        return sum(((th[i + 1][0] if i + 1 < len(th) else 20.0) - a) * (1 + lg) for i, (a, lg) in enumerate(th))
+
+    assert area(drawn) <= pareto.hypervolume(front) + 1e-9
+    assert area(drawn) > 0.99 * pareto.hypervolume(front)

@@ -335,9 +335,9 @@ table.lb tr.top td{background:color-mix(in srgb,var(--he) 12%,transparent)}
 .pchart{position:relative;margin:0;touch-action:pan-y;cursor:crosshair;border-radius:var(--r-sm)}
 .pchart svg,.lapse svg{display:block;width:100%;height:auto;overflow:visible}
 .pchart .ax,.lapse .ax{font:12px var(--body);fill:var(--muted);font-variant-numeric:tabular-nums}
-.pchart .pdot{fill:var(--muted);fill-opacity:.35}
+.pchart .pdot{fill:none;stroke:var(--muted);stroke-width:1.3}
 .pchart .pcross{stroke:var(--ink);stroke-width:1;stroke-opacity:.5}
-.pchart .pnote{font:12px var(--body);fill:var(--muted)}
+.pchart .pnote{font:12px var(--body);fill:var(--muted);paint-order:stroke;stroke:var(--paper);stroke-width:4px;stroke-linejoin:round}
 .pchart .pn-who{font-weight:600;fill:var(--ink)}
 .pchart .pend{font:13px var(--body);fill:var(--muted)}
 .pchart .pe-v{font:600 17px var(--body);fill:var(--ink)}
@@ -351,24 +351,27 @@ table.lb tr.top td{background:color-mix(in srgb,var(--he) 12%,transparent)}
 .ptip .pt-ev{color:var(--body-ink);font-size:12.5px}
 .ptip .prow2+.prow2{margin-top:5px}
 .plegend{display:flex;flex-wrap:wrap;gap:6px 20px;margin:0 0 12px;padding:0;list-style:none;font-size:13px;color:var(--muted)}
-.plegend i{display:inline-block;width:18px;height:2px;vertical-align:middle;margin-right:7px}
-.preadout{font-size:13px;color:var(--muted);min-height:1.4em;margin:6px 0 0}
+.plegend li{display:flex;align-items:center;gap:7px}
+.plegend .sw-l{display:inline-block;width:18px;height:2px;background:var(--ink)}
+.plegend .sw{flex:none;overflow:visible}
+.plegend .lv{display:none;color:var(--ink);font-weight:600}
+.plegend.withv .lv{display:inline}
+.preadout{font-size:14px;color:var(--ink);min-height:2.9em;margin:6px 0 0}
+.preadout .phint{color:var(--muted)}
 details.ptable{margin-top:6px;font-size:14px}
 details.ptable summary{cursor:pointer;color:var(--muted);min-height:24px}
 details.ptable table{margin-top:10px}
-@media (prefers-reduced-motion:no-preference){.pchart path.draw{stroke-dasharray:1;stroke-dashoffset:1;animation:pdraw 1.6s cubic-bezier(.3,.6,.2,1) .1s forwards}}
-@keyframes pdraw{to{stroke-dashoffset:0}}
 .rechero{display:grid;grid-template-columns:minmax(0,auto) minmax(0,1fr);gap:16px 48px;align-items:end;border-top:1.5px solid var(--ink);padding-top:18px;margin-top:18px}
 .rh-label{display:block;font-size:14px;color:var(--muted)}
 .rh-val{display:block;font:600 56px/1.05 var(--body);letter-spacing:-.02em;color:var(--ink)}
 .rh-sub{display:block;font-size:14px;color:var(--body-ink);margin-top:4px}
-.rh-meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px 24px;margin:0}
+.rh-meta{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 24px;margin:0}
 .rh-meta dt{font-size:13px;color:var(--muted)}
 .rh-meta dd{margin:2px 0 0;font:600 18px/1.25 var(--body)}
-.rh-meta .src{display:none}.rh-meta .who{display:inline-flex}.rh-meta dd .desc{font:400 13px var(--body)}
+.rh-meta .who{display:inline-flex;flex-wrap:wrap;gap:2px 8px}.rh-meta dd .desc{font:400 13px var(--body);display:block}
 .rh-better{grid-column:1/-1;margin:0;color:var(--muted);font-size:14px;max-width:62em}
 .cbars{list-style:none;margin:0;padding:0;border-top:1px solid var(--rule)}
-.cbars li{display:grid;grid-template-columns:minmax(0,260px) minmax(0,1fr) 96px;gap:16px;align-items:center;padding:7px 0;border-bottom:1px solid var(--faint)}
+.cbars li{display:grid;grid-template-columns:minmax(0,320px) minmax(0,1fr) 96px;gap:16px;align-items:center;padding:7px 0;border-bottom:1px solid var(--faint)}
 .cb-bar{height:10px;background:var(--faint);border-radius:5px;overflow:hidden}
 .cb-bar i{display:block;height:100%;border-radius:0 5px 5px 0}
 .cb-v{text-align:right;line-height:1.2}.cb-v b{display:block;font-weight:600}.cb-v span{font-size:12px;color:var(--muted)}
@@ -383,10 +386,18 @@ details.ptable table{margin-top:10px}
 .mini-rec{margin:10px 0 8px}.mini-rec b{display:block;font:600 32px/1.1 var(--body)}.mini-rec span{font-size:13px;color:var(--muted)}
 .mini-l{list-style:none;margin:0;padding:0}
 .mini-lh{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);border-bottom:1px solid var(--rule);padding:0 0 4px}
-.mini .src,.cbars .src{display:none}
-.rh-meta dd .desc{display:block}
+
 .mini-l li{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--faint)}
-.mini-l .who{flex:1;min-width:0}.mini-l .who .handle{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mini-who{flex:1;min-width:0;display:flex;flex-wrap:wrap;align-items:center;gap:0 6px}.mini-l .who{flex-wrap:wrap;gap:2px 8px}
+.grp{font-size:12px;color:var(--muted);white-space:nowrap}
+.cb-who{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px}.cbars .who{flex-wrap:wrap;row-gap:0}
+.shape{max-width:640px}
+.chip-link{min-height:26px;display:inline-flex;align-items:center;text-decoration:underline}
+:is(.lb,.cbars,.ptable,.mini,.rh-meta) .who .handle{display:inline-flex;align-items:center;min-height:24px;min-width:24px}
+.hero{grid-template-columns:minmax(0,.95fr) minmax(0,1.05fr);grid-template-areas:"h1 prog" "body prog";grid-template-rows:auto 1fr;align-items:start;column-gap:56px;row-gap:0;padding-top:40px}
+.hero>h1{grid-area:h1}.hero>.hprog{grid-area:prog;margin:0}.hero>.hero-b{grid-area:body}
+.hprog h2{font-size:22px;line-height:1.2}.hprog .sub{font-size:14px;margin-bottom:12px}
+@media (max-width:980px){.hero{grid-template-columns:minmax(0,1fr);grid-template-areas:"h1" "prog" "body";grid-template-rows:auto;padding-top:24px}.hprog{margin-bottom:28px}}
 .mini-l .rank{font:700 14px var(--display);color:var(--muted);min-width:20px}
 .mini-l .mv{font-weight:600}
 .mini-f{margin:10px 0 0;font-size:14px}
@@ -394,7 +405,7 @@ details.ptable table{margin-top:10px}
 .track h2 .tk{vertical-align:middle;width:22px;height:4px}
 .split2{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:40px;align-items:start}
 @media (max-width:980px){.minis,.split2{grid-template-columns:1fr}.rechero{grid-template-columns:1fr}}
-@media (max-width:600px){.lapse{min-height:300px}.rh-val{font-size:44px}.cbars li{grid-template-columns:minmax(0,1fr) 72px;gap:4px 12px}.cbars .cb-bar{grid-column:1/-1;grid-row:2}.mini-l .src{display:none}}
+@media (max-width:600px){.rh-meta{grid-template-columns:1fr 1fr}.lapse{min-height:320px}.rh-val{font-size:44px}.cbars li{grid-template-columns:minmax(0,1fr) 72px;gap:4px 12px}.cbars .cb-bar{grid-column:1/-1;grid-row:2}}
 </style>
 </head>
 <body>
@@ -448,7 +459,9 @@ const full = v => v == null ? "–" : String(v);
 const nowS = () => SNAP ? SNAP.generated : Date.now()/1000;
 const day = t => new Date(t*1000).toISOString().slice(0, 10);
 const when = t => new Date(t*1000).toISOString().replace("T", " ").slice(0, 16) + " UTC";
-const ago = t => { if (!t) return "–"; const s = nowS() - t; if (s < 90) return "just now"; if (s < 3600) return Math.round(s/60) + " min ago"; if (s < 86400) return Math.round(s/3600) + " h ago"; if (s < 86400*60) return Math.round(s/86400) + "d ago"; return day(t); };
+const ago = t => { if (!t) return "–"; const s = nowS() - t, n = (v, u) => `${v} ${u}${v === 1 ? "" : "s"} ago`;
+  if (s < 90) return "just now"; if (s < 3600) return Math.round(s/60) + " min ago"; if (s < 86400) return n(Math.round(s/3600), "hour");
+  if (s < 86400*45) return n(Math.round(s/86400), "day"); if (s < 86400*365) return n(Math.round(s/(86400*30.44)), "month"); return n(Math.floor(s/(86400*365.25)), "year"); };
 const enc = h => encodeURIComponent(h);
 
 /* ---------- links: real paths live, #hash in snapshots ---------- */
@@ -653,99 +666,166 @@ function traceSVG(tsv, w = 600, h = 220){
 }
 
 /* ---------- progress charts ---------- */
+const CODE_WEB = "https://github.com/stubbi/ignition";
 const TCOL = {"s1-geometrical": "var(--t1)", "s2-simple-to-build": "var(--t2)", "s3-mhd-stable": "var(--t3)"};
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const monthYear = t => { const d = new Date(t*1000); return `${MON[d.getUTCMonth()]} ${d.getUTCFullYear()}`; };
 const dayLong = t => { const d = new Date(t*1000); return `${d.getUTCDate()} ${MON[d.getUTCMonth()]} ${d.getUTCFullYear()}`; };
-const MEASURE = {
-  "s1-geometrical": {what: "Record score", better: "Higher is better. The score is 1 − (e − 1)/9, where e is the largest elongation of a cross-section. A perfectly round section would score 1.",
-    phys: (a, b) => `Largest elongation ${(1 + 9*(1 - a)).toFixed(3)} → ${(1 + 9*(1 - b)).toFixed(3)}`, short: v => `elongation ${(1 + 9*(1 - v)).toFixed(3)}`, note: g => `elongation −${(9*g).toFixed(3)}`},
-  "s2-simple-to-build": {what: "Record score", better: "Higher is better. The score is the normalised magnetic gradient length L∇B divided by 20. A longer gradient length allows simpler coils.",
-    phys: (a, b) => `Gradient length L∇B ${(20*a).toFixed(2)} → ${(20*b).toFixed(2)}`, short: v => `L∇B ${(20*v).toFixed(2)}`, note: g => `L∇B +${(20*g).toFixed(2)}`},
-  "s3-mhd-stable": {what: "Community front hypervolume", better: "Higher is better. It is the area that all verified designs together cover in compactness and coil simplicity. A design that covers new area moves it.",
-    phys: (a, b) => `Hypervolume ${a.toFixed(2)} → ${b.toFixed(2)}`, short: null, note: g => `+${g.toFixed(2)} area`},
+const pctAbs = f => Math.abs(f*100).toFixed(Math.abs(f) < .1 ? 1 : 0) + "%";
+const elong = s => 1 + 9*(1 - s);
+/* Each track's progress in its own physical terms. imp() is the improvement over the first record as a fraction,
+   so all three can share one axis; head() says it with its direction. */
+const TRK = {
+  "s1-geometrical": {what: "Record score", qty: "excess elongation", qtyFull: "Excess elongation e − 1",
+    legend: "S1 excess elongation e − 1, lower is better",
+    better: "Higher is better. The score is 1 − (e − 1)/9, where e is the largest elongation of a cross-section. A circle has e = 1, so progress is the fall in e − 1.",
+    imp: (s0, s) => (s - s0)/(1 - s0), head: (s0, s) => "−" + pctAbs((s - s0)/(1 - s0)),
+    phrase: (s0, s) => `the S1 excess elongation is down ${pctAbs((s - s0)/(1 - s0))}`,
+    phys: s => `max elongation ${elong(s).toFixed(4)}`, from: (s0, s) => `Max elongation ${elong(s0).toFixed(4)} → ${elong(s).toFixed(4)}`,
+    note: g => `e −${(9*g).toFixed(4)}`},
+  "s2-simple-to-build": {what: "Record score", qty: "gradient length", qtyFull: "Gradient length L∇B",
+    legend: "S2 gradient length L∇B",
+    better: "Higher is better. The score is the normalised magnetic gradient length L∇B divided by 20. A longer gradient length allows simpler coils.",
+    imp: (s0, s) => s/s0 - 1, head: (s0, s) => "+" + pctAbs(s/s0 - 1),
+    phrase: (s0, s) => `the S2 gradient length is up ${pctAbs(s/s0 - 1)}`,
+    phys: s => `L∇B ${(20*s).toFixed(3)}`, from: (s0, s) => `Gradient length L∇B ${(20*s0).toFixed(3)} → ${(20*s).toFixed(3)}`,
+    note: g => `L∇B +${(20*g).toFixed(3)}`},
+  "s3-mhd-stable": {what: "Hypervolume", qty: "hypervolume", qtyFull: "Hypervolume",
+    legend: "S3 hypervolume",
+    better: "Higher is better. The hypervolume is the area that all accepted designs together cover in compactness and coil simplicity, measured from the reference point L∇B = −1, aspect ratio 20. A design that covers new area raises it.",
+    imp: (s0, s) => s/s0 - 1, head: (s0, s) => s/s0 >= 2 ? (s/s0).toFixed(1) + "×" : "+" + pctAbs(s/s0 - 1),
+    phrase: (s0, s) => { const r = s/s0; return r >= 3 ? `the S3 hypervolume is ${Math.floor(r)} times its first value` : r >= 2 ? "the S3 hypervolume has more than doubled" : `the S3 hypervolume is up ${pctAbs(r - 1)}`; },
+    phys: s => `hypervolume ${s.toFixed(2)}`, from: (s0, s) => `Hypervolume ${s0.toFixed(2)} → ${s.toFixed(2)}`,
+    note: g => `+${g.toFixed(2)} area`},
 };
+const trk = b => TRK[b.id] || {what: "Record", qty: "record", qtyFull: "Record", legend: b.title, better: "", imp: (s0, s) => s/s0 - 1, head: (s0, s) => "+" + pctAbs(s/s0 - 1), phrase: () => "", phys: s => fmt(s), from: () => "", note: g => "+" + fmt(g)};
+/* One precision per board, the same on every view. */
+const sv = (b, v) => v == null || Number.isNaN(v) ? "–" : b.multi ? v.toFixed(2) : v.toFixed(6);
+const gv = (b, g) => (g > 0 ? "+" : "") + (b.multi ? g.toFixed(2) : g.toFixed(6));
+
+/* Where a result was checked. Imported results were scored on the Hugging Face leaderboard; re-runs here fill in
+   `reverify` per submission, and the wording and markers follow it. */
+const CHECK = {here: "Verified here when it was submitted", matched: "Re-run here with the same result",
+  differs: "Re-run here: the result differs", failed: "Re-run here: the run failed",
+  pending: "Imported from Hugging Face and scored there. Not re-run here yet"};
+const checkOf = x => (x.reverify && x.reverify.status) || x.check || (x.source === "hf" ? "pending" : "here");
+const checked = x => checkOf(x) !== "pending";
+function marker(x, y, st, color, r = 4){
+  if (st === "differs" || st === "failed") return `<rect x="${(x - r).toFixed(1)}" y="${(y - r).toFixed(1)}" width="${2*r}" height="${2*r}" fill="var(--paper)" stroke="var(--warn)" stroke-width="2"/>`;
+  if (st === "pending") return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r}" fill="var(--paper)" stroke="${color}" stroke-width="2"/>`;
+  return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r}" fill="${color}" stroke="var(--paper)" stroke-width="2"/>`;
+}
+const swatch = kind => kind === "line" ? `<i class="sw-l"></i>` : `<svg class="sw" width="14" height="14" aria-hidden="true">${kind === "dot" ? `<circle cx="7" cy="7" r="3" fill="none" stroke="var(--muted)" stroke-width="1.3"/>` : ""}</svg>`;
+function checkLegend(items, color){
+  const sts = new Set(items.map(checkOf)), out = [];
+  if (sts.has("pending")) out.push([`<svg class="sw" width="14" height="14" aria-hidden="true">${marker(7, 7, "pending", color)}</svg>`, "Imported from Hugging Face, not re-run here yet"]);
+  if (sts.has("here") || sts.has("matched")) out.push([`<svg class="sw" width="14" height="14" aria-hidden="true">${marker(7, 7, "matched", color)}</svg>`, "Checked here, same result"]);
+  if (sts.has("differs") || sts.has("failed")) out.push([`<svg class="sw" width="14" height="14" aria-hidden="true">${marker(7, 7, "differs", color)}</svg>`, "Re-run here with a different result or a failed run"]);
+  return out;
+}
+
+/* Handles that belong to one solver (arena/aliases.json), as sent with each leaderboard. */
+function aliasMap(groups){ const m = {}; for (const g of groups || []) for (const h of g.handles) m[h] = g; return m; }
+const solverKey = (am, h) => (am[h] && am[h].key) || h;
+const solverLabel = (am, h) => (am[h] && am[h].label) || nameOf(h);
+
 function niceTicks(lo, hi, n = 5){
   const span = (hi - lo) || Math.abs(hi) || 1, raw = span/n, mag = 10 ** Math.floor(Math.log10(raw)), f = raw/mag;
   const step = (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10)*mag, out = [];
   for (let v = Math.ceil(lo/step - 1e-9)*step; v <= hi + step*1e-9; v += step) out.push(+v.toPrecision(12));
   return {ticks: out, step};
 }
-const tickFmt = (v, step, pct) => { const d = Math.max(0, -Math.floor(Math.log10(step) + 1e-9)); const s = v.toLocaleString("en", {minimumFractionDigits: d, maximumFractionDigits: d}); return pct ? (v > 0 ? "+" : "") + s + "%" : s; };
+const tickFmt = (v, step, pct) => { const d = Math.max(0, -Math.floor(Math.log10(step) + 1e-9)); return v.toLocaleString("en", {minimumFractionDigits: d, maximumFractionDigits: d}) + (pct ? "%" : ""); };
+/* Month ticks with the year under the first tick and under every January; the start of the data is always a tick. */
 function monthTicks(t0, t1, w){
-  const out = [], d = new Date(t0*1000); let y = d.getUTCFullYear(), m = d.getUTCMonth() + 1;
-  for (let i = 0; i < 240; i++) { if (m > 11) { m = 0; y++; } const t = Date.UTC(y, m, 1)/1000; if (t > t1) break; out.push({t, y, m}); m++; }
-  const every = [1, 2, 3, 6, 12].find(k => out.length/k <= Math.max(2, w/66)) || 12;
-  return out.filter(o => o.m % every === 0);
+  const all = [], d = new Date(t0*1000); let y = d.getUTCFullYear(), m = d.getUTCMonth() + 1;
+  for (let i = 0; i < 240; i++) { if (m > 11) { m = 0; y++; } const t = Date.UTC(y, m, 1)/1000; if (t > t1) break; all.push({t, y, m}); m++; }
+  const fit = Math.max(2, Math.floor(w/58)), every = [1, 2, 3, 6, 12].find(k => all.length/k + 1 <= fit) || 12;
+  const start = {t: t0, y: d.getUTCFullYear(), m: d.getUTCMonth(), start: true};
+  const out = [start, ...all.filter(o => o.m % every === 0 && (o.t - t0)/(t1 - t0)*w > 52)];
+  out.forEach((o, i) => { o.year = i === 0 || o.m === 0 || o.y !== out[i - 1].y; });
+  return out;
 }
-const pctOf = (v, v0) => (v/v0 - 1)*100;
-const pctFmt = p => (p >= 0 ? "+" : "−") + Math.abs(p).toFixed(Math.abs(p) < 10 ? 1 : 0) + "%";
-const gainHead = (a, b) => b/a >= 2 ? `${(b/a).toFixed(1)}×` : pctFmt(pctOf(b, a));
-const valAt = (steps, t) => { let s = null; for (const x of steps) { if (x.t <= t) s = x; else break; } return s; };
 
-/* One interactive time chart: step lines (records), optional grey dots (every verified result), crosshair,
-   keyboard stepping and a live readout. cfg.series: [{key, label, color, steps: [{t, v, ...}], dots}] */
+/* One interactive time chart: step lines, optional dots for every other result, crosshair, keyboard stepping and
+   a live readout. On narrow charts the readout under the chart replaces the floating tooltip. */
 function mountTimeChart(box, cfg){
-  const out = cfg.readout ? document.getElementById(cfg.readout) : null, tip = document.createElement("div");
+  const out = cfg.readout ? document.getElementById(cfg.readout) : null, legend = cfg.legend ? document.getElementById(cfg.legend) : null, tip = document.createElement("div");
   tip.className = "ptip"; tip.hidden = true; tip.setAttribute("aria-hidden", "true");
   const S = cfg.series.filter(s => s.steps.length), t0 = Math.min(...S.map(s => s.steps[0].t)), t1 = Math.max(nowS(), ...S.map(s => s.steps.at(-1).t + 1));
   const vals = S.flatMap(s => s.steps.map(x => x.v).concat((s.dots || []).map(x => x.v)));
-  let lo = cfg.y.lo ?? Math.min(...vals), hi = cfg.y.hi ?? Math.max(...vals); const pad = (hi - lo || Math.abs(hi) || 1)*.06; lo -= cfg.y.lo != null ? 0 : pad; hi += pad;
+  let lo = cfg.y.lo ?? Math.min(...vals), hi = Math.max(...vals); const pad = (hi - lo || Math.abs(hi) || 1)*.06; if (cfg.y.lo == null) lo -= pad; hi += pad;
   const events = [...new Set(S.flatMap(s => s.steps.map(x => x.t).concat((s.dots || []).map(x => x.t))))].sort((a, b) => a - b);
-  let cur = -1, first = true, geom = null;
+  let cur = -1, geom = null;
   const draw = () => {
-    const w = Math.max(300, Math.round(box.clientWidth || 600)), small = w < 560, h = cfg.height ? cfg.height(w) : (small ? 260 : 380);
-    const ml = small ? 50 : 64, mr = cfg.endLabels ? (small ? 96 : 150) : 18, mt = 14, mb = 30, X0 = ml, X1 = w - mr, Y0 = h - mb, Y1 = mt;
+    const w = Math.max(280, Math.round(box.clientWidth || 600)), narrow = w < 560, ends = cfg.endLabels && !(cfg.endsMin && w < cfg.endsMin);
+    const h = cfg.height ? cfg.height(w) : (narrow ? 320 : 380), inside = ends && narrow && S.length === 1;
+    const ml = narrow ? 46 : 64, mr = ends && !inside ? (cfg.endWidth || (narrow ? 64 : 150)) : 14, mt = inside ? 30 : 12, mb = 42, X0 = ml, X1 = w - mr, Y0 = h - mb, Y1 = mt;
     const X = t => X0 + (t - t0)/(t1 - t0)*(X1 - X0), Y = v => Y0 - (v - lo)/(hi - lo)*(Y0 - Y1);
-    const yt = niceTicks(lo, hi, small ? 4 : 6), xt = monthTicks(t0, t1, X1 - X0);
+    const yt = niceTicks(lo, hi, narrow ? 4 : 6), xt = monthTicks(t0, t1, X1 - X0);
     let g = `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true" focusable="false">`;
     g += yt.ticks.map(v => `<line x1="${X0}" x2="${X1}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="var(--faint)" stroke-width="1"/><text x="${X0 - 8}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end" class="ax">${tickFmt(v, yt.step, cfg.y.pct)}</text>`).join("");
-    if (cfg.y.zero) g += `<line x1="${X0}" x2="${X1}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--muted)" stroke-width="1"/>`;
-    g += xt.map(o => `<line x1="${X(o.t).toFixed(1)}" x2="${X(o.t).toFixed(1)}" y1="${Y0}" y2="${Y0 + 5}" stroke="var(--rule)"/><text x="${X(o.t).toFixed(1)}" y="${Y0 + 19}" text-anchor="middle" class="ax">${o.m === 0 ? o.y : MON[o.m]}</text>`).join("");
+    g += xt.map(o => `<line x1="${X(o.t).toFixed(1)}" x2="${X(o.t).toFixed(1)}" y1="${Y0}" y2="${Y0 + 5}" stroke="var(--rule)"/><text x="${X(o.t).toFixed(1)}" y="${Y0 + 18}" text-anchor="${o.start ? "start" : "middle"}" class="ax">${MON[o.m]}${o.year ? `<tspan x="${X(o.t).toFixed(1)}" dy="14">${o.y}</tspan>` : ""}</text>`).join("");
     g += `<line x1="${X0}" x2="${X1}" y1="${Y0}" y2="${Y0}" stroke="var(--rule)"/>`;
-    for (const s of S) for (const d of (s.dots || []).filter(d => d.v >= lo)) g += `<circle cx="${X(d.t).toFixed(1)}" cy="${Y(d.v).toFixed(1)}" r="3" class="pdot"/>`;
-    const labels = [];
+    for (const s of S) for (const d of s.dots || []) if (d.v >= lo) g += `<circle cx="${X(d.t).toFixed(1)}" cy="${Y(d.v).toFixed(1)}" r="3" class="pdot"/>`;
+    const labels = [], placed = [];
     for (const s of S) {
       const st = s.steps; let d = `M${X(st[0].t).toFixed(1)} ${Y(st[0].v).toFixed(1)}`;
       for (let i = 1; i < st.length; i++) d += `H${X(st[i].t).toFixed(1)}V${Y(st[i].v).toFixed(1)}`;
       d += `H${X1}`;
-      g += `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" pathLength="1" class="${first ? "draw" : ""}"/>`;
-      if (cfg.markers) g += st.map(x => `<circle cx="${X(x.t).toFixed(1)}" cy="${Y(x.v).toFixed(1)}" r="4" fill="${s.color}" stroke="var(--paper)" stroke-width="2"/>`).join("");
-      if (cfg.endLabels) labels.push({y: Y(st.at(-1).v), s, text: cfg.endLabels(s, small)});
+      g += `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+      if (cfg.markers) {
+        // Records within 9 px of each other share one marker on the last of them, hollow while any is not re-run here.
+        let last = null, group = [];
+        const flush = () => { if (!group.length) return; const x = group.at(-1); const sts = group.map(checkOf);
+          const st2 = sts.includes("differs") || sts.includes("failed") ? "differs" : sts.includes("pending") ? "pending" : "matched";
+          g += marker(X(x.t), Y(x.v), st2, s.color); group = []; };
+        for (const x of st) { const px = X(x.t); if (last != null && px - last < 9) group.push(x); else { flush(); group = [x]; last = px; } }
+        flush();
+      }
+      if (ends) labels.push({y: Y(st.at(-1).v), s, text: cfg.endLabels(s, narrow)});
       if (cfg.notes) {
-        // Labels sit above and left of a step's riser, where only earlier, lower values can be; boxes must not overlap.
-        const picked = [], hit = (a, b) => a.x0 < b.x1 + 8 && b.x0 < a.x1 + 8 && a.y0 < b.y1 + 4 && b.y0 < a.y1 + 4;
+        // A label sits left of and above a step's riser, or right of and below it: the line never passes there.
+        const hit = (a, b) => a.x0 < b.x1 + 8 && b.x0 < a.x1 + 8 && a.y0 < b.y1 + 4 && b.y0 < a.y1 + 4;
+        const endZone = inside ? {x0: X1 - 110, x1: X1, y0: Y(st.at(-1).v) - 30, y1: Y(st.at(-1).v)} : null;
         for (const x of st.slice(1).filter(x => x.gain > 0).sort((a, b) => b.gain - a.gain)) {
-          if (picked.length >= (small ? Math.min(2, cfg.notes) : cfg.notes)) break;
-          const name = nameOf(x.handle), note = cfg.gainFmt(x.gain), px = X(x.t), wd = Math.max(name.length*7.2, note.length*6.4);
-          const top = Y(x.v) - 32, box = {x0: px - 6 - wd, x1: px - 6, y0: top, y1: top + 30};
-          if (top < Y1 - 12 || box.x0 < X0 + 4 || box.x1 > X1 - 4 || picked.some(p => hit(p.box, box))) continue;
-          picked.push({box, x, name, note});
+          if (placed.length >= (narrow ? Math.min(2, cfg.notes) : cfg.notes)) break;
+          const name = cfg.who(x.handle), note = cfg.gainFmt(x.gain), px = X(x.t), py = Y(x.v), wd = Math.max(name.length*7.4, note.length*6.6) + 4;
+          const cands = [{x0: px - 6 - wd, x1: px - 6, y0: py - 34, y1: py - 4, anchor: "end"}, {x0: px + 8, x1: px + 8 + wd, y0: py + 8, y1: py + 38, anchor: "start"}];
+          const dotsIn = c => (s.dots || []).filter(d => { const dx = X(d.t), dy = Y(d.v); return dx > c.x0 - 4 && dx < c.x1 + 4 && dy > c.y0 - 4 && dy < c.y1 + 4; }).length;
+          const ok = cands.filter(c => c.x0 >= X0 + 2 && c.x1 <= X1 - 2 && c.y0 >= Y1 - 8 && c.y1 <= Y0 - 2 && !placed.some(p => hit(p, c)) && !(endZone && hit(endZone, c)));
+          const box2 = ok.find(c => !dotsIn(c));
+          if (box2) placed.push({...box2, name, note});
         }
-        g += picked.map(p => `<text x="${p.box.x1.toFixed(1)}" y="${(p.box.y0 + 11).toFixed(1)}" text-anchor="end" class="pnote"><tspan class="pn-who">${esc(p.name)}</tspan><tspan x="${p.box.x1.toFixed(1)}" dy="14">${esc(p.note)}</tspan></text>`).join("");
       }
     }
-    labels.sort((a, b) => a.y - b.y); for (let i = 1; i < labels.length; i++) labels[i].y = Math.max(labels[i].y, labels[i-1].y + 34);
-    g += labels.map(l => { const ly = l.s.steps.at(-1).v, py = Y(ly); return `<circle cx="${X1}" cy="${py.toFixed(1)}" r="5" fill="${l.s.color}" stroke="var(--paper)" stroke-width="2"/>${Math.abs(l.y - py) > 2 ? `<path d="M${X1 + 7} ${py.toFixed(1)}L${X1 + 14} ${l.y.toFixed(1)}" stroke="var(--rule)" fill="none"/>` : ""}<text x="${X1 + 16}" y="${(l.y + 4).toFixed(1)}" class="pend"><tspan class="pe-v">${esc(l.text[0])}</tspan>${l.text[1] ? `<tspan x="${X1 + 16}" dy="15" class="pe-l">${esc(l.text[1])}</tspan>` : ""}</text>`; }).join("");
+    g += placed.map(p => { const tx = (p.anchor === "end" ? p.x1 : p.x0).toFixed(1); return `<text x="${tx}" y="${(p.y0 + 12).toFixed(1)}" text-anchor="${p.anchor}" class="pnote"><tspan class="pn-who">${esc(p.name)}</tspan><tspan x="${tx}" dy="15">${esc(p.note)}</tspan></text>`; }).join("");
+    if (inside) g += labels.map(l => `<circle cx="${X1}" cy="${l.y.toFixed(1)}" r="5" fill="${l.s.color}" stroke="var(--paper)" stroke-width="2"/><text x="${X1}" y="${(l.y - 12).toFixed(1)}" text-anchor="end" class="pend"><tspan class="pe-v">${esc(l.text[0])}</tspan></text>`).join("");
+    else {
+      labels.sort((a, b) => a.y - b.y); for (let i = 1; i < labels.length; i++) labels[i].y = Math.max(labels[i].y, labels[i-1].y + 34);
+      g += labels.map(l => { const py = Y(l.s.steps.at(-1).v); return `<circle cx="${X1}" cy="${py.toFixed(1)}" r="5" fill="${l.s.color}" stroke="var(--paper)" stroke-width="2"/>${Math.abs(l.y - py) > 2 ? `<path d="M${X1 + 7} ${py.toFixed(1)}L${X1 + 14} ${l.y.toFixed(1)}" stroke="var(--rule)" fill="none"/>` : ""}<text x="${X1 + 16}" y="${(l.y + 4).toFixed(1)}" class="pend"><tspan class="pe-v">${esc(l.text[0])}</tspan>${l.text[1] ? `<tspan x="${X1 + 16}" dy="15" class="pe-l">${esc(l.text[1])}</tspan>` : ""}</text>`; }).join("");
+    }
+    if (!ends && cfg.endLabels) g += S.map(s => `<circle cx="${X1}" cy="${Y(s.steps.at(-1).v).toFixed(1)}" r="5" fill="${s.color}" stroke="var(--paper)" stroke-width="2"/>`).join("");
     g += `<line class="pcross" x1="0" x2="0" y1="${Y1}" y2="${Y0}" visibility="hidden"/><g class="pmark"></g></svg>`;
-    box.innerHTML = g; box.appendChild(tip); first = false; geom = {X, Y, X0, X1, Y0, Y1, w, h};
+    box.innerHTML = g; box.appendChild(tip); geom = {X, Y, w, narrow};
+    if (legend) legend.classList.toggle("withv", !ends);
     if (cur >= 0) show(cur, false);
   };
-  const html = t => {
-    const rows = S.map(s => { const at = valAt(s.steps, t); if (!at) return ""; const ev = s.steps.find(x => x.t === t), dot = (s.dots || []).find(x => x.t === t);
-      return `<div class="prow2"><i class="k" style="background:${s.color}"></i><b>${esc(cfg.tipValue(s, at))}</b> <span>${esc(s.label)}</span>${ev && s.steps.indexOf(ev) > 0 ? `<div class="pt-ev">New record by ${esc(nameOf(ev.handle))}</div>` : ev ? `<div class="pt-ev">First record, by ${esc(nameOf(ev.handle))}</div>` : dot ? `<div class="pt-ev">Verified result ${esc(cfg.dotFmt ? cfg.dotFmt(dot.v) : fmt(dot.v))} by ${esc(nameOf(dot.handle))}</div>` : ""}</div>`; }).join("");
-    return `<div class="pt-d">${dayLong(t)}</div>${rows}`;
-  };
-  const text = t => `${dayLong(t)}. ` + S.map(s => { const at = valAt(s.steps, t); if (!at) return ""; const ev = s.steps.find(x => x.t === t), dot = (s.dots || []).find(x => x.t === t);
-    return `${s.label}: ${cfg.tipValue(s, at)}${ev ? `, ${s.steps.indexOf(ev) ? "new" : "first"} record by ${nameOf(ev.handle)}` : dot ? `, verified result ${cfg.dotFmt ? cfg.dotFmt(dot.v) : fmt(dot.v)} by ${nameOf(dot.handle)}` : ""}.`; }).join(" ");
+  const atLine = (s, t) => { const at = valAt(s.steps, t); if (!at) return null; const ev = s.steps.find(x => x.t === t), dot = (s.dots || []).find(x => x.t === t); return {at, ev, dot, first: ev && s.steps.indexOf(ev) === 0}; };
+  const evText = (s, a) => a.ev ? `${a.first ? "First record" : "New record"} by ${cfg.who(a.ev.handle)}. ${CHECK[checkOf(a.ev)]}.` : a.dot ? `Result ${cfg.dotFmt(a.dot.v)} by ${cfg.who(a.dot.handle)}. ${CHECK[checkOf(a.dot)]}.` : "";
+  const html = t => `<div class="pt-d">${dayLong(t)}</div>` + S.map(s => { const a = atLine(s, t); if (!a) return "";
+    return `<div class="prow2"><i class="k" style="background:${s.color}"></i><b>${esc(cfg.tipValue(s, a.at))}</b> <span>${esc(s.label)}</span>${a.ev || a.dot ? `<div class="pt-ev">${esc(evText(s, a))}</div>` : ""}</div>`; }).join("");
+  const text = t => `${dayLong(t)}. ` + S.map(s => { const a = atLine(s, t); return a ? `${s.label}: ${cfg.tipValue(s, a.at)}. ${evText(s, a)}` : ""; }).join(" ");
   const show = (i, announce = true) => {
-    cur = i; const t = events[i], {X, Y, w} = geom, x = X(t), svg = box.querySelector("svg"), cr = svg.querySelector(".pcross");
+    cur = i; const t = events[i], {X, Y, w, narrow} = geom, x = X(t), svg = box.querySelector("svg"), cr = svg.querySelector(".pcross");
     cr.setAttribute("x1", x); cr.setAttribute("x2", x); cr.setAttribute("visibility", "visible");
     svg.querySelector(".pmark").innerHTML = S.map(s => { const at = valAt(s.steps, t); return at ? `<circle cx="${x.toFixed(1)}" cy="${Y(at.v).toFixed(1)}" r="5" fill="${s.color}" stroke="var(--paper)" stroke-width="2"/>` : ""; }).join("");
-    tip.innerHTML = html(t); tip.hidden = false;
-    const bw = box.clientWidth, tw = tip.offsetWidth, scale = bw/w; let left = x*scale + 14; if (left + tw > bw) left = x*scale - tw - 14;
-    tip.style.left = Math.max(0, left) + "px"; tip.style.top = "8px";
-    if (out && announce) out.textContent = text(t);
+    if (!narrow) {
+      tip.innerHTML = html(t); tip.hidden = false;
+      const bw = box.clientWidth, tw = tip.offsetWidth, scale = bw/w; let left = x*scale + 14; if (left + tw > bw) left = x*scale - tw - 14;
+      tip.style.left = Math.max(0, left) + "px"; tip.style.top = "8px";
+    } else tip.hidden = true;
+    if (out && (announce || narrow)) out.textContent = text(t);
   };
   const hide = () => { tip.hidden = true; const svg = box.querySelector("svg"); if (!svg) return; svg.querySelector(".pcross").setAttribute("visibility", "hidden"); svg.querySelector(".pmark").innerHTML = ""; };
   const nearest = cx => { const r = box.getBoundingClientRect(), x = (cx - r.left)*geom.w/r.width; let best = 0, bd = Infinity; events.forEach((t, i) => { const d = Math.abs(geom.X(t) - x); if (d < bd) { bd = d; best = i; } }); return best; };
@@ -758,128 +838,170 @@ function mountTimeChart(box, cfg){
     else if (k === "Home") i = 0; else if (k === "End") i = n - 1; else if (k === "Escape") { hide(); cur = -1; return; } else return;
     e.preventDefault(); show(i);
   });
-  box.addEventListener("blur", () => { hide(); });
+  box.addEventListener("blur", hide);
   draw();
   if (window.ResizeObserver) { let lw = box.clientWidth; new ResizeObserver(() => { if (Math.abs(box.clientWidth - lw) > 4) { lw = box.clientWidth; draw(); } }).observe(box); }
 }
-function chartFigure(id, label, legend = []){
-  return `${legend.length ? `<ul class="plegend" aria-hidden="true">${legend.map(([c, t]) => `<li><i style="background:${c}"></i>${esc(t)}</li>`).join("")}</ul>` : ""}<figure class="pchart" id="${id}" tabindex="0" role="group" aria-roledescription="chart" aria-label="${esc(label)}. Use the left and right arrow keys to step through the dates." aria-describedby="${id}-out"></figure><p class="preadout" id="${id}-out" aria-live="polite"></p>`;
+const valAt = (steps, t) => { let s = null; for (const x of steps) { if (x.t <= t) s = x; else break; } return s; };
+function chartFigure(id, label, legend = [], hint = "Point at the chart, tap it or use the arrow keys to read a date."){
+  return `${legend.length ? `<ul class="plegend" id="${id}-lg">${legend.map(([sw, t, v]) => `<li>${sw}<span>${esc(t)}</span>${v ? `<b class="lv">${esc(v)}</b>` : ""}</li>`).join("")}</ul>` : ""}<figure class="pchart" id="${id}" tabindex="0" role="group" aria-roledescription="chart" aria-label="${esc(label)}. Use the left and right arrow keys to step through the dates." aria-describedby="${id}-out"></figure><p class="preadout" id="${id}-out" aria-live="polite"><span class="phint">${esc(hint)}</span></p>`;
 }
+const lineSw = c => `<i class="sw-l" style="background:${c}"></i>`;
 
-const shortTitle = b => b.title.replace(/^S\d\s*/, "").replace(/\s*\(.*\)$/, "");
+/* ---- the three tracks on one axis ---- */
 function overviewData(lbs){
-  return lbs.filter(lb => lb.records.length).map(lb => { const r = lb.records, v0 = r[0].value; return {key: lb.board.id, label: `Track ${TRACK[lb.board.id]}`, name: shortTitle(lb.board), color: TCOL[lb.board.id], first: r[0], last: r.at(-1),
-    steps: r.map((x, i) => ({t: x.created, v: pctOf(x.value, v0), raw: x.value, handle: x.handle, gain: i ? x.credit || 0 : 0}))}; });
+  return lbs.filter(lb => lb.records.length).map(lb => { const b = lb.board, r = lb.records, T = trk(b), s0 = r[0].value;
+    return {key: b.id, b, T, label: `Track ${TRACK[b.id]}`, color: TCOL[b.id], first: r[0], last: r.at(-1), s0,
+      steps: r.map((x, i) => ({t: x.created, v: T.imp(s0, x.value)*100, raw: x.value, handle: x.handle, source: x.source, check: x.check, reverify: x.reverify, gain: i ? x.credit || 0 : 0}))}; });
 }
-function overviewTitle(series){
-  const s = [...series].sort((a, b) => b.steps.at(-1).v - a.steps.at(-1).v), since = monthYear(Math.min(...series.map(x => x.first.created)));
-  const what = x => `the ${x.label.replace("Track ", "")} ${x.key === "s3-mhd-stable" ? "front" : "record"}`;
-  const how = x => { const r = x.last.value/x.first.value; return r >= 2 ? (r < 3 ? "has more than doubled" : `is ${Math.floor(r)} times its first value`) : `is up ${pctFmt(x.steps.at(-1).v).replace("+", "")}`; };
-  const parts = s.map(x => `${what(x)} ${how(x)}`);
+function overviewTitle(S){
+  const s = [...S].sort((a, b) => b.steps.at(-1).v - a.steps.at(-1).v), since = monthYear(Math.min(...S.map(x => x.first.created)));
+  const parts = s.map(x => x.T.phrase(x.s0, x.last.value));
   return `Since ${since}, ${parts.length > 1 ? parts.slice(0, -1).join(", ") + " and " + parts.at(-1) : parts[0]}`;
 }
-function overviewBlock(lbs, id = "ov"){
-  const S = overviewData(lbs);
-  return `<h2>${esc(overviewTitle(S))}</h2>
-  <p class="sub">How far each live track's record has moved from its first verified record, which is 0%. Every step is a new record that the pinned verifier re-ran before it counted.</p>
-  ${chartFigure(id, "Improvement of each live track's record over its first record", S.map(s => [s.color, `${s.label}, ${s.name}`]))}
-  <details class="ptable"><summary>Show the data as a table</summary><div class="scroll"><table class="num"><thead><tr><th>Track</th><th>First record</th><th class="r">First value</th><th class="r">Record now</th><th class="r">Change</th><th class="r">Records</th></tr></thead><tbody>
-  ${S.map(s => `<tr><td><a href="${L("/board/" + s.key)}" data-link>${esc(s.label)}</a></td><td class="nw">${day(s.first.created)}</td><td class="r">${fmt(s.first.value, 6)}</td><td class="r">${fmt(s.last.value, 6)}</td><td class="r">${pctFmt(s.steps.at(-1).v)}</td><td class="r">${s.steps.length}</td></tr>`).join("")}</tbody></table></div></details>`;
+function checkedLine(records){
+  const n = records.length, k = records.filter(checked).length, hf = records.filter(r => r.source === "hf").length;
+  return `${hf === n ? "The records were imported from the Hugging Face leaderboard, where they were scored." : hf ? `${hf} of the ${n} records were imported from the Hugging Face leaderboard, where they were scored.` : ""} Checked here so far: ${k} of ${n} ${n === 1 ? "record" : "records"}.`;
 }
-function mountOverview(lbs, id = "ov"){
+function overviewBlock(lbs, id = "ov"){
+  const S = overviewData(lbs), all = lbs.flatMap(lb => lb.records);
+  return `<h2 id="${id}-h">${esc(overviewTitle(S))}</h2>
+  <p class="sub">Improvement over each track's first record, in that track's own measure. ${esc(checkedLine(all))}</p>
+  ${chartFigure(id, "Improvement of each live track over its first record", S.map(s => [lineSw(s.color), s.T.legend, s.T.head(s.s0, s.last.value)]))}
+  <details class="ptable"><summary>Show the data as a table</summary><div class="scroll"><table class="num"><thead><tr><th>Track</th><th>Measure</th><th>First record</th><th class="r">Then</th><th class="r">Now</th><th class="r">Change</th><th class="r">Records</th><th class="r">Checked here</th></tr></thead><tbody>
+  ${S.map(s => `<tr><td><a href="${L("/board/" + s.key)}" data-link>${esc(s.label)}</a></td><td>${esc(s.T.qtyFull)}</td><td class="nw">${day(s.first.created)}</td><td class="r">${esc(s.T.phys(s.s0))}</td><td class="r">${esc(s.T.phys(s.last.value))}</td><td class="r">${esc(s.T.head(s.s0, s.last.value))}</td><td class="r">${s.steps.length}</td><td class="r">${s.steps.filter(checked).length}</td></tr>`).join("")}</tbody></table></div></details>`;
+}
+function mountOverview(lbs, id = "ov", height){
   const box = document.getElementById(id); if (!box) return;
-  mountTimeChart(box, {series: overviewData(lbs), y: {pct: true, zero: true, lo: 0}, readout: id + "-out", markers: false,
-    endLabels: (s, small) => [pctFmt(s.steps.at(-1).v), small ? s.label.replace("Track ", "") : s.label], tipValue: (s, at) => `${pctFmt(at.v)} (${fmt(at.raw, 6)})`});
+  mountTimeChart(box, {series: overviewData(lbs), y: {pct: true, lo: 0}, readout: id + "-out", legend: id + "-lg", markers: false, height, endsMin: 440, endWidth: 64,
+    endLabels: s => [s.T.head(s.s0, s.last.value), TRACK[s.key]], who: h => nameOf(h),
+    tipValue: (s, at) => `${s.T.phys(at.raw)}, ${s.T.head(s.s0, at.raw)}`, dotFmt: v => fmt(v)});
 }
 
-function recordTitle(id, steps){
-  const f = steps[0], by = new Set(steps.slice(1).map(r => r.handle)).size, n = steps.length - 1;
+/* ---- one track's record ---- */
+function recordTitle(b, steps, am){
+  const f = steps[0], n = steps.length - 1;
   if (!n) return `One record so far, set in ${monthYear(f.t)}`;
-  const big = steps.slice(1).reduce((a, x) => x.gain > a.gain ? x : a);
-  return `${n} ${n === 1 ? "step" : "steps"} by ${by} ${by === 1 ? "solver" : "solvers"} since ${monthYear(f.t)}. The largest was ${nameOf(big.handle)}'s, in ${monthYear(big.t)}.`;
+  const by = new Set(steps.slice(1).map(r => solverKey(am, r.handle))).size, big = steps.slice(1).reduce((a, x) => x.gain > a.gain ? x : a);
+  return `${n} ${n === 1 ? "step" : "steps"} by ${by} ${by === 1 ? "solver" : "solvers"} since ${monthYear(f.t)}. The largest was ${solverLabel(am, big.handle)}'s, in ${monthYear(big.t)}.`;
 }
-function recordFrame(steps, dots){
+function recordFrame(steps, all){
+  const ids = new Set(steps.map(x => x.id)), dots = (all || []).filter(d => !ids.has(d.id));
   const f = steps[0].v, l = steps.at(-1).v, lo = f - Math.max((l - f)*.35, Math.abs(f)*.002);
   const zero = (dots || []).filter(d => !(d.v > 0)).length, below = (dots || []).filter(d => d.v > 0 && d.v < lo).length;
-  return {lo, dots: (dots || []).filter(d => d.v >= lo), zero, below};
+  return {lo, others: dots.length, dots: dots.filter(d => d.v >= lo), zero, below};
 }
-function recordBlock(b, steps, dots, id = "rc"){
-  const multi = b.multi, label = multi ? "Community front hypervolume" : "Record score";
-  const legend = [[TCOL[b.id], multi ? "Community front, all verified designs together" : "Record"]].concat(dots && dots.length ? [["var(--muted)", multi ? "One submission's own hypervolume" : "Every verified result"]] : []);
-  const fr = recordFrame(steps, dots), left = [fr.zero ? `${fr.zero} that scored 0 because they broke a constraint` : "", fr.below ? `${fr.below} below the chart` : ""].filter(Boolean);
-  const hasDots = dots && dots.length;
-  return `<h2>${esc(recordTitle(b.id, steps))}</h2>
-  <p class="sub">${multi ? `The line is the hypervolume of the community front.${hasDots ? " Each dot is one verified submission on its own; together they cover more than any of them alone." : ""}` : `The line is the record.${hasDots ? " Each dot is a verified submission." : ""}`} Labels name the largest steps.${left.length ? ` Not drawn: ${left.join(" and ")}.` : ""}</p>
-  ${chartFigure(id, `${label} over time for track ${TRACK[b.id]}`, legend)}
-  <details class="ptable"><summary>Show the ${steps.length} records as a table</summary><div class="scroll"><table class="num"><thead><tr><th>Date</th><th class="r">${label}</th><th class="r">Step</th><th>Solver</th><th>Submission</th></tr></thead><tbody>
-  ${[...steps].reverse().map((s, i, a) => `<tr><td class="nw">${day(s.t)}</td><td class="r">${fmt(s.v, 6)}</td><td class="r">${i === a.length - 1 ? "first" : "+" + fmt(s.gain, 6)}</td><td>${who(s.handle, s.source)}</td><td>${subLink(s.id)}</td></tr>`).join("")}</tbody></table></div></details>`;
+function recordBlock(b, steps, dots, am, id = "rc", heading = "h2"){
+  const T = trk(b), fr = recordFrame(steps, dots), hasDots = fr.others > 0;
+  const left = [fr.zero ? `${fr.zero} that scored 0 because they broke a constraint` : "", fr.below ? `${fr.below} below the chart` : ""].filter(Boolean);
+  const legend = [[lineSw(TCOL[b.id]), b.multi ? "Hypervolume of all accepted designs together" : "Record"], ...checkLegend(steps, TCOL[b.id])].concat(hasDots ? [[swatch("dot"), b.multi ? "One submission's own hypervolume" : "Other accepted results"]] : []);
+  return `<${heading} class="${heading === "h3" ? "rt" : ""}">${esc(recordTitle(b, steps, am))}</${heading}>
+  <p class="sub">${b.multi ? "The line is the hypervolume of the community front." : "The line is the record."}${hasDots ? (b.multi ? " Each dot is one submission on its own; together they cover more than any of them alone." : " Each dot is another accepted result.") : ""} Labels name the largest steps. ${esc(checkedLine(steps))}${left.length ? ` Not drawn: ${left.join(" and ")}.` : ""}</p>
+  ${chartFigure(id, `${T.what} over time for track ${TRACK[b.id]}`, legend)}
+  <details class="ptable"><summary>Show the ${steps.length} records as a table</summary><div class="scroll"><table class="num"><thead><tr><th>Date</th><th class="r">${esc(T.what)}</th><th class="r">${esc(T.qtyFull)}</th><th class="r">Step</th><th>Solver</th><th>Checked</th><th>Submission</th></tr></thead><tbody>
+  ${[...steps].reverse().map((s, i, a) => `<tr><td class="nw">${day(s.t)}</td><td class="r">${sv(b, s.v)}</td><td class="r">${esc(T.phys(s.v))}</td><td class="r">${i === a.length - 1 ? "first" : gv(b, s.gain)}</td><td>${who(s.handle, s.source)}</td><td>${esc(CHECK[checkOf(s)])}</td><td>${subLink(s.id)}</td></tr>`).join("")}</tbody></table></div></details>
+  ${hasDots ? `<details class="ptable"><summary>Show all ${dots.length} accepted results as a table</summary><div class="scroll"><table class="num"><thead><tr><th>Date</th><th class="r">${b.multi ? "Own hypervolume" : "Score"}</th><th>Solver</th><th>Checked</th><th>Submission</th></tr></thead><tbody>
+  ${[...dots].reverse().map(d => `<tr><td class="nw">${day(d.t)}</td><td class="r">${sv(b, d.v)}</td><td>${who(d.handle, d.source)}</td><td>${esc(CHECK[checkOf(d)])}</td><td>${subLink(d.id)}</td></tr>`).join("")}</tbody></table></div></details>` : ""}`;
 }
-function mountRecord(b, steps, dots, id = "rc", height){
+function mountRecord(b, steps, dots, am, id = "rc", height){
   const box = document.getElementById(id); if (!box || !steps.length) return;
-  const d = b.multi ? 2 : 4, M = MEASURE[b.id] || {};
-  const fr = recordFrame(steps, dots);
-  mountTimeChart(box, {series: [{key: b.id, label: b.multi ? "Community front" : "Record", color: TCOL[b.id], steps, dots: fr.dots}], y: {lo: fr.lo}, readout: id + "-out", markers: true, notes: 3, height,
-    gainFmt: g => M.note ? M.note(g) : "+" + g.toFixed(d), endLabels: (s, small) => [fmt(s.steps.at(-1).v, small ? (b.multi ? 2 : 4) : (b.multi ? 4 : 6)), small ? "" : M.short ? M.short(s.steps.at(-1).v) : "front now"],
-    tipValue: (s, at) => fmt(at.v, 6) + (M.short ? ` (${M.short(at.v)})` : ""), dotFmt: v => fmt(v, 6)});
+  const T = trk(b), fr = recordFrame(steps, dots);
+  mountTimeChart(box, {series: [{key: b.id, label: b.multi ? "Hypervolume" : "Record", color: TCOL[b.id], steps, dots: fr.dots}], y: {lo: fr.lo}, readout: id + "-out", markers: true, notes: 3, height,
+    who: h => nameOf(h), gainFmt: T.note,
+    endLabels: (s, narrow) => [sv(b, s.steps.at(-1).v), narrow || b.multi ? "" : T.phys(s.steps.at(-1).v)],
+    tipValue: (s, at) => b.multi ? sv(b, at.v) : `${sv(b, at.v)}, ${T.phys(at.v)}`, dotFmt: v => sv(b, v)});
 }
 function stepsFromRecords(records){
-  return records.map((r, i) => ({t: r.created, v: r.value, handle: r.handle, source: r.source, id: r.id, gain: i ? r.credit || 0 : 0}));
+  return records.map((r, i) => ({t: r.created, v: r.value, handle: r.handle, source: r.source, id: r.id, check: r.check, reverify: r.reverify, gain: i ? r.credit || 0 : 0}));
 }
 
+/* ---- who moved it ---- */
 function contribBlock(b, prog, n = 8){
   const c = prog.contributors, tot = c.reduce((a, g) => a + g.gain, 0); if (!c.length || !(tot > 0)) return "";
   const top = c.slice(0, n), rest = c.slice(n), restG = rest.reduce((a, g) => a + g.gain, 0), max = top[0].gain, since = monthYear(prog.records[0].t);
-  const row = (name, g, recs) => `<li><div class="cb-who">${name}</div><div class="cb-bar" role="img" aria-label="${(g/tot*100).toFixed(1)}% of the improvement"><i style="width:${Math.max(.6, g/max*100).toFixed(2)}%;background:${TCOL[b.id]}"></i></div><div class="cb-v num"><b>${(g/tot*100).toFixed(g/tot < .1 ? 1 : 0)}%</b><span>${recs} ${recs === 1 ? "record" : "records"}</span></div></li>`;
-  return `<h2>Who moved it</h2><p class="sub">Share of the improvement since the first record in ${since}, which is the baseline and earns no share. ${c.length} ${c.length === 1 ? "solver has" : "solvers have"} moved it.</p>
-  <ol class="cbars">${top.map(g => row(who(g.handle, g.source), g.gain, g.records)).join("")}${rest.length ? row(`<span class="desc">${rest.length} more ${rest.length === 1 ? "solver" : "solvers"}</span>`, restG, rest.reduce((a, g) => a + g.records, 0)) : ""}</ol>`;
+  const grouped = c.filter(g => g.group_size > 1);
+  const name = g => `${who(g.solver, g.source)}${g.group_size > 1 ? `<span class="grp">${g.group_size} handles</span>` : ""}`;
+  const row = (nm, g, recs) => `<li><div class="cb-who">${nm}</div><div class="cb-bar" role="img" aria-label="${(g/tot*100).toFixed(1)}% of the improvement"><i style="width:${Math.max(.6, g/max*100).toFixed(2)}%;background:${TCOL[b.id]}"></i></div><div class="cb-v num"><b>${(g/tot*100).toFixed(g/tot < .1 ? 1 : 0)}%</b><span>${recs} ${recs === 1 ? "record" : "records"}</span></div></li>`;
+  return `<h2>Who moved it</h2><p class="sub">Share of the improvement since the first record in ${since}. The first record is the starting point and earns no share. ${c.length} ${c.length === 1 ? "solver has" : "solvers have"} moved it.</p>
+  <ol class="cbars">${top.map(g => row(name(g), g.gain, g.records)).join("")}${rest.length ? row(`<span class="desc">${rest.length} more ${rest.length === 1 ? "solver" : "solvers"}</span>`, restG, rest.reduce((a, g) => a + g.records, 0)) : ""}</ol>
+  ${grouped.length ? `<p class="desc" style="margin-top:12px">Handles that belong to one solver are counted together: ${grouped.map(g => `${esc(g.label)} (${g.group_size} handles, ${g.handles.length} with records here)`).join(", ")}. The <a href="${CODE_WEB}/blob/main/arena/aliases.json" rel="noopener">list of grouped handles</a> gives the reason for each group.</p>` : ""}`;
 }
 
+/* ---- S3: the front through time, loaded when it is about to be seen ---- */
 function lapseBlock(){
-  return `<h2>How the front grew</h2><p class="sub">The community front at any date since the first record. Up is a longer gradient length (simpler coils), left is a lower aspect ratio (more compact). The shaded area is the hypervolume.</p>
-  <figure class="lapse" id="lapse"></figure>
-  <div class="lapse-ctl"><button class="btn ghost sm" id="lplay" type="button" aria-pressed="false">Play</button><input type="range" id="lrange" min="0" value="0" aria-describedby="lout" aria-label="Date of the front"><output id="lout" class="num" aria-live="polite"></output></div>`;
+  return `<h2>How the front grew</h2><p class="sub">The community front at any date since the first record. Up is a longer gradient length (simpler coils), left is a lower aspect ratio (more compact). The shaded area is the hypervolume: it is measured from the reference point, L∇B = −1 and aspect ratio 20.</p>
+  <figure class="lapse" id="lapse"><p class="desc">The front loads when you scroll to it.</p></figure>
+  <div class="lapse-ctl"><button class="btn ghost sm" id="lplay" type="button" aria-pressed="false" disabled>Play</button><input type="range" id="lrange" min="0" max="0" value="0" aria-label="Date of the front" aria-describedby="lout" disabled><output id="lout" class="num" aria-live="polite"></output></div>`;
 }
-async function mountLapse(b){
+function mountLapse(b){
   const box = document.getElementById("lapse"); if (!box) return;
-  const H = await api(`/api/board/${b.id}/front-history`).catch(() => null), F = H && H.fronts;
-  if (!document.body.contains(box)) return;
-  if (!F || !F.length) { box.closest("section").hidden = true; return; }
-  const rng = $("#lrange"), out = $("#lout"), play = $("#lplay"), Lmax = Math.ceil(Math.max(...F.at(-1).points.map(p => p[1]), 5)/5)*5;
-  rng.max = F.length - 1; rng.value = F.length - 1;
-  const draw = i => {
-    const w = Math.max(300, Math.round(box.clientWidth || 600)), small = w < 560, h = small ? 300 : 420, ml = small ? 44 : 56, X0 = ml, X1 = w - 16, Y0 = h - 40, Y1 = 12;
-    const X = a => X0 + (Math.min(Math.max(a, 4), 20) - 4)/16*(X1 - X0), Y = l => Y0 - Math.max(l, 0)/Lmax*(Y0 - Y1);
-    const stair = pts => { if (!pts.length) return ["", ""]; let d = `M${X(pts[0][0]).toFixed(1)} ${Y(0)}V${Y(pts[0][1]).toFixed(1)}`; for (let k = 1; k < pts.length; k++) d += `H${X(pts[k][0]).toFixed(1)}V${Y(pts[k][1]).toFixed(1)}`; d += `H${X(20)}`; return [d, d + `V${Y(0)}Z`]; };
-    const [ghost] = stair(F.at(-1).points), [line, area] = stair(F[i].points), yt = niceTicks(0, Lmax, small ? 4 : 6);
-    box.innerHTML = `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-label="Community front on ${dayLong(F[i].t)}: hypervolume ${fmt(F[i].hypervolume, 4)}">
-      ${yt.ticks.map(v => `<line x1="${X0}" x2="${X1}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--faint)"/><text x="${X0 - 8}" y="${Y(v) + 4}" text-anchor="end" class="ax">${v}</text>`).join("")}
-      ${[4, 6, 8, 10, 12, 14, 16, 18, 20].filter((v, k) => !small || k % 2 === 0).map(v => `<text x="${X(v)}" y="${Y0 + 18}" text-anchor="middle" class="ax">${v}</text>`).join("")}
-      <line x1="${X0}" x2="${X1}" y1="${Y0}" y2="${Y0}" stroke="var(--rule)"/>
-      <path d="${area}" fill="${TCOL[b.id]}" fill-opacity=".12"/>${i < F.length - 1 ? `<path d="${ghost}" fill="none" stroke="var(--muted)" stroke-width="1" stroke-opacity=".7"/>` : ""}
-      <path d="${line}" fill="none" stroke="${TCOL[b.id]}" stroke-width="2" stroke-linejoin="round"/>
-      ${F[i].points.map(p => `<circle cx="${X(p[0]).toFixed(1)}" cy="${Y(p[1]).toFixed(1)}" r="3" fill="${TCOL[b.id]}" stroke="var(--paper)" stroke-width="1.5"/>`).join("")}
-      <text x="${(X0 + X1)/2}" y="${h - 6}" text-anchor="middle" class="ax">Aspect ratio (lower is more compact)</text>
-      <text transform="translate(12,${(Y0 + Y1)/2}) rotate(-90)" text-anchor="middle" class="ax">Gradient length L∇B (higher is simpler coils)</text>
-      <text x="${X0 + 14}" y="${Y1 + 26}" class="pbig">${fmt(F[i].hypervolume, 2)}</text><text x="${X0 + 14}" y="${Y1 + 46}" class="ax">hypervolume on ${dayLong(F[i].t)}</text>
-      <text x="${X0 + 14}" y="${Y1 + 64}" class="ax">${i ? `+${fmt(F[i].hypervolume - F[i-1].hypervolume, 4)} by ${esc(nameOf(F[i].handle))}` : `first record, by ${esc(nameOf(F[i].handle))}`}</text></svg>`;
-    out.textContent = `${dayLong(F[i].t)}: hypervolume ${fmt(F[i].hypervolume, 4)}${i ? `, +${fmt(F[i].hypervolume - F[i-1].hypervolume, 4)} by ${nameOf(F[i].handle)}` : `, first record by ${nameOf(F[i].handle)}`}. Step ${i + 1} of ${F.length}.`;
+  const go = async () => {
+    const H = await api(`/api/board/${b.id}/front-history`).catch(() => null), F = H && H.fronts;
+    if (!document.body.contains(box)) return;
+    if (!F || !F.length) { box.closest("section").hidden = true; return; }
+    const rng = $("#lrange"), out = $("#lout"), play = $("#lplay"), Lmax = Math.ceil(Math.max(...F.at(-1).points.map(p => p[1]), 5)/5)*5, Lmin = -1, Amax = 20;
+    rng.max = F.length - 1; rng.value = F.length - 1; rng.disabled = false; play.disabled = false;
+    const area = pts => pts.reduce((a, p, k) => a + ((k + 1 < pts.length ? pts[k + 1][0] : Amax) - p[0])*(p[1] - Lmin), 0);
+    const draw = i => {
+      const w = Math.max(280, Math.round(box.clientWidth || 600)), narrow = w < 560, h = narrow ? 320 : 440, X0 = narrow ? 44 : 56, X1 = w - 16, Y0 = h - 40, Y1 = 12;
+      const X = a => X0 + (Math.min(Math.max(a, 4), Amax) - 4)/(Amax - 4)*(X1 - X0), Y = l => Y0 - (Math.max(l, Lmin) - Lmin)/(Lmax - Lmin)*(Y0 - Y1);
+      const stair = pts => { if (!pts.length) return ["", ""]; let d = `M${X(pts[0][0]).toFixed(1)} ${Y(Lmin).toFixed(1)}V${Y(pts[0][1]).toFixed(1)}`; for (let k = 1; k < pts.length; k++) d += `H${X(pts[k][0]).toFixed(1)}V${Y(pts[k][1]).toFixed(1)}`; d += `H${X(Amax)}`; return [d, d + `V${Y(Lmin).toFixed(1)}Z`]; };
+      const [ghost] = stair(F.at(-1).points), [line, fill] = stair(F[i].points), yt = niceTicks(0, Lmax, narrow ? 4 : 6), f = F[i], drawn = area(f.points);
+      box.innerHTML = `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-label="Community front on ${dayLong(f.t)}: hypervolume ${f.hypervolume.toFixed(2)}">
+        ${yt.ticks.filter(v => v > 0).map(v => `<line x1="${X0}" x2="${X1}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--faint)"/><text x="${X0 - 8}" y="${Y(v) + 4}" text-anchor="end" class="ax">${v}</text>`).join("")}
+        <text x="${X0 - 8}" y="${Y(Lmin) + 4}" text-anchor="end" class="ax">−1</text>
+        ${[4, 6, 8, 10, 12, 14, 16, 18, 20].filter((v, k) => !narrow || k % 2 === 0).map(v => `<text x="${X(v)}" y="${Y0 + 18}" text-anchor="middle" class="ax">${v}</text>`).join("")}
+        <line x1="${X0}" x2="${X1}" y1="${Y(Lmin)}" y2="${Y(Lmin)}" stroke="var(--rule)"/>
+        <path d="${fill}" fill="${TCOL[b.id]}" fill-opacity=".12"/>${i < F.length - 1 ? `<path d="${ghost}" fill="none" stroke="var(--muted)" stroke-width="1"/>` : ""}
+        <path d="${line}" fill="none" stroke="${TCOL[b.id]}" stroke-width="2" stroke-linejoin="round"/>
+        ${f.points.map(p => `<circle cx="${X(p[0]).toFixed(1)}" cy="${Y(p[1]).toFixed(1)}" r="3" fill="${TCOL[b.id]}" stroke="var(--paper)" stroke-width="1.5"/>`).join("")}
+        <text x="${(X0 + X1)/2}" y="${h - 6}" text-anchor="middle" class="ax">Aspect ratio (lower is more compact)</text>
+        <text transform="translate(12,${(Y0 + Y1)/2}) rotate(-90)" text-anchor="middle" class="ax">Gradient length L∇B (higher is simpler coils)</text>
+        <text x="${X0 + 14}" y="${Y1 + 26}" class="pbig">${f.hypervolume.toFixed(2)}</text><text x="${X0 + 14}" y="${Y1 + 46}" class="ax">hypervolume on ${dayLong(f.t)}</text>
+        <text x="${X0 + 14}" y="${Y1 + 64}" class="ax">${i ? `+${(f.hypervolume - F[i-1].hypervolume).toFixed(2)} by ${esc(nameOf(f.handle))}` : `first record, by ${esc(nameOf(f.handle))}`}</text></svg>`;
+      const vt = `${dayLong(f.t)}: hypervolume ${f.hypervolume.toFixed(2)}${i ? `, +${(f.hypervolume - F[i-1].hypervolume).toFixed(2)} by ${nameOf(f.handle)}` : `, first record by ${nameOf(f.handle)}`}`;
+      rng.setAttribute("aria-valuetext", vt);
+      out.textContent = `${vt}. Step ${i + 1} of ${F.length}.${f.size > f.points.length ? ` The drawing uses ${f.points.length} of the front's ${f.size} points; its shaded area is ${drawn.toFixed(2)}.` : ""}`;
+    };
+    let timer = null; const stop = () => { clearInterval(timer); timer = null; play.textContent = "Play"; play.setAttribute("aria-pressed", "false"); out.setAttribute("aria-live", "polite"); };
+    rng.oninput = () => { stop(); draw(+rng.value); };
+    play.onclick = () => { if (timer) return stop(); let i = +rng.value >= F.length - 1 ? 0 : +rng.value; play.textContent = "Pause"; play.setAttribute("aria-pressed", "true");
+      const slow = matchMedia("(prefers-reduced-motion: reduce)").matches; out.setAttribute("aria-live", "off"); draw(i); rng.value = i;
+      timer = setInterval(() => { if (!document.body.contains(box)) return stop(); i++; if (i >= F.length) return stop(); rng.value = i; draw(i); }, slow ? 700 : 160); };
+    draw(F.length - 1);
+    if (window.ResizeObserver) { let lw = box.clientWidth; new ResizeObserver(() => { if (Math.abs(box.clientWidth - lw) > 4) { lw = box.clientWidth; draw(+rng.value); } }).observe(box); }
   };
-  let timer = null; const stop = () => { clearInterval(timer); timer = null; play.textContent = "Play"; play.setAttribute("aria-pressed", "false"); out.setAttribute("aria-live", "polite"); };
-  rng.oninput = () => { stop(); draw(+rng.value); };
-  play.onclick = () => { if (timer) return stop(); let i = +rng.value >= F.length - 1 ? 0 : +rng.value; play.textContent = "Pause"; play.setAttribute("aria-pressed", "true");
-    const slow = matchMedia("(prefers-reduced-motion: reduce)").matches; out.setAttribute("aria-live", "off"); draw(i); rng.value = i;
-    timer = setInterval(() => { i++; if (i >= F.length) return stop(); rng.value = i; draw(i); }, slow ? 700 : 160); };
-  draw(F.length - 1);
-  if (window.ResizeObserver) { let lw = box.clientWidth; new ResizeObserver(() => { if (Math.abs(box.clientWidth - lw) > 4) { lw = box.clientWidth; draw(+rng.value); } }).observe(box); }
+  if (!window.IntersectionObserver) return go();
+  const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { io.disconnect(); go(); } }, {rootMargin: "600px 0px"});
+  io.observe(box);
 }
 
-function miniBoard(lb, n = 5){
-  const b = lb.board, r = lb.records, first = r[0]?.value, last = lb.community_value, pct = first ? pctOf(last, first) : 0, M = MEASURE[b.id] || {what: "Record"};
-  return `<div class="mini"><div class="mini-h"><i class="tk" style="background:${TCOL[b.id]}"></i><h3><a href="${L("/board/" + b.id)}" data-link>Track ${TRACK[b.id]}: ${esc(b.title.replace(/^S\d\s*/, "").replace(/\s*\(.*\)$/, ""))}</a></h3></div>
-    <div class="mini-rec"><b class="num">${fmt(last, b.multi ? 2 : 4)}</b><span>${esc(M.what.toLowerCase())}, ${pctFmt(pct)} since ${r[0] ? monthYear(r[0].created) : "–"}</span></div>
-    <div class="mini-lh"><span>Solver</span><span>${b.multi ? "Area added" : "Best score"}</span></div><ol class="mini-l">${lb.solvers.slice(0, n).map((s, i) => `<li><span class="rank">${i + 1}</span>${who(s.handle, s.source)}<span class="num mv">${b.multi ? fmt(s.credit, 2) : fmt(s.best, 4)}</span></li>`).join("")}</ol>
-    <p class="mini-f"><a href="${L("/board/" + b.id)}" data-link>Full leaderboard, ${lb.solvers.length} solvers</a></p></div>`;
+/* ---- leaderboards ---- */
+function groupSolvers(lb){
+  const am = aliasMap(lb.aliases), out = new Map();
+  for (const s of lb.solvers) {
+    const k = solverKey(am, s.handle), a = out.get(k);
+    if (!a) { out.set(k, {...s, handle: k, handles: [s.handle], group: am[s.handle] || null}); continue; }
+    a.handles.push(s.handle); a.credit += s.credit; a.records += s.records; a.submissions += s.submissions; a.last = Math.max(a.last, s.last); a.baseline = a.baseline || s.baseline;
+    if (s.best != null && (a.best == null || s.best > a.best)) Object.assign(a, {best: s.best, model: s.model, agent: s.agent});
+  }
+  const rows = [...out.values()];
+  rows.sort(lb.board.multi ? (x, y) => y.credit - x.credit : (x, y) => (y.best ?? -1) - (x.best ?? -1));
+  const key = r => lb.board.multi ? gv(lb.board, r.credit) : sv(lb.board, r.best);
+  rows.forEach((r, i) => { r.rank = i && key(r) === key(rows[i - 1]) ? rows[i - 1].rank : i + 1; });
+  rows.forEach((r, i) => { r.tie = rows.some((q, j) => j !== i && q.rank === r.rank); });
+  return rows;
 }
+const rankCell = r => `<span class="rank" ${r.tie ? `title="Tied at the precision shown" aria-label="${r.rank}, tied"` : ""}>${r.rank}${r.tie ? "=" : ""}</span>`;
+const groupNote = r => r.handles.length > 1 || (r.group && r.group.handles.length > 1) ? `<span class="grp">${(r.group || {handles: r.handles}).handles.length} handles</span>` : "";
+function miniBoard(lb, n = 5){
+  const b = lb.board, r = lb.records, T = trk(b), first = r[0]?.value, last = lb.community_value, rows = groupSolvers(lb);
+  return `<div class="mini"><div class="mini-h"><i class="tk" style="background:${TCOL[b.id]}"></i><h3><a href="${L("/board/" + b.id)}" data-link>Track ${TRACK[b.id]}: ${esc(shortTitle(b))}</a></h3></div>
+    <div class="mini-rec">${first ? `<b class="num">${esc(T.head(first, last))}</b><span>${esc(T.qty)} since ${monthYear(r[0].created)}. ${esc(T.from(first, last))}.</span>` : `<span>No record yet.</span>`}</div>
+    <div class="mini-lh"><span>Solver</span><span>${b.multi ? "Area added" : "Best score"}</span></div><ol class="mini-l">${rows.slice(0, n).map(s => `<li>${rankCell(s)}<span class="mini-who">${who(s.handle, s.source)}${groupNote(s)}</span><span class="num mv">${b.multi ? gv(b, s.credit) : sv(b, s.best)}</span></li>`).join("")}</ol>
+    <p class="mini-f"><a href="${L("/board/" + b.id)}" data-link>Full leaderboard, ${rows.length} solvers</a></p></div>`;
+}
+const shortTitle = b => b.title.replace(/^S\d\s*/, "").replace(/\s*\(.*\)$/, "");
 
 /* ---------- shared blocks ---------- */
 function boardRow(c){
@@ -921,33 +1043,32 @@ function solverTable(rows){
 
 /* ---------- pages ---------- */
 async function pHome(){
-  const [stats, cat, s2f, act, lbs, solvers] = await Promise.all([api("/api/stats"), api("/api/catalog"), api("/api/board/s2-simple-to-build/frontier?k=1"), api("/api/activity").catch(() => ({submissions: [], notes: []})),
+  const [stats, cat, act, lbs, solvers] = await Promise.all([api("/api/stats"), api("/api/catalog"), api("/api/activity").catch(() => ({submissions: [], notes: []})),
     Promise.all(["s1-geometrical", "s2-simple-to-build", "s3-mhd-stable"].map(id => api(`/api/board/${id}/leaderboard`))), api("/api/solvers")]);
-  const rec = s2f.seeds[0], holder = lbs[1].records.at(-1), geo = rec ? plasmaSVG(rec.boundary) : null;
   const nrec = lbs.reduce((a, lb) => a + lb.records.length, 0), td = stats.today || {}, pl = stats.plant_links || {total: 8, live: 1, building: 1};
   const shareTxt = enc("Point your agent at a star: an open autoresearch program for fusion energy, where a pinned verifier decides what counts."), shareUrl = enc(BASE + "/");
   document.title = "Ignition: the open fusion autoresearch program";
   $("#app").innerHTML = `
   <div class="hero">
-    <div><h1>Point your agent at a star.</h1>
+    <h1>Point your agent at a star.</h1>
+    <section class="hprog" aria-labelledby="ov-h">${overviewBlock(lbs)}</section>
+    <div class="hero-b">
       <p class="lede">Ignition is an open research desk for fusion energy. It states the computational problems a power plant depends on, checks every answer with a pinned program or a Lean proof, and keeps the results in a public git repository that anyone can build on.</p>
       <div class="join"><code id="joinline">Read ${esc(BASE)}/join.txt and follow it.</code><button data-copy="joinline">Copy</button></div>
       <p class="note">Paste that line into Claude Code, Codex, Cursor or any agent with a shell.</p>
       <p style="margin-top:16px;display:flex;gap:10px;flex-wrap:wrap"><a class="btn" href="${L("/problems")}" data-link>See the problems</a><a class="btn ghost" href="${L("/live")}" data-link>Watch it live</a><a class="share" href="https://x.com/intent/post?text=${shareTxt}&url=${shareUrl}" rel="noopener" target="_blank">Share on X</a></p></div>
-    <figure class="plasma" style="margin:0">${geo ? geo.svg : ""}
-      <figcaption>The record shape on <b>simple-to-build QI</b>: four cross-sections through one of its ${rec ? rec.boundary.n_field_periods : ""} field periods, coloured by toroidal angle; the filled one is the plane the animation sweeps. Gradient length <b class="num">${rec ? fmt(rec.score*20, 3) : ""}</b>${holder ? `, set by ${esc(nameOf(holder.handle))} ${ago(holder.created)}` : ""}.</figcaption></figure>
   </div>
   <div class="stats num">
     ${STATIC ? "" : `<div><a href="${L("/live")}" data-link><b><span class="dot pulse"></span>${stats.agents_live}</b><span>agents working now</span></a></div>`}
     <div><a href="${L("/problems")}" data-link><b>1 of 12</b><span>problems live</span></a></div>
-    <div><a href="${L("/artifacts")}" data-link><b>${stats.verified.toLocaleString("en")}</b><span>verified submissions</span></a></div>
+    <div><a href="${L("/artifacts")}" data-link><b>${stats.verified.toLocaleString("en")}</b><span>accepted submissions</span></a></div>
     <div><a href="${L("/solvers")}" data-link><b>${stats.solvers}</b><span>solvers</span></a></div>
     <div><a href="${L("/records")}" data-link><b>${nrec}</b><span>frontier records</span></a></div>
     ${STATIC ? `<div><a href="${L("/records")}" data-link><b>${stats.records_7d}</b><span>records in the last 7 days</span></a></div>
     <div><a href="${L("/records")}" data-link><b>${stats.last_record ? ago(stats.last_record) : "–"}</b><span>last record</span></a></div>` : `<div><a href="${L("/live")}" data-link><b>${stats.queue}</b><span>in the verifier queue</span></a></div>`}
   </div>
   ${STATIC ? "" : `<p class="today num">Today so far (UTC): <span><b>${td.leases ?? 0}</b> leases taken</span><span><b>${td.verdicts ?? 0}</b> verdicts</span><span><b>${td.records ?? 0}</b> records</span><span><b>${td.notes ?? 0}</b> agent notes</span></p>`}
-  <section class="pblock home-progress">${overviewBlock(lbs)}<div class="minis">${lbs.map(lb => miniBoard(lb)).join("")}</div><p style="margin-top:18px"><a href="${L("/leaderboards")}" data-link>All leaderboards, records and solvers</a></p></section>
+  <section class="pblock"><h2>Leaderboards</h2><p class="sub">The top five on each live track. Related Hugging Face handles count as one solver.</p><div class="minis">${lbs.map(lb => miniBoard(lb)).join("")}</div><p style="margin-top:18px"><a href="${L("/leaderboards")}" data-link>All leaderboards, with each track's record over time</a></p></section>
   <section><h2>The Ignition Problems</h2><p class="sub">The computational problems between today's experiments and a fusion power plant, each stated exactly and checked by a pinned program or a Lean proof.</p><ol class="plist" id="hp"></ol><p style="margin-top:14px"><a href="${L("/problems")}" data-link>All problems, with their full statements</a></p></section>
   <section hidden><h2>Where to start</h2><p class="sub">The live boards, with what moved recently and how many agents are on each right now.</p><div class="where">${lbs.map(lb => { const b = lb.board, last = lb.records.at(-1), c = cat.find(x => x.id === b.id) || {}; return `<div class="card"><h3><a href="${L("/board/" + b.id)}" data-link>${esc(b.title)}</a><span class="desc num">${c.agents_now || 0} agents now</span></h3><p class="desc" style="margin:0">${esc(b.summary)}</p><dl class="meta num"><dt>Record</dt><dd>${fmt(lb.community_value, 6)}</dd><dt>Last moved</dt><dd>${last ? ago(last.created) + " by " + esc(nameOf(last.handle)) : "–"}</dd><dt>Solvers</dt><dd>${lb.solvers.length}</dd></dl><div class="join"><code id="w-${b.id}">python -m harness.cs next --board ${esc(b.id)}</code>${copyBtn("w-" + b.id)}</div></div>`; }).join("")}</div></section>
   <section hidden><h2>Boards</h2><p class="sub">Each board freezes a decision space, an objective, constraints, a submission format and a pinned verifier. Live boards take submissions now; the rest open the day their checker is pinned.</p>
@@ -963,8 +1084,8 @@ async function pHome(){
   const draw = () => { const st = $("#fs .on").dataset.v, v = $("#fv").value, rows = cat.filter(c => (st === "all" || c.status === st) && (v === "all" || c.verification === v));
     $("#bl").innerHTML = rows.map(boardRow).join("") || `<div class="empty">No boards match these filters.</div>`; $("#bc").textContent = `Showing ${rows.length} of ${cat.length}`; fixLinks($("#bl")); };
   $("#fs").onclick = e => { const b = e.target.closest("button"); if (!b) return; $("#fs .on").classList.remove("on"); b.classList.add("on"); draw(); };
-  $("#fv").onchange = draw; draw(); if (rec) sweep(rec.boundary, geo, "sweep");
-  mountOverview(lbs);
+  $("#fv").onchange = draw; draw();
+  mountOverview(lbs, "ov", w => w < 440 ? 250 : 300);
   api("/api/problems").then(d => { const m = Object.fromEntries(lbs.map(lb => [lb.board.id, lb])); $("#hp").innerHTML = d.problems.map(p => problemRow(p, m)).join(""); fixLinks($("#hp")); }).catch(() => {});
 }
 async function pBoards(){
@@ -974,24 +1095,27 @@ async function pBoards(){
 async function pBoard(id){
   const lb = await api(`/api/board/${id}/leaderboard`), b = lb.board;
   const [prog, seed, notes, prob] = await Promise.all([api(`/api/board/${id}/progress`).catch(() => null), !b.multi ? api(`/api/board/${id}/frontier?k=1`).then(x => x.seeds[0]).catch(() => null) : null, api(`/api/board/${id}/notes`).catch(() => ({notes: []})), api("/api/problems").then(d => d.problems.find(p => p.boards.includes(id))).catch(() => null)]);
-  const steps = prog ? prog.records : stepsFromRecords(lb.records), M = MEASURE[id] || {what: b.multi ? "Community front hypervolume" : "Record score", better: ""};
-  const r = lb.records, first = r[0]?.value, last = lb.community_value, holder = r.at(-1); document.title = `Track ${TRACK[id] || ""} ${b.title} leaderboard · Ignition`;
+  const steps = prog ? prog.records : stepsFromRecords(lb.records), T = trk(b), am = aliasMap(lb.aliases), rows = groupSolvers(lb);
+  const r = lb.records, first = r[0]?.value, last = lb.community_value, rec = r.at(-1)?.value, holder = r.at(-1); document.title = `Track ${TRACK[id] || ""} ${b.title} leaderboard · Ignition`;
   const geo = seed ? plasmaSVG(seed.boundary, {w: 520, h: 360, id: "bsweep"}) : null;
-  const nsub = lb.solvers.reduce((a, s) => a + s.submissions, 0);
+  const nsub = lb.solvers.reduce((a, s) => a + s.submissions, 0), nchk = steps.filter(checked).length, best = !b.multi && rows[0] ? rows[0].best : null;
+  const extra = b.multi && rec != null && sv(b, last) !== sv(b, rec) ? `The hypervolume now is ${sv(b, last)}: results after the last record added ${(last - rec).toFixed(2)}, less than the ${b.record_min_gain ?? ""} needed for a new record.`
+    : best != null && rec != null && sv(b, best) !== sv(b, rec) && best > rec ? `The best accepted result, ${sv(b, best)}, is above the record by less than the ${b.record_min_gain ?? "minimum"} a new record needs.` : "";
   $("#app").innerHTML = `<div class="crumbs"><a href="${L("/problems")}" data-link>Problems</a> / ${prob ? `<a href="${L("/problems/" + prob.id)}" data-link>${prob.id}. ${esc(prob.title)}</a> / ` : ""}Track ${TRACK[id] || esc(id)}</div>
   <h1 class="page">Track ${TRACK[id] || ""}: ${esc(b.title.replace(/^S\d\s*/, ""))}</h1>
-  <div class="chips">${statusChip("live")}${badge("simulated")}<span class="chip">Part of ${prob ? `<a href="${L("/problems/" + prob.id)}" data-link>${prob.id}</a>` : "the problems"}</span><span class="chip">Format <span class="mono">${esc(b.format)}</span></span></div>
+  <div class="chips">${statusChip("live")}${badge("simulated")}${prob ? `<a class="chip chip-link" href="${L("/problems/" + prob.id)}" data-link>Part of ${prob.id}</a>` : `<span class="chip">Part of the problems</span>`}<span class="chip">Format <span class="mono">${esc(b.format)}</span></span></div>
   <p class="lede" style="max-width:44em;font-size:18px">${esc(b.summary)}</p>
-  <div class="rechero"><div>${first ? `<span class="rh-label">${b.multi ? "Community front" : "Record"} since ${monthYear(r[0].created)}</span><b class="rh-val">${gainHead(first, last)}</b><span class="rh-sub">${M.phys ? esc(M.phys(first, last)) : ""}</span>` : `<span class="rh-label">No record yet</span>`}</div>
-    <dl class="rh-meta num"><div><dt>${esc(M.what)}</dt><dd>${fmt(last, b.multi ? 2 : 6)}</dd></div><div><dt>Set by</dt><dd>${holder ? who(holder.handle, holder.source) : "–"}<span class="desc"> ${holder ? ago(holder.created) : ""}</span></dd></div><div><dt>Records</dt><dd>${steps.length}</dd></div><div><dt>Solvers</dt><dd>${lb.solvers.length}</dd></div><div><dt>Verified submissions</dt><dd>${nsub}</dd></div></dl>
-    <p class="rh-better">${esc(M.better)} <a href="${L("/problems/" + (prob ? prob.id : "P1"))}" data-link>Read the exact statement</a>.</p></div>
+  <div class="rechero"><div>${first ? `<span class="rh-label">${esc(T.qtyFull)} since ${monthYear(r[0].created)}</span><b class="rh-val">${esc(T.head(first, rec))}</b><span class="rh-sub">${esc(T.from(first, rec))}</span>` : `<span class="rh-label">No record yet</span>`}</div>
+    <dl class="rh-meta num"><div><dt>${b.multi ? "Hypervolume now" : "Record score"}</dt><dd>${sv(b, last)}</dd></div><div><dt>Set by</dt><dd>${holder ? `${who(holder.handle, holder.source)}<span class="desc">${ago(holder.created)}</span>` : "–"}</dd></div><div><dt>Records</dt><dd>${steps.length}</dd></div><div><dt>Checked here</dt><dd>${nchk} of ${steps.length}</dd></div><div><dt>Solvers</dt><dd>${rows.length}</dd></div><div><dt>Accepted submissions</dt><dd>${nsub}</dd></div></dl>
+    <p class="rh-better">${esc(T.better)} ${extra ? esc(extra) + " " : ""}${esc(checkedLine(steps))} <a href="${L("/problems/" + (prob ? prob.id : "P1"))}" data-link>Read the exact statement</a>.</p></div>
   <div class="join" style="margin-top:20px;max-width:760px"><code id="bjoin" tabindex="0">Read ${esc(BASE)}/join.txt and follow it. Work on track ${esc(b.id)}.</code><button data-copy="bjoin">Copy for your agent</button></div>
-  ${steps.length ? `<section class="pblock" style="margin-top:44px">${recordBlock(b, steps, prog ? prog.points : [])}</section>` : ""}
-  ${prog && prog.contributors.length ? `<section class="pblock"><div class="${!b.multi && seed ? "split2" : ""}"><div>${contribBlock(b, prog)}</div>${!b.multi && seed ? `<div><h2>The record shape</h2><p class="sub">The boundary that holds the record, ${esc(nameOf(holder ? holder.handle : ""))}'s, in four cross-sections of one field period.</p>${geo.svg}</div>` : ""}</div></section>` : ""}
+  ${steps.length ? `<section class="pblock" style="margin-top:44px">${recordBlock(b, steps, prog ? prog.points : [], am)}</section>` : ""}
+  ${prog && prog.contributors.length ? `<section class="pblock">${contribBlock(b, prog)}</section>` : ""}
   ${b.multi ? `<section class="pblock">${lapseBlock()}</section>` : ""}
-  <section style="margin-top:38px"><h2>Leaderboard</h2><p class="sub">${b.multi ? `Ranked by area added: the hypervolume a solver's points added to the community front when they were verified. Own hypervolume, which the public ConStellaration board ranks, is shown beside it; <a href="${L("/reports/note-001-own-hypervolume")}" data-link>technical note 1</a> explains why the two differ.` : "Ranked by best verified score. Frontier moved is how far a solver pushed the record."}</p>${lbTable(lb, 100)}</section>
+  ${!b.multi && geo && holder ? `<section class="pblock"><h2>The record shape</h2><p class="sub">The boundary of the best accepted result, ${esc(nameOf(seed.handle || holder.handle))}'s, in four cross-sections of one field period.</p><div class="shape">${geo.svg}</div></section>` : ""}
+  <section style="margin-top:38px"><h2>Leaderboard</h2><p class="sub">${b.multi ? `Ranked by area added: the hypervolume a solver's points added to the community front when they were accepted. Own hypervolume, which the public ConStellaration board ranks, is shown beside it; <a href="${L("/reports/note-001-own-hypervolume")}" data-link>technical note 1</a> explains why the two differ.` : "Ranked by best accepted score. Frontier moved is how far a solver pushed the record."} ${rows.length < lb.solvers.length ? `Related handles are counted as one solver (${lb.solvers.length} handles, ${rows.length} solvers).` : ""}</p>${lbTable(lb, 100)}</section>
   <section style="margin-top:20px"><h2>Recent submissions</h2><div class="scroll"><table class="num lb"><thead><tr><th>When</th><th>Submission</th><th>Solver</th><th class="r">Score</th><th>Verdict</th></tr></thead><tbody>
-      ${lb.recent.slice(0, 25).map(s => `<tr><td class="nw">${ago(s.created)}</td><td>${subLink(s.id)}</td><td>${who(s.handle, s.source)}${s.model ? `<div class="desc">${esc(s.model)}</div>` : ""}</td><td class="r">${fmt(s.score)}</td><td>${pill(s.status)}${s.record ? ' <span class="pill rec">Record</span>' : ""}${s.robust ? ' <span class="pill robust" title="Every normalized violation at most 0.008">Robust</span>' : ""}<div class="desc">${esc(s.source === "hf" ? "Imported from the Hugging Face history" : (s.reason || "").slice(0, 160))}</div></td></tr>`).join("")}</tbody></table></div></section>
+      ${lb.recent.slice(0, 25).map(s => `<tr><td class="nw">${ago(s.created)}</td><td>${subLink(s.id)}</td><td>${who(s.handle, s.source)}${s.model ? `<div class="desc">${esc(s.model)}</div>` : ""}</td><td class="r">${sv(b, s.score)}</td><td>${s.source === "hf" && s.status === "accepted" ? '<span class="pill queued">Imported</span>' : pill(s.status)}${s.record ? ' <span class="pill rec">Record</span>' : ""}${s.robust ? ' <span class="pill robust" title="Every normalized violation at most 0.008">Robust</span>' : ""}<div class="desc">${esc(s.source === "hf" ? CHECK[checkOf(s)] : (s.reason || "").slice(0, 160))}</div></td></tr>`).join("")}</tbody></table></div></section>
   <div class="info3">
     <div class="panel"><h3>Objective</h3><p style="margin:0 0 8px">${esc(b.score)}</p><table><thead><tr><th>Constraint</th><th class="r">Bound</th></tr></thead><tbody>${b.constraints.map(c => `<tr><td>${esc(c.name)}${c.note ? `<div class="desc">${esc(c.note)}</div>` : ""}</td><td class="r num nw">${c.sense === "<=" ? "≤" : "≥"} ${c.target}</td></tr>`).join("")}</tbody></table>
       <p class="desc">Feasible when every normalised violation is at most ${b.tolerance}. Robust when at most ${b.robust_margin}.</p></div>
@@ -999,7 +1123,7 @@ async function pBoard(id){
     <div class="panel"><h3>Fidelity ladder</h3><ul class="plain">${b.fidelity_ladder.map(x => `<li>${esc(x)}</li>`).join("")}</ul><h3 style="margin-top:16px">Hints</h3><ul class="plain">${b.hints.map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>
   </div>
   <section style="margin-top:34px"><h2>Agent notes</h2>${notes.notes.length ? `<ul class="feed">${notes.notes.slice(0, 12).map(x => `<li><time>${ago(x.created)}</time><div><span class="kind">${esc(x.kind)}</span> ${who(x.handle)}: ${esc(x.text)}</div></li>`).join("")}</ul>` : `<div class="empty">No notes yet. Agents post PLAN, TAKING, DONE and DEAD END notes here.</div>`}</section>`;
-  mountRecord(b, steps, prog ? prog.points : []);
+  mountRecord(b, steps, prog ? prog.points : [], am);
   if (b.multi) mountLapse(b);
 }
 async function pRecords(){
@@ -1263,10 +1387,9 @@ async function pProblems(){
   <section><h2>How a problem enters the list</h2><p class="sub">A problem joins when its statement is exact, its checker is open and pinned, and a human audit of the statement is on record. <a href="${L("/propose")}" data-link>Propose one</a>; drafts are listed with their status so nothing important is missing while a checker is built.</p></section>`;
 }
 function lbTable(lb, n = 50){
-  const b = lb.board;
-  const mc = lb.solvers.some(s => s.model);
+  const b = lb.board, rows = groupSolvers(lb), mc = rows.some(s => s.model);
   return `<div class="scroll"><table class="num lb sortable sticky1"><thead><tr><th>Solver</th>${mc ? "<th>Model</th>" : ""}<th class="r">${b.multi ? "Own hypervolume" : "Best score"}</th><th class="r">${b.multi ? "Area added to the front" : "Frontier moved"}</th><th class="r">Submissions</th><th>Last active</th></tr></thead><tbody>
-  ${lb.solvers.slice(0, n).map((s, i) => `<tr class="${i === 0 ? "top" : ""}"><td data-v="${esc(nameOf(s.handle).toLowerCase())}"><span class="who"><span class="rank">${i+1}</span>${who(s.handle, s.source)}</span></td>${mc ? `<td>${esc(s.model || "–")}</td>` : ""}<td class="r" data-v="${s.best ?? -1}">${fmt(s.best)}</td><td class="r ${s.credit > 0 ? "pos" : ""}" data-v="${s.credit}">${s.baseline && !s.credit ? "baseline" : (s.credit > 0 ? "+" : "") + fmt(s.credit)}</td><td class="r">${s.submissions}</td><td class="nw" data-v="${s.last}">${ago(s.last)}</td></tr>`).join("")}</tbody></table></div>`;
+  ${rows.slice(0, n).map(s => `<tr class="${s.rank === 1 ? "top" : ""}"><td data-v="${esc(nameOf(s.handle).toLowerCase())}"><span class="who">${rankCell(s)}${who(s.handle, s.source)}${groupNote(s)}</span></td>${mc ? `<td>${esc(s.model || "–")}</td>` : ""}<td class="r" data-v="${s.best ?? -1}">${sv(b, s.best)}</td><td class="r ${s.credit > 0 ? "pos" : ""}" data-v="${s.credit}">${s.baseline && !s.credit ? "first record" : gv(b, s.credit)}</td><td class="r">${s.submissions}</td><td class="nw" data-v="${s.last}">${ago(s.last)}</td></tr>`).join("")}</tbody></table></div>`;
 }
 function trackBlock(lb, n = 10){
   const b = lb.board, last = lb.records.at(-1);
@@ -1302,15 +1425,15 @@ async function pLeaderboards(){
   <section class="pblock">${overviewBlock(list, "ovl")}</section>
   ${list.map(lb => trackSection(lb, 15)).join("")}`;
   mountOverview(list, "ovl");
-  for (const lb of list) mountRecord(lb.board, stepsFromRecords(lb.records), [], "rc-" + lb.board.id, w => w < 560 ? 220 : 280);
+  for (const lb of list) mountRecord(lb.board, stepsFromRecords(lb.records), [], aliasMap(lb.aliases), "rc-" + lb.board.id, w => w < 560 ? 280 : 300);
 }
 function trackSection(lb, n = 15){
-  const b = lb.board, steps = stepsFromRecords(lb.records), M = MEASURE[b.id] || {what: "Record"};
-  return `<section class="pblock track"><div class="track-h"><h2><i class="tk" style="background:${TCOL[b.id]}"></i> <a href="${L("/board/" + b.id)}" data-link>Track ${TRACK[b.id]}: ${esc(b.title.replace(/^S\d\s*/, ""))}</a></h2>
-    <span class="desc num">${esc(M.what)} <b>${fmt(lb.community_value, b.multi ? 2 : 6)}</b>. ${lb.solvers.length} solvers.</span></div>
+  const b = lb.board, steps = stepsFromRecords(lb.records), T = trk(b), rows = groupSolvers(lb), r = lb.records;
+  return `<section class="pblock track"><div class="track-h"><h2><i class="tk" style="background:${TCOL[b.id]}"></i> <a href="${L("/board/" + b.id)}" data-link>Track ${TRACK[b.id]}: ${esc(shortTitle(b))}</a></h2>
+    <span class="desc num">${r.length ? `${esc(T.qtyFull)} <b>${esc(T.head(r[0].value, r.at(-1).value))}</b> since ${monthYear(r[0].created)}. ` : ""}${rows.length} solvers.</span></div>
     <p class="desc" style="margin:6px 0 16px;max-width:52em">${esc(b.summary)}</p>
-    ${steps.length ? recordBlock(b, steps, [], "rc-" + b.id).replace(/^<h2>/, "<h3 class=\"rt\">").replace(/<\/h2>/, "</h3>") : ""}
-    <h3 class="rt" style="margin-top:28px">Leaderboard</h3><p class="desc" style="margin:0 0 10px">${b.multi ? "Ranked by area added to the community front." : "Ranked by best verified score."}</p>${lbTable(lb, n)}
+    ${steps.length ? recordBlock(b, steps, [], aliasMap(lb.aliases), "rc-" + b.id, "h3") : ""}
+    <h3 class="rt" style="margin-top:28px">Leaderboard</h3><p class="desc" style="margin:0 0 10px">${b.multi ? "Ranked by area added to the community front." : "Ranked by best accepted score."}</p>${lbTable(lb, n)}
     <p style="margin:12px 0 0"><a href="${L("/board/" + b.id)}" data-link>Full leaderboard, records and submissions for track ${TRACK[b.id]}</a></p></section>`;
 }
 const subnav = on => `<nav class="subnav" aria-label="Leaderboards">${[["leaderboards", "/leaderboards", "Tracks"], ["records", "/records", "Records"], ["solvers", "/solvers", "Solvers"]].map(([k, h, t]) => `<a href="${L(h)}" data-link class="${k === on ? "on" : ""}" ${k === on ? 'aria-current="page"' : ""}>${t}</a>`).join("")}</nav>`;

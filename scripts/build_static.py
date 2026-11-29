@@ -89,7 +89,8 @@ def main() -> None:
 
         # ---- API
         for p in ("/api/stats", "/api/catalog", "/api/boards", "/api/solvers", "/api/activity", "/api/dead-ends",
-                  "/api/commits", "/api/formats", "/api/artifacts", "/api/problems", "/api/reports", "/api/brand"):
+                  "/api/commits", "/api/formats", "/api/artifacts", "/api/problems", "/api/reports", "/api/brand",
+                  "/api/aliases"):
             api(p)
         lib = api("/api/library?limit=200", "/api/library")
         for it in lib["items"]:

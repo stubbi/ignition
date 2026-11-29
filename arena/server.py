@@ -33,7 +33,7 @@ from contextlib import asynccontextmanager
 from fastapi import Body, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, Response
 
-from . import verifier
+from . import aliases, verifier
 from .boards import BOARDS, CATALOG
 from .engine import Engine
 from .formats import FORMATS
@@ -217,15 +217,23 @@ def leaderboard(bid: str, view: str = DEFAULT_VIEW, limit: int = 40):
             "verify_s", "versions", "n_boundaries", "visibility", "compute")
     if view == "public":
         recent = [s for s in recent if s["source"] == "hf" or s["visibility"] == "public"]
+    solvers = engine.solvers(b, view)
     return {
         "board": b.spec(),
         "community_value": engine.community_value(b),
-        "solvers": engine.solvers(b, view),
+        "solvers": solvers,
+        "aliases": aliases.groups_for(s["handle"] for s in solvers),
         "records": engine.records(b, view),
         "recent": [{k: s.get(k) for k in keep} for s in recent],
         "queue": len([s for s in store.queued() if s["board"] == bid]),
         "generated": time.time(),
     }
+
+
+@app.get("/api/aliases")
+def alias_groups():
+    """Hugging Face handles shown as one solver, with the reason for each group."""
+    return {"groups": aliases.GROUPS}
 
 
 @app.get("/api/board/{bid}/progress")
