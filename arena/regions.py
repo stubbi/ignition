@@ -508,8 +508,8 @@ def suggest(role: str, board: Board, region: dict, base: str, seeds: list[dict] 
     nfp = region.get("nfp")
     if role == "lead" or (role == "checker" and not seeds):
         if seeds:
-            start = (f"start from your first seed, {name(seeds[0])} (`next` saved it as seed0.json in your agent's "
-                     f"folder; or `{get(seeds[0], 'parent.json')}`)")
+            start = (f"start from your first seed, {name(seeds[0])} (`{get(seeds[0], 'parent.json')}` saves it; "
+                     "the seed's payload_url has the same file)")
         elif record and nfp:
             start = (f"this region has no design yet, so start from the track's best, {record}: "
                      f"`python -m harness.cs get {record} --out parent.json`, set n_field_periods to {nfp} and "

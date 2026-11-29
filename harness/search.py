@@ -1,6 +1,6 @@
 """Baseline search strategy - THE FILE AGENTS EDIT (autoresearch style, see program.md).
 
-    python -m harness.search --board s2-simple-to-build --seed .ignition/seeds/seed0.json \
+    python -m harness.search --board s2-simple-to-build --seed .ignition/agents/$IGN_AGENT/seeds/seed0.json \
         --budget 30 --workers 4 --fidelity very_low_fidelity --out cand.json
 
 (1+lambda) evolution strategy over the boundary's Fourier coefficients:

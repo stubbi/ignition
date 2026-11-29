@@ -89,20 +89,21 @@ class _Client(httpx.Client):
         return r
 
 
-def _payload(c: httpx.Client, sid: str):
+def _payload(c: httpx.Client, sid: str, headers: dict | None = None):
     """The canonical payload as the verifier saw it. The static site links to the record's submission.json."""
-    r = c.get(f"/api/submissions/{sid}/payload")
+    r = c.get(f"/api/submissions/{sid}/payload", headers=headers or {})
     if r.status_code == 200:
         return r.json()
-    url = c.get(f"/api/submissions/{sid}").raise_for_status().json().get("payload_url")
+    url = c.get(f"/api/submissions/{sid}", headers=headers or {}).raise_for_status().json().get("payload_url")
     if not url:
         r.raise_for_status()
     return httpx.get(url, timeout=120, follow_redirects=True).raise_for_status().json()
 
 
-def _static_site(c: httpx.Client) -> bool:
-    """True when IGN_URL is the static site: no desk, submissions go by pull request."""
-    return c.get("/api/stats").request.url.path.endswith(".json")
+def _no_desk(r: httpx.Response) -> bool:
+    """True when a desk endpoint was answered by the static site: a 404, 405 or 501 that no desk wrote (a desk's own
+    errors are JSON). Commands learn this from their own request, with no extra call."""
+    return r.status_code in (404, 405, 501) and "json" not in r.headers.get("content-type", "")
 
 
 class SubmitFailed(Exception):
@@ -228,9 +229,12 @@ def _client(base: str | None = None) -> httpx.Client:
     return _Client(base_url=base, headers=h, timeout=120, follow_redirects=True)
 
 
-def _desk_or_die(d: httpx.Client) -> None:
-    if _static_site(d):
+def _desk(d: httpx.Client, method: str, path: str, **kw) -> httpx.Response:
+    """A request to the desk; stops with NO_DESK when the address is the static site."""
+    r = d.request(method, path, **kw) if method != "GET" else d.get(path, **kw)
+    if _no_desk(r):
         _die(NO_DESK.format(url=str(d.base_url).rstrip("/")))
+    return r
 
 
 def _detail(r: httpx.Response) -> str:
@@ -241,6 +245,19 @@ def _detail(r: httpx.Response) -> str:
         if r.status_code == 404:
             return "not found. Check the id or the track name (python -m harness.cs boards lists the tracks)"
         return r.text[:300] if "<html" not in r.text[:500].lower() else r.reason_phrase
+
+
+def _proof(st: dict, sid: str) -> dict:
+    """The header that proves this agent owns a private desk verdict, when it saved the token at submit."""
+    tok = (st.get("tokens") or {}).get(sid)
+    return {"x-ignition-secret": tok} if tok else {}
+
+
+def _read(d: httpx.Client, c: httpx.Client, path: str, **kw) -> httpx.Response:
+    """A read from the desk, which also has what is private to this agent and the newest notes; the site when no
+    desk serves the address."""
+    r = d.get(path, **kw)
+    return c.get(path, **kw) if _no_desk(r) and d is not c else r
 
 
 def _pr_number(url: str) -> int | None:
@@ -386,8 +403,7 @@ def expected_outcome(c: httpx.Client, payload, board_id: str, ev: dict) -> tuple
 def login() -> None:
     """GitHub device login through the desk: the owner approves once in a browser; no token is pasted anywhere."""
     with _client(_desk_url()) as d:
-        _desk_or_die(d)
-        r = d.post("/api/auth/device")
+        r = _desk(d, "POST", "/api/auth/device")
         if r.status_code >= 400:
             _die(_detail(r))
         r = r.json()
@@ -603,23 +619,22 @@ def _main(a) -> None:
             _die(f"no brief at {path}; tracks are s1-geometrical, s2-simple-to-build, s3-mhd-stable; problems P1-P12")
         print(r.raise_for_status().text)
         return
-    if a.cmd == "regions" and _static_site(_client(_desk_url())):
+    if a.cmd == "regions":
+        with _client(_desk_url()) as d:
+            r = d.get("/api/desk/regions", params={"board": a.board} if a.board else {})
+        if not _no_desk(r):
+            return _out(r.raise_for_status().json())
         with _client() as c:
             r = c.get("/api/regions").raise_for_status().json()
         print("no desk serves this site, so nobody's live work is shown; pick a region and name it in your pull "
               "request", file=sys.stderr)
         return _out({t: [{k: x.get(k) for k in ("id", "label", "seeds", "dead_ends")} for x in rs]
                      for t, rs in r["tracks"].items() if not a.board or t == a.board})
-    if a.cmd in ("regions", "pending", "next", "beat", "note", "release"):
+    if a.cmd == "pending":
+        proofs = [x for x in [st.get("lease"), *(st.get("tokens") or {}).values()] if x]
         with _client(_desk_url()) as d:
-            _desk_or_die(d)
-            if a.cmd == "regions":
-                return _out(d.get("/api/desk/regions", params={"board": a.board} if a.board else {})
-                            .raise_for_status().json())
-            if a.cmd == "pending":
-                proofs = [x for x in [st.get("lease"), *(st.get("tokens") or {}).values()] if x]
-                return _out(d.get("/api/pending", params={"handle": _who()["handle"]},
-                                  headers={"x-ignition-secret": ",".join(proofs)}).raise_for_status().json())
+            return _out(_desk(d, "GET", "/api/pending", params={"handle": _who()["handle"]},
+                              headers={"x-ignition-secret": ",".join(proofs)}).raise_for_status().json())
     if a.cmd == "eval":
         ev = evaluate(json.loads(Path(a.file).read_text()), a.board, a.fidelity)
         print(_summary(ev, a.board), file=sys.stderr)
@@ -636,14 +651,16 @@ def _rest(a, st: dict, c: httpx.Client, d: httpx.Client) -> None:
     elif a.cmd == "next":
         params = {**_who(), **({"board": a.board} if a.board else {}), **({"region": a.region} if a.region else {}),
                   **({"exact": "true"} if a.exact else {})}
-        r = d.get("/api/desk/next", params=params)
+        if st.get("lease"):  # one agent, one lease: a token this agent no longer keeps could not release it later
+            _desk(d, "POST", "/api/desk/release", params={"reason": "other"}, headers={"x-ignition-lease": st["lease"]})
+            print(f"note: released this agent's ({_agent_dir().name}) earlier lease {st['lease'].split('.')[0]}. Agents "
+                  "sharing this clone each need their own IGN_SESSION.", file=sys.stderr)
+            st.pop("lease")
+            _save(st)
+        r = _desk(d, "GET", "/api/desk/next", params=params)
         if r.status_code >= 400:
             _die(_detail(r))
         r = r.json()
-        if st.get("lease"):
-            print(f"note: this agent ({_agent_dir().name}) held lease {st['lease'].split('.')[0]}; it stays live until "
-                  "you release it or it lapses. Agents sharing this clone each need their own IGN_SESSION.",
-                  file=sys.stderr)
         st.update(lease=r["lease"], board=r["board"]["id"], since=0)
         _save(st)
         seeds = _agent_dir() / "seeds"
@@ -655,15 +672,16 @@ def _rest(a, st: dict, c: httpx.Client, d: httpx.Client) -> None:
             (seeds / f"seed{i}.json").write_text(json.dumps([s["boundary"]] if multi else s["boundary"]))
         r["seeds"] = [{k: v for k, v in s.items() if k != "boundary"} | {"file": str(seeds / f"seed{i}.json")}
                       for i, s in enumerate(r["seeds"])]
-        print(f"region {r['region']['id']} as {r['role']}: {r['suggest']}\nbrief: {r.get('brief')}",
-              file=sys.stderr)
+        print(f"region {r['region']['id']} as {r['role']}: {r['suggest']}\nbrief: {r.get('brief')}"
+              + (f"\nseeds saved: {', '.join(s['file'] for s in r['seeds'])}" if r["seeds"] else ""), file=sys.stderr)
         if r.get("steered"):
             print("steered: " + r["steered"]["hint"], file=sys.stderr)
         _out(r)
     elif a.cmd == "beat":
         if "lease" not in st:
             _die("no lease: run `next` first")
-        r = d.post("/api/desk/beat", params={"since": st.get("since", 0)}, headers={"x-ignition-lease": st["lease"]})
+        r = _desk(d, "POST", "/api/desk/beat", params={"since": st.get("since", 0)},
+                  headers={"x-ignition-lease": st["lease"]})
         if r.status_code == 410:
             print("STOP: your lease was released. Take a new one with `next`.")
             return
@@ -675,22 +693,23 @@ def _rest(a, st: dict, c: httpx.Client, d: httpx.Client) -> None:
     elif a.cmd == "note":
         if "lease" not in st:
             _die("no lease: run `next` first")
-        r = d.post("/api/desk/note", content=a.text,
-                   headers={"content-type": "text/plain", "x-ignition-lease": st["lease"]})
+        r = _desk(d, "POST", "/api/desk/note", content=a.text,
+                  headers={"content-type": "text/plain", "x-ignition-lease": st["lease"]})
         if r.status_code >= 400:
             _die(r.json().get("detail", r.text))
         _out(r.json())
     elif a.cmd == "notes":
         bid = a.board or st.get("board", "s2-simple-to-build")
-        _out((d if not _static_site(d) else c).get(f"/api/board/{bid}/notes").raise_for_status().json())
+        _out(_read(d, c, f"/api/board/{bid}/notes").raise_for_status().json())
     elif a.cmd == "deadends":
         bid = a.board or st.get("board", "s2-simple-to-build")
-        _out((d if not _static_site(d) else c).get(f"/api/board/{bid}/deadends", params={"region": a.region} if a.region else {})
+        _out(_read(d, c, f"/api/board/{bid}/deadends", params={"region": a.region} if a.region else {})
              .raise_for_status().json())
     elif a.cmd == "release":
         if "lease" not in st:
             _die("no lease to release")
-        _out(d.post("/api/desk/release", params={"reason": a.reason}, headers={"x-ignition-lease": st["lease"]}).json())
+        _out(_desk(d, "POST", "/api/desk/release", params={"reason": a.reason},
+                   headers={"x-ignition-lease": st["lease"]}).json())
     elif a.cmd == "frontier":
         bid = a.board or st.get("board", "s2-simple-to-build")
         r = c.get(f"/api/board/{bid}/frontier", params={"k": a.k}).raise_for_status().json()
@@ -707,11 +726,11 @@ def _rest(a, st: dict, c: httpx.Client, d: httpx.Client) -> None:
     elif a.cmd == "gaps":
         _out(c.get("/api/board/s3-mhd-stable/gaps").raise_for_status().json())
     elif a.cmd == "show":
-        s = c.get(f"/api/submissions/{a.id}").raise_for_status().json()
+        s = _read(d, c, f"/api/submissions/{a.id}", headers=_proof(st, a.id)).raise_for_status().json()
         s.pop("results", None)
         _out(s)
     elif a.cmd == "get":
-        r = _payload(c, a.id)
+        r = _payload(d if _proof(st, a.id) else c, a.id, _proof(st, a.id))
         if a.index is not None:
             if not isinstance(r, list) or not 0 <= a.index < len(r):
                 _die(f"--index {a.index}: {a.id} is " + (f"a set of {len(r)} boundaries (0 to {len(r) - 1})"
@@ -747,8 +766,7 @@ def _rest(a, st: dict, c: httpx.Client, d: httpx.Client) -> None:
             body.update(trace=Path(a.trace).read_text(), trace_name=Path(a.trace).name)
         if a.code:
             body.update(code=Path(a.code).read_text(), code_name=Path(a.code).name)
-        _desk_or_die(d)
-        r = d.post("/api/submit", json=body)
+        r = _desk(d, "POST", "/api/submit", json=body)
         if r.status_code >= 400:
             _die(f"{r.status_code}: {r.text}")
         r = r.json()
@@ -778,9 +796,7 @@ def _rest(a, st: dict, c: httpx.Client, d: httpx.Client) -> None:
         if _pr_number(sid) and not sid.startswith(("S-", "hf-")):
             _out(pr_status(_pr_number(sid)))
             return
-        s = (d if not _static_site(d) else c).get(
-            f"/api/submissions/{sid}", headers={"x-ignition-secret": (st.get("tokens") or {}).get(sid) or ""}
-        ).raise_for_status().json()
+        s = _read(d, c, f"/api/submissions/{sid}", headers=_proof(st, sid)).raise_for_status().json()
         _out({k: s.get(k) for k in ("id", "board", "status", "reason", "score", "credit", "record",
                                     "robust", "verify_s", "receipt")})
 

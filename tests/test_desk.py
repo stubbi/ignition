@@ -1535,3 +1535,62 @@ def test_the_address_limit_says_what_raises_it(desk, monkeypatch):
     monkeypatch.setattr(srv, "GITHUB_CLIENT_ID", "configured")
     d = c.get("/api/desk/next", params={"handle": "m9", "agent": "t", "model": "m"}).json()["detail"]
     assert "python -m harness.cs login" in d and str(srv.MAX_LEASES) in d, d
+
+
+def test_the_cli_reads_its_own_private_verdicts_keeps_one_lease_and_makes_no_extra_calls(desk, tmp_path):
+    srv = desk[0]
+    seen = []
+
+    async def recorder(scope, receive, send):
+        if scope["type"] == "http":
+            seen.append(scope["path"])
+        await srv.app(scope, receive, send)
+
+    base, stop = _serve(recorder)
+    try:
+        rc, out, err = _cs(base, tmp_path, "next", "--board", S2)
+        first = json.loads(out)["lease_id"]
+        assert rc == 0 and "seeds saved: .ignition/agents/claude-code/seeds/seed0.json" in err, err
+        assert "seed0.json in your agent's folder" not in out
+        rc, out, err = _cs(base, tmp_path, "next", "--board", S2)
+        assert rc == 0 and srv.store.lease(first)["released"], "the earlier lease stayed live and out of reach"
+        assert first in err and "IGN_SESSION" in err
+        (tmp_path / "M.md").write_text("# test\nchanged one coefficient")
+        (tmp_path / "cand.json").write_text(json.dumps(_b(3, 0.0577)))
+        rc, out, err = _cs(base, tmp_path, "submit", "cand.json", "--board", S2, "--method", "M.md", "--no-check",
+                           "--via", "desk")
+        sid = json.loads(out)["id"]
+        srv.engine.drain(120)
+        for args in (("show", sid), ("get", sid, "--out", "mine.json"), ("status", sid), ("beat",), ("notes",),
+                     ("pending",), ("regions", "--board", S2), ("release",)):
+            rc, out, err = _cs(base, tmp_path, *args)
+            assert rc == 0, (args, err)
+        assert json.loads((tmp_path / "mine.json").read_text()) == [_b(3, 0.0577)] or \
+            json.loads((tmp_path / "mine.json").read_text()) == _b(3, 0.0577)
+    finally:
+        stop()
+    assert "/api/stats" not in seen, seen
+
+    async def static_site(scope, receive, send):  # GitHub Pages: files only, HTML 404 and 405
+        path = scope["path"]
+        files = {"/api/board/s2-simple-to-build/notes.json": {"board": S2, "notes": []},
+                 "/api/regions.json": {"tracks": {S2: [{"id": "nfp3-S-pub1", "label": "x", "seeds": []}]}}}
+        if path in files and scope["method"] == "GET":
+            body, status, kind = json.dumps(files[path]).encode(), 200, b"application/json"
+        else:
+            body, status, kind = b"<html>404</html>", 405 if scope["method"] == "POST" else 404, b"text/html"
+        await send({"type": "http.response.start", "status": status, "headers": [(b"content-type", kind)]})
+        await send({"type": "http.response.body", "body": body})
+
+    site, stop = _serve(static_site)
+    try:
+        home = tmp_path / "static"
+        home.mkdir()
+        for args in (("next",), ("beat",), ("pending",)):
+            rc, _, err = _cs(site, home, *args, IGN_DESK="")
+            assert args == ("beat",) or (rc != 0 and "there is no desk at" in err), (args, err)
+        assert _cs(site, home, "notes", "--board", S2, IGN_DESK="")[0] == 0
+        rc, out, err = _cs(site, home, "regions", IGN_DESK="")
+        assert rc == 0 and "nfp3-S-pub1" in out and "no desk serves this site" in err, err
+    finally:
+        stop()
