@@ -103,11 +103,9 @@ def import_history(store: Store, root: str) -> dict:
                     new.append(((-float(o[0][0]), float(o[1][0])), sid, i, bjs[i]))
             base_pts = [p for p, *_ in s3_front]
             base_hv = pareto.hypervolume(base_pts)
-            new_pts = [p for p, *_ in new]
-            is_rec, credit = engine.multi_record(pareto.marginal_hypervolume(base_pts, new_pts),
-                                                 pareto.marginal_hypervolume(base_pts,
-                                                                             pareto.worse(new_pts, engine.TOLERANCE)))
-            merged = s3_front + new
+            is_rec, credit = engine.multi_record(*engine.gains(base_pts, [p for p, *_ in new],
+                                                               engine.TOLERANCE_UNSTATED))
+            merged = s3_front + (new if is_rec else [])  # only a record's points join the front
             f = set(pareto.front([p for p, *_ in merged]))
             seen = set()
             s3_front = []

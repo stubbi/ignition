@@ -33,49 +33,66 @@ GAIN_EPS = 1e-9  # hypervolume an S3 set must add to the community front to coun
 
 # Distances are arena.similarity.distance, in mean minor radii; analysis/out/near_copies.json is the history.
 COPY = 1e-6  # within this of a design already on the track, the same surface: no record, and on S3 no area
-TOLERANCE = 1e-6  # relative: harness.cs reproduce accepts a re-run on another machine whose numbers move this much
+# Relative. A re-run whose numbers are all within this of the recorded ones gives the same numbers, so the recorded
+# decisions stand (harness.cs reproduce, arena.rerun), and a record must gain more than this (single_record,
+# multi_record). A verdict keeps the value it was decided with; one that names none was decided with
+# TOLERANCE_UNSTATED, which therefore never changes.
+TOLERANCE = 1e-6
+TOLERANCE_UNSTATED = 1e-6
+
+
+def sci(x: float) -> str:
+    """1e-6 and 9.4e-8, not 1e-06 and 9.4e-08."""
+    m, e = f"{x:.1e}".split("e")
+    return f"{m.rstrip('0').rstrip('.')}e{int(e)}"
 
 
 def copy_message(name: str | None, where: str = "") -> str:
     """What the gate and the desk say when they refuse a copy. A design that is not public is not named."""
-    if name is None:
-        return (f"This boundary is the same surface as a design already submitted: the two differ by less than "
-                f"{COPY:g} of the minor radius. A copy cannot set a record, however its coefficients are written. "
-                f"Submit a shape that differs from it by more than {COPY:g} minor radii.")
-    return (f"This boundary is the same surface as {name}, which is already in the records: the two differ by less "
-            f"than {COPY:g} of the minor radius. A copy cannot set a record, however its coefficients are written. "
-            f"Submit a shape that differs from {name} by more than {COPY:g} minor radii; if it builds on {name}, "
-            f"name {name} as parent{where}.")
+    first = (f"This boundary is the same surface as {name}, which is already in the records" if name else
+             "This boundary is the same surface as a design already submitted")
+    after = f"; if it builds on {name}, name {name} as parent{where}." if name else "."
+    return (f"{first}: the two differ by less than {sci(COPY)} of the minor radius. A copy cannot set a record, "
+            f"however its coefficients are written. Submit a shape that differs from {name or 'it'} by more than "
+            f"{sci(COPY)} minor radii{after} python -m harness.cs similar FILE --board ID measures the distance.")
 
 
 def copy_reason(name: str | None) -> str:
     """The verdict's reason for a scored copy. A design that is not public is not named."""
-    return (f"verified; the same surface as {name or 'an earlier design that is not public'} (less than {COPY:g} "
+    return (f"verified; the same surface as {name or 'an earlier design that is not public'} (less than {sci(COPY)} "
             f"minor radii apart), so it cannot set a record. A record needs a shape that differs by more than "
-            f"{COPY:g} minor radii")
+            f"{sci(COPY)} minor radii")
 
 
-def short_reason(score: float, standing: float) -> str:
+def short_reason(score: float, standing: float, tolerance: float = TOLERANCE) -> str:
     """The verdict's reason for a score above the record by less than the tolerance."""
-    return (f"verified; {score - standing:.2e} above the record {standing:.10f}, less than {TOLERANCE:g} of the score, "
-            f"the most a re-run on another machine may move it, so the gain cannot be confirmed and it is not a "
-            f"record. A record needs a score above {standing + TOLERANCE * abs(score):.10f}")
+    return (f"verified; {sci(score - standing)} above the record {standing:.10f}, less than {sci(tolerance)} of the new "
+            f"score, the most a re-run on another machine may move it, so it is not a record. A record needs a score "
+            f"above {standing / (1 - tolerance):.10f}")
 
 
-def single_record(score: float, standing: float, feasible: bool = True, copy: bool = False) -> tuple[bool, float]:
-    """The record rule for one boundary, used by land, the replay of the records and the re-run: a feasible design
+def single_record(score: float, standing: float, feasible: bool = True, copy: bool = False,
+                  tolerance: float = TOLERANCE) -> tuple[bool, float]:
+    """The record rule for one boundary, used by land, the replay of the records and reproduce: a feasible design
     that is not the same surface as one already in the records, whose official score beats the standing record by
-    more than TOLERANCE of itself (so a re-run elsewhere cannot reverse it). Returns whether it is a record and the
-    credit it earns."""
-    record = bool(feasible) and not copy and score - standing > max(EPS, TOLERANCE * abs(score))
+    more than tolerance of the new score. Returns whether it is a record and the credit it earns."""
+    record = bool(feasible) and not copy and score - standing > max(EPS, tolerance * abs(score))
     return record, (score - standing) if record else 0.0
 
 
-def multi_record(gain: float, confirmed: float | None = None) -> tuple[bool, float]:
-    """The record rule for a set: hypervolume added to the community front that is still added with every point of
-    the set moved TOLERANCE toward the worse (confirmed, see pareto.worse). Credit is the gain as measured."""
-    record = (gain if confirmed is None else confirmed) > GAIN_EPS
+def multi_record(gain: float, confirmed: float) -> tuple[bool, float]:
+    """The record rule for a set: the hypervolume it adds to the community front, still above GAIN_EPS with every
+    point of the set moved the tolerance toward the worse (confirmed, see gains). Only a record's points join the
+    front. Credit is the gain as measured."""
+    record = confirmed > GAIN_EPS
     return record, gain if record else 0.0
+
+
+def gains(base: list, new: list, tolerance: float = TOLERANCE) -> tuple[float, float]:
+    """The area new adds to base, and the area it adds with each point moved tolerance of each objective toward the
+    worse: the arguments of multi_record."""
+    return (pareto.marginal_hypervolume(base, new),
+            pareto.marginal_hypervolume(base, pareto.worse(new, tolerance)))
 
 
 def _draw_front(front: list[tuple[float, float]], keep: int = 100) -> list[list[float]]:
@@ -295,6 +312,19 @@ class Engine:
         hit = self._designs[board_id].copy_of(b)
         return (hit[0] if self._public(hit[0]) else None, hit[1]) if hit else None
 
+    def nearest(self, board_id: str, payload: list[dict], within: float = 1e-3) -> list[dict]:
+        """For each boundary, the nearest design on the track within `within` and whether it is a copy (within
+        COPY). A design that is not public is reported without id or distance."""
+        designs = self._designs[board_id]
+        designs.sync()
+        out = []
+        for b in payload:
+            with designs.lock:
+                hit = designs.all.nearest(b, within, settle=COPY)
+            out.append({"nearest": self._shown(hit), "copy": bool(hit and hit[1] <= COPY), "within": within,
+                        "copy_limit": COPY})
+        return out
+
     def _shown(self, hit: tuple[str, float] | None) -> dict | None:
         """A copy as a receipt keeps it: the design and the distance, rounded (repo.rounded); nothing of a design
         that is not public."""
@@ -339,6 +369,7 @@ class Engine:
             again, why_again = self._second_run(sub, board, is_record)
             rc = receipt(sub, res, again, why_again)
             rc["copy_of"] = self._shown(hit)
+            rc["tolerance"] = TOLERANCE
             if again is not None and not rc["second_run"]["match"]:
                 self.store.update_submission(
                     sub["id"], status="fault", attempts=attempts, finished=time.time(),
@@ -370,11 +401,12 @@ class Engine:
             if copies:
                 feas = [(i, r) for i, r in feas if i not in copies]
                 new_pts = [(float(r["point"][0]), float(r["point"][1])) for _, r in feas]
-            gain = pareto.marginal_hypervolume(base, new_pts)
-            is_record, credit = multi_record(gain, pareto.marginal_hypervolume(base, pareto.worse(new_pts, TOLERANCE)))
+            gain, confirmed = gains(base, new_pts)
+            is_record, credit = multi_record(gain, confirmed)
             again, why = self._second_run(sub, board, is_record)
             rc = receipt(sub, res, again, why)
             rc["copies"] = {str(i): self._shown(h) for i, h in sorted(copies.items())}
+            rc["tolerance"] = TOLERANCE
             if again is not None and not rc["second_run"]["match"]:
                 self.store.update_submission(
                     sub["id"], status="fault", attempts=attempts, finished=time.time(),
@@ -382,20 +414,20 @@ class Engine:
                     reason=f"{why}: the second run did not reproduce the first bit for bit")
                 return
             self.store.set_front_before(board.id, sub["id"], pareto.front(base))
-            front_after = set(pareto.front(base + new_pts))
+            front_after = set(pareto.front(base + new_pts)) if is_record else set()
             keep = [(i, x, y, sub["payload"][i]) for (i, r), (x, y) in zip(feas, new_pts)
                     if (x, y) in front_after]
             self.store.add_front_points(board.id, sub["id"], keep)
             if is_record:
                 reason = f"NEW RECORD - added {gain:.4f} hypervolume ({len(keep)} new front points)"
             elif gain > GAIN_EPS:
-                reason = (f"verified: added {gain:.3e} hypervolume, which a re-run within {TOLERANCE:g} could take away, "
-                          "so it is not a record")
+                reason = (f"verified: adds {sci(gain)} hypervolume, which a re-run within {sci(TOLERANCE)} of each "
+                          "objective could take away, so it is not a record and its points do not join the front")
             else:
                 reason = f"verified: {len(feas)}/{len(res.results)} feasible, no area added to the front"
             if copies:
                 reason += (f"; {len(copies)} {'boundary is the same surface' if len(copies) == 1 else 'boundaries are the same surfaces'}"
-                           f" as earlier ones (less than {COPY:g} minor radii apart) and count for nothing")
+                           f" as earlier ones (less than {sci(COPY)} minor radii apart) and count for nothing")
             self.store.update_submission(
                 sub["id"], status="accepted", receipt=json.dumps(rc), reason=reason, attempts=attempts,
                 score=own_hv,

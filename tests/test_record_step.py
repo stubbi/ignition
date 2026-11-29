@@ -1,7 +1,9 @@
-"""A record is any official score above the standing record; the official score is the stated objective.
+"""A record is an official score above the standing record by more than the tolerance within which a re-run on
+another machine reproduces it; on S3 the area a set adds must survive that tolerance. The official score is the
+stated objective.
 
-analysis/record_threshold.py measures why there is no minimum step: official scores reproduce bit for bit, and
-the size of an official step does not predict how much the shape improved on a finer grid.
+analysis/record_threshold.py measured that the size of an official step does not predict how much the shape improved
+on a finer grid; analysis/record_steps.py that every historical record step is above the tolerance.
 """
 
 from arena import pareto, problems, repo
@@ -17,15 +19,15 @@ def _single(scores):
     return [e["derived"] for e in entries]
 
 
-def test_any_higher_official_score_is_a_record_and_the_record_is_the_best_score():
-    scores = [0.97, 0.9700019, 0.9699, 0.9711, 0.9711, 0.9711 + 1e-13, 0.98]
+def test_a_higher_score_beyond_the_tolerance_is_a_record_and_the_record_is_the_best_score():
+    scores = [0.97, 0.9700019, 0.9699, 0.9711, 0.9711, 0.9711 + 1e-13, 0.9711 + 5e-7, 0.98]
     der = _single(scores)
-    assert [d["record"] for d in der] == [1, 1, 0, 1, 0, 0, 1]
+    assert [d["record"] for d in der] == [1, 1, 0, 1, 0, 0, 0, 1]
     standing = 0.0
     for i, (s, d) in enumerate(zip(scores, der)):
         if d["record"]:
             standing = s
-        assert max(scores[: i + 1]) - standing <= 1e-12, "no score beats the standing record"
+        assert max(scores[: i + 1]) - standing <= 1e-6 * max(scores), "no score beats the record beyond the tolerance"
     assert abs(sum(d["credit"] for d in der) - scores[-1]) < 1e-12
 
 
@@ -59,3 +61,19 @@ def test_the_stated_grid_is_the_verifier_grid():
     for mpol, ntor in ((5, 4), (8, 8), (12, 10)):
         assert surface_utils.n_poloidal_toroidal_points_to_satisfy_nyquist_criterion(
             n_poloidal_modes=mpol, max_toroidal_mode=ntor) == (2 * mpol + 6, 2 * ntor + 4)
+
+
+def test_the_report_series_follows_the_records(tmp_path):
+    """record_series reads the replay's decisions, so a copy or a gain inside the tolerance is no step in a report."""
+    from arena import engine, report_figures
+    from arena.store import Store
+
+    store = Store(tmp_path / "s.db")
+    for k, (score, record) in enumerate([(0.5, 1), (0.6, 0), (0.5 + 1e-7, 0), (0.7, 1)]):
+        store.insert_submission(id=f"hf-{k:012d}", board=S1.id, handle="hf:x", agent="", model="", lease=None,
+                                source="hf", created=1.0 + k, status="accepted", reason="", payload=None,
+                                payload_hash=f"h{k}", n_boundaries=1, description="", compute="{}",
+                                visibility="public")
+        store.update_submission(f"hf-{k:012d}", score=score, record=record, credit=0.0, prev_record=0.0)
+    assert [r["value"] for r in report_figures.record_series(store, S1.id)] == [0.5, 0.7]
+    assert report_figures.record_tolerance(S1.id) == engine.TOLERANCE

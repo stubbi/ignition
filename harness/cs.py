@@ -216,9 +216,11 @@ def _summary(ev: dict, board_id: str) -> str:
 
 # Exit codes of reproduce; 1 means it could not run.
 SAME, MISMATCH, NOISE = 0, 2, 3
-# Ten times the largest difference seen between two machines with the same pinned versions (the QI residual of
-# S-d4bb65522d70, 9.4e-8), and ten thousand times below the 0.01 tolerance of the feasibility check.
-TOLERANCE = 1e-6
+# arena.engine.TOLERANCE: ten times the largest difference seen between two machines with the same pinned versions
+# (the QI residual of S-d4bb65522d70, 9.4e-8), and ten thousand times below the 0.01 tolerance of the feasibility
+# check. Within it a number is the recorded number, so the recorded decisions stand.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from arena.engine import TOLERANCE  # noqa: E402
 EXACT = ("feasible",)  # with the robust badge and the record decision, what must match bit for bit
 NORMALISED = ("violations", "feasibility")  # constraint values, already divided by their bound
 MISSING = object()
@@ -253,30 +255,36 @@ def _robust(r: dict, board) -> bool:
 
 
 def _decision(recorded: list[dict], local: list[dict], board, sub: dict, common: list,
-              front: list | None) -> list[tuple[bool, str]]:
-    """How the local run changes the record and credit decision: (decides, line) for each change, where decides
-    is True when the outcome differs. S1 and S2 apply the record rule to the local score and the standing record the
-    verdict was decided against; S3 adds the local points to the front the set was added to."""
+              front: list | None, copies=None, tolerance: float | None = None) -> list[tuple[bool, str]]:
+    """The record and credit decision taken again from the local numbers by the engine's rule: (decides, line) for
+    each change, where decides is True when the outcome differs. S1 and S2 apply the record rule to the local score
+    and the standing record the verdict was decided against; S3 adds the local points to the front the set was added
+    to, without the boundaries that are copies (copies: True on S1 and S2, the 0-based indices on S3)."""
     from arena import engine, pareto
 
+    tol = engine.TOLERANCE_UNSTATED if tolerance is None else tolerance
     was = bool(sub.get("record"))
     if not board.multi:
         if sub.get("prev_record") is None:
             return []
         r = local[0]
-        now, _ = engine.single_record(float(r.get("score") or 0.0), float(sub["prev_record"]), r.get("feasible"))
+        now, _ = engine.single_record(float(r.get("score") or 0.0), float(sub["prev_record"]), r.get("feasible"),
+                                      copy=bool(copies), tolerance=tol)
         return [] if now == was else [(True, f"record: {'a record' if was else 'not a record'} in the receipt, "
                                              f"{'a record' if now else 'not a record'} here (standing record "
                                              f"{sub['prev_record']!r})")]
     base = [tuple(p) for p in front or []]
+    skip = set(copies or ())
     sides = []
     for rs in (recorded, local):
-        pts = [(i, tuple(r["point"])) for i, r in enumerate(rs) if r.get("feasible") and r.get("point")]
-        after = set(pareto.front(base + [p for _, p in pts] + common))
-        sides.append((pareto.marginal_hypervolume(base, [p for _, p in pts] + common),
-                      sorted(i + 1 for i, p in pts if p in after)))
-    (_, joined), (gain, joins) = sides
-    now, credit = engine.multi_record(gain)
+        pts = [(i, tuple(r["point"])) for i, r in enumerate(rs)
+               if r.get("feasible") and r.get("point") and i not in skip]
+        gain, confirmed = engine.gains(base, [p for _, p in pts] + common, tol)
+        record = engine.multi_record(gain, confirmed)[0]
+        after = set(pareto.front(base + [p for _, p in pts] + common)) if record else set()
+        sides.append((gain, confirmed, sorted(i + 1 for i, p in pts if p in after)))
+    (_, _, joined), (gain, confirmed, joins) = sides
+    now, credit = engine.multi_record(gain, confirmed)
     out = []
     if now != was:
         out.append((True, f"record: {'a record' if was else 'not a record'} in the receipt, "
@@ -290,12 +298,16 @@ def _decision(recorded: list[dict], local: list[dict], board, sub: dict, common:
 
 
 def compare_results(recorded: list[dict], local: list[dict], board, sub: dict | None = None,
-                    common: list | None = None, front: list | None = None) -> tuple[int, list[str]]:
+                    common: list | None = None, front: list | None = None, copies=None,
+                    tolerance: float | None = None) -> tuple[int, list[str]]:
     """Compare a recorded verdict with a local run, boundary by boundary and field by field. The feasible decision
     must be identical, and so must the record and credit decision when sub gives the recorded one. Every number may
     differ by TOLERANCE: relative for metrics and the score, and for the normalised constraint values relative
     above 1 and absolute below. common: S3 points of the set that were not re-run; front: the community front the
-    set was added to. Returns SAME, NOISE or MISMATCH and one line per field that differs."""
+    set was added to. Within the tolerance a number is the recorded number, so the recorded decisions stand and the
+    result is SAME or NOISE; beyond it the result is MISMATCH, and the record decision is taken again from the local
+    numbers by the engine's rule to say what would change (copies and tolerance as in _decision). Returns SAME, NOISE
+    or MISMATCH and one line per field that differs."""
     if len(recorded) != len(local):
         return MISMATCH, [f"the record has {len(recorded)} boundaries; the local run has {len(local)}"]
     code, lines = SAME, []
@@ -328,11 +340,9 @@ def compare_results(recorded: list[dict], local: list[dict], board, sub: dict | 
             code = MISMATCH
             lines.append(f"{'boundary %d: ' % (i + 1) if board.multi else ''}robust: {_robust(a, board)} in the "
                          f"receipt, {_robust(b, board)} here (largest violation at most {board.robust_margin:g})")
-    if sub is None or code == MISMATCH:
+    if sub is None or code != MISMATCH:
         return code, lines
-    for decides, line in _decision(recorded, local, board, sub, common or [], front):
-        code = MISMATCH if decides else (NOISE if code == SAME else code)
-        lines.append(line)
+    lines += [line for _, line in _decision(recorded, local, board, sub, common or [], front, copies, tolerance)]
     return code, lines
 
 
@@ -365,6 +375,59 @@ def _imported(c: httpx.Client, sub: dict, board, n: int) -> tuple[list[dict], li
         elif r["feasible"]:
             common.append((x, y))
     return [rows.get(i, {"point": None}) for i in range(n)], common
+
+
+def _copies(c: httpx.Client, sub: dict, board) -> tuple[object, float | None]:
+    """Which boundaries of a verdict are copies (True or False on S1 and S2, a set of indices on S3) and the
+    tolerance it was decided with, from its receipt.json or, for older receipts, arena/similar_history.json."""
+    from arena import repo
+
+    rc = _record_file(c, sub, "receipt.json") or {}
+    key = "copies" if board.multi else "copy_of"
+    known = rc if key in rc else repo.similar_history().get(sub.get("id"), {})
+    found = known.get(key)
+    return ({int(i) for i in found or {}} if board.multi else bool(found)), rc.get("tolerance")
+
+
+def similar(payload, board_id: str, records: str | None = None, within: float = 1e-3) -> list[dict]:
+    """The nearest design on the track to each boundary, within `within` minor radii, and whether it is a copy, which
+    the gate and the desk refuse: from a local clone of the records, or from the desk's /api/similar."""
+    from arena import engine, repo, verifier
+    from arena.boards import BOARDS
+
+    if not records:
+        with _client() as c:
+            r = c.post("/api/similar", json={"board": board_id, "payload": payload})
+            if r.status_code in (404, 405):
+                _die("this site has no desk to measure on; pass --records with a clone of the records repository")
+            return r.raise_for_status().json()["boundaries"]
+    board = BOARDS[board_id]
+    designs = repo._Designs(board)
+    for e in repo.RecordsRepo(records).entries():
+        if e["meta"]["board"] == board_id and e["receipt"].get("status") == "accepted":
+            designs.add(e["meta"]["id"], e)
+    designs._sync()
+    out = []
+    for b in verifier.canonical_payload(payload, board):
+        hit = designs.all.nearest(b, within, settle=engine.COPY)
+        out.append({"nearest": {"id": hit[0], "distance": repo.rounded(hit[1])} if hit else None,
+                    "copy": bool(hit and hit[1] <= engine.COPY), "within": within, "copy_limit": engine.COPY})
+    return out
+
+
+def _similar_line(r: dict, i: int | None) -> str:
+    from arena.engine import sci
+
+    head = f"boundary {i + 1}: " if i is not None else ""
+    n = r["nearest"]
+    if n is None:
+        return f"{head}no design on the track within {sci(r['within'])} minor radii"
+    who = n["id"] or "a design that is not public"
+    d = f" at {sci(n['distance'])} minor radii" if n.get("distance") is not None else ""
+    if r["copy"]:
+        return (f"{head}COPY of {who}{d}: within {sci(r['copy_limit'])} it cannot set a record. Change the shape by "
+                f"more than {sci(r['copy_limit'])} minor radii.")
+    return f"{head}nearest {who}{d}: a new shape"
 
 
 def _front_before(c: httpx.Client, sid: str) -> list | None:
@@ -437,6 +500,7 @@ def reproduce(sid: str, part: int | None = None, parts: int = 1, out: str | None
         n = len(p)
         recorded, common = _imported(c, sub, board, n) if imported else (sub.get("results"), [])
         front = _front_before(c, sid) if board.multi and sub["status"] == "accepted" else None
+        copies, tolerance = _copies(c, sub, board) if sub["status"] == "accepted" else (None, None)
     if board.multi and sub["status"] == "accepted" and front is None:
         print(f"could not run: the site does not serve the front {sid} was added to ({_url()}/api/front-before/"
               f"{sid}), which decides whether it is a record. Point IGN_URL at a site that does.")
@@ -492,7 +556,7 @@ def reproduce(sid: str, part: int | None = None, parts: int = 1, out: str | None
             print("MISMATCH: the hashes differ, and the record has no results to compare field by field.\n"
                   "Report it with an EXPLOIT: note that includes this output.")
             return MISMATCH
-    code, lines = compare_results(recorded, local, board, sub, common, front)
+    code, lines = compare_results(recorded, local, board, sub, common, front, copies, tolerance)
     if code == SAME:
         print("MATCH: the recorded numbers reproduce exactly")
     elif code == MISMATCH:
@@ -587,6 +651,8 @@ def main(argv=None) -> None:
                    help="desk: the live server; github: a pull request to the records repository; auto: github "
                         "when IGN_URL is the static site")
     p = sub.add_parser("status"); p.add_argument("id", nargs="?")
+    p = sub.add_parser("similar"); p.add_argument("file"); p.add_argument("--board", required=True)
+    p.add_argument("--records", help="a clone of the records repository, to measure here instead of asking the desk")
     p = sub.add_parser("reproduce"); p.add_argument("id")
     p.add_argument("--plan", action="store_true", help="print how many jobs reproduce.yml splits the set over")
     p.add_argument("--part", type=int, help="run only this part of the set (0, 1, ...) and write it to --out")
@@ -601,6 +667,11 @@ def main(argv=None) -> None:
         return
     if a.cmd == "reproduce":
         sys.exit(reproduce(a.id, a.part, a.parts, a.out, a.merged))
+    if a.cmd == "similar":
+        rows = similar(json.loads(Path(a.file).read_text()), a.board, a.records)
+        for i, r in enumerate(rows):
+            print(_similar_line(r, i if len(rows) > 1 else None))
+        sys.exit(1 if any(r["copy"] for r in rows) else 0)
     if a.cmd == "eval":
         ev = evaluate(json.loads(Path(a.file).read_text()), a.board, a.fidelity)
         print(_summary(ev, a.board), file=sys.stderr)

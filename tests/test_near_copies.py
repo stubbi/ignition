@@ -150,7 +150,7 @@ def test_a_copy_however_written_is_scored_but_takes_no_record(tmp_path, scored):
         assert s["status"] == "accepted", (name, s["reason"])
         assert s["record"] == 0 and s["credit"] == 0.0, name
         assert f"the same surface as {first['id']}" in s["reason"], (name, s["reason"])
-        assert "differs by more than 1e-06 minor radii" in s["reason"], name
+        assert "differs by more than 1e-6 minor radii" in s["reason"], name
         assert s["receipt"]["copy_of"]["id"] == first["id"] and s["receipt"]["copy_of"]["distance"] <= 1e-6, name
     assert store.standing(S2.id)["id"] == first["id"]
 
@@ -161,7 +161,7 @@ def test_a_gain_inside_the_tolerance_is_no_record(tmp_path, scored):
     verdict(eng, store, submit(store, scored, design(12), 0.5))
     t = engine_mod.TOLERANCE
     s = verdict(eng, store, submit(store, scored, design(16), 0.5 + 0.5 * t * 0.5, handle="bob"))
-    assert s["record"] == 0 and "cannot be confirmed" in s["reason"] and "A record needs a score above" in s["reason"]
+    assert s["record"] == 0 and "less than 1e-6 of the new score" in s["reason"] and "A record needs a score above" in s["reason"]
     s = verdict(eng, store, submit(store, scored, nudged(design(12), 4e-6), 0.5 + 2 * t * 0.5, handle="bob"))
     assert s["record"] == 1, "a new shape 4e-6 away with a gain a re-run keeps is a record, however near"
     assert s["credit"] == pytest.approx(2 * t * 0.5)
@@ -402,7 +402,7 @@ def test_the_gate_refuses_a_copy_before_any_compute(tmp_path):
         assert not res["ok"] and res["jobs"] == [], k
         msg = next(e for e in res["errors"] if "same surface" in e)
         assert "as S-0123456789ab, which is already in the records" in msg
-        assert "differs from S-0123456789ab by more than 1e-06 minor radii" in msg
+        assert "differs from S-0123456789ab by more than 1e-6 minor radii" in msg
         assert "name S-0123456789ab as parent in meta.json" in msg
     res = gv.gate(str(repo.path), main, _pr(repo, "S-00000000000c", BOUNDARY), "mallory")
     assert sum("S-0123456789ab" in e for e in res["errors"]) == 1, "an exact copy gets one message, not two"
@@ -427,14 +427,125 @@ def test_the_desk_refuses_a_copy_and_hides_a_private_original(tmp_path, monkeypa
             if c.get(f"/api/submissions/{sid}").json()["status"] not in ("queued", "running"):
                 break
             time.sleep(0.2)
+        near = c.post("/api/similar", json={"board": body["board"], "payload": padded(original)}).json()
+        assert near["boundaries"][0]["copy"] and near["boundaries"][0]["nearest"] == {"id": None}, near
         r = c.post("/api/submit", json={**body, "handle": "mallory", "payload": padded(original)})
         assert r.status_code == 409, r.text
         got = r.json()
         assert got["status"] == "near_copy" and got["id"] is None and "distance" not in got
         assert sid not in got["detail"] and "a design already submitted" in got["detail"]
-        assert "more than 1e-06 minor radii" in got["detail"]
+        assert "more than 1e-6 minor radii" in got["detail"] and "1e-06" not in got["detail"]
         srv.store.x("UPDATE submissions SET visibility='public' WHERE id=?", (sid,))
         r = c.post("/api/submit", json={**body, "handle": "mallory", "payload": rewritten(original)["mirror image"]})
         assert r.status_code == 409 and r.json()["id"] == sid and f"name {sid} as parent" in r.json()["detail"]
         r = c.post("/api/submit", json={**body, "handle": "mallory", "payload": nudged(original, 2e-3, m=1, n=1)})
         assert r.status_code == 200, r.text
+
+
+# ------------------------------------------------------------------------------------- S3 gains inside the tolerance
+def test_an_unconfirmed_s3_set_earns_nothing_and_stays_off_the_front(tmp_path, monkeypatch):
+    S3 = BOARDS["s3-mhd-stable"]
+    points: dict[str, list[float]] = {}
+
+    def run(board, boundaries, fidelity="official", timeout_s=None):
+        out = [{"metrics": {}, "violations": [0.0] * len(board.constraints), "feasibility": 0.0, "feasible": True,
+                "objective": None, "score": None, "point": points[verifier.payload_hash([b])]} for b in boundaries]
+        return verifier.RunResult("ok", "", out, 0.01, {"constellaration": "test"})
+
+    monkeypatch.setattr(engine_mod.verifier, "run", run)
+    store = Store(tmp_path / "t.db")
+    eng = engine_mod.Engine(store, workers=1)
+    for k, (b, p) in enumerate([(design(50), [-5.0, 10.0]), (design(51), [-5.000003, 10.0])]):
+        payload = verifier.canonical_payload([b], S3)
+        points[verifier.payload_hash(payload)] = p
+        sid = f"S-00000000005{k}"
+        store.insert_submission(id=sid, board=S3.id, handle="h", agent="t", model="m", lease=None, source="arena",
+                                created=time.time(), status="queued", reason="", payload=json.dumps(payload),
+                                payload_hash=verifier.payload_hash(payload), n_boundaries=1, description="t",
+                                compute="{}", visibility="public")
+        eng.process(store.submission(sid))
+    s = store.submission("S-000000000051")
+    assert s["record"] == 0 and s["credit"] == 0.0 and "do not join the front" in s["reason"]
+    assert [p["submission"] for p in store.front_points(S3.id)] == ["S-000000000050"]
+    assert s["receipt"]["tolerance"] == engine_mod.TOLERANCE
+
+
+def test_credits_add_up_to_the_front_when_a_gain_is_not_confirmed():
+    es = [s3_entry("S-a", [design(52)], [(-5.0, 10.0)], copies={}),
+          s3_entry("S-b", [design(53)], [(-5.000003, 10.0)], copies={})]
+    repo_mod.replay(es, history={})
+    assert es[1]["derived"]["record"] == 0 and es[1]["derived"]["front_idx"] == []
+    front = pareto.front([p for e in es for _, p in e["derived"]["front_idx"]])
+    assert sum(e["derived"]["credit"] for e in es) == pytest.approx(pareto.hypervolume(front), abs=1e-12)
+
+
+def test_a_verdict_keeps_the_tolerance_it_was_decided_with():
+    t = engine_mod.TOLERANCE
+    step = 0.5 * 1.5 * t  # a record at the tolerance it landed with, not under one twice as large
+    es = [entry("S-a", design(54), 0.5, copy_of=None),
+          {**entry("S-b", design(55), 0.5 + step, copy_of=None)}]
+    es[1]["receipt"]["tolerance"] = t
+    repo_mod.replay(es, history={})
+    assert es[1]["derived"]["record"] == 1
+    es[1]["receipt"]["tolerance"] = 2 * t
+    repo_mod.replay(es, history={})
+    assert es[1]["derived"]["record"] == 0
+
+
+def test_the_seed_import_applies_the_same_s3_rule(tmp_path):
+    from arena import hf_import
+
+    root = tmp_path / "hf" / "mhd_stable"
+    root.mkdir(parents=True)
+    for k, x in enumerate((5.0, 5.000003)):
+        (root / f"{k}_results.json").write_text(json.dumps({
+            "user": f"user{k}", "problem_type": "mhd_stable", "submission_time": f"2025-08-0{k + 1}T00:00:00",
+            "submission_filename": f"mhd_stable/{k}.json", "score": 1.0, "objectives": [[[x], [10.0]]],
+            "feasibilities": [0.0], "boundary_json": [design(56 + k)]}))
+    store = Store(tmp_path / "s.db")
+    hf_import.import_history(store, str(tmp_path / "hf"))
+    rows = store.q("SELECT record, credit FROM submissions ORDER BY created")
+    assert [r["record"] for r in rows] == [1, 0] and rows[1]["credit"] == 0.0
+    assert len(store.front_points("s3-mhd-stable")) == 1
+
+
+def test_the_command_line_tells_a_copy_before_submitting(tmp_path):
+    from harness import cs
+
+    rp = repo_mod.RecordsRepo(tmp_path / "records")
+    original = design(57)
+    _imported(rp, 0, original, 0.5)
+    got = cs.similar(padded(original), S2.id, str(rp.path))
+    assert got[0]["copy"] and got[0]["nearest"] == {"id": "hf-000000000000", "distance": 0.0}
+    assert cs._similar_line(got[0], None).startswith("COPY of hf-000000000000")
+    step = nudged(original, 1e-4)
+    got = cs.similar(step, S2.id, str(rp.path))
+    assert not got[0]["copy"] and 1e-6 < got[0]["nearest"]["distance"] < 1e-3
+    assert "a new shape" in cs._similar_line(got[0], None)
+    assert "1e-6" in cs._similar_line(cs.similar(padded(original), S2.id, str(rp.path))[0], None)
+
+
+def test_the_history_file_keeps_only_ids_and_rounded_distances():
+    import re
+
+    doc = json.loads(repo_mod.SIMILAR_HISTORY.read_text())
+    assert re.fullmatch(r"[0-9a-f]{40}", doc["records"]) and doc["copy"] == engine_mod.COPY
+    for sid, v in doc["entries"].items():
+        assert re.fullmatch(r"(hf|S)-[0-9a-f]{12}", sid), sid
+        keys = set(v) - {"not_measured"}
+        assert keys in ({"copy_of"}, {"copies"}), (sid, v)
+        found = v.get("copy_of") or {}
+        hits = [found] if found else list((v.get("copies") or {}).values())
+        for h in hits:
+            assert set(h) == {"id", "distance"} and repo_mod.rounded(h["distance"]) == h["distance"] <= 1e-6, (sid, h)
+        if v.get("not_measured"):
+            assert v.get("copy_of", v.get("copies")) is None
+
+
+def test_an_entry_without_boundaries_is_marked_not_measured(tmp_path, capsys):
+    es = [s3_entry("S-a", None, [(-5.0, 10.0)])]
+    repo_mod.replay(es, history={}, measure=True)
+    assert es[0]["derived"]["measured"] == {"copies": None, "not_measured": "no submission.json"}
+    es = [entry("S-b", design(58), 0.5)]
+    repo_mod.replay(es, history={"S-other": {"copy_of": None}})
+    assert "replay measured 1 entries" in capsys.readouterr().err

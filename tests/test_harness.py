@@ -89,14 +89,35 @@ def test_a_large_violation_may_carry_relative_noise():
     assert cs.compare_results([far], [here], S2)[0] == cs.NOISE
 
 
-def test_a_score_within_the_tolerance_that_changes_the_record_decision_is_a_mismatch():
+def test_within_the_tolerance_the_recorded_decision_stands():
+    """A number within the tolerance of the recorded one is the same number, so the recorded record decision stands;
+    noise can never remove a record or make one."""
     prev = RECEIPT["score"] * (1 + 1e-9)
     here = copy.deepcopy(RECEIPT)
     here["score"] = RECEIPT["score"] * (1 + 2e-9)
     code, lines = cs.compare_results([RECEIPT], [here], S2, {"record": 0, "prev_record": prev, "credit": 0.0})
-    assert code == cs.MISMATCH and any(x.startswith("record:") for x in lines), lines
-    code, _ = cs.compare_results([RECEIPT], [here], S2, {"record": 0, "prev_record": 0.6955790210928834})
-    assert code == cs.NOISE
+    assert code == cs.NOISE and not any(x.startswith("record:") for x in lines), lines
+    s1 = {"score": 0.9807808821691355, "objective": 1.172972060477833, "feasibility": 0.0, "feasible": True}
+    lower = {**s1, "score": s1["score"] * (1 - 9.8e-7)}  # the S1 record hf-ace439211aa4, 9.8e-7 lower
+    code, lines = cs.compare_results([s1], [lower], BOARDS["s1-geometrical"],
+                                     {"record": 1, "prev_record": 0.9807789447834118, "credit": 1.94e-6})
+    assert code == cs.NOISE, lines
+
+
+def test_a_copy_re_run_bit_for_bit_matches():
+    code, lines = cs.compare_results([RECEIPT], [copy.deepcopy(RECEIPT)], S2,
+                                     {"record": 0, "prev_record": 0.1, "credit": 0.0}, copies=True)
+    assert code == cs.SAME, lines
+
+
+def test_beyond_the_tolerance_the_decision_is_taken_again_by_the_engine_rule():
+    here = copy.deepcopy(RECEIPT)
+    here["score"] = RECEIPT["score"] * 1.01
+    sub = {"record": 0, "prev_record": RECEIPT["score"] * 1.005, "credit": 0.0}
+    code, lines = cs.compare_results([RECEIPT], [here], S2, sub)
+    assert code == cs.MISMATCH and any(x.startswith("record: not a record in the receipt, a record here") for x in lines)
+    code, lines = cs.compare_results([RECEIPT], [here], S2, sub, copies=True)
+    assert code == cs.MISMATCH and not any(x.startswith("record:") for x in lines), "a copy is no record either way"
 
 
 def _s3(x, y, feasible=True):
@@ -113,16 +134,20 @@ def test_s3_decides_the_record_against_the_front_the_set_was_added_to():
         code, lines = cs.compare_results(behind, here, S3, {"record": 0, "credit": 0.0}, front=FRONT)
         assert code == cs.NOISE, (f, lines)
     edge = [_s3(-8.6 * (1 - 1e-9), 5.4 * (1 + 1e-9))]  # just behind the front point (-8.6, 5.4)
-    past = [_s3(-8.6 * (1 + 1e-9), 5.4)]  # 1e-9 further out: it adds area
+    past = [_s3(-8.6 * (1 + 1e-9), 5.4)]  # 1e-9 further out: within the tolerance, the same point
     code, lines = cs.compare_results(edge, past, S3, {"record": 0, "credit": 0.0}, front=FRONT)
+    assert code == cs.NOISE and not any(x.startswith(("record:", "front:")) for x in lines), lines
+    far = [_s3(-8.6 * 1.01, 5.4)]  # beyond the tolerance it adds area that a re-run keeps: a record here
+    code, lines = cs.compare_results(edge, far, S3, {"record": 0, "credit": 0.0}, front=FRONT)
     assert code == cs.MISMATCH and any(x.startswith("record:") for x in lines), lines
-    ahead = [_s3(-10.0, 6.0), edge[0]]
-    gain = 0.5 * (20 - 6.0) + 0.9 * (6.2 - 6.0)  # what (-10, 6) adds to FRONT under the reference point (1, 20)
-    code, lines = cs.compare_results(ahead, [_s3(-10.0 * (1 + 1e-10), 6.0), edge[0]], S3,
-                                     {"record": 1, "credit": gain}, front=FRONT)
-    assert code == cs.NOISE and any(x.startswith("credit:") for x in lines), lines
-    code, lines = cs.compare_results(ahead, [ahead[0], past[0]], S3, {"record": 1, "credit": gain}, front=FRONT)
-    assert code == cs.MISMATCH and any(x.startswith("front: boundary 2") for x in lines), lines
+    code, lines = cs.compare_results(edge, far, S3, {"record": 0, "credit": 0.0}, front=FRONT, copies={0})
+    assert code == cs.MISMATCH and not any(x.startswith("record:") for x in lines), "a copy adds nothing"
+
+
+def test_an_unconfirmed_s3_set_re_run_bit_for_bit_matches():
+    tiny = [_s3(-8.6 * (1 + 1e-9), 5.4)]  # adds about 1e-8 of area, which the tolerance takes away: no record
+    code, lines = cs.compare_results(tiny, copy.deepcopy(tiny), S3, {"record": 0, "credit": 0.0}, front=FRONT)
+    assert code == cs.SAME, lines
 
 
 def test_reproduce_needs_the_front_to_decide_an_s3_record(monkeypatch, capsys):

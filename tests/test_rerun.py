@@ -332,7 +332,9 @@ def test_a_rerun_is_classified_by_the_rule_reproduce_uses():
     assert rerun.classify(_entry(s2, S2_NOISE[0]), 0, _ok(**big))["outcome"] == "differs"
 
 
-def test_numbers_within_the_tolerance_that_change_a_record_differ(tmp_path):
+def test_numbers_within_the_tolerance_keep_the_recorded_decision(tmp_path):
+    """Within the tolerance a re-run's numbers are the imported numbers: they replace nothing, so a record decision
+    the noise would flip stays as imported."""
     repo = RecordsRepo(tmp_path / "records")
     b = BOARDS["s2-simple-to-build"]
     for k, sid in enumerate(("hf-first", "hf-tie")):  # the same score twice: the second ties, it is not a record
@@ -349,13 +351,13 @@ def test_numbers_within_the_tolerance_that_change_a_record_differ(tmp_path):
     store = Store(tmp_path / "i.db")
     reindex(repo, store)
     s = store.submission("hf-tie")["rerun"]
-    assert store.submission("hf-tie")["record"] == 1, "Ignition's numbers make it a record"
-    assert s["differs"] == 1 and s["match"] == 0 and s["state"] == "issues"
-    assert "record decision" in s["issues"][0]["reason"]
+    assert store.submission("hf-tie")["record"] == 0, "a tie on the imported numbers stays a tie"
+    assert s["differs"] == 0 and s["match"] == 1 and s["replaced"] == 0 and s["state"] == "match"
 
 
-def test_a_set_whose_points_join_the_front_differently_with_our_numbers_differs(tmp_path):
-    """As reproduce decides: which boundaries join the front is part of the verdict, even when the record is not."""
+def test_a_set_whose_points_join_the_front_differently_only_beyond_the_tolerance_differs(tmp_path):
+    """Which boundaries join the front is part of the verdict, as reproduce decides it: within the tolerance the
+    imported points stand; beyond it our numbers replace them, and a different front is a difference."""
     repo = RecordsRepo(tmp_path / "records")
     b = BOARDS["s3-mhd-stable"]
     t = 1751000000.0
@@ -371,6 +373,13 @@ def test_a_set_whose_points_join_the_front_differently_with_our_numbers_differs(
     ours = [{"point": [-10.0, 7.0], "feasibility": 0.0, "feasible": True},
             {"point": [-9.0 * (1 + 1e-9), 6.0], "feasibility": 0.0, "feasible": True}]
     _rerun_file(by["hf-set"], "a.json", [{"index": i, **_ok(**r)} for i, r in enumerate(ours)])
+    entries = repo.entries()
+    replay(entries)
+    e = next(x for x in entries if x["meta"]["id"] == "hf-set")
+    assert e["derived"]["record"] == 1 and not e["derived"].get("record_changed"), e["derived"]
+    assert e["rerun_overrides"] == {}, "1e-9 is within the tolerance: the imported numbers stand"
+    ours[1]["point"] = [-9.0 * (1 + 1e-3), 6.0]
+    _rerun_file(by["hf-set"], "b.json", [{"index": i, **_ok(**r)} for i, r in enumerate(ours)])
     entries = repo.entries()
     replay(entries)
     e = next(x for x in entries if x["meta"]["id"] == "hf-set")

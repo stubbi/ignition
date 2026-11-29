@@ -28,12 +28,13 @@ from pathlib import Path
 
 from . import verifier
 from .boards import BOARDS
+from .engine import TOLERANCE  # within it, with the same feasible and robust decisions, the numbers are the same
 
 KIND = "ignition-rerun/1"
 SLICE = 50  # boundaries per output file
 MAX_FAULTS = 3
-TOLERANCE = 1e-6  # harness.cs reproduce's: within it, with the same decisions, a re-run gives the same verdict
-COMPLETED = ("match", "differs")  # the only outcomes whose numbers replace the imported ones
+COMPLETED = ("match", "differs")  # the outcomes of a re-run that finished
+REPLACES = ("differs",)  # within the tolerance the imported numbers are the same numbers, so only these replace them
 AUDIT_TOL = 1e-9  # a new verifier fails the audit if a number the boards use moves beyond nine significant digits
 
 
@@ -131,13 +132,12 @@ def summary(e: dict, done: dict | None = None) -> dict | None:
         out["done"] += 1
         out[c["outcome"]] += 1
         out["exact"] += bool(c.get("exact"))
-        ours = c["outcome"] in COMPLETED
-        out["replaced"] += ours
-        out["not_rerun"] -= ours
+        out["replaced"] += c["outcome"] in REPLACES
+        out["not_rerun"] -= c["outcome"] in COMPLETED
         if c.get("diff") is not None:
             out["max_diff"] = max(out["max_diff"], c["diff"])
         if c["outcome"] != "match" and len(out["issues"]) < 50:
-            out["issues"].append({"index": i, **c, "numbers": "ours" if ours else "imported"})
+            out["issues"].append({"index": i, **c, "numbers": "ours" if c["outcome"] in REPLACES else "imported"})
     out["state"] = ("none" if n == 0 else "pending" if out["done"] == 0 else "partial" if out["done"] < n
                     else "match" if out["match"] == n else "issues")
     return out
@@ -158,12 +158,12 @@ def record_changed(s: dict) -> None:
 
 
 def overrides(e: dict, done: dict) -> dict[int, tuple[float, ...]]:
-    """Our numbers, for the replay, for each boundary whose re-run completed: (point or objective, feasibility,
-    score, feasible). A re-run that faulted, was unstable or failed in the forward model is not a completed result:
-    that boundary keeps the imported numbers, so a re-run never removes or lowers a record it did not complete."""
+    """Our numbers, for the replay, for each boundary whose re-run differs from the import: (point or objective,
+    feasibility, score, feasible). Within the tolerance the imported numbers are the same numbers and stay, so noise
+    never moves a record; a re-run that faulted, was unstable or failed in the forward model keeps them too."""
     b = BOARDS[e["meta"]["board"]]
     return {i: _ours(b.id, r["result"]) + (bool(r["result"]["feasible"]),)
-            for i, r in done.items() if classify(e, i, r)["outcome"] in COMPLETED}
+            for i, r in done.items() if classify(e, i, r)["outcome"] in REPLACES}
 
 
 

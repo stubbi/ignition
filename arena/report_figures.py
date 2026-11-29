@@ -19,7 +19,6 @@ from pathlib import Path
 
 from . import engine
 from .boards import BOARDS
-from .pareto import front, hypervolume
 
 PUBLIC = "(source != 'arena' OR visibility = 'public')"
 
@@ -35,64 +34,21 @@ def month_period(month: str) -> tuple[str, str]:
     return f"{month}-01", f"{month}-{monthrange(y, m)[1]:02d}"
 
 
-def record_step(board: str) -> float:
-    """The record rule has no minimum step (engine.single_record, engine.multi_record); published report data
-    keeps the field."""
-    return 0.0
-
-
-def _points_from_records(repo, board: str) -> dict[str, list[tuple[float, float]]]:
-    """Each accepted multi-objective submission's feasible points, read from the records (the index keeps only
-    points that ended on the community front, which is not enough to replay the front through time)."""
-    tol = BOARDS[board].tolerance
-    pts: dict[str, list[tuple[float, float]]] = {}
-    for mf in sorted((repo.path / "submissions" / board).glob("*/*/*/meta.json")):
-        d = mf.parent
-        m = json.loads(mf.read_text())
-        if (d / "objectives.json").exists():
-            pts[m["id"]] = [(float(x), float(y)) for x, y, f, _ in json.loads((d / "objectives.json").read_text())
-                            if f <= tol]
-        elif (d / "receipt.json").exists():
-            rc = json.loads((d / "receipt.json").read_text())
-            pts[m["id"]] = [(float(r["point"][0]), float(r["point"][1])) for r in rc.get("results") or []
-                            if r.get("feasible") and r.get("point")]
-    return pts
+def record_tolerance(board: str) -> float:
+    """How much a record must gain, relative to the new score on S1 and S2 and per objective on S3 (engine.TOLERANCE);
+    published with the report data."""
+    return engine.TOLERANCE
 
 
 def record_series(store, board: str, repo=None) -> list[dict]:
-    """Each moment the standing record rose, by the engine's record rule: time, value, who, which submission.
-    On a multi-objective track the value is the hypervolume of the community front."""
-    subs = store.q(f"SELECT id, handle, created, score FROM submissions WHERE board=? AND status='accepted' AND {PUBLIC} "
-                   "ORDER BY created, id", (board,))
-    out: list[dict] = []
-    standing = None
-
-    def consider(s: dict, v: float, nd: int) -> None:
-        nonlocal standing
-        if BOARDS[board].multi:
-            record = standing is None or engine.multi_record(v - standing)[0]
-        else:
-            record = standing is None or engine.single_record(v, standing)[0]
-        if record:
-            standing = v
-            out.append({"t": s["created"], "value": round(v, nd), "handle": s["handle"], "id": s["id"]})
-
-    if BOARDS[board].multi:
-        if repo is not None:
-            pts = _points_from_records(repo, board)
-        else:
-            pts = {}
-            for r in store.q("SELECT submission, x, y FROM front_points WHERE board=?", (board,)):
-                pts.setdefault(r["submission"], []).append((r["x"], r["y"]))
-        community: list = []
-        for s in subs:
-            community = front(community + pts.get(s["id"], []))
-            consider(s, hypervolume(community), 6)
-    else:
-        for s in subs:
-            if s["score"] is not None:
-                consider(s, s["score"], 8)
-    return out
+    """Each moment the standing record rose, as the replay of the records decided it (copies and gains within the
+    tolerance are no records): time, value, who, which submission. On a multi-objective track the value is the
+    hypervolume of the community front after the set. repo is not needed and is accepted for older callers."""
+    multi = BOARDS[board].multi
+    rows = store.q(f"SELECT id, handle, created, score, credit, prev_record FROM submissions WHERE board=? AND "
+                   f"status='accepted' AND record=1 AND {PUBLIC} ORDER BY created, id", (board,))
+    return [{"t": r["created"], "value": round((r["prev_record"] or 0.0) + r["credit"], 6) if multi
+             else round(r["score"], 8), "handle": r["handle"], "id": r["id"]} for r in rows]
 
 
 def period_data(store, first: str, last: str, repo=None) -> dict:
@@ -110,7 +66,7 @@ def period_data(store, first: str, last: str, repo=None) -> dict:
         inside = [r for r in series if t0 <= r["t"] <= t1]
         boards[b] = {"submissions": len(bs), "accepted": sum(s["status"] == "accepted" for s in bs),
                      "records": len(inside), "solvers": len({s["handle"] for s in bs}),
-                     "record_step": record_step(b),
+                     "record_tolerance": record_tolerance(b),
                      "record_at_start": start[-1]["value"] if start else None,
                      "record_at_end": end[-1]["value"] if end else None,
                      "record_set_by": end[-1]["handle"].removeprefix("hf:") if end else None,

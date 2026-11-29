@@ -296,6 +296,13 @@ def build(api: Api) -> MCPServer:
                 "description": description, "lease": lease or None, "parent": parent or None}
         return await api.post("/api/submit", body)
 
+    @mcp.tool(title="Find the nearest design on a track")
+    async def similar_designs(track: str, payload_json: str) -> dict:
+        """For each boundary (one on S1 and S2, a JSON array on S3): the nearest design already on the track within
+        1e-3 minor radii, and whether it is a copy (within 1e-6), which cannot set a record. Needs a desk; without
+        one run python -m harness.cs similar FILE --board TRACK --records <clone of the records>."""
+        return await api.post("/api/similar", {"board": track, "payload": json.loads(payload_json)})
+
     @mcp.tool(title="Release a lease")
     async def release_lease(lease: str, reason: str = "done") -> dict:
         """Release your lease when you stop working on the track."""

@@ -478,13 +478,18 @@ def rounded(d: float) -> float:
 
 
 def similar_history(path: Path = SIMILAR_HISTORY) -> dict:
+    return similar_history_doc(path)["entries"]
+
+
+def similar_history_doc(path: Path = SIMILAR_HISTORY) -> dict:
     """The copies found among the entries whose receipts predate the copy_of and copies fields
     (arena/similar_history.json, written by python -m arena.repo similar). A missing or unreadable file is an error:
     without it the replay would measure the whole history again."""
     try:
         doc = json.loads(Path(path).read_text())
-        return doc["entries"]
-    except (OSError, ValueError, KeyError) as err:
+        doc["entries"]
+        return doc
+    except (OSError, ValueError, KeyError, TypeError) as err:
         raise RuntimeError(f"{path} is missing or unreadable ({err}); write it with python -m arena.repo similar "
                            "--repo <records>") from None
 
@@ -520,8 +525,11 @@ class _Designs:
 
 
 def measured(e: dict, board: Board, designs: _Designs) -> dict:
-    """What a receipt keeps about copies: S1, S2 {"copy_of": ...}; S3 {"copies": {index: ...}}."""
+    """What a receipt keeps about copies: S1, S2 {"copy_of": ...}; S3 {"copies": {index: ...}}. An entry without
+    boundaries says so instead."""
     payload = e.get("payload")
+    if not payload:
+        return {"copies" if board.multi else "copy_of": None, "not_measured": "no submission.json"}
     if board.multi:
         out = {}
         for i, b in enumerate(payload if isinstance(payload, list) else []):
@@ -530,13 +538,6 @@ def measured(e: dict, board: Board, designs: _Designs) -> dict:
                 out[str(i)] = hit
         return {"copies": out}
     return {"copy_of": designs.copy_of(_boundary(e, 0))}
-
-
-def _gains(base: list, new: list) -> tuple[float, float]:
-    """The area new adds to base, and the area it still adds with its points moved engine.TOLERANCE toward the worse
-    (the arguments of engine.multi_record)."""
-    return (pareto.marginal_hypervolume(base, new),
-            pareto.marginal_hypervolume(base, pareto.worse(new, engine.TOLERANCE)))
 
 
 def replay(entries: list[dict], history: dict | None = None, measure: bool = False) -> None:
@@ -551,6 +552,7 @@ def replay(entries: list[dict], history: dict | None = None, measure: bool = Fal
     an entry with neither is measured here, and with measure every accepted entry is (derived["measured"]).
     """
     history = similar_history() if history is None else history
+    late: list[str] = []
     best: dict[str, float] = {}
     fronts: dict[str, list[tuple[float, float]]] = {}
     designs = {bid: _Designs(board) for bid, board in BOARDS.items()}
@@ -562,11 +564,14 @@ def replay(entries: list[dict], history: dict | None = None, measure: bool = Fal
         if rc.get("status") != "accepted":
             continue
         key = "copies" if b.multi else "copy_of"
+        tol = float(rc.get("tolerance", engine.TOLERANCE_UNSTATED))
         known = None if measure else rc if key in rc else history.get(m.get("id"))
         if known is None:
             known = measured(e, b, designs[b.id])
             if measure:
                 der["measured"] = known
+            elif history:
+                late.append(m.get("id"))
         designs[b.id].add(m.get("id"), e)
         ov = e.get("rerun_overrides") or {}
         if not b.multi:
@@ -579,9 +584,9 @@ def replay(entries: list[dict], history: dict | None = None, measure: bool = Fal
             copy = known.get("copy_of")
             if copy:
                 der["copy_of"] = copy
-            record, credit = engine.single_record(score, prev, copy=bool(copy))
-            der["record_changed"] = 0 in ov and record != engine.single_record(float(rc.get("score") or 0.0), prev,
-                                                                              copy=bool(copy))[0]
+            record, credit = engine.single_record(score, prev, copy=bool(copy), tolerance=tol)
+            der["record_changed"] = 0 in ov and record != engine.single_record(
+                float(rc.get("score") or 0.0), prev, copy=bool(copy), tolerance=tol)[0]
             if record:
                 der.update(record=1, credit=credit)
                 best[b.id] = score
@@ -607,20 +612,24 @@ def replay(entries: list[dict], history: dict | None = None, measure: bool = Fal
                 pts = [(p, i) for p, i in pts if str(i) not in copies]
                 der["copies"] = copies
             new = [p for p, _ in pts]
-            record, credit = engine.multi_record(*_gains(base, new))
+            record, credit = engine.multi_record(*engine.gains(base, new, tol))
             if ov and e["objectives"] is not None:  # the same record and front with Hugging Face's numbers?
                 theirs = [((float(x), float(y)), int(i)) for x, y, f, i in e["objectives"]
                           if f <= b.tolerance and str(int(i)) not in copies]
-                joins = [{i for p, i in side if p in set(pareto.front(base + [q for q, _ in side]))}
-                         for side in (pts, theirs)]
-                der["record_changed"] = (joins[0] != joins[1] or
-                                         record != engine.multi_record(*_gains(base, [p for p, _ in theirs]))[0])
+                was = engine.multi_record(*engine.gains(base, [p for p, _ in theirs], tol))[0]
+                joins = [{i for p, i in side if p in set(pareto.front(base + [q for q, _ in side]))} if rec else set()
+                         for side, rec in ((pts, record), (theirs, was))]
+                der["record_changed"] = joins[0] != joins[1] or record != was
             if record:
                 der.update(record=1, credit=credit)
-            merged = pareto.front(base + new)
-            on = set(merged)
+            merged = pareto.front(base + new) if record else base  # only a record's points join the front
+            on = set(merged) if record else set()
             der["front_idx"] = [(i, p) for p, i in pts if p in on and i >= 0]
             fronts[b.id] = merged
+    if late:
+        print(f"replay measured {len(late)} entries that neither a receipt nor arena/similar_history.json holds "
+              f"({', '.join(map(str, late[:5]))}{' ...' if len(late) > 5 else ''}); measuring again on every replay is "
+              "slow: write the file with python -m arena.repo similar --repo <records>", file=sys.stderr)
 
 
 def write_similar_history(repo: RecordsRepo, out: str, boards: tuple[str, ...] | None = None) -> dict:
@@ -661,6 +670,12 @@ def reindex(repo: RecordsRepo, store) -> dict:
     indexed are left out and listed under "skipped"."""
     skipped: list[dict] = []
     entries = repo.entries(skipped)
+    measured_at = similar_history_doc().get("records")
+    if measured_at and (repo.path / ".git").exists() and \
+            subprocess.run(["git", "-C", str(repo.path), "merge-base", "--is-ancestor", measured_at, "HEAD"],
+                           capture_output=True).returncode != 0:
+        print(f"arena/similar_history.json was measured at records {measured_at[:12]}, which is not in this "
+              "repository's history; write it again with python -m arena.repo similar", file=sys.stderr)
     replay(entries)
     for e in entries:
         if e["derived"].get("record_changed") and e.get("rerun"):

@@ -399,6 +399,20 @@ def desk_release(lease: str, reason: str = "other"):
 
 
 # ---------------------------------------------------------------------- submit
+@app.post("/api/similar")
+def similar(body: dict = Body(...)):
+    """The nearest design on the track to each boundary of a payload, within 1e-3 minor radii, and whether it is the
+    same surface (within engine.COPY): what the gate and the desk refuse as a copy."""
+    if "board" not in body or "payload" not in body:
+        raise HTTPException(400, "send board and payload, as for /api/submit")
+    b = _board(body["board"])
+    try:
+        payload = verifier.canonical_payload(body["payload"], b)
+    except (verifier.SchemaError, json.JSONDecodeError) as e:
+        raise HTTPException(422, f"REJECTED (schema): {e}") from e
+    return {"board": b.id, "boundaries": engine.nearest(b.id, payload)}
+
+
 @app.post("/api/submit")
 def submit(body: dict = Body(...)):
     for k in ("board", "handle", "agent", "model", "payload"):
