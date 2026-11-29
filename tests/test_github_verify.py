@@ -462,14 +462,14 @@ def test_gate_takes_a_parent_only_when_it_is_a_public_submission(tmp_path, paren
 def test_a_record_the_site_leaves_out_is_named_on_its_pull_request_once(tmp_path, monkeypatch):
     repo, base, head, rel = make_pr(tmp_path)
     _land_one(tmp_path, repo, head, rel, pr=7)
-    build = {"left_out": [{"id": "S-0123456789ab", "why": "it links to S-0000000000ff, which `this` site does not publish"},
+    build = {"left_out": [{"id": "S-0123456789ab", "why": "it links to S-0000000000ff, which `this`\n\nsite does not publish"},
                           {"id": "hf-0123456789ab", "why": "no pull request landed it"}]}
     calls = _fake_gh(monkeypatch, [])
     gv.tell_left_out("o/records", str(repo.path), build)
     (post,) = [a for a in calls if a[:2] == ("-X", "POST")]
     body = post[4].removeprefix("body=")
     assert post[2] == "repos/o/records/issues/7/comments", post
-    assert "`S-0123456789ab`" in body and "does not publish" in body and "``" not in body
+    assert "`S-0123456789ab`" in body and "this' site does not publish" in body and "``" not in body and "\n\n" not in body
     assert "@o, please look at the site build" in body and "nothing is lost" in body.lower()
     calls = _fake_gh(monkeypatch, [{"id": 1, "body": body}])
     gv.tell_left_out("o/records", str(repo.path), build)
@@ -1193,6 +1193,7 @@ def test_the_queued_estimate_counts_the_jobs_ahead_in_each_slot(monkeypatch):
 
     def gh(*args):
         if "/runs?status=" in args[0]:
+            assert "per_page=100" in args[0], "every run in verification, not the first 30"
             return json.dumps(runs)
         if args[0].endswith("/runs/1/jobs?per_page=100"):
             return json.dumps(other)

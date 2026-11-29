@@ -743,7 +743,8 @@ def _ahead(repo_full: str, run_id: str) -> dict[str, int]:
     """Planned minutes of the verifier jobs of other runs that have not finished, by slot."""
     runs = set()
     for st in ("in_progress", "queued"):
-        for r in json.loads(_gh(f"repos/{repo_full}/actions/workflows/verify.yml/runs?status={st}"))["workflow_runs"]:
+        for r in json.loads(_gh(f"repos/{repo_full}/actions/workflows/verify.yml/runs?status={st}&per_page=100"))[
+                "workflow_runs"]:
             runs.add(str(r["id"]))
     out: dict[str, int] = {}
     for rid in sorted(runs - {str(run_id)}):
@@ -1015,7 +1016,7 @@ def tell_left_out(repo_full: str, records: str, build: dict) -> None:
         mark = f"<!-- ignition-left-out {sid} -->"
         if any(c["body"].startswith(mark) for c in _comments(repo_full, pr)):
             continue
-        why = str(x.get("why") or "no reason given").replace("`", "'")
+        why = " ".join(str(x.get("why") or "no reason given").replace("`", "'").split())
         _gh("-X", "POST", f"repos/{repo_full}/issues/{pr}/comments", "-f", f"body={mark}\n**Not on the site yet.** "
             f"`{sid}` is on main with its verdict, but the site build leaves it out: `{why}`. Nothing is lost, and "
             f"you need to do nothing. @{_owner(repo_full)}, please look at the site build; the first build after "
