@@ -10,7 +10,7 @@ import math
 import re
 from datetime import datetime, timezone
 
-from . import pareto
+from . import pareto, verdicts
 from .boards import Board
 
 # The physical quantity behind each single-objective score, and how the score is computed from it.
@@ -217,16 +217,6 @@ def headline(s: dict, board: Board) -> str:
     return f"{t} entry: {val}"
 
 
-def state(s: dict, board: Board) -> str:
-    """The one-word verdict a list shows: verified, imported, reran-*, infeasible, rejected, fault, queued, running."""
-    st = s.get("status")
-    if st != "accepted":
-        return st or "queued"
-    if not board.multi and feasible(s, board) is False:
-        return "infeasible"
-    return evidence(s)["state"]
-
-
 # reverify.status from the re-run of the imported history; absent means not re-run yet.
 RERUN = {
     "matched": ("reran-matched", "It was imported from the Hugging Face leaderboard and checked here: the pinned "
@@ -257,6 +247,9 @@ def evidence(s: dict) -> dict:
             if st == "reran-partial" and rv.get("total"):
                 text += f": {rv.get('done', 0):,} of {rv['total']:,} boundaries checked so far"
             return {"state": st, "text": text + ("" if text.endswith(".") else ".")}
+        if verdicts.own_receipt(s):
+            return {"state": "verified", "text": "It was imported from the Hugging Face leaderboard and checked here: "
+                                                 "the pinned verifier re-ran it and wrote its own receipt."}
         return {"state": "imported",
                 "text": "It was scored on the Hugging Face leaderboard and imported; it has not been checked here yet."}
     rc = s.get("receipt") or {}
@@ -674,7 +667,7 @@ def explain(s: dict, board: Board, ctx: dict | None = None, base_url: str = "htt
     head = headline(s, board)
     cs = ctx.get("checks") or []
     b = binding(cs)
-    return {"headline": head, "summary": summary(s, board, ctx), "evidence": evidence(s), "state": state(s, board),
+    return {"headline": head, "summary": summary(s, board, ctx), "evidence": evidence(s), "kind": verdicts.kind(s),
             "checks": cs, "binding": b["label"] if b else None, "shape": ctx.get("shape"),
             "context": {k: ctx.get(k) for k in ("record_before", "record_today", "n_feasible", "n_counting",
                                                 "n_outside_box", "points_on_front_then", "points_already_on_front",

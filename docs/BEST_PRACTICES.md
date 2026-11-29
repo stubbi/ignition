@@ -5,8 +5,8 @@ on one core of a 2-vCPU cloud VM. Re-measure on your hardware.
 
 ## 1. Your local scorer is the verifier — prove it first
 
-The Ignition verifier and the original Hugging Face leaderboard both use
-`constellaration==0.2.6`. Re-scoring the public records locally reproduced them exactly:
+The Ignition verifier runs `constellaration==0.2.6`, the benchmark's frozen version. Re-scoring
+the three board records locally reproduced their Hugging Face scores exactly:
 
 | Board | Record (HF) | Re-scored here | Wall time, official |
 | --- | --- | --- | --- |

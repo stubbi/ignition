@@ -6,7 +6,7 @@ numpy and matplotlib, so it runs three ways:
   * in the browser:     molab.marimo.io/github/<org>/<repo>/blob/main/<path>/explore.py/wasm
   * as a plain script:  python explore.py
 It cannot re-run VMEC++ in the browser (native code); it shows the verified
-metrics and recomputes the geometry live. Re-verification is `python -m harness.cs reproduce <id>`.
+metrics and recomputes the geometry live. To re-run the verifier: python -m harness.cs reproduce <id>.
 """
 
 from __future__ import annotations
@@ -157,7 +157,7 @@ def _(DATA, mo, pick):
     res = DATA["results"][pick.value] if DATA["results"] else None
     if res is None:
         _out = mo.md("No per-boundary metrics stored for this entry (imported history). "
-                    "In a clone of the Ignition code repository, run `python -m harness.cs reproduce "
+                    "From a checkout of the Ignition code, run `python -m harness.cs reproduce "
                     + DATA["submission"]["id"] + "` to compute them.")
     else:
         _rows = [{"metric": k, "value": v} for k, v in res["metrics"].items()]
@@ -217,8 +217,7 @@ def _(DATA, mo):
         - verifier: `{_rc.get('verifier', 'n/a')}`
         - second run: `{_rc.get('second_run')}`
 
-        Re-verify on your machine, in a clone of the Ignition code repository
-        (`pip install -r requirements.txt` installs the pinned verifier):
+        Re-run the verifier on your machine, from a checkout of the Ignition code:
         `python -m harness.cs reproduce {DATA['submission']['id']}`
         """
     )
