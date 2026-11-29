@@ -5,6 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -75,3 +76,108 @@ def test_the_launcher_refuses_to_run_without_isolation(tmp_path):
     assert p.returncode != 0 and "python -I" in p.stderr
     p = _launch(tmp_path, "os", "--help")
     assert p.returncode != 0 and "arena." in p.stderr
+
+
+def _expression(src: str, ctx: dict):
+    """Evaluate a GitHub Actions expression as the documented rules say: && and || return an operand, string
+    comparison ignores case, and an `if` without a status function is `success() && (...)`."""
+    tokens = re.findall(r"'(?:[^']|'')*'|&&|\|\||==|!=|!|\(|\)|[A-Za-z_][\w.-]*", src)
+    pos = 0
+
+    def peek():
+        return tokens[pos] if pos < len(tokens) else None
+
+    def take():
+        nonlocal pos
+        pos += 1
+        return tokens[pos - 1]
+
+    def atom():
+        t = take()
+        if t == "(":
+            v = disj()
+            assert take() == ")"
+            return v
+        if t == "!":
+            return not atom()
+        if t.startswith("'"):
+            return t[1:-1].replace("''", "'")
+        if peek() == "(":
+            take(), take()
+            return ctx["status"][t]
+        if t in ("true", "false"):
+            return t == "true"
+        v = ctx
+        for part in t.split("."):
+            v = v.get(part, "") if isinstance(v, dict) else ""
+        return v
+
+    def comparison():
+        v = atom()
+        while peek() in ("==", "!="):
+            op, w = take(), atom()
+            same = str(v).lower() == str(w).lower()
+            v = same if op == "==" else not same
+        return v
+
+    def conj():
+        v = comparison()
+        while peek() == "&&":
+            take()
+            w = comparison()
+            v = w if v else v
+        return v
+
+    def disj():
+        v = conj()
+        while peek() == "||":
+            take()
+            w = conj()
+            v = v if v else w
+        return v
+
+    return disj()
+
+
+def _job_runs(job: dict, needs: dict, run_cancelled: bool) -> bool:
+    """Whether GitHub starts a job once its needs are done (workflow syntax, jobs.<job_id>.if; expressions, status
+    check functions): failure() is true when an ancestor failed, cancelled() when the run was cancelled, and a job
+    whose `if` uses no status function runs only on success() of every ancestor."""
+    cond = job.get("if", "")
+    status = {"always": True, "cancelled": run_cancelled,
+              "failure": any(n["result"] == "failure" for n in needs.values()),
+              "success": not run_cancelled and all(n["result"] == "success" for n in needs.values())}
+    if not re.search(r"\b(always|cancelled|failure|success)\(", cond):
+        cond = f"success() && ({cond})" if cond else "success()"
+    return bool(_expression(cond, {"needs": needs, "status": status}))
+
+
+def _scenario(gate="success", matrix='[{"id": "S-1"}]', library="[]", started="success", verify="success",
+              land="success"):
+    return {"gate": {"result": gate, "outputs": {"matrix": matrix, "library": library}},
+            "started": {"result": started}, "verify": {"result": verify}, "land": {"result": land}}
+
+
+@pytest.mark.parametrize("needs,cancelled,stage", [
+    (_scenario(verify="cancelled", land="cancelled"), True, "cancelled"),  # records pull request #3
+    (_scenario(land="cancelled"), True, "cancelled"),  # cancelled while landing, before the verdict
+    (_scenario(started="cancelled", verify="cancelled", land="cancelled"), True, "cancelled"),
+    (_scenario(verify="failure", land="skipped"), False, "failed"),
+    (_scenario(), False, None),  # landed: the verdict is posted
+    (_scenario(land="failure"), False, None),  # land explains its own failure
+    (_scenario(), True, None),  # cancelled after it landed
+    (_scenario(gate="failure", started="skipped", verify="skipped", land="skipped"), False, None),  # refused
+    (_scenario(matrix="[]", started="skipped", verify="skipped", land="skipped"), False, None),  # nothing to verify
+    (_scenario(gate="cancelled", started="cancelled", verify="cancelled", land="cancelled"), True, None),
+])
+def test_the_report_job_ends_every_run_with_a_final_status(needs, cancelled, stage):
+    import yaml
+
+    job = yaml.safe_load((ROOT / "records-workflows" / "verify.yml").read_text())["jobs"]["report"]
+    assert set(job["needs"]) == set(needs)
+    runs = _job_runs(job, needs, cancelled)
+    assert runs == (stage is not None), (needs, cancelled)
+    if runs:
+        step = next(s for s in job["steps"] if "--stage" in (s.get("run") or ""))
+        expr = step["env"]["STAGE"].removeprefix("${{").removesuffix("}}")
+        assert _expression(expr, {"needs": needs, "status": {}}) == stage

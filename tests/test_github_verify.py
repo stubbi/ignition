@@ -721,3 +721,77 @@ def test_the_index_holds_the_payload_the_verifier_scored_for_a_file_kept_as_sent
     board = BOARDS["s2-simple-to-build"]
     assert s["payload"] == verifier.canonical_payload(HAND_MADE_BOUNDARY, board)
     assert verifier.payload_hash(s["payload"]) == json.loads((repo.path / rel / "receipt.json").read_text())["payload_sha256"]
+
+
+RUN = "https://github.com/o/records/actions/runs/46224758167"
+# The jobs and annotations GitHub recorded for the run of records pull request #3, cancelled by hand.
+PR3_JOBS = {"jobs": [{"id": 141227193876, "name": "gate", "conclusion": "success"},
+                     {"id": 141227239196, "name": "verify (submissions/s2-simple-to-build/...)", "conclusion": "cancelled"},
+                     {"id": 141227239216, "name": "started", "conclusion": "success"},
+                     {"id": 141227314053, "name": "land", "conclusion": "cancelled"},
+                     {"id": 141227313710, "name": "report", "conclusion": None}]}
+PR3_ANNOTATIONS = {141227239196: [{"message": "The run was canceled by @stubbi."},
+                                  {"message": "The operation was canceled."}]}
+
+
+def _fake_gh(monkeypatch, comments, jobs=PR3_JOBS, annotations=PR3_ANNOTATIONS):
+    calls = []
+
+    def gh(*args):
+        calls.append(args)
+        if args[0] == "-X":
+            return "{}"
+        if args[0].endswith("/comments?per_page=100"):
+            return json.dumps(comments)
+        if "/jobs" in args[0]:
+            return json.dumps(jobs)
+        if args[0].endswith("/annotations"):
+            return json.dumps(annotations.get(int(args[0].split("/")[-2]), []))
+        raise AssertionError(args)
+
+    monkeypatch.setattr(gv, "_gh", gh)
+    return calls
+
+
+def _patches(calls):
+    return [(a[2], a[4].removeprefix("body=")) for a in calls if a[:2] == ("-X", "PATCH")]
+
+
+def test_a_cancelled_run_leaves_the_status_comment_in_a_final_state(monkeypatch):
+    started = gv.comment_body("started", {"jobs": [{"boundaries": 1}]}, run_url=RUN, ref="742b05e5b24b")
+    calls = _fake_gh(monkeypatch, [{"id": 7250648831, "body": started}])
+    gv.comment("o/records", 3, "cancelled", run_url=RUN, run_id="46224758167")
+    (where, body), = _patches(calls)
+    assert where.endswith("/issues/comments/7250648831") and body.startswith(gv.MARKERS["cancelled"])
+    assert body.startswith(gv.STATUS), "a later run finds and updates it like any status comment"
+    assert "**Cancelled.**" in body and "nothing was recorded" in body and "The run was cancelled by stubbi." in body
+    assert "@stubbi" not in body, "the comment does not notify whoever cancelled the run"
+    assert "push a commit" in body and "close and reopen" in body and "git commit --allow-empty" in body
+    assert RUN in body and not [a for a in calls if a[:2] == ("-X", "POST")]
+
+
+@pytest.mark.parametrize("message,reason", [
+    ("Canceling since a higher priority waiting request for 'verify-3' exists", "A newer run for this pull request"),
+    ("The job running on runner GitHub Actions 2 has exceeded the maximum execution time of 120 minutes.",
+     "longer than its time limit"),
+    ("Something GitHub has not said before.", None),
+])
+def test_the_cancelled_comment_says_why_when_github_does(monkeypatch, message, reason):
+    started = gv.comment_body("started", {"jobs": []}, run_url=RUN)
+    calls = _fake_gh(monkeypatch, [{"id": 1, "body": started}], annotations={141227239196: [{"message": message}]})
+    gv.comment("o/records", 3, "cancelled", run_url=RUN, run_id="46224758167")
+    (_, body), = _patches(calls)
+    assert (reason in body) if reason else ("cancelled by" not in body and "replaced" not in body), body
+    assert "**Cancelled.**" in body
+
+
+@pytest.mark.parametrize("last", [
+    lambda: gv.comment_body("queued", {"submissions": [], "jobs": []}, run_url=RUN.replace("46224758167", "46224799999")),
+    lambda: f"{gv.MARKERS['finished']}\n**Finished.** The result is in the next comment.",
+])
+def test_a_cancelled_run_leaves_a_newer_status_alone(monkeypatch, last):
+    """A newer run has queued itself, or this run already posted its verdict: the status comment is theirs."""
+    calls = _fake_gh(monkeypatch, [{"id": 1, "body": gv.comment_body("started", {"jobs": []}, run_url=RUN)},
+                                   {"id": 2, "body": last()}])
+    gv.comment("o/records", 3, "cancelled", run_url=RUN, run_id="46224758167")
+    assert _patches(calls) == [] and not [a for a in calls if a[0] == "-X"]

@@ -8,7 +8,7 @@
 #   verify   the pinned verifier, every boundary twice in fresh processes, a large set split over several jobs
 #   land     sign the verifier's output and land one new commit with exactly the approved files and their
 #            verdicts, by the verified author; the pull request's own commits never reach main, so it is closed
-#   report   say so on the pull request when verification did not finish
+#   report   say so on the pull request when verification failed or the run was cancelled
 name: Verify submissions
 on:
   pull_request_target:
@@ -202,15 +202,22 @@ jobs:
         run: gh api "repos/${{ vars.CODE_REPO || 'stubbi/ignition' }}/dispatches" -f event_type=records-updated || true
 
   report:
-    needs: [gate, verify, land]
-    if: failure() && needs.gate.result == 'success' && needs.land.result != 'failure'
+    needs: [gate, started, verify, land]
+    # always(): a job whose condition has no status function is cancelled with the run, and the status comment would
+    # keep saying "Verifying.". Inside this job cancelled() describes the job, not the run, so the stage comes from
+    # the results of the jobs it needs.
+    if: >-
+      always() && needs.gate.result == 'success' && needs.gate.outputs.matrix != '[]'
+      && (needs.verify.result == 'failure' || needs.verify.result == 'cancelled' || needs.land.result == 'cancelled')
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions: {pull-requests: write}
+    permissions: {pull-requests: write, actions: read, checks: read}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {repository: "${{ vars.CODE_REPO || 'stubbi/ignition' }}", ref: "${{ needs.gate.outputs.ref }}", path: ignition, persist-credentials: false}
-      - env: {GH_TOKEN: "${{ github.token }}"}
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          STAGE: ${{ needs.verify.result == 'failure' && 'failed' || 'cancelled' }}
         run: |
-          (cd "$CODE" && python3 -I scripts/pinned.py arena.github_verify comment --repo "$GITHUB_REPOSITORY" --pr "$PR" --stage failed \
-            --run-url "$RUN_URL")
+          (cd "$CODE" && python3 -I scripts/pinned.py arena.github_verify comment --repo "$GITHUB_REPOSITORY" --pr "$PR" --stage "$STAGE" \
+            --run-url "$RUN_URL" --run-id "$GITHUB_RUN_ID")

@@ -38,7 +38,8 @@ SECONDS_PER_BOUNDARY = 120  # one official evaluation on a GitHub-hosted runner,
 # Fixed first lines, so tools (harness.cs submit --wait) can follow a pull request. Documented in the records README.
 MARKERS = {"queued": "<!-- ignition-status queued v1 -->", "started": "<!-- ignition-status started v1 -->",
            "finished": "<!-- ignition-status finished v1 -->", "done": "<!-- ignition-verdict v1 -->",
-           "refused": "<!-- ignition-verdict refused v1 -->", "failed": "<!-- ignition-verdict failed v1 -->"}
+           "refused": "<!-- ignition-verdict refused v1 -->", "failed": "<!-- ignition-verdict failed v1 -->",
+           "cancelled": "<!-- ignition-status cancelled v1 -->"}
 STATUS = "<!-- ignition-status "
 
 
@@ -590,6 +591,11 @@ def comment_body(stage: str, gate_doc: dict | None = None, landed: list | None =
         return (f"{MARKERS['refused']}\nThe gate refused this pull request:\n\n" + items + "\n\nA submission adds one new directory under "
                 "`submissions/<board>/<yyyy>/<mm>/<id>/`, and its `meta.json` names you as `handle`. "
                 "`python -m harness.cs submit --via github` writes it for you.")
+    if stage == "cancelled":
+        return (f"{MARKERS['cancelled']}\n**Cancelled.** The verification run stopped before it finished, so nothing "
+                f"was recorded.{' ' + reason if reason else ''} To verify this pull request again, push a commit to "
+                "its branch, or close and reopen the pull request. An empty commit is enough: "
+                f"`git commit --allow-empty -m \"Verify again\"`, then `git push`.{follow}")
     if stage == "failed":
         if reason:
             return (f"{MARKERS['failed']}\n**Not merged.** {reason}{follow} Push a fix to this branch and the "
@@ -620,15 +626,48 @@ def comment_body(stage: str, gate_doc: dict | None = None, landed: list | None =
             + where + check + f"\n\nThe site shows it after its next build, within about 10 minutes.{follow}")
 
 
-def comment(repo_full: str, pr: int, stage: str, **kw) -> None:
-    """queued and started update one status comment; the verdict, a refusal or a failure is a new comment."""
+# What GitHub writes on the jobs of a cancelled run, and what the status comment says about it.
+CANCEL_REASONS = ((re.compile(r"The run was cancell?ed by @([A-Za-z0-9-]{1,39})"), "The run was cancelled by {0}."),
+                  (re.compile(r"higher priority waiting request"), "A newer run for this pull request replaced it."),
+                  (re.compile(r"exceeded the maximum execution time"), "A job ran longer than its time limit."))
+
+
+def _cancel_reason(repo_full: str, run_id: str) -> str:
+    """Why the run was cancelled, from the annotations GitHub puts on its unfinished jobs; empty if they do not say."""
+    try:
+        for job in json.loads(_gh(f"repos/{repo_full}/actions/runs/{run_id}/jobs?per_page=100"))["jobs"]:
+            if job.get("conclusion") not in ("cancelled", "failure"):
+                continue
+            for note in json.loads(_gh(f"repos/{repo_full}/check-runs/{job['id']}/annotations")):
+                for pattern, text in CANCEL_REASONS:
+                    m = pattern.search(note.get("message") or "")
+                    if m:
+                        return text.format(*m.groups())
+    except (SystemExit, ValueError, KeyError, TypeError):
+        pass
+    return ""
+
+
+def comment(repo_full: str, pr: int, stage: str, run_id: str = "", **kw) -> None:
+    """queued, started and cancelled update one status comment; the verdict, a refusal or a failure is a new
+    comment. cancelled changes the status comment only while it is this run's queued or started one."""
     if stage == "queued":
         runs = 0
         for st in ("in_progress", "queued"):
             runs += int(_gh(f"repos/{repo_full}/actions/workflows/verify.yml/runs?status={st}", "--jq", ".total_count") or 0)
         kw["ahead"] = max(0, runs - 1)
-    body = comment_body(stage, repo_full=repo_full, **kw)
     mine = [c for c in json.loads(_gh(f"repos/{repo_full}/issues/{pr}/comments?per_page=100")) if c["body"].startswith(STATUS)]
+    if stage == "cancelled":
+        last = mine[-1] if mine else None
+        if not (last and kw.get("run_url") and kw["run_url"] in last["body"]
+                and last["body"].startswith((MARKERS["queued"], MARKERS["started"]))):
+            print("left the status comment as it is: a newer run or this run's verdict has it")
+            return
+        kw["reason"] = kw.get("reason") or (_cancel_reason(repo_full, run_id) if run_id else "")
+        _gh("-X", "PATCH", f"repos/{repo_full}/issues/comments/{last['id']}", "-f",
+            f"body={comment_body(stage, repo_full=repo_full, **kw)}")
+        return
+    body = comment_body(stage, repo_full=repo_full, **kw)
     if stage in ("queued", "started"):
         if mine:
             _gh("-X", "PATCH", f"repos/{repo_full}/issues/comments/{mine[-1]['id']}", "-f", f"body={body}")
@@ -651,7 +690,8 @@ def main() -> None:
     r.add_argument("--out", required=True); r.add_argument("--part", type=int, default=0)
     r.add_argument("--parts", type=int, default=1); r.add_argument("--workers", type=int, default=4)
     c = sub.add_parser("comment"); c.add_argument("--repo", required=True); c.add_argument("--pr", type=int, required=True)
-    c.add_argument("--stage", required=True, choices=["queued", "started", "done", "refused", "failed"])
+    c.add_argument("--stage", required=True, choices=["queued", "started", "done", "refused", "failed", "cancelled"])
+    c.add_argument("--run-id", default="", help="for --stage cancelled: the run, to read why GitHub cancelled it")
     c.add_argument("--gate"); c.add_argument("--landed"); c.add_argument("--run-url", default="")
     c.add_argument("--ref", default="")
     c.add_argument("--reason-file", help="for --stage failed: the land step's error output")
@@ -677,7 +717,7 @@ def main() -> None:
             lines = [ln for ln in Path(a.reason_file).read_text().splitlines() if "not landing" in ln]
             reason = (lines[-1].split("not landing:", 1)[-1].strip().rstrip(".") + ".") if lines else ""
             reason = reason[:1].upper() + reason[1:]
-        comment(a.repo, a.pr, a.stage, gate_doc=g, landed=landed, run_url=a.run_url, ref=a.ref,
+        comment(a.repo, a.pr, a.stage, run_id=a.run_id, gate_doc=g, landed=landed, run_url=a.run_url, ref=a.ref,
                 errors=(g or {}).get("errors"), reason=reason)
     else:
         approved = json.loads(Path(a.approved).read_text()) if a.approved else None
