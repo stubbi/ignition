@@ -227,7 +227,8 @@ def meta(path: str, b: str, store, repo, site: str):
         return (f"{r['title']} · {site}", r["summary"], f"<article><h1>{esc(r['title'])}</h1>{r['html']}</article>",
                 [{k: v for k, v in ld.items() if v}])
     if parts[0] == "brand":
-        desc = (f"The {site} brand: a cup whose latte art is a stellarator's flux surfaces, and a palette taken "
-                "from the emission lines of a D-T plasma and its helium ash. Logos, colours, rules and checks.")
+        desc = (f"The {site} brand: a cup of coffee seen from above, whose latte art is a five-period stellarator, "
+                "and a palette taken from the emission lines of a D-T plasma and its helium ash. Logos, colours, "
+                "rules and checks.")
         return (f"Brand · {site}", desc, f"<h1>Brand</h1><p>{esc(desc)}</p>", [])
     return None

@@ -30,6 +30,11 @@ DESCRIPTION = ("Point your agent at a star. Ignition states the computational pr
                "the records in a public git repository.")
 
 
+# Brand files the Brand page links to; the static build copies the same list.
+BRAND_FILES = ("logo.svg", "logo-dark.svg", "mark.svg", "mark-dark.svg", "mark-animated.svg", "mark-animated-dark.svg",
+               "spectrum.svg", "apple-touch-icon.png", "brand/tokens.css", "brand/palette.json")
+
+
 def register(app, store, engine, root, default_view: str, repo=None) -> None:
     web = root / "web"
 
@@ -400,3 +405,12 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
     @app.get("/og.png", include_in_schema=False)
     def og():
         return FileResponse(web / "og.png", media_type="image/png")
+
+    def _brand_file(name: str, media_type: str):
+        def serve():
+            return FileResponse(web / name, media_type=media_type, headers={"cache-control": "public, max-age=3600"})
+        return serve
+
+    for name in BRAND_FILES:
+        kind = {"svg": "image/svg+xml", "png": "image/png", "css": "text/css", "json": "application/json"}
+        app.get("/" + name, include_in_schema=False)(_brand_file(name, kind[name.rsplit(".", 1)[1]]))

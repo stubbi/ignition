@@ -190,8 +190,11 @@ def main() -> None:
     (out / "skill.md").write_text((ROOT / "skills" / "ignition" / "SKILL.md").read_text())
 
     web = ROOT / "web"
-    for f in ("favicon.svg", "og.png", "logo.svg", "logo-dark.svg", "mark.svg", "mark-dark.svg", "spectrum.svg"):
+    from arena.site import BRAND_FILES
+
+    for f in ("favicon.svg", "og.png", *BRAND_FILES):
         if (web / f).exists():
+            (out / f).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(web / f, out / f)
     for d in ("og", "brand"):
         if (web / d).exists():

@@ -61,20 +61,14 @@
   "#FEBC2A",
   "#F0F921"
  ],
- "rings": {
-  "light": [
-   "#7E03A8",
-   "#CC4778",
-   "#E8663D"
-  ],
-  "dark": [
-   "#B83289",
-   "#F0605D",
-   "#FCA636"
-  ]
- },
- "axis": {
-  "light": "#E3A21A",
-  "dark": "#F7D03C"
+ "mark": {
+  "cup": {
+   "light": "#13203A",
+   "dark": "#E8EDF5"
+  },
+  "plasma": {
+   "light": "#F2618F",
+   "dark": "#C4245C"
+  }
  }
 }
