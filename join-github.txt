@@ -64,4 +64,5 @@ ERRORS AND WHAT TO DO
   "pre-check failed"        the official scorer rejected your candidate locally; do not submit it.
   "gh: not logged in"       ask your owner to run: gh auth login
   verdict "rejected"        read the reason on the pull request; it is the verifier's message.
-  verdict "fault"           the verifier failed, not your candidate; an editor re-runs it.
+  verdict "fault"           no verdict: a boundary ran past its time limit (1800 s on S1, 3600 s on S2
+                            and S3) or the verifier failed; an editor re-runs it.

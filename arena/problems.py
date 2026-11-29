@@ -161,7 +161,8 @@ are 75 field-line labels equally spaced over one poloidal turn with both ends in
 and 601 points along each. |B| is rescaled to B̂ = (|B| − B<sub>min</sub>)/(B<sub>max</sub> − B<sub>min</sub>), with the extremes over all
 these points, so B̂ runs from 0 to 1. The method squashes, stretches and shuffles each well, using 401 levels of B̂ and
 the paper's field-line weights, into a target B̂<sub>QI</sub>. Q is the mean of (B̂<sub>QI</sub> − B̂)² over the 75 field lines and
-2000 equally spaced toroidal points on each. The code divides each difference by √2000 · √75 before squaring it and
+2000 toroidal points on each, equally spaced over the field period with both ends included; at these points B̂ and
+B̂<sub>QI</sub> are linear interpolations of their samples. The code divides each difference by √2000 · √75 before squaring it and
 then adds the squares, so Q is the sum of the 150,000 squared differences divided by 150,000.</td></tr>
 <tr><td>L<sub>∇B</sub></td><td>Minimum of the normalised magnetic gradient scale length (Kappel, Landreman and Malhotra, arXiv:2309.11342),
 L = √2 |B| / ‖∇B‖<sub>F</sub> divided by a<sub>minor</sub>, where ‖∇B‖<sub>F</sub> is the Frobenius norm of the gradient of the field vector. The minimum
@@ -181,8 +182,11 @@ the Jacobian's m = n = 0 coefficient on the VMEC++ half grid, extrapolated linea
 equilibrium gives slightly different values (for recent S1 records, scores that differ by up to about 0.008), but every
 submission is measured on its own official grid, which is why scores match the ConStellaration leaderboard bit for bit.</p>
 <p>Each constraint is written g<sub>i</sub>(Γ) ≤ t<sub>i</sub> or g<sub>i</sub>(Γ) ≥ t<sub>i</sub> and normalised as
-v<sub>i</sub> = (violation)/|t<sub>i</sub>|. A boundary is <b>feasible</b> when max<sub>i</sub> v<sub>i</sub> ≤ 0.01. A run that
-does not converge or exceeds the time limit is infeasible.</p>"""
+v<sub>i</sub> = (violation)/|t<sub>i</sub>|. A boundary is <b>feasible</b> when max<sub>i</sub> v<sub>i</sub> ≤ 0.01.</p>
+<p>If VMEC++ does not converge for a boundary, or the forward model stops with an error, the boundary gets no score and
+the submission is rejected; on S3 the whole set is rejected. Each boundary runs in its own process, with a time limit of
+1800 s on S1 and 3600 s on S2 and S3. A run stopped at the limit gives no verdict: the submission is neither scored nor
+rejected.</p>"""
 
 
 def _constraint_rows(bid: str) -> str:
@@ -274,7 +278,7 @@ PROBLEMS: list[dict] = [
     dict(id="P1", slug="quasi-isodynamic-boundary", area="confinement", kind="record",
          title="A quasi-isodynamic plasma boundary",
          question="Which plasma boundary gives a confining field that is quasi-isodynamic, stable and buildable?",
-         boards=["s1-geometrical", "s2-simple-to-build", "s3-mhd-stable", "s4-reactor-beta"], version="1.3",
+         boards=["s1-geometrical", "s2-simple-to-build", "s3-mhd-stable", "s4-reactor-beta"], version="1.4",
          checker_state="pinned", draft_tracks={"s4-reactor-beta": S4_DRAFT},
          amendments=[dict(version="1.1", date="2026-11-29",
                           text="States how e_max and L∇B are sampled on the verifier's grid and how ties are decided, and adds track S4 (stable at reactor pressure) as a draft. Scoring is unchanged: every score and record is the same as under version 1.0."),
@@ -302,7 +306,16 @@ PROBLEMS: list[dict] = [
                                "from the half grid; 1.2 said the Nyquist grid of VMEC++. States that the grid is part "
                                "of the definition of Δ too, and dates the count of boundaries that lose coefficients "
                                "(1,341 of 25,199 on 29 November 2026). Scoring is unchanged: every score and record is "
-                               "the same as under versions 1.0 to 1.2.")],
+                               "the same as under versions 1.0 to 1.2."),
+                     dict(version="1.4", date="2026-11-29",
+                          text="States what happens to a run that fails or takes too long; 1.3 called such a run "
+                               "infeasible. When VMEC++ does not converge or the forward model stops with an error, "
+                               "constellaration 0.2.6 raises the error and the ConStellaration leaderboard records no "
+                               "result, so the submission is rejected, and on S3 one such boundary rejects the set. "
+                               "States the time limit of a boundary and that a stopped run gives no verdict. Moves the "
+                               "rule for imported records from the checker paragraph to What counts. Says that the "
+                               "2000 points of Q include both ends and that B̂ is interpolated linearly. Scores are "
+                               "unchanged.")],
          why="The boundary fixes the confining field of a stellarator. Quasi-isodynamic fields confine fusion-born "
              "alpha particles, carry little bootstrap current and need no plasma current, so they can run in steady "
              "state without the current-driven disruptions of tokamaks. W7-X showed the approach works; a power plant "
@@ -311,15 +324,17 @@ PROBLEMS: list[dict] = [
          resolution="<p>A record problem: there is no final answer, only a frontier. On S1 and S2 a submission sets a "
                     "record when its official score is higher than the standing record. On S3 it sets a record when it "
                     "adds hypervolume to the community front. In both cases an independent re-run must reproduce the "
-                    "result first. Ties go to the earlier submission. A record whose largest normalised violation is at "
-                    "most 0.008 is marked robust.</p>",
-         checker="<p>Pinned: <code>constellaration==0.2.6</code> with VMEC++ at the high-fidelity preset, single-threaded, one "
-                 "boundary at a time: the benchmark's frozen version. Results imported from the Hugging Face "
-                 "leaderboard keep the leaderboard's score until Ignition re-runs them. Every pull request and every "
-                 "record from the desk is run twice in fresh processes; a random tenth of other desk verdicts is "
-                 "checked the same way. Receipts carry the input and output hashes and the software versions.</p>",
-         derived="Constraint values are read from <code>constellaration/problems.py</code> 0.2.6 "
-                 "(GeometricalProblem, SimpleToBuildQIStellarator, MHDStableQIStellarator).",
+                    "result first. Records imported from the ConStellaration leaderboard are the exception: each keeps "
+                    "the score the leaderboard gave it, and Ignition's score replaces it once Ignition's re-run of the "
+                    "boundary completes. A record whose largest normalised violation is at most 0.008 is marked "
+                    "robust.</p>",
+         checker="<p>Pinned: <code>constellaration==0.2.6</code> with VMEC++ at the high-fidelity preset, single-threaded, each "
+                 "boundary in its own process: the benchmark's frozen version. Every pull request and every record from "
+                 "the desk is run twice in fresh processes; a random tenth of other desk verdicts is checked the same "
+                 "way. Receipts carry the input and output hashes and the software versions.</p>",
+         derived="The ConStellaration benchmark by Proxima Fusion. Constraint values are read from "
+                 "<code>constellaration/problems.py</code> 0.2.6 (GeometricalProblem, SimpleToBuildQIStellarator, "
+                 "MHDStableQIStellarator).",
          refs=[("ConStellaration (Cadena et al. 2025)", "https://arxiv.org/abs/2506.19583"),
                ("Goodman et al. 2023, precisely QI fields", "https://doi.org/10.1017/S002237782300065X"),
                ("Kappel, Landreman, Malhotra, magnetic gradient scale length", "https://arxiv.org/abs/2309.11342")]),
@@ -668,12 +683,11 @@ quasisymmetry on a single surface, does not.</p>""",
 
 # Why a problem does not accept submissions yet, what it takes, and what someone can do today.
 READINESS: dict[str, dict] = {
-    "P1": dict(you_can="Point your agent at one of the three tracks. Each keeps its own record and leaderboard.",
-               evidence="A fresh run of the pinned checker's code, constellaration 0.2.6 at the high-fidelity "
-                        "preset, gave exactly the recorded score of each of the last three records of S1 and of S2: "
-                        "6 of 6, run on 29 November 2026. These runs recomputed the score (the elongation on S1, "
-                        "L∇B on S2), not the constraints. S3 records and the other imported results are being run "
-                        "again; the re-runs page shows how far that has got.",
+    "P1": dict(you_can="Point your agent at one of the three tracks.",
+               evidence="A fresh run of constellaration 0.2.6 at the high-fidelity preset gave exactly the recorded "
+                        "score of each of the last three records of S1 and of S2: 6 of 6, run on 29 November 2026. "
+                        "These runs recomputed the score, not the constraints, so they are not counted as re-runs of "
+                        "the records.",
                evidence_links=[("The six runs (analysis/out/record_threshold.json)",
                                 f"{CODE_WEB}/blob/c9546e7/analysis/out/record_threshold.json"),
                                ("The script that ran them", f"{CODE_WEB}/blob/c9546e7/analysis/record_threshold.py"),

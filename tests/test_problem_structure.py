@@ -330,10 +330,10 @@ def test_every_released_text_is_kept_and_readable():
         key = f"{e['problem']}@{e['key']}"
         assert lock[key] == problems.text_hash(e), key
         v = problems.version_public(e["problem"], e["key"])
-        assert v["statement"] == e["statement"] and v["commit"] in ("5109f5a", "a07301f", "742b05e", "fcc5b34")
+        assert v["statement"] == e["statement"] and v["commit"] in ("5109f5a", "a07301f", "742b05e", "fcc5b34", "3752d05")
         if e["key"].endswith("-edited"):
             assert e["note"], f"{key} must say that it was edited in place"
-    for pid, keys in {"P1": ["1.0", "1.1", "1.1-edited", "1.2", "1.3"], "P7": ["1.0", "1.0-edited"],
+    for pid, keys in {"P1": ["1.0", "1.1", "1.1-edited", "1.2", "1.3", "1.4"], "P7": ["1.0", "1.0-edited"],
                       "P11": ["1.0", "1.0-edited", "1.1"], "P12": ["1.0", "1.0-edited", "1.1"]}.items():
         assert [v["key"] for v in problems.by_id(pid)["versions"]] == keys, pid
     assert problems.version_public("P1", "1.1")["superseded_by"]["key"] == "1.1-edited"
@@ -349,11 +349,11 @@ def test_version_pages_and_api(monkeypatch, tmp_path):
     canonical = content.meta("/problems/P1", "https://x", None, None, "Ignition")
     _, _, page, _ = canonical
     assert "/problems/P1/1.1-edited" in page and "Draft track S4" in page and 'id="draft-s4"' in page
-    assert content.meta("/problems/P1/1.3", "https://x", None, None, "Ignition") == canonical, "the current version"
-    cur = problems.version_public("P1", "1.3")
+    assert content.meta("/problems/P1/1.4", "https://x", None, None, "Ignition") == canonical, "the current version"
+    cur = problems.version_public("P1", "1.4")
     assert cur["current"] and cur["superseded_by"] is None and cur["statement"] == problems.by_id("P1")["statement"]
-    assert cur["canonical"] == "/problems/P1" and cur["permalink"] == "/problems/P1/1.3"
-    assert not problems.version_public("P1", "1.2")["current"]
+    assert cur["canonical"] == "/problems/P1" and cur["permalink"] == "/problems/P1/1.4"
+    assert not problems.version_public("P1", "1.3")["current"]
     for p in problems.PROBLEMS:
         for v in problems.versions(p):
             assert v["permalink"] == f"/problems/{p['id']}/{v['key']}"
@@ -370,12 +370,12 @@ def test_version_pages_and_api(monkeypatch, tmp_path):
         assert c.get("/api/problems/P11/versions/1.0").json()["key"] == "1.0"
         assert c.get("/api/problems/P11/versions/7.0").status_code == 404
         assert c.get("/problems/P1/1.1", headers={"accept": "text/html"}).status_code == 200
-        assert c.get("/api/problems/P1/versions/1.3").json()["current"] is True
-        assert c.get("/api/problems/P1/versions/1.3.json").json()["key"] == "1.3"
-        cur = c.get("/problems/P1/1.3", headers={"accept": "text/html"})
+        assert c.get("/api/problems/P1/versions/1.4").json()["current"] is True
+        assert c.get("/api/problems/P1/versions/1.4.json").json()["key"] == "1.4"
+        cur = c.get("/problems/P1/1.4", headers={"accept": "text/html"})
         assert cur.status_code == 200 and re.search(r'<link rel="canonical" href="[^"]*/problems/P1">', cur.text)
-        old = c.get("/problems/P1/1.2", headers={"accept": "text/html"}).text
-        assert re.search(r'<link rel="canonical" href="[^"]*/problems/P1/1\.2">', old)
+        old = c.get("/problems/P1/1.3", headers={"accept": "text/html"}).text
+        assert re.search(r'<link rel="canonical" href="[^"]*/problems/P1/1\.3">', old)
 
 
 def test_single_track_problems_have_one_name_everywhere():
@@ -469,6 +469,51 @@ def test_fixed_and_pinned_each_have_one_meaning():
     assert "Everything is pinned" not in problems.READINESS["P7"]["why_not"]
 
 
+def test_p1_states_what_the_checker_does_with_a_failed_or_slow_run():
+    import inspect
+
+    from arena import engine, eval_worker, github_verify, verifier
+
+    p1 = problems.by_id("P1")
+    st = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", p1["statement"]))
+    assert "infeasible" not in st, "a run that fails is rejected, not infeasible"
+    rule = st[st.index("If VMEC++ does not converge"):]
+    assert "the submission is rejected" in rule and "on S3 the whole set is rejected" in rule
+    limits = {b: BOARDS[b].timeout_s for b in ("s1-geometrical", "s2-simple-to-build", "s3-mhd-stable")}
+    assert limits == {"s1-geometrical": 1800, "s2-simple-to-build": 3600, "s3-mhd-stable": 3600}
+    assert "1800 s on S1 and 3600 s on S2 and S3" in rule and "gives no verdict" in rule
+    assert "neither scored nor rejected" in rule
+    # The checker: an exception in the forward model is a rejection; a timeout is a fault, which is not a verdict.
+    assert 'resp = {"ok": False' in inspect.getsource(eval_worker.main)
+    run = inspect.getsource(verifier.run)
+    assert 'RunResult("fault", f"timeout after' in run and 'RunResult("rejected", f"forward model failed' in run
+    assert "timeout_s=board.timeout_s" in inspect.getsource(verifier.run_each)
+    assert "verifier.run_each(board, boundaries)" in inspect.getsource(engine.Engine.process)
+    assert '"fault" if any(r.status == "fault"' in inspect.getsource(github_verify.run_dir)
+    assert "single-threaded, each boundary in its own process" in p1["checker"]
+
+
+def test_p1_states_the_exception_for_imported_records_once():
+    p1 = problems.by_id("P1")
+    assert "Records imported from the ConStellaration leaderboard" in p1["resolution"]
+    assert "an independent re-run must reproduce the result first" in p1["resolution"]
+    elsewhere = " ".join(str(p1[k] or "") for k in ("statement", "checker", "evidence", "you_can", "why"))
+    assert "imported" not in elsewhere, "one home: What counts"
+    assert "Ties go to the earlier submission" not in p1["resolution"], "the statement states the tie rule"
+
+
+def test_p1_states_how_q_samples_its_points():
+    import inspect
+
+    from constellaration.omnigeneity import qi
+
+    src = inspect.getsource(qi.quasi_isodynamicity_residual)
+    assert "output_phi = np.linspace(phi_start, phi_end, nphi_out)" in src, "both ends of the field period"
+    assert "UnivariateSpline(phis, modb[:, ialpha], k=1, s=0)" in src, "B is interpolated linearly"
+    row = re.sub(r"\s+", " ", problems.by_id("P1")["statement"].split("<tr><td>Q</td>")[1].split("</tr>")[0])
+    assert "both ends included" in row.split("2000")[1] and "linear interpolations" in row
+
+
 def test_p1_status_claims_only_what_the_evidence_shows():
     import json
     from pathlib import Path
@@ -478,7 +523,7 @@ def test_p1_status_claims_only_what_the_evidence_shows():
     assert sorted(runs) == ["s1-geometrical", "s2-simple-to-build"] and [len(v) for v in runs.values()] == [3, 3]
     assert all(r["reproduces"] and r["official_grid"] == r["recorded_score"] for v in runs.values() for r in v)
     assert "6 of 6" in p1["evidence"] and "last three records of S1 and of S2" in p1["evidence"]
-    assert "S3 records and the other imported results are being run again" in p1["evidence"]
+    assert "not the constraints" in p1["evidence"] and "not counted as re-runs of the records" in p1["evidence"]
     urls = [u for _, u in p1["evidence_links"]]
     assert any(u.endswith("analysis/out/record_threshold.json") for u in urls) and "/rerun" in urls
     for p in problems.all_public()["problems"]:
@@ -517,6 +562,6 @@ def test_an_agent_reads_the_evidence_and_every_version_address_over_mcp():
                                                                        transport=httpx.MockTransport(handler)))
     res = asyncio.run(mcp_server.build(api).call_tool("get_problem", {"problem_id": "P1"}))
     p1 = json.loads(res.content[0].text)
-    assert "6 of 6" in p1["evidence"] and p1["version"] == "1.3"
-    assert [v["url"] for v in p1["versions"]][-2:] == ["https://static.example/problems/P1/1.2",
-                                                       "https://static.example/problems/P1/1.3"]
+    assert "6 of 6" in p1["evidence"] and p1["version"] == "1.4"
+    assert [v["url"] for v in p1["versions"]][-2:] == ["https://static.example/problems/P1/1.3",
+                                                       "https://static.example/problems/P1/1.4"]
