@@ -7,6 +7,7 @@ Set IGNITION_RECORDS to a full records clone to run the same checks over every e
 
 import importlib
 import json
+import math
 import os
 import re
 import shutil
@@ -541,14 +542,59 @@ def test_every_source_gets_the_same_view(sample):
     out = dict(zip(real, _node(SECTIONS_JS, [[s, s["board_spec"], {}] for s in real.values()])))
     # An S2 import and the owner's pull request on S2: the same sections, the record chart and the comparison
     # with the record included.
-    assert out["hf-78bac4a2c875"][0] == out["S-d4bb65522d70"][0]
-    assert {"compare", "record", "checks", "shape"} <= set(out["S-d4bb65522d70"][0])
+    views = {"tiles", "compare", "shape", "torus", "record"}
+    assert views <= set(out["hf-78bac4a2c875"][0]) and views <= set(out["S-d4bb65522d70"][0])
+    assert set(out["S-d4bb65522d70"][0]) - set(out["hf-78bac4a2c875"][0]) == {"checks", "method", "receipt"}
     today = real["S-d4bb65522d70"]["explain"]["context"]["record_today"]["id"]
     for sid in ("S-d4bb65522d70", "hf-78bac4a2c875"):
         assert any(i == today and "Record" in label for i, label in out[sid][1]), (sid, out[sid][1])
     assert out["S-d4bb65522d70"][1][0] == ["hf-78bac4a2c875", "Parent"]
     assert out["S-2e741a5aca27"][1] == [["hf-ce3dcfd9032e", "Parent and record"]]
     assert not any("Parent" in label for _, label in out["hf-ce3dcfd9032e"][1])
+    # No panel stands only to say that data is missing: an import has no constraint values, method or receipt.
+    assert not {"checks", "method", "receipt", "noshape"} & set(out["hf-ce3dcfd9032e"][0])
+    assert {"checks", "method", "receipt"} <= set(out["S-2e741a5aca27"][0])
+
+
+PAGE_JS = _page_js("esc", "fmt", "numS", "sigS", "violS", "minus", "niceTicks", "tickFmt", "placeMarks", "markSVG", "traceSVG") + """
+let buf = ""; process.stdin.on("data", d => buf += d).on("end", () => { const q = JSON.parse(buf);
+  const B = {tolerance: 0.01, robust_margin: 0.008};
+  console.log(JSON.stringify({viol: q.viol.map(v => violS(v, B)), marks: q.marks.map(m => placeMarks(m.marks, m.obstacles, m.frame)),
+    trace: q.trace.map(x => traceSVG(x.tsv, 600, 260, x.opts))})); });
+"""
+HIT = lambda a, b: a["x0"] < b["x1"] and b["x0"] < a["x1"] and a["y0"] < b["y1"] and b["y0"] < a["y1"]  # noqa: E731
+
+
+def test_chart_labels_and_numbers_on_the_page():
+    """Labels sit beside their own ring and cover no line, dot or other label; rings that touch share one label;
+    a violation that would print as a threshold shows the digits that decide it; the trace names the submitted
+    run and the parent, never a "best" that is the parent's."""
+    if not shutil.which("node"):
+        pytest.skip("node is not installed")
+    line = [{"x0": 0, "x1": 600, "y0": 98, "y1": 102}, {"x0": 548, "x1": 552, "y0": 40, "y1": 102}]
+    dots = [{"x0": x - 4, "x1": x + 4, "y0": y - 4, "y1": y + 4} for x, y in ((520, 180), (575, 205), (590, 60))]
+    frame = {"x0": 40, "x1": 600, "y0": 10, "y1": 240}
+    apart = [{"x": 560, "y": 200, "label": "This entry"}, {"x": 470, "y": 196, "label": "Parent", "dash": True}]
+    close = [{"x": 590, "y": 52, "label": "This entry"}, {"x": 584, "y": 50, "label": "Parent", "dash": True}]
+    d = _files(SAMPLE)
+    tsv4, tsv2 = ((d[k] / "trace.tsv").read_text() for k in ("S-d4bb65522d70", "S-2e741a5aca27"))
+    out = _node(PAGE_JS, {"viol": [0.008000009402904773, 0.0091677944, 0.0077, -0.000168],
+                          "marks": [{"marks": apart, "obstacles": line + dots, "frame": frame},
+                                    {"marks": close, "obstacles": line + dots, "frame": frame}],
+                          "trace": [{"tsv": tsv4, "opts": {"verified": 0.3303107068760219, "parent": True}},
+                                    {"tsv": tsv2, "opts": {"verified": 0.6936004100085861, "parent": True}}]})
+    assert out["viol"] == ["0.00800001", "0.0092", "0.0077", "−0.00017"]
+    placed = out["marks"][0]
+    assert [m["label"] for m in placed] == ["This entry", "Parent"]
+    for m, other in ((placed[0], placed[1]), (placed[1], placed[0])):
+        b = m["box"]
+        assert not any(HIT(b, o) for o in line + dots + [other["box"]]), m
+        near = lambda q: math.hypot(max(b["x0"] - q["x"], 0, q["x"] - b["x1"]), max(b["y0"] - q["y"], 0, q["y"] - b["y1"]))  # noqa: E731
+        assert near(m) < 40 and near(m) + 4 <= near(other), m
+    assert [m["label"] for m in out["marks"][1]] == ["This entry and parent"]
+    t4, t2 = out["trace"]
+    assert ">submitted 0.330311<" in t4 and ">parent 0.330364<" in t4 and ">best " not in t4
+    assert ">submitted 0.6936<" in t2 and ">parent 0.695579<" in t2
 
 
 def test_notebooks_are_served_from_the_current_template(sample):
@@ -563,6 +609,7 @@ def test_notebooks_are_served_from_the_current_template(sample):
             assert s["repo"]["molab"] is None, sid
         served = sample.get(s["repo"]["notebook"]).text
         assert not nb.stale(served) and "python -m harness.cs reproduce" in served
+        assert "_rc.get('second_run')}" not in served
         assert nb.refresh(served) == served
         a, z = nb.data_of(old), nb.data_of(served)
         assert a["boundaries"] == z["boundaries"] and a["results"] == z["results"], sid

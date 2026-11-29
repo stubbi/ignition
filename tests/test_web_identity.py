@@ -241,7 +241,9 @@ def test_imports_and_infeasible_results_are_not_called_verified(site):
     _, url = site
     hf, desk = dom(url + "/s/hf-0123456789ab/"), dom(url + "/s/S-dddddddddddd/")
     assert ">Scored by HF<" in hf and "0.2.6 (HF" not in hf and "scripts/reproduce.py" not in hf
-    assert "did not record which constellaration version" in text(hf)
+    # Said once, on the page the "Scored by HF" marker links to.
+    assert "did not record which constellaration version" not in text(hf)
+    assert "did not record which constellaration version" in text(dom(url + "/rerun/"))
     assert '<span class="pill infeasible">Infeasible</span>' in desk
 
 
@@ -286,9 +288,10 @@ def test_the_site_never_says_imported_results_were_reproduced(site):
                  "/solver/hf%3Asomeone/", "/board/s2-simple-to-build/"):
         t = text(dom(url + page))
         assert not [x for x in FALSE if x in t], (page, [x for x in FALSE if x in t])
-    hf = text(dom(url + "/s/hf-0123456789ab/"))
-    assert "Share this record on X" not in hf and "has not re-run it yet" in hf
-    assert "did not record which constellaration version" in hf
+    page = dom(url + "/s/hf-0123456789ab/")
+    hf = text(page)
+    assert "Share this record on X" not in hf and "Scored by HF" in hf
+    assert re.search(r'<a class="pilla" href="[^"]*/rerun/?"', page), "the marker links to how re-runs work"
     art = dom(url + "/artifacts/")
     assert ">Scored by HF<" in art
     for f in (out / ".." / "records" / "submissions").rglob("explore.py"):
