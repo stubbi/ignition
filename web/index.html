@@ -1713,9 +1713,9 @@ function verdictPills(s, b){
   const inf = kindOf(s) === "infeasible" || notFeasible(s, b);
   return pill(s.status, s) + (s.record ? '<span class="pill rec">Record</span>' : "") + (s.robust && !inf ? '<span class="pill robust">Robust</span>' : "");
 }
+/* "Scored by HF" needs no note: the re-run line under the pills says where the score comes from. */
 function pillNotes(s, b){
   const k = kindOf(s), n = [], over = `it breaks a constraint by more than the ${b.tolerance} allowed, so it scores 0.`;
-  if (k === "hf") n.push("<b>Scored by HF</b>: scored on the Hugging Face leaderboard, not checked here yet.");
   if (k === "infeasible") n.push(`<b>Infeasible</b>: ${over}`);
   else if (notFeasible(s, b)) n.push(over[0].toUpperCase() + over.slice(1));
   if (s.record) n.push(b.multi ? `<b>Record</b>: it added new area to the community front when it landed.` : `<b>Record</b>: its official score beat every entry before it on the track.`);
