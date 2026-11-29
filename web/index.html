@@ -1307,9 +1307,10 @@ function recordFrame(steps, all){
   return {lo, others: dots.length, dots: dots.filter(d => d.v >= lo), zero, below};
 }
 /* The note on a record: phrases computed from the records, shown while each still matches them
-   (arena/record_notes.py). Behind its label, each phrase with where it comes from. */
+   (arena/record_notes.py). Names link to the solvers' pages. Behind its label, each source once, with its phrases. */
 function noteHTML(n){
-  return `<section class="rnote" id="note" aria-label="Note on this record"><p class="rnote-text">${esc(n.text)}</p><details class="rnote-facts"><summary>${esc(n.label)}</summary><ul class="plain">${n.facts.map(f => `<li><q>${esc(f.text)}</q>: ${esc(f.source)}${(f.refs || []).length ? `, ${f.refs.map(r => subLink(r)).join(", ")}` : ""}.</li>`).join("")}</ul><p><a href="${esc(n.facts_url)}">The facts as JSON</a>${n.history_url ? ` · <a href="${esc(n.history_url)}" rel="noopener">Earlier versions</a>` : ""}</p></details></section>`;
+  const text = (n.parts || [{text: n.text}]).map(p => p.solver ? `<a class="handle" href="${L("/solver/" + enc(p.solver))}" data-link>${esc(p.text)}</a>` : esc(p.text)).join("");
+  return `<section class="rnote" id="note" aria-label="Note on this record"><p class="rnote-text">${text}</p><details class="rnote-facts"><summary>${esc(n.label)}</summary><ul class="plain">${n.facts.map(f => `<li>${f.phrases.map(t => `<q>${esc(t)}</q>`).join(", ")}: ${esc(f.source)}${(f.refs || []).length ? `, ${f.refs.map(r => subLink(r)).join(", ")}` : ""}.</li>`).join("")}</ul><p><a href="${esc(n.facts_url)}">The facts as JSON</a>${n.history_url ? ` · <a href="${esc(n.history_url)}" rel="noopener">Earlier versions</a>` : ""}</p></details></section>`;
 }
 function recordBlock(b, steps, dots, am, id = "rc", heading = "h2"){
   const T = trk(b), fr = recordFrame(steps, dots), hasDots = fr.others > 0;

@@ -24,6 +24,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
 import time
 import uuid
 from pathlib import Path
@@ -71,6 +72,10 @@ async def _lifespan(_app):
     from . import content
 
     content.startup(store, repo)
+    try:
+        record_notes.refresh(repo)  # pages read this snapshot; a move of the records refreshes it in the background
+    except Exception as err:  # notes are not worth a failed start; pages ask for a refresh in the background
+        print(f"record notes: not loaded at start: {type(err).__name__}: {err}", file=sys.stderr)
     if os.environ.get("ARENA_NO_WORKERS") != "1":
         engine.start()
     async with _mcp.session_manager.run():
@@ -558,7 +563,7 @@ def get_note(sid: str):
     """The note on a record, the claims it cites, the fact sheet they come from (computed from the records now)
     and the check."""
     _visible_or_404(sid)
-    n = record_notes.load_cached(repo).get(sid)
+    n = record_notes.current(repo).get(sid)
     if not n or not n["ok"]:
         raise HTTPException(404, "no published note on this submission")
     return {"note": record_notes.public_note(repo, sid), "sheet": n["sheet"],

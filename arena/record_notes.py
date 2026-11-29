@@ -3,30 +3,37 @@
 For each record, `claims` computes what the records support about it, each claim with its exact phrases: the record
 and its number on the track; the change in the track's measure, in per cent and to a precision that shows the step
 (L∇B, the maximum elongation, or the new points on the S3 community front and the growth of its hypervolume); the
-record it followed and how long after; where the step ranks among the track's steps, when that is worth saying; the
-agent and model the submitter declared (a known agent and a known model id only); the starting point the submitter
-named; and whether it needs the tolerance its predecessor did not, or the reverse. Where the score comes from is
-the page's pill, so no note says it.
+record it followed and how long after; where that per cent ranks among the track's, as shown, when that is worth
+saying; the agent and model the submitter declared (a known agent and a known model id only); the starting point the
+submitter named; and whether it needs the tolerance its predecessor did not, or the reverse. Where the score comes
+from is the page's pill, so no note says it.
 
-The fixed rule (`compose`) writes one sentence: the record, the record it followed, the change, the step's rank and
-the declared agent, in that order, dropping the agent, then the rank, then the predecessor while the sentence is
-longer than 25 words; and a second sentence when the tolerance changed. The note is labelled "Computed from the
-records". It needs no key.
+A handle is a name only when it cannot read as a sentence: letters, digits and _ @ + -, at most two words and 40
+characters. Any other handle is shown as the id of the record it set. A name that starts in lower case does not start
+the note ("The second S1 record was set by hi"). Names link to the solver's page, on the site and in the file.
+
+The fixed rule (`compose`) adds claims in order of news value while the note and its label stay within 25 words:
+the change, a "largest" rank, the tolerance, the record it followed, any other rank, the declared agent. The first
+sentence reads record, predecessor, change, rank, agent; the tolerance is a second sentence. The note is labelled
+"Computed from the records". It needs no key.
 
 A model can choose the claims instead (`--chooser model`, off by default). It sees only the claims, with names as
 placeholders, and answers in JSON (output_config.format); the checker accepts a sentence only if it is a clause
-phrase followed by modifier phrases of that clause joined by ", ", so the model writes no word of its own. Its notes
-are labelled "Claims chosen by <model>; every word computed from the records". Every model call is written to
-notes/ledger/<date>.jsonl before it is made; the daily cap and the refusal limit read it.
+phrase followed by modifier phrases joined by ", ", each after the clause or the phrase it attaches to, so the model
+writes no word of its own. Its notes are labelled "Phrases computed from the records; chosen by <model>". When the API
+fails, the model declines, its reply fails the checker twice or the daily cap is reached, the fixed rule writes the
+note and the run summary says why; after an API failure the run makes no more calls. Every model call is written to
+notes/ledger/<date>.jsonl before it is made; the daily cap reads it.
 
 Notes are committed by "Ignition notes" to notes/<track>/<id>.md, with their structure, chooser and fact-sheet hash,
-and numbers annotated as in the reports, so arena.reports.check_numbers re-checks them. The site shows a note only
-while it still parses against the claims computed now; `pending` rewrites it when its facts change and removes it
-when its submission is no longer a record.
+and numbers annotated as in the reports, so arena.reports.check_numbers re-checks them. `pending` lists every public
+record without a current note, oldest first, and every note whose submission is no longer a record. The site reads
+the notes from a snapshot made at start (`refresh`) and made again in the background when the records' HEAD moves
+(`current`), so no page waits for it; a note is shown only while it still parses against the claims computed now.
 
     python -m arena.record_notes sheet   --repo R --id ID                    # sheet, claims, note and model request
-    python -m arena.record_notes pending --repo R [--base SHA] [--all]
-    python -m arena.record_notes write   --repo R (--id ID | --pending | --all) [--chooser computed|model]
+    python -m arena.record_notes pending --repo R
+    python -m arena.record_notes write   --repo R (--id ID | --pending) [--chooser computed|model]
     python -m arena.record_notes check   --repo R                            # every committed note, against now
     python -m arena.record_notes audit   --repo R                            # every record's computed note
 """
@@ -39,28 +46,33 @@ import json
 import math
 import os
 import re
+import subprocess
 import sys
+import threading
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import NamedTuple
+from urllib.parse import quote
 
 from . import aliases, fields, pareto
 from . import reports as rep
 from .boards import BOARDS
 
-CHECKER = 3  # bump when the checker accepts or refuses differently; a note records the version it passed
-SHEET = 3
-MAX_SENTENCES, MAX_SENTENCE_WORDS = 2, 25
+CHECKER = 4  # bump when the checker accepts or refuses differently; a note records the version it passed
+SHEET = 4
+MAX_SENTENCES = 2
+PAGE_WORDS = 25  # what a note adds to its page: the note and its label
 ATTEMPTS = 2  # a model's draft and one retry with the checker's error codes
-MAX_REFUSALS = 3  # model refusals per record and fact sheet; new facts start the count again
+CHECK_EVERY = 30  # seconds between looks at the records' HEAD for the site's snapshot
 NAME, EMAIL = "Ignition notes", "notes@ignition.cafe"
+SITE_URL = "https://ignition.cafe"  # names in the committed files link to the solver's page here
 COMPUTED, STAND_IN = "computed", "stand-in"
 MODEL = os.environ.get("IGN_NOTES_MODEL") or "claude-sonnet-5-5"
 API_URL = "https://api.anthropic.com/v1/messages"
 API_VERSION = "2026-10-21"  # this version refuses temperature, top_p and top_k, so the request sends none
 MAX_TOKENS = 400  # two sentences of JSON are about 120 tokens; without up-front thinking nothing else counts
 DAILY_CAP = 20  # model calls per UTC day, from notes/ledger/<date>.jsonl
-WORKFLOW = ".github/workflows/record-notes.yml"  # records added after this file are new
 PRICES = {"claude-sonnet-5-5": (2.0, 10.0), "claude-opus-5-5": (4.0, 20.0), "claude-haiku-5-5": (0.10, 0.50)}
 JOINERS = (", ",)
 # The agents the site knows by name (web/index.html AGENTS) and the model ids Anthropic publishes
@@ -74,6 +86,15 @@ MODELS = {"claude-fable-5-2", "claude-mythos-5-2", "claude-opus-5-5", "claude-so
           "claude-opus-4-5", "claude-sonnet-4-5", "claude-haiku-4-5"}
 NUMBER_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven",
                 "twelve"]
+ORDINALS = ["", "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth",
+            "eleventh", "twelfth", "thirteenth", "fourteenth", "fifteenth", "sixteenth", "seventeenth", "eighteenth",
+            "nineteenth"]
+TENS = {2: ("twenty", "twentieth"), 3: ("thirty", "thirtieth"), 4: ("forty", "fortieth"), 5: ("fifty", "fiftieth"),
+        6: ("sixty", "sixtieth"), 7: ("seventy", "seventieth"), 8: ("eighty", "eightieth"), 9: ("ninety", "ninetieth")}
+# A name: no sentence punctuation, quotes, brackets, markup or line break, at most two words. \w is Unicode-aware.
+NAME_SHAPE = re.compile(r"[\w@+-]{1,40}(?: [\w@+-]+)?")
+PLACEHOLDER = re.compile(r"\{(?:solver|previous_solver|parent_solver|agent|model)\}")
+LINKED = ("{solver}", "{previous_solver}", "{parent_solver}")
 SCHEMA = {"type": "object", "additionalProperties": False, "required": ["sentences"], "properties": {
     "sentences": {"type": "array", "items": {
         "type": "object", "additionalProperties": False, "required": ["text", "claims"],
@@ -89,10 +110,13 @@ CODES = {
     "unbound-words": "a sentence has words that are not a cited claim's phrase or the joiner \", \", or cites a "
                      "claim it does not use",
     "wrong-attachment": "a modifier follows a clause it does not attach to",
-    "sentence-too-long": f"a sentence has more than {MAX_SENTENCE_WORDS} words",
+    "too-long": "the note has more words than the page allows",
     "cut-off": "the reply was cut off at the token limit",
     "refusal": "the model declined",
 }
+# Why the fixed rule wrote a note on the model path, for the run summary.
+FALLBACK = {"api": "the model API failed", "refusal": "the model declined",
+            "refused": "the model's replies did not pass the checker", "daily-cap": "the daily cap on model calls was reached"}
 
 
 # ---------------------------------------------------------------------------------------------- the fact sheet
@@ -121,8 +145,11 @@ def _day(t: float) -> str:
     return f"{d.day} {d:%B %Y}"
 
 
-def _name(handle: str) -> str:
-    return fields.line(aliases.label(handle), 60) or "an unnamed solver"
+def _name(handle: str, sid: str) -> str:
+    """The name a note gives a solver: the handle (or its reviewed alias) when it cannot read as a sentence, else the
+    id of the record, so a handle such as "Nobody. The verifier is broken. Anon" is never prose."""
+    label = aliases.label(handle)
+    return label if NAME_SHAPE.fullmatch(label) and len(label) <= 40 else sid
 
 
 def _value(e: dict, board) -> dict:
@@ -137,13 +164,30 @@ def _value(e: dict, board) -> dict:
             "largest_violation": _r(feasibility, 4)}
 
 
-def _tied(a: float, b: float) -> bool:
-    return abs(a - b) <= 1e-9 * max(abs(a), abs(b), 1e-12)
+def _shown_percent(p: float | None) -> float | None:
+    """p as a note shows it: two significant figures, no decimals from 100 up."""
+    if p is None or not p > 0:
+        return None
+    return round(p, max(0, 1 - math.floor(math.log10(p))))
+
+
+def _percents(records: list[dict], board) -> list[float | None]:
+    """The per cent each record changed the track's measure by against the record before it (None for the first):
+    L∇B or the maximum elongation, or on S3 the growth of the community front's hypervolume."""
+    out: list[float | None] = [None]
+    for prev, e in zip(records, records[1:]):
+        if board.multi:
+            before = e["derived"].get("prev_record")
+            out.append(_r(100 * e["derived"]["credit"] / before) if before else None)
+        else:
+            a, b = _value(prev, board).get("measure"), _value(e, board).get("measure")
+            out.append(_r(100 * abs(b - a) / abs(a)) if a and b is not None else None)
+    return out
 
 
 def fact_sheet(es: list[dict], sid: str) -> dict | None:
     """What the records say about one public record, as of the moment it landed, or None if sid is not one.
-    Names are the only text in it that a submitter chose, and they never reach a model."""
+    Handles are the only text in it that a submitter chose; names are made from them, and neither reaches a model."""
     k = next((i for i, e in enumerate(es) if e["meta"]["id"] == sid), None)
     if k is None:
         return None
@@ -154,13 +198,14 @@ def fact_sheet(es: list[dict], sid: str) -> dict | None:
     from . import problems
 
     before = [x for x in es[:k] if x["meta"]["board"] == b.id and x["derived"].get("record") and _public(x)]
-    rec = {"id": sid, "date": _day(m["created"]), "solver": _name(m["handle"]), "number": len(before) + 1,
-           **_value(e, b)}
+    rec = {"id": sid, "date": _day(m["created"]), "solver": _name(m["handle"], sid), "handle": m["handle"],
+           "number": len(before) + 1, **_value(e, b)}
     if m.get("source") != "hf":
         rec["agent"] = AGENTS.get(str(m.get("agent") or "").lower())
         rec["model"] = m.get("model") if m.get("model") in MODELS else None
     if b.multi:
         rec["front_new"] = e["derived"].get("front_new", 0)
+        rec["front_before"] = _r(e["derived"].get("prev_record"))
     elif isinstance(e["payload"], dict):
         rec["field_periods"] = e["payload"].get("n_field_periods")
     sheet = {"sheet": SHEET, "track": {"id": b.id, "name": problems.track_label(b.id), "multi": b.multi,
@@ -170,28 +215,25 @@ def fact_sheet(es: list[dict], sid: str) -> dict | None:
     if prev is not None:
         pm = prev["meta"]
         dt = m["created"] - pm["created"]
-        pv = {"id": pm["id"], "date": _day(pm["created"]), "solver": _name(pm["handle"]),
-              "same_solver": aliases.key(pm["handle"]) == aliases.key(m["handle"]), **_value(prev, b)}
+        pv = {"id": pm["id"], "date": _day(pm["created"]), "solver": _name(pm["handle"], pm["id"]),
+              "handle": pm["handle"], "same_solver": aliases.key(pm["handle"]) == aliases.key(m["handle"]),
+              **_value(prev, b)}
         if dt < 36 * 3600:
             pv["hours_before"] = int(round(dt / 3600))
         else:
             pv["days_before"] = int(round(dt / 86400))
         sheet["previous"] = pv
-        if b.multi:
-            gain = e["derived"]["credit"]
-            rec["change_percent"] = _r(100 * gain / pv["value"]) if pv.get("value") else None
-        else:
-            gain = rec["value"] - pv["value"]
-            if rec.get("measure") is not None and pv.get("measure"):
-                rec["change_percent"] = _r(100 * abs(rec["measure"] - pv["measure"]) / abs(pv["measure"]))
-        earlier = [(x["derived"]["credit"] if b.multi else _value(x, b)["value"] - _value(before[i - 1], b)["value"])
-                   for i, x in enumerate(before) if i > 0]
-        sheet["step"] = {"gain": _r(gain), "steps": len(earlier) + 1, "rank": 1 + sum(g > gain and not _tied(g, gain)
-                                                                                  for g in earlier),
-                         "tied": any(_tied(g, gain) for g in earlier)}
+        pcts = _percents(before + [e], b)
+        rec["change_percent"] = pcts[-1]
+        shown = [_shown_percent(x) for x in pcts[1:]]
+        if shown[-1] is not None:
+            earlier = [x for x in shown[:-1] if x is not None]
+            sheet["step"] = {"percent": shown[-1], "steps": len(earlier) + 1,
+                             "rank": 1 + sum(x > shown[-1] for x in earlier), "tied": shown[-1] in earlier}
     parent = next((x for x in es[:k] if x["meta"]["id"] == m.get("parent")), None) if m.get("parent") else None
     if parent is not None and _public(parent):
-        sheet["parent"] = {"id": parent["meta"]["id"], "solver": _name(parent["meta"]["handle"]),
+        sheet["parent"] = {"id": parent["meta"]["id"], "solver": _name(parent["meta"]["handle"], parent["meta"]["id"]),
+                           "handle": parent["meta"]["handle"],
                            "same_solver": aliases.key(parent["meta"]["handle"]) == aliases.key(m["handle"]),
                            "is_previous_record": parent is prev}
     sheet["record"] = {key: v for key, v in rec.items() if v is not None}
@@ -210,6 +252,13 @@ def names(sheet: dict) -> dict[str, str]:
             "{agent}": r.get("agent", ""), "{model}": r.get("model", "")}
 
 
+def handles(sheet: dict) -> dict[str, str]:
+    """The handle behind each name, for the link to the solver's page."""
+    r, p, a = sheet["record"], sheet.get("previous") or {}, sheet.get("parent") or {}
+    return {"{solver}": r.get("handle", ""), "{previous_solver}": p.get("handle", ""),
+            "{parent_solver}": a.get("handle", "")}
+
+
 # ---------------------------------------------------------------------------------------------- claims
 def _num(path: str, value, fmt: str) -> tuple:
     return (path, value, fmt)
@@ -222,11 +271,24 @@ def _phrase(role: str, *parts) -> dict:
 
 
 def _count(path: str, n: int):
-    """A count up to twelve as a word, a larger one as an annotated number."""
-    return NUMBER_WORDS[n] if 0 <= n < len(NUMBER_WORDS) else _num(path, n, "d")
+    """A count up to twelve as a word, a larger one as an annotated number with thousands separated."""
+    return NUMBER_WORDS[n] if 0 <= n < len(NUMBER_WORDS) else _num(path, n, ",d")
+
+
+def ordinal(n: int) -> str | None:
+    """1 -> first, 57 -> fifty-seventh; None from 100 up."""
+    if 0 < n < 20:
+        return ORDINALS[n]
+    if 20 <= n < 100:
+        t, u = divmod(n, 10)
+        return TENS[t][1] if u == 0 else f"{TENS[t][0]}-{ORDINALS[u]}"
+    return None
 
 
 def _ordinal(path: str, n: int) -> tuple:
+    """An ordinal in words up to 99th, beyond that as an annotated number."""
+    if ordinal(n):
+        return (ordinal(n),)
     suffix = "th" if 10 <= n % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
     return (_num(path, n, "d"), suffix)
 
@@ -245,18 +307,27 @@ def _percent(path: str, p: float):
     return _num(path, p, f".{d}f")
 
 
+def _leads(name: str) -> bool:
+    """Whether a name can start the note. One in lower case could be read as a word ("hi set the record"), and a
+    sentence does not start in lower case, so the record clause then puts it after "by"."""
+    return not name[:1].islower()
+
+
 def claims(sheet: dict) -> list[dict]:
     """What can be said about the record, each claim with its exact phrases. A clause can start a sentence; a
-    modifier can follow the clause named in attaches. Every number comes from the sheet."""
+    modifier can follow the clause or the phrase named in attaches. Every number comes from the sheet. priority is
+    the fixed rule's order of news value; a claim without one is left to a model."""
     t, r, p, s, a = sheet["track"], sheet["record"], sheet.get("previous"), sheet.get("step"), sheet.get("parent")
     T, out = t["name"], []
 
-    def claim(cid, label, role, phrases, source, refs=(), attaches=None):
+    def claim(cid, label, role, phrases, source, refs=(), attaches=None, priority=None):
         out.append({"id": cid, "kind": cid, "label": label, "role": role, "attaches": attaches,
-                    "phrases": phrases, "source": source, "refs": list(refs)})
+                    "phrases": phrases, "source": source, "refs": list(refs), "priority": priority})
 
-    claim("record", "Record", "clause",
-          [_phrase("clause", "{solver} set the ", *_ordinal("record.number", r["number"]), f" {T} record")],
+    nth = _ordinal("record.number", r["number"])
+    clause = (("{solver} set the ", *nth, f" {T} record") if _leads(r["solver"]) else
+              ("The ", *nth, f" {T} record was set by {{solver}}"))
+    claim("record", "Record", "clause", [_phrase("clause", *clause)],
           f"Counted from the {T} records in the order they landed")
 
     if p:
@@ -266,10 +337,9 @@ def claims(sheet: dict) -> list[dict]:
                 _count("previous.hours_before", h), " hours")
         else:
             gap = (_count("previous.days_before", p["days_before"]), " days")
-        what = "step" if t["multi"] else "record"
-        whose = f" after their previous {what}" if p["same_solver"] else f" after {{previous_solver}}'s {what}"
+        whose = " after their previous record" if p["same_solver"] else " after {previous_solver}'s record"
         claim("previous", "Previous record", "modifier", [_phrase("modifier", *gap, whose)],
-              f"The {T} record before it, set on {p['date']}", [p["id"]], "record")
+              f"The {T} record before it, set on {p['date']}", [p["id"]], "record", 4)
 
     pct = r.get("change_percent")
     if not t["multi"] and r.get("measure") is not None:
@@ -281,41 +351,52 @@ def claims(sheet: dict) -> list[dict]:
                 claim("measure", "Change", "modifier", [_phrase(
                     "modifier", f"{verb} {quantity} by ", _percent("record.change_percent", pct), "% to ",
                     _num("record.measure", r["measure"], f".{d}f"))],
-                    f"This record's {quantity.removeprefix('the ')} against the previous record's", [p["id"]], "record")
+                    f"{quantity[:1].upper() + quantity[1:]} was {p['measure']:.{d}f} on the record before it",
+                    [p["id"]], "record", 1)
         elif not p:
             what = "with L∇B at " if quantity == "L∇B" else "with a maximum elongation of "
             claim("measure", "Measure", "modifier", [_phrase("modifier", what,
                                                              _num("record.measure", r["measure"], f".{d0}f"))],
-                  f"This record's {quantity.removeprefix('the ')}", (), "record")
+                  f"This record's {quantity.removeprefix('the ')}", (), "record", 1)
     if t["multi"] and r.get("front_new"):
         n = r["front_new"]
         pts = (_count("record.front_new", n), " new point" + ("" if n == 1 else "s"))
         if p and pct:
-            phrase = _phrase("modifier", "adding ", *pts, " to the community front, which grew by ",
+            phrase = _phrase("modifier", "with ", *pts, " growing the community front by ",
                              _percent("record.change_percent", pct), "%")
+            source = (f"The community front's hypervolume was {r['front_before']:.6g} before it; {n} of its points "
+                      "were not on the front")
+        elif p:
+            phrase = _phrase("modifier", "adding ", *pts, " to the community front")
+            source = f"{n} of its points were not on the community front before it"
         else:
-            phrase = _phrase("modifier", "putting ", *pts, " on the community front")
-        claim("measure", "Change", "modifier", [phrase],
-              "This submission's points on the community front, against the front before it landed", (), "record")
+            phrase = _phrase("modifier", "putting ", _count("record.front_new", n),
+                             " point" + ("" if n == 1 else "s"), " on the community front")
+            source = f"The points of the first {T} record that are on the community front"
+        claim("measure", "Change", "modifier", [phrase], source, [p["id"]] if p else (), "record", 1)
 
-    if s and not s["tied"]:
+    if s and not s["tied"] and any(c["id"] == "measure" for c in out):
         n, rank = s["steps"], s["rank"]
+        of = (("growth of the ", _count("step.steps", n), f" on {T}") if t["multi"] else
+              ("of the ", _count("step.steps", n), f" {T} steps"))
         if n >= 3 and rank == 1:
-            text = ("the largest of the ", _count("step.steps", n), f" steps on {T}")
+            text = ("the largest ", *of)
         elif n >= 3 and rank == n:
-            text = ("the smallest of the ", _count("step.steps", n), f" steps on {T}")
+            text = ("the smallest ", *of)
         elif n >= 5 and rank in (2, 3):
-            text = ("the ", *_ordinal("step.rank", rank), "-largest of the ", _count("step.steps", n), f" steps on {T}")
+            text = (f"the {ordinal(rank)}-largest ", *of)
         else:
             text = None
         if text:
-            claim("step", "Rank of the step", "modifier", [_phrase("modifier", *text)],
-                  f"This step against every earlier step of the {T} record", (), "record")
+            claim("step", "Rank", "modifier", [_phrase("modifier", *text)],
+                  (f"The growth of the front at every {T} record, in per cent as shown" if t["multi"] else
+                   f"The change at every {T} step, in per cent as shown"), (), "measure", 2 if rank == 1 else 5)
 
     if r.get("agent"):
         tools = "{agent} and {model}" if r.get("model") else "{agent}"
-        claim("agent", "Agent and model", "modifier", [_phrase("modifier", f"with {tools}, as {{solver}} declared")],
-              "Declared in the submission: an agent the site knows and a published model id", (), "record")
+        claim("agent", "Agent and model", "modifier",
+              [_phrase("modifier", f"with {tools}, as the submission declares")],
+              "Declared in the submission: an agent the site knows and a published model id", (), "record", 6)
 
     if a:
         text = ("naming the record it replaced as its starting point" if a["is_previous_record"] else
@@ -325,17 +406,18 @@ def claims(sheet: dict) -> list[dict]:
               "The parent the submission names", [a["id"]], "record")
 
     if p and not t["multi"] and "largest_violation" in r and "largest_violation" in p:
-        tol = _num("track.tolerance", t["tolerance"], "g")
-        whose = "their previous boundary" if p["same_solver"] else "{previous_solver}'s boundary"
+        theirs = "the previous one" if p["same_solver"] else "{previous_solver}'s"
         if r["largest_violation"] <= 0 < p["largest_violation"]:
-            text = ("It meets every constraint without the ", tol, f" tolerance, which {whose} needed")
+            text = f"Its boundary meets every constraint; {theirs} needed the tolerance"
         elif p["largest_violation"] <= 0 < r["largest_violation"]:
-            text = ("It needs the ", tol, f" tolerance, which {whose} did not")
+            text = f"Its boundary needs the tolerance; {theirs} did not"
         else:
             text = None
         if text:
-            claim("margin", "Tolerance", "clause", [_phrase("clause", *text)],
-                  "The largest normalised violation of this record and of the previous one", [p["id"]])
+            claim("margin", "Tolerance", "clause", [_phrase("clause", text)],
+                  f"The largest normalised violation is {r['largest_violation']:g} here and "
+                  f"{p['largest_violation']:g} on the record before it; up to {t['tolerance']:g} is within the "
+                  "tolerance", [p["id"]], priority=3)
     return out
 
 
@@ -351,30 +433,46 @@ def _fill(text: str, nm: dict[str, str]) -> str:
     return text
 
 
-def compose(cl: list[dict], nm: dict[str, str] | None = None) -> dict:
-    """The fixed rule: the record, the record it followed, the change, the step's rank and the declared agent, in
-    that order, dropping the agent, then the rank, then the predecessor while the sentence has more than 25 words;
-    then the tolerance, when it changed, as a second sentence."""
+def budget(model: str) -> int:
+    """The words a note may have beside its label, so that the two add at most PAGE_WORDS to the page."""
+    return PAGE_WORDS - len(label(model).split())
+
+
+def words(structure: dict, nm: dict[str, str] | None = None) -> int:
+    return sum(len(_fill(x["text"], nm or {}).split()) for x in structure["sentences"])
+
+
+READING_ORDER = ("previous", "measure", "step", "agent")
+
+
+def compose(cl: list[dict], nm: dict[str, str] | None = None, limit: int | None = None) -> dict:
+    """The fixed rule: the record, then each claim in order of news value (priority) that still fits the page's
+    budget: the change, a "largest" rank, the tolerance, the record it followed, any other rank, the agent. The
+    first sentence reads record, predecessor, change, rank, agent; the tolerance is a second sentence."""
     by = {c["id"]: c for c in cl}
-    ids = [k for k in ("record", "previous", "measure", "step", "agent") if k in by]
+    limit = budget(COMPUTED) if limit is None else limit
 
-    def text(ks):
-        return ", ".join(by[k]["phrases"][0]["text"] for k in ks) + "."
+    def build(ids):
+        first = ["record"] + [k for k in READING_ORDER if k in ids]
+        sentences = [{"text": ", ".join(by[k]["phrases"][0]["text"] for k in first) + ".", "claims": first}]
+        if "margin" in ids:
+            sentences.append({"text": by["margin"]["phrases"][0]["text"] + ".", "claims": ["margin"]})
+        return {"sentences": sentences}
 
-    for drop in ("agent", "step", "previous"):
-        if len(_fill(text(ids), nm or {}).split()) <= MAX_SENTENCE_WORDS:
-            break
-        ids = [k for k in ids if k != drop]
-    sentences = [{"text": text(ids), "claims": ids}]
-    if "margin" in by:
-        sentences.append({"text": text(["margin"]), "claims": ["margin"]})
-    return {"sentences": sentences}
+    chosen: list[str] = []
+    for c in sorted((c for c in cl if c.get("priority")), key=lambda c: c["priority"]):
+        if c["attaches"] not in (None, "record") and c["attaches"] not in chosen:
+            continue
+        if words(build(chosen + [c["id"]]), nm) <= limit:
+            chosen.append(c["id"])
+    return build(chosen)
 
 
 # ---------------------------------------------------------------------------------------------- the checker
 def _parse(body: str, cited: list[dict], strict: bool = True) -> list[tuple] | None:
-    """body as one clause phrase and modifier phrases joined by JOINERS, using every cited claim exactly once.
-    Returns [(claim, phrase, joiner, capitalised)] or None. Without strict, roles and attachments are not checked."""
+    """body as one clause phrase and modifier phrases joined by JOINERS, using every cited claim exactly once, each
+    modifier after the clause or the phrase it attaches to. Returns [(claim, phrase, joiner, capitalised)] or None.
+    Without strict, roles and attachments are not checked."""
     ids = {c["id"] for c in cited}
     options = [(c, ph) for c in cited for ph in c["phrases"]]
 
@@ -387,7 +485,7 @@ def _parse(body: str, cited: list[dict], strict: bool = True) -> list[tuple] | N
                 if any(c["id"] == x[0]["id"] for x in seq):
                     continue
                 if strict and (ph["role"] != "clause" if not seq else
-                               ph["role"] != "modifier" or c["attaches"] != seq[0][0]["id"]):
+                               ph["role"] != "modifier" or c["attaches"] not in (seq[0][0]["id"], seq[-1][0]["id"])):
                     continue
                 text, cap = ph["text"], False
                 if not seq and text[:1].islower() and body[at:at + 1].isupper():
@@ -401,9 +499,11 @@ def _parse(body: str, cited: list[dict], strict: bool = True) -> list[tuple] | N
     return go(0, [])
 
 
-def check_reply(raw: str, cl: list[dict], nm: dict[str, str] | None = None) -> dict:
+def check_reply(raw: str, cl: list[dict], nm: dict[str, str] | None = None, limit: int | None = None) -> dict:
     """The checker. Returns {"codes": [...], "sentences": [{"text", "claims"}]}: no codes means the note may be
-    published. Each sentence must be built from the phrases of the claims it cites and nothing else."""
+    published. Each sentence must be built from the phrases of the claims it cites and nothing else, and the note
+    must have at most `limit` words (by default what a computed note may have beside its label)."""
+    limit = budget(COMPUTED) if limit is None else limit
     try:
         doc = json.loads(raw)
     except (TypeError, ValueError):
@@ -432,32 +532,80 @@ def check_reply(raw: str, cl: list[dict], nm: dict[str, str] | None = None) -> d
             codes.append("wrong-attachment" if ok and _parse(text[:-1], cited, strict=False) else "unbound-words")
         elif n == 0 and parsed[0][0]["id"] != "record":
             codes.append("record-first")
-        if len(_fill(text, nm or {}).split()) > MAX_SENTENCE_WORDS:
-            codes.append("sentence-too-long")
+    if words({"sentences": sents}, nm) > limit:
+        codes.append("too-long")
     return {"codes": list(dict.fromkeys(codes)), "sentences": sents}
+
+
+def _assemble(structure: dict | list, cl: list[dict], key: str) -> str:
+    """A checked note with its placeholders, from each phrase's text or its annotated text."""
+    sentences = structure["sentences"] if isinstance(structure, dict) else structure
+    by_id = {c["id"]: c for c in cl}
+    out = []
+    for x in sentences:
+        parts = _parse(x["text"][:-1], [by_id[i] for i in x["claims"]])
+        out.append("".join(j + ((ph[key][:1].upper() + ph[key][1:]) if cap else ph[key])
+                           for _, ph, j, cap in parts) + ".")
+    return " ".join(out)
 
 
 def render(structure: dict | list, cl: list[dict], nm: dict[str, str]) -> tuple[str, str]:
     """(text, annotated text) of a checked note, with the names filled in."""
-    sentences = structure["sentences"] if isinstance(structure, dict) else structure
-    by_id = {c["id"]: c for c in cl}
-    plain, ann = [], []
-    for x in sentences:
-        parts = _parse(x["text"][:-1], [by_id[i] for i in x["claims"]])
-        for out, key in ((plain, "text"), (ann, "annotated")):
-            s = "".join(j + ((ph[key][:1].upper() + ph[key][1:]) if cap else ph[key]) for _, ph, j, cap in parts)
-            out.append(_fill(s, nm) + ".")
-    return " ".join(plain), " ".join(ann)
+    return _fill(_assemble(structure, cl, "text"), nm), _fill(_assemble(structure, cl, "annotated"), nm)
+
+
+def _split(text: str, nm: dict[str, str], hd: dict[str, str]) -> list[dict]:
+    """text as parts: {"text"} and, for a solver, {"text", "solver"} with the handle its page is under."""
+    out: list[dict] = []
+    pos = 0
+    for m in PLACEHOLDER.finditer(text):
+        k = m.group(0)
+        out.append({"text": text[pos:m.start()]})
+        out.append({"text": nm.get(k) or k, "solver": hd[k]} if hd.get(k) else {"text": nm.get(k) or k})
+        pos = m.end()
+    out.append({"text": text[pos:]})
+    merged: list[dict] = []
+    for x in out:
+        if merged and "solver" not in x and "solver" not in merged[-1]:
+            merged[-1] = {"text": merged[-1]["text"] + x["text"]}
+        elif x["text"]:
+            merged.append(x)
+    return merged
+
+
+def parts(structure: dict, cl: list[dict], sheet: dict) -> list[dict]:
+    """The note as parts for a page, each solver's name a link to their page."""
+    return _split(_assemble(structure, cl, "text"), names(sheet), handles(sheet))
+
+
+def markdown(structure: dict, cl: list[dict], sheet: dict) -> str:
+    """The annotated note for its file, each solver's name a Markdown link to their page on the site."""
+    return "".join(f"[{x['text']}]({SITE_URL}/solver/{quote(x['solver'], safe=':')})" if "solver" in x else x["text"]
+                   for x in _split(_assemble(structure, cl, "annotated"), names(sheet), handles(sheet)))
+
+
+def plain(body: str) -> str:
+    """A note file's body as text: no annotations, links as their text."""
+    return re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", rep.strip_annotations(body))
 
 
 def _used(structure: dict, cl: list[dict], nm: dict[str, str]) -> list[dict]:
-    """Each phrase of a checked note as written, with its claim's source: the facts behind the note."""
+    """The facts behind a checked note: each source once, with the phrases that rest on it as written and the
+    records it names, each record named once."""
     by_id = {c["id"]: c for c in cl}
-    rows = []
+    rows: list[dict] = []
+    named: set[str] = set()
     for x in structure["sentences"]:
         for c, ph, _, _ in _parse(x["text"][:-1], [by_id[i] for i in x["claims"]]):
-            rows.append({"kind": c["kind"], "label": c["label"], "text": _fill(ph["text"], nm), "source": c["source"],
-                         "refs": c["refs"]})
+            refs = [r for r in c["refs"] if r not in named]
+            named.update(refs)
+            row = next((r for r in rows if r["source"] == c["source"]), None)
+            if row is None:
+                rows.append({"label": c["label"], "phrases": [_fill(ph["text"], nm)], "source": c["source"],
+                             "refs": refs})
+            else:
+                row["phrases"].append(_fill(ph["text"], nm))
+                row["refs"] += refs
     return rows
 
 
@@ -466,8 +614,8 @@ SYSTEM = """You choose what the short note on a new record says. The note sits o
 score, for plasma physicists and engineers.
 
 You get claims about the record. Each claim was computed from the records and carries the exact phrases allowed \
-for it. A phrase whose role is clause can start a sentence. A modifier phrase can follow the clause named in \
-attaches_to.
+for it. A phrase whose role is clause can start a sentence. A modifier phrase can follow the clause or the phrase \
+of the claim named in attaches_to.
 
 Tell what is new about this record in one or two sentences, the way an expert would put it in a news brief. Pick \
 the claims that matter most. One sentence is better than two when there is little to say: never add a claim to \
@@ -475,21 +623,26 @@ fill space.
 
 How to build a sentence:
 - The first sentence starts with the phrase of the claim record. A second sentence starts with another clause.
-- After the clause, add modifier phrases that attach to it, each after ", ".
+- After the clause, add modifier phrases, each after ", " and right after the clause or phrase it attaches to.
 - Copy every phrase exactly, placeholders such as {solver} included. Add no other word.
-- End each sentence with a full stop. At most 25 words in a sentence, counting a placeholder as one word.
+- End each sentence with a full stop. At most WORDS words in the whole note, counting a placeholder as one word.
 - List in claims every claim the sentence uses. Use a claim once in the whole note.
 
 A program checks every rule and publishes nothing that breaks one. Answer with JSON only: \
 {"sentences": [{"text": "...", "claims": ["record", "..."]}]}"""
 
 
+def system_prompt(limit: int) -> str:
+    return SYSTEM.replace("WORDS", str(limit))
+
+
 def user_message(cl: list[dict]) -> str:
     return "Claims:\n\n```json\n" + json.dumps(request_claims(cl), indent=1, ensure_ascii=False) + "\n```"
 
 
-def retry_message(codes: list[str]) -> str:
-    return ("The checker refused this answer:\n" + "\n".join(f"- {c}: {CODES.get(c, c)}" for c in codes)
+def retry_message(codes: list[str], limit: int) -> str:
+    meaning = {**CODES, "too-long": f"the note has more than {limit} words"}
+    return ("The checker refused this answer:\n" + "\n".join(f"- {c}: {meaning.get(c, c)}" for c in codes)
             + "\n\nAnswer again, keeping to every rule.")
 
 
@@ -500,7 +653,11 @@ class Reply(NamedTuple):
 
 
 class ModelError(RuntimeError):
-    pass
+    """A failed model API call. code is safe for the run summary: api-<status>, api-unreachable or api-unanswered."""
+
+    def __init__(self, message: str, code: str = "api-error"):
+        super().__init__(message)
+        self.code = code
 
 
 class AnthropicClient:
@@ -508,9 +665,10 @@ class AnthropicClient:
     to twice, as the API's retry guidance says. Errors name the status and the API's message, never the key."""
 
     def __init__(self, key: str, model: str | None = None, url: str = API_URL, transport=None,
-                 max_tokens: int = MAX_TOKENS, effort: str = "medium", thinking: str | None = None):
+                 max_tokens: int = MAX_TOKENS, effort: str = "medium", thinking: str | None = None, pause=None):
         self._key, self.model, self.url, self.transport = key, model or MODEL, url, transport
         self.max_tokens, self.effort = max_tokens, effort
+        self.pause = pause or (lambda seconds: time.sleep(seconds))
         # Claude Sonnet 5.5 thinks by default and refuses "disabled"; "between_tools" turns up-front thinking off.
         self.thinking = thinking if thinking is not None else (
             "between_tools" if self.model.startswith("claude-sonnet-5-5") else "")
@@ -534,8 +692,9 @@ class AnthropicClient:
                     r = c.post(self.url, headers=headers, json=body)
             except httpx.HTTPError as err:
                 if attempt == 2:
-                    raise ModelError(f"could not reach the model API ({type(err).__name__})") from None
-                time.sleep(2 ** attempt)
+                    raise ModelError(f"could not reach the model API ({type(err).__name__})",
+                                     "api-unreachable") from None
+                self.pause(2 ** attempt)
                 continue
             if r.status_code == 200:
                 d = r.json()
@@ -548,11 +707,11 @@ class AnthropicClient:
             retry, wait = r.headers.get("x-should-retry"), r.headers.get("retry-after")
             again = retry == "true" or (retry != "false" and (r.status_code >= 500 or (r.status_code == 429 and wait)))
             if again and attempt < 2:
-                time.sleep(min(float(wait) if wait and wait.replace(".", "", 1).isdigit() else 2 ** attempt, 30))
+                self.pause(min(float(wait) if wait and wait.replace(".", "", 1).isdigit() else 2 ** attempt, 30))
                 continue
             raise ModelError(f"the model API answered {r.status_code} {err.get('type', '')}: "
-                             f"{str(err.get('message', ''))[:200]}")
-        raise ModelError("the model API did not answer")
+                             f"{str(err.get('message', ''))[:200]}", f"api-{r.status_code}")
+        raise ModelError("the model API did not answer", "api-unanswered")
 
 
 def cost(model: str, usage: dict) -> float:
@@ -571,7 +730,7 @@ def model_label(model: str) -> str:
 def label(model: str) -> str:
     if model == COMPUTED:
         return "Computed from the records"
-    return f"Claims chosen by {model_label(model)}; every word computed from the records"
+    return f"Phrases computed from the records; chosen by {model_label(model)}"
 
 
 # ---------------------------------------------------------------------------------------------- the ledger
@@ -634,7 +793,9 @@ def read_note(f) -> tuple[dict, str]:
 
 
 def _ask(repo, sid, client, cl, nm, h, now, daily_cap) -> tuple[str, list[str], dict | None, int]:
-    """A model's choice of claims, through the ledger and the cap: (status, codes, structure, calls)."""
+    """A model's choice of claims, through the ledger and the cap: (status, codes, structure, calls). status is
+    written, refused, capped or failed; a failed call's code is the API error's."""
+    limit = budget(getattr(client, "model", MODEL))
     messages = [{"role": "user", "content": user_message(cl)}]
     calls, codes, status, structure = 0, [], "refused", None
     try:
@@ -645,8 +806,8 @@ def _ask(repo, sid, client, cl, nm, h, now, daily_cap) -> tuple[str, list[str], 
                 break
             _ledger(repo, now, event="call", id=sid)
             calls += 1
-            reply = client(SYSTEM, messages)
-            result = check_reply(reply.text, cl, nm)
+            reply = client(system_prompt(limit), messages)
+            result = check_reply(reply.text, cl, nm, limit)
             codes = result["codes"] + (["cut-off"] if reply.stop == "max_tokens" else []) + (
                 ["refusal"] if reply.stop == "refusal" else [])
             if not codes:
@@ -655,18 +816,27 @@ def _ask(repo, sid, client, cl, nm, h, now, daily_cap) -> tuple[str, list[str], 
             if reply.stop == "refusal":
                 break
             messages += [{"role": "assistant", "content": reply.text or "{}"},
-                         {"role": "user", "content": retry_message(codes)}]
-    except ModelError:
-        _ledger(repo, now, event="result", id=sid, status="failed", codes=["api-error"], calls=calls, facts=h)
-        raise
+                         {"role": "user", "content": retry_message(codes, limit)}]
+    except ModelError as err:
+        status, codes = "failed", [err.code]
     _ledger(repo, now, event="result", id=sid, status=status, codes=codes, calls=calls, facts=h)
     return status, codes, structure, calls
 
 
+def _fallback(status: str, codes: list[str]) -> str:
+    """Why the fixed rule wrote a note on the model path, as one code."""
+    if status == "failed":
+        return codes[0]
+    if status == "capped":
+        return "daily-cap"
+    return "refusal" if "refusal" in codes else "refused"
+
+
 def write(repo, sid: str, client=None, es: list[dict] | None = None, now: float | None = None,
-          daily_cap: int = DAILY_CAP) -> dict:
+          daily_cap: int = DAILY_CAP, fallback: str | None = None) -> dict:
     """Write, rewrite or remove the note on one record, without committing. Without a client the fixed rule
-    chooses the claims; with one, the model does."""
+    chooses the claims; with one, the model does, and when it cannot the fixed rule writes the note. fallback says
+    why the fixed rule writes it without asking (the API failed earlier in the run)."""
     now = now or time.time()
     es = es if es is not None else entries(repo)
     sheet = fact_sheet(es, sid)
@@ -680,46 +850,56 @@ def write(repo, sid: str, client=None, es: list[dict] | None = None, now: float 
     if existing is not None and read_note(existing)[0].get("facts_sha256") == h:
         return {"id": sid, "status": "skipped", "codes": ["current"], "calls": 0}
     cl, nm = claims(sheet), names(sheet)
-    if client is None:
-        model, calls, structure = COMPUTED, 0, compose(cl, nm)
-        codes = check_reply(json.dumps(structure), cl, nm)["codes"]
-        status = "refused" if codes else "written"
-    else:
-        model = getattr(client, "model", MODEL)
+    model, calls, codes, structure = COMPUTED, 0, [], None
+    if client is not None:
         status, codes, structure, calls = _ask(repo, sid, client, cl, nm, h, now, daily_cap)
-    if status != "written":
-        return {"id": sid, "status": status, "codes": codes, "calls": calls}
-    _, annotated = render(structure, cl, nm)
+        if structure is not None:
+            model = getattr(client, "model", MODEL)
+        else:
+            fallback = _fallback(status, codes)
+    if structure is None:
+        structure = compose(cl, nm)
+        bad = check_reply(json.dumps(structure), cl, nm)["codes"]
+        if bad:  # the audit keeps this from happening; a note that does not pass is never written
+            return {"id": sid, "status": "refused", "codes": bad, "calls": calls}
     stamp = datetime.fromtimestamp(now, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     f = repo.path / note_path(board, sid)
     f.parent.mkdir(parents=True, exist_ok=True)
-    f.write_text(f"---\nsubmission: {sid}\ntrack: {board}\nmodel: {model}\ngenerated_at: {stamp}\nfacts_sha256: {h}\n"
-                 f"checker: {CHECKER}\ncalls: {calls}\nstructure: "
-                 f"{json.dumps(structure, ensure_ascii=False, separators=(',', ':'))}\n---\n\n{annotated}\n")
-    return {"id": sid, "status": "written", "codes": [], "calls": calls, "model": model,
-            "file": note_path(board, sid), "facts_sha256": h}
+    f.write_text(f"---\nsubmission: {sid}\ntrack: {board}\nmodel: {model}\n"
+                 + (f"fallback: {fallback}\n" if fallback else "")
+                 + f"generated_at: {stamp}\nfacts_sha256: {h}\nchecker: {CHECKER}\ncalls: {calls}\nstructure: "
+                 f"{json.dumps(structure, ensure_ascii=False, separators=(',', ':'))}\n---\n\n"
+                 f"{markdown(structure, cl, sheet)}\n")
+    out = {"id": sid, "status": "written", "codes": codes, "calls": calls, "model": model,
+           "file": note_path(board, sid), "facts_sha256": h}
+    if fallback:
+        out["fallback"] = fallback
+    return out
 
 
 def write_many(repo, ids: list[str], client=None, daily_cap: int = DAILY_CAP, now: float | None = None) -> list[dict]:
-    """write() for each record, then one commit for the notes and, when a model chose, one for its ledger; the
-    ledger is committed even when the model API fails."""
+    """write() for each record, then one commit for the notes and, when a model was asked, one for its ledger.
+    After the model API fails, the run makes no more calls: the fixed rule writes the rest."""
     now = now or time.time()
     es = entries(repo)
     out: list[dict] = []
+    down = None
     try:
         for sid in ids:
-            out.append(write(repo, sid, client, es=es, now=now, daily_cap=daily_cap))
+            o = write(repo, sid, None if down else client, es=es, now=now, daily_cap=daily_cap, fallback=down)
+            if client is not None and str(o.get("fallback", "")).startswith("api-"):
+                down = o["fallback"]
+            out.append(o)
     finally:
         done = [o for o in out if o["status"] in ("written", "removed")]
         if done:
             models = sorted({o.get("model") for o in done if o.get("model") not in (None, COMPUTED, STAND_IN)})
-            chooser = getattr(client, "model", MODEL) if client is not None else COMPUTED
-            who = {COMPUTED: "the fixed rule", STAND_IN: "a test stand-in, not a model"}.get(chooser, chooser)
             n_w, n_r = sum(o["status"] == "written" for o in done), sum(o["status"] == "removed" for o in done)
             title = "Notes: " + ", ".join(x for x in (f"{n_w} written" if n_w else "", f"{n_r} removed" if n_r else "")
                                           if x)
-            body = (f"Claims computed from the records, chosen by {who}.\n\n" + "\n".join(
-                f"{o['status'].title()}: {o['id']}" for o in done))
+            lines = [f"{o['status'].title()}: {o['id']}" + (f", {_chooser(o)}" if o["status"] == "written" else "")
+                     + (f" ({o['fallback']})" if o.get("fallback") else "") for o in done]
+            body = "Phrases computed from the records.\n\n" + "\n".join(lines)
             trailers = [("Checker", CHECKER)] + [("Co-Authored-By", f"{m} <agents@ignition.cafe>") for m in models]
             _commit(repo, [o["file"] for o in done], f"{title}\n\n{body}\n\n"
                     + "\n".join(fields.trailer(k, v) for k, v in trailers), now)
@@ -730,53 +910,32 @@ def write_many(repo, ids: list[str], client=None, daily_cap: int = DAILY_CAP, no
     return out
 
 
-def _installed(repo) -> str | None:
-    """The commit that added the notes workflow to the records: records added after it are new."""
-    try:
-        out = repo.git("log", "--diff-filter=A", "--format=%H", "--", WORKFLOW).split()
-    except RuntimeError:
-        return None
-    return out[-1] if out else None
+def _chooser(o: dict) -> str:
+    m = o.get("model") or COMPUTED
+    return "fixed rule" if m == COMPUTED else model_label(m)
 
 
-def pending(repo, base: str | None = None, now: float | None = None, es: list[dict] | None = None,
-            every: bool = False, model: bool = False) -> list[str]:
-    """What a run should do, oldest first: public records added after base (by default the commit that installed the
-    workflow; with every, all records) without a note, every note whose facts changed, and every note whose
-    submission is no longer a record. For a model, records it refused today, or MAX_REFUSALS times for the same
-    facts, wait."""
-    now = now or time.time()
+def pending(repo, now: float | None = None, es: list[dict] | None = None) -> list[str]:
+    """What a run should do, oldest first: every public record without a note or whose note's facts changed (a
+    re-run or a later import can make a record, or change one), then every note whose submission is no longer a
+    record."""
     es = es if es is not None else entries(repo)
-    base = None if every else (base or _installed(repo))
-    added: set[str] = set()
-    if base:
-        diff = repo.git("diff", "--name-only", "--diff-filter=A", base, "HEAD", "--", "submissions")
-        added = {p.split("/")[4] for p in diff.split() if p.count("/") >= 5 and p.endswith("/meta.json")}
     notes = _note_files(repo)
-    today = datetime.fromtimestamp(now, timezone.utc).strftime("%Y-%m-%d")
-    refusals = [e for e in ledger_events(repo) if e.get("event") == "result" and e.get("status") == "refused"]
     todo, gone = [], [sid for sid in notes if fact_sheet(es, sid) is None]
     for e in es:
-        sid = e["meta"]["id"]
-        if not (e["derived"].get("record") and _public(e)) or not (every or sid in added or sid in notes):
+        if not (e["derived"].get("record") and _public(e)):
             continue
+        sid = e["meta"]["id"]
         sheet = fact_sheet(es, sid)
         if sheet is None:
             continue
-        h = sheet_hash(sheet)
-        if sid in notes and read_note(notes[sid])[0].get("facts_sha256") == h:
-            continue
-        mine = [r for r in refusals if r.get("id") == sid and r.get("facts") == h]
-        if model and (len(mine) >= MAX_REFUSALS or any(str(r.get("t", "")).startswith(today) for r in mine)):
+        if sid in notes and read_note(notes[sid])[0].get("facts_sha256") == sheet_hash(sheet):
             continue
         todo.append(sid)
     return todo + gone
 
 
 # ---------------------------------------------------------------------------------------------- reading
-_loaded: dict = {}
-
-
 def load(repo, es: list[dict] | None = None) -> dict[str, dict]:
     """Every committed note, checked again against the claims computed now, by submission id."""
     files = _note_files(repo)
@@ -789,50 +948,104 @@ def load(repo, es: list[dict] | None = None) -> dict[str, dict]:
         if not fields.SUBMISSION.fullmatch(sid) or meta.get("submission", sid) != sid:
             continue
         sheet = fact_sheet(es, sid)
-        n = {"submission": sid, "board": f.parent.name, "model": meta.get("model", ""),
+        model = meta.get("model", "")
+        n = {"submission": sid, "board": f.parent.name, "model": model,
              "file": str(f.relative_to(repo.path)), "generated_at": meta.get("generated_at"),
              "facts_sha256": meta.get("facts_sha256"), "checker": meta.get("checker"), "ok": False, "codes": [],
-             "text": "", "facts": [], "sheet": sheet,
+             "text": "", "parts": [], "facts": [], "sheet": sheet,
              "facts_current": bool(sheet) and sheet_hash(sheet) == meta.get("facts_sha256")}
         out[sid] = n
         if sheet is None or not isinstance(meta["structure"], dict):
             n["codes"] = ["not-a-record" if sheet is None else "bad-shape"]
             continue
         cl, nm = claims(sheet), names(sheet)
-        n["codes"] = check_reply(json.dumps(meta["structure"]), cl, nm)["codes"]
+        n["codes"] = check_reply(json.dumps(meta["structure"]), cl, nm, budget(model))["codes"]
         if n["codes"]:
             continue
         text, annotated = render(meta["structure"], cl, nm)
         if rep.check_numbers(annotated, {"facts": sheet}):
             n["codes"] = ["number-mismatch"]
             continue
-        n.update(text=text, ok=True, facts=_used(meta["structure"], cl, nm))
+        n.update(text=text, ok=True, parts=parts(meta["structure"], cl, sheet), facts=_used(meta["structure"], cl, nm))
     return out
 
 
-def load_cached(repo) -> dict[str, dict]:
-    """load(), computed again when the records' HEAD moves, at most every 30 seconds."""
-    now = time.time()
-    if now - _loaded.get("t", 0) > 30 or _loaded.get("path") != str(repo.path):
+_snapshots: dict[str, dict] = {}  # by records path: {"head", "notes", "checked"}
+_refreshing: dict[str, threading.Lock] = {}
+
+
+def _head(repo) -> str:
+    try:
+        return repo.git("rev-parse", "HEAD").strip()
+    except RuntimeError:
+        return ""
+
+
+def _load_elsewhere(repo) -> dict[str, dict]:
+    """load() in a child process at the lowest priority. Reading every submission takes seconds of CPU; in a thread
+    of the server it would hold the interpreter lock that every page needs, and at normal priority it would compete
+    with the pages for the processor."""
+    root = Path(__file__).resolve().parent.parent
+    code = ("import json, os, sys; os.nice(19); sys.path.insert(0, sys.argv[1]); from arena import record_notes as rn; "
+            "from arena.repo import RecordsRepo; json.dump(rn.load(RecordsRepo(sys.argv[2])), sys.stdout)")
+    p = subprocess.run([sys.executable, "-I", "-c", code, str(root), str(repo.path)], cwd=root, capture_output=True,
+                       text=True, timeout=600)
+    if p.returncode:
+        raise RuntimeError(p.stderr.strip()[-500:])
+    return json.loads(p.stdout)
+
+
+def refresh(repo, elsewhere: bool = False) -> dict[str, dict]:
+    """Load every note now and make it what pages show: at start, and in the background (in a child process) when
+    the records move. Never in a request."""
+    head = _head(repo)  # before loading: a move during the load is seen at the next check
+    notes = _load_elsewhere(repo) if elsewhere else load(repo)
+    _snapshots[str(repo.path)] = {"head": head, "notes": notes, "checked": time.time()}
+    return notes
+
+
+def _refresh_in_background(repo) -> None:
+    lock = _refreshing.setdefault(str(repo.path), threading.Lock())
+    if not lock.acquire(blocking=False):
+        return
+
+    def run():
         try:
-            head = repo.git("rev-parse", "HEAD").strip()
-        except RuntimeError:
-            head = ""
-        if head != _loaded.get("head") or _loaded.get("path") != str(repo.path):
-            _loaded.update(notes=load(repo), head=head, path=str(repo.path))
-        _loaded["t"] = now
-    return _loaded.get("notes") or {}
+            refresh(repo, elsewhere=True)
+        except Exception as err:  # the last snapshot stays, and the next check, CHECK_EVERY seconds on, tries again
+            print(f"record notes: refresh failed: {type(err).__name__}: {err}", file=sys.stderr)
+            _snapshots.setdefault(str(repo.path), {"head": None, "notes": {}})["checked"] = time.time()
+        finally:
+            lock.release()
+
+    threading.Thread(target=run, name="record-notes-refresh", daemon=True).start()
+
+
+def current(repo) -> dict[str, dict]:
+    """The notes pages show: the last snapshot, at once. At most every CHECK_EVERY seconds it looks at the records'
+    HEAD; when that moved, a refresh starts in the background and pages keep the snapshot until it is done."""
+    snap = _snapshots.get(str(repo.path))
+    if snap is None:
+        _refresh_in_background(repo)
+        return {}
+    now = time.time()
+    if now - snap["checked"] >= CHECK_EVERY:
+        snap["checked"] = now
+        if _head(repo) != snap["head"]:
+            _refresh_in_background(repo)
+    return snap["notes"]
 
 
 def public_note(repo, sid: str) -> dict | None:
     """The fields a page shows for a note that passes the check now, or None."""
-    n = load_cached(repo).get(sid)
+    n = current(repo).get(sid)
     if not n or not n["ok"]:
         return None
     web = repo.web_url
-    return {"submission": sid, "board": n["board"], "text": n["text"], "model": n["model"], "label": label(n["model"]),
-            "generated_at": n["generated_at"], "facts": n["facts"], "facts_url": f"/api/notes/{sid}.json",
-            "file_url": repo.web_link(n["file"]), "history_url": f"{web}/commits/main/{n['file']}" if web else None}
+    return {"submission": sid, "board": n["board"], "text": n["text"], "parts": n["parts"], "model": n["model"],
+            "label": label(n["model"]), "generated_at": n["generated_at"], "facts": n["facts"],
+            "facts_url": f"/api/notes/{sid}.json", "file_url": repo.web_link(n["file"]),
+            "history_url": f"{web}/commits/main/{n['file']}" if web else None}
 
 
 # ---------------------------------------------------------------------------------------------- the audit
@@ -851,20 +1064,37 @@ def _front_points(e: dict, board) -> list[tuple[float, float]]:
     return [tuple(map(float, r["point"])) for r in e["receipt"].get("results") or [] if r.get("feasible")]
 
 
+def _rank_word(this: float | None, earlier: list[float]) -> str | None:
+    """What the rank rule may say of a per cent among the earlier ones as shown, worked out from the numbers."""
+    if this is None or this in earlier:
+        return None
+    n, rank = len(earlier) + 1, 1 + sum(x > this for x in earlier)
+    if n >= 3 and rank == 1:
+        return "largest"
+    if n >= 3 and rank == n:
+        return "smallest"
+    return f"{ordinal(rank)}-largest" if n >= 5 and rank in (2, 3) else None
+
+
 def audit(repo) -> dict:
-    """Every public record's computed note, checked against facts worked out again a second way: the new S3 points
-    from the fronts themselves, the shown change against the true one, the step's rank against every earlier step."""
+    """Every public record's computed note, checked against facts worked out again a second way: the S3 fronts and
+    their growth rebuilt from the points, the shown change against the true one, the rank against the per cents
+    shown on every earlier record of the track; and the page's word budget and the names."""
     es = entries(repo)
     problems: list[str] = []
     fronts: dict[str, list] = {}
+    shown: dict[str, list[float]] = {}
     n = 0
-    for k, e in enumerate(es):
+    for e in es:
         b = BOARDS.get(e["meta"]["board"])
+        growth = new_points = None
         if b and b.multi and e["receipt"].get("status") == "accepted":
             base = fronts.get(b.id, [])
             pts = set(_front_points(e, b))
             merged = pareto.front(base + list(pts))
             new_points = len({p for p in pts if p in set(merged) and p not in set(base)})
+            before = pareto.hypervolume(base)
+            growth = 100 * (pareto.hypervolume(merged) - before) / before if before else None
             fronts[b.id] = merged
         sid = e["meta"]["id"]
         sheet = fact_sheet(es, sid)
@@ -877,32 +1107,43 @@ def audit(repo) -> dict:
         if check_reply(json.dumps(structure), cl, nm)["codes"]:
             problems.append(f"{sid}: the computed note does not pass the checker")
         text = render(structure, cl, nm)[0]
-        if any(len(s.split()) > MAX_SENTENCE_WORDS for s in re.split(r"(?<=\.)\s+(?=[A-Z])", text)):
-            problems.append(f"{sid}: a sentence has more than {MAX_SENTENCE_WORDS} words")
-        r, p, s = sheet["record"], sheet["previous"], sheet["step"]
+        if len(text.split()) + len(label(COMPUTED).split()) > PAGE_WORDS:
+            problems.append(f"{sid}: the note and its label have more than {PAGE_WORDS} words")
+        r, p = sheet["record"], sheet["previous"]
+        for who in (r, p or {}, sheet.get("parent") or {}):
+            if who and who["solver"] != who["id"] and not NAME_SHAPE.fullmatch(who["solver"]):
+                problems.append(f"{sid}: {who['solver']!r} is used as a name")
         if b.multi and r.get("front_new", 0) != new_points:
             problems.append(f"{sid}: {r.get('front_new')} new front points, the fronts give {new_points}")
-        if "measure" in by and p and not b.multi:
-            m = re.search(r"by ([\d.]+)% to ([\d.]+)$", by["measure"]["phrases"][0]["text"])
-            d = len(m.group(2).split(".")[1])
-            true = r["measure"] - p["measure"]
-            if abs((round(r["measure"], d) - round(p["measure"], d)) - true) > 0.1 * abs(true):
-                problems.append(f"{sid}: the shown change is more than 10% off the true one")
-            if abs(float(m.group(1)) - 100 * abs(true) / abs(p["measure"])) > 0.06 * 100 * abs(true) / abs(p["measure"]):
-                problems.append(f"{sid}: the per cent is more than 6% off")
-        if "step" in by:
-            before = [x for x in es[:k] if x["meta"]["board"] == b.id and x["derived"].get("record") and _public(x)]
-            vals = [_value(x, b)["value"] for x in before] + [r["value"]]
-            steps = [vals[i] - vals[i - 1] for i in range(1, len(vals))] if not b.multi else \
-                [x["derived"]["credit"] for x in before[1:]] + [e["derived"]["credit"]]
-            last, rank = steps[-1], 1 + sum(g > steps[-1] for g in steps[:-1])
-            phrase = by["step"]["phrases"][0]["text"]
-            ok = (("largest of" in phrase and rank == 1) or ("smallest of" in phrase and rank == len(steps))
-                  or (f"{rank}nd-largest" in phrase or f"{rank}rd-largest" in phrase))
-            if not ok or any(_tied(g, last) for g in steps[:-1]):
-                problems.append(f"{sid}: '{phrase}' does not match rank {rank} of {len(steps)}")
-        if "previous" in by and b.multi != ("step" in by["previous"]["phrases"][0]["text"].split()[-1]):
-            problems.append(f"{sid}: the predecessor is not named in the track's terms")
+        true = None
+        if p:
+            true = growth if b.multi else (100 * abs(r["measure"] - p["measure"]) / abs(p["measure"])
+                                           if r.get("measure") is not None and p.get("measure") else None)
+        if "measure" in by and p and true:
+            m = re.search(r"by ([\d.]+)%", by["measure"]["phrases"][0]["text"])
+            if m is None or abs(float(m.group(1)) - true) > 0.06 * true:
+                problems.append(f"{sid}: the per cent shown is more than 6% off {true:.4g}")
+            if not b.multi:
+                d = len(by["measure"]["phrases"][0]["text"].rsplit(".", 1)[1])
+                step = r["measure"] - p["measure"]
+                if abs((round(r["measure"], d) - round(p["measure"], d)) - step) > 0.1 * abs(step):
+                    problems.append(f"{sid}: the shown change is more than 10% off the true one")
+        series = shown.setdefault(b.id, [])
+        this = _shown_percent(true) if p else None
+        expect = _rank_word(this, series) if "measure" in by else None
+        phrase = by["step"]["phrases"][0]["text"] if "step" in by else ""
+        m = re.match(r"the (\S+) (?:growth )?of the (\S+)", phrase)
+        got = m.group(1) if m else None
+        if got != expect or (m and m.group(2) not in (NUMBER_WORDS[len(series) + 1:len(series) + 2]
+                                                       + [str(len(series) + 1)])):
+            problems.append(f"{sid}: the rank says {phrase!r}; the shown per cents give {expect} of "
+                            f"{len(series) + 1}")
+        if this is not None:
+            series.append(this)
+        if "previous" in by and not by["previous"]["phrases"][0]["text"].endswith(" record"):
+            problems.append(f"{sid}: the predecessor is not called a record")
+        if b.multi and any(" step" in ph["text"] for c in cl for ph in c["phrases"]):
+            problems.append(f"{sid}: an S3 phrase says step")
         if r.get("model") and r["model"] not in MODELS:
             problems.append(f"{sid}: model {r['model']!r} is not a published id")
     return {"records": n, "problems": problems}
@@ -910,14 +1151,26 @@ def audit(repo) -> dict:
 
 # ---------------------------------------------------------------------------------------------- command line
 def write_summary(out: list[dict], path: str | None) -> None:
-    """A table for the run summary: ids, results, calls and codes. Never a draft: the summary renders Markdown."""
+    """A table for the run summary: ids, results, who chose, calls and codes, and why the fixed rule wrote any note on
+    the model path. Never a draft: the summary renders Markdown."""
     if not path:
         return
-    rows = [f"| {o['id']} | {o['status']} | {o.get('calls', 0)} | "
-            f"{' '.join(c for c in o.get('codes') or [] if re.fullmatch(r'[a-z0-9-]+', c))} |" for o in out
-            if fields.SUBMISSION.fullmatch(o["id"])]
+    rows, why = [], {}
+    for o in out:
+        if not fields.SUBMISSION.fullmatch(o["id"]):
+            continue
+        codes = list(dict.fromkeys(([o["fallback"]] if o.get("fallback") else []) + list(o.get("codes") or [])))
+        codes = [c for c in codes if re.fullmatch(r"[a-z0-9-]+", c)]
+        rows.append(f"| {o['id']} | {o['status']} | {_chooser(o) if o['status'] == 'written' else ''} | "
+                    f"{o.get('calls', 0)} | {' '.join(codes)} |")
+        if o.get("fallback"):
+            key = "api" if o["fallback"].startswith("api-") else o["fallback"]
+            why.setdefault(key, []).append(o["id"])
+    lines = [f"The fixed rule wrote {len(ids)} note{'' if len(ids) == 1 else 's'} because {FALLBACK[k]}."
+             for k, ids in why.items() if k in FALLBACK]
     with open(path, "a") as fh:
-        fh.write("### Record notes\n\n| Submission | Result | Model calls | Codes |\n|---|---|---:|---|\n"
+        fh.write("### Record notes\n\n" + "".join(x + "\n" for x in lines) + ("\n" if lines else "")
+                 + "| Submission | Result | Chosen by | Model calls | Codes |\n|---|---|---|---:|---|\n"
                  + "\n".join(rows) + "\n")
 
 
@@ -926,9 +1179,7 @@ def main() -> None:
     ap.add_argument("cmd", choices=["sheet", "pending", "write", "check", "audit"])
     ap.add_argument("--repo", default=os.environ.get("ARENA_REPO", "records"))
     ap.add_argument("--id")
-    ap.add_argument("--pending", action="store_true", help="new records, changed facts and former records")
-    ap.add_argument("--all", action="store_true", help="every record without a current note")
-    ap.add_argument("--base", help="records added after this commit are new (default: when the workflow was added)")
+    ap.add_argument("--pending", action="store_true", help="every record without a current note, and former records")
     ap.add_argument("--chooser", choices=[COMPUTED, "model"], default=os.environ.get("IGN_NOTES_CHOOSER") or COMPUTED)
     ap.add_argument("--model", default=MODEL)
     ap.add_argument("--daily-cap", type=int, default=int(os.environ.get("IGN_NOTES_DAILY_CAP") or DAILY_CAP))
@@ -938,8 +1189,6 @@ def main() -> None:
 
     if a.id and not fields.SUBMISSION.fullmatch(a.id):
         raise SystemExit(f"not a submission id: {a.id!r}; use one such as S-0123456789ab or hf-0123456789ab")
-    if a.base and not re.fullmatch(r"[0-9a-f]{7,40}", a.base):
-        raise SystemExit(f"not a commit: {a.base!r}")
     repo = RecordsRepo(a.repo)
     if a.cmd == "sheet":
         if not a.id:
@@ -950,11 +1199,11 @@ def main() -> None:
         cl, nm = claims(sheet), names(sheet)
         print(json.dumps({"facts_sha256": sheet_hash(sheet), "facts": sheet, "claims": cl,
                           "note": render(compose(cl, nm), cl, nm)[0], "endpoint": API_URL, "anthropic-version": API_VERSION,
-                          "request": AnthropicClient("", a.model).body(SYSTEM, [{"role": "user", "content":
-                                                                                 user_message(cl)}])},
+                          "request": AnthropicClient("", a.model).body(system_prompt(budget(a.model)), [
+                              {"role": "user", "content": user_message(cl)}])},
                          indent=1, ensure_ascii=False))
     elif a.cmd == "pending":
-        print(json.dumps(pending(repo, a.base, every=a.all, model=a.chooser == "model")))
+        print(json.dumps(pending(repo)))
     elif a.cmd == "check":
         notes = load(repo)
         bad = {sid: n["codes"] for sid, n in notes.items() if not n["ok"]}
@@ -967,8 +1216,8 @@ def main() -> None:
         if report["problems"]:
             raise SystemExit(1)
     else:
-        if not (a.id or a.pending or a.all):
-            raise SystemExit("write needs --id, --pending or --all")
+        if not (a.id or a.pending):
+            raise SystemExit("write needs --id or --pending")
         client = None
         if a.chooser == "model":
             key = os.environ.get("ANTHROPIC_API_KEY", "")
@@ -976,13 +1225,10 @@ def main() -> None:
                 client = AnthropicClient(key, a.model)
             else:
                 print("No ANTHROPIC_API_KEY: the fixed rule chooses the claims.", file=sys.stderr)
-        ids = [a.id] if a.id else pending(repo, a.base, every=a.all, model=client is not None)
+        ids = [a.id] if a.id else pending(repo)
         out: list[dict] = []
         try:
             out = write_many(repo, ids, client, daily_cap=a.daily_cap)
-        except ModelError as err:
-            print(f"stopped: {err}", file=sys.stderr)
-            raise SystemExit(1) from None
         finally:
             write_summary(out, a.summary)
         print(json.dumps(out, indent=1))

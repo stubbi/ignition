@@ -44,15 +44,18 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
         return html.escape(str(x if x is not None else ""))
 
     def note_html(sid: str) -> str:
-        """A record's checked note in the crawlable page, with each phrase and where it comes from."""
+        """A record's checked note in the crawlable page, names linked to the solvers' pages, with each source."""
         from . import record_notes
 
         n = record_notes.public_note(repo, sid) if repo is not None else None
         if not n:
             return ""
-        rows = "".join(f"<li><q>{esc(f['text'])}</q>: {esc(f['source'])}.</li>" for f in n["facts"])
-        return (f"<section class='rnote' id='note'><p class='rnote-text'>{esc(n['text'])}</p><details "
-                f"class='rnote-facts'><summary>{esc(n['label'])}</summary><ul>{rows}</ul></details></section>")
+        text = "".join(f"<a class='handle' href='/solver/{esc(quote(p['solver'], safe=':'))}'>{esc(p['text'])}</a>"
+                       if p.get("solver") else esc(p["text"]) for p in n["parts"])
+        rows = "".join(f"<li>{', '.join(f'<q>{esc(t)}</q>' for t in f['phrases'])}: {esc(f['source'])}.</li>"
+                       for f in n["facts"])
+        return (f"<section class='rnote' id='note' aria-label='Note on this record'><p class='rnote-text'>{text}</p>"
+                f"<details class='rnote-facts'><summary>{esc(n['label'])}</summary><ul>{rows}</ul></details></section>")
 
     def note_link(bid_records: list) -> str:
         from . import record_notes
