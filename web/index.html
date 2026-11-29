@@ -649,7 +649,7 @@ details.figtable{margin:-8px 0 20px}details.figtable summary{cursor:pointer;font
 @media (max-width:600px){.ckt thead{display:none}.ckt,.ckt tbody{display:block}.ckt tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;padding:8px 0;border-bottom:1px solid var(--faint)}
   .ckt td{display:block;padding:0;border:0}.ckt td.cst{grid-column:2;grid-row:1;text-align:right}.ckt td[data-l]{grid-column:1/-1;display:flex;justify-content:space-between;gap:12px}.ckt td[data-l]::before{content:attr(data-l);color:var(--muted);font-size:13px}}
 .lineage li{margin:0 0 4px}
-.join code .idn{white-space:nowrap}
+.join code .idn{white-space:nowrap}.plegend li.off{display:none}
 .cmprole{font-size:14px;color:var(--muted)}.pilla{text-decoration:none;display:inline-flex;min-height:24px;align-items:center}
 .plegend .sw-l.tk-S1,.sw-l.tk-S1{background:var(--t1)}.plegend .sw-l.tk-S2,.sw-l.tk-S2{background:var(--t2)}.plegend .sw-l.tk-S3,.sw-l.tk-S3{background:var(--t3)}
 .whohead{gap:16px;margin-top:12px}.whohead h1.page{margin:0}.whohead .prov{margin:4px 0 0}.profcols{margin-top:30px}
@@ -2012,7 +2012,7 @@ function recordAgainst(s, b){
     const ring = dash => `<svg class="sw" width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="5" fill="none" stroke="var(--ink)" stroke-width="2" ${dash ? 'stroke-dasharray="2 2"' : ""}/></svg>`;
     const legend = [[`<i class="sw-l tk-${TRACK[b.id]}"></i>`, "Record"], [`<svg class="sw" width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="3" class="pdot"/></svg>`, "Other accepted results"], ...marks.map(m => [ring(m.dash), m.label])];
     box.innerHTML = chartFigure("rcx", `Track ${TRACK[b.id]} record over time, with this entry${marks.some(m => m.dash) ? " and its parent" : ""}`, legend);
-    const onMarks = placed => { const one = placed.length < marks.length; $("#rcx-lg")?.querySelectorAll("li").forEach(li => { li.hidden = one && li.textContent === "Parent"; }); };
+    const onMarks = placed => { const one = placed.length < marks.length; $("#rcx-lg")?.querySelectorAll("li").forEach(li => { li.classList.toggle("off", one && li.textContent === "Parent"); }); };
     mountTimeChart($("#rcx"), {series: [{key: b.id, label: "Record", color: TCOL[b.id], steps, dots}], y: {lo}, readout: "rcx-out", plainDots: true, marks, onMarks,
       height: w => w < 560 ? 240 : 280, who: h => nameOf(h), gainFmt: T.note,
       tipValue: (x, a) => `${sv(b, a.v)}, ${T.phys(a.v)}`, dotFmt: v => sv(b, v)});
