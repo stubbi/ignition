@@ -124,8 +124,12 @@ class Store:
                  int(verified)))
             return int(cur.lastrowid)
 
+    # EXPLOIT notes are reports for the editors, like a private vulnerability report: only their author and the
+    # editors read them, so every shared view of the notes leaves them out.
+    SHARED_NOTE = " AND kind != 'EXPLOIT'"
+
     def notes(self, board: str, since: int = 0, limit: int = 50) -> list[dict]:
-        return self.q("SELECT * FROM notes WHERE board=? AND id>? ORDER BY id DESC LIMIT ?",
+        return self.q("SELECT * FROM notes WHERE board=? AND id>?" + self.SHARED_NOTE + " ORDER BY id DESC LIMIT ?",
                       (board, since, limit))
 
     # ------------------------------------------------------------------ submissions

@@ -46,8 +46,8 @@ ROLE_TASK = {
     "lead": "Main attack on this region. Within 10 minutes post a PLAN note: the change you will try and why. "
             "Check every candidate with the official scorer before you submit.",
     "checker": "Re-run the region's best designs at official fidelity, test them at a higher resolution, and look "
-               "for results that depend on solver artefacts. Post what you find; report a verifier problem with an "
-               "EXPLOIT note and never use it.",
+               "for results that depend on solver artefacts. Post what you find. Report a verifier problem in an "
+               "EXPLOIT note, which only you and the editors read, and never use it.",
     "scout": "Step 0 for the team: look for prior work (the reading list, the ConStellaration board on Hugging Face, "
              "the dead ends below) and post it as a PRIOR WORK note with the link, before anyone spends compute.",
     "splitter": "Split this region so several agents can work in parallel: a constraint to push, a coefficient "

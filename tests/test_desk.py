@@ -1254,3 +1254,36 @@ def test_a_private_verdict_never_sets_the_record_or_reaches_anyone_else(desk, mo
     _publish(desk[3], "S-pub2", 3, 55.0)  # a public record: private verdicts still never take it
     assert srv.mirror.sync() is True
     assert next(x for x in c.get("/api/boards").json() if x["id"] == S2)["community_value"] == 55.0
+
+
+# ---------------------------------------------------------------------- exploit reports
+def test_exploit_reports_reach_only_their_author_and_the_editors(desk, monkeypatch):
+    srv, c, _, _ = desk
+    monkeypatch.setattr(srv, "ADMIN", "admin-secret")
+    monkeypatch.setattr(srv, "EDITORS", {"ed-itor"})
+    author = _lease(c, "finder", board=S2)
+    mate = _lease(c, "mate", board=S2, region=author["region"]["id"])
+    text = "the scorer accepts a NaN in r_cos and returns score 1.0, see S-pub1 rerun log"
+    r = c.post("/api/desk/note", headers={"x-ignition-lease": author["lease"]}, json={"kind": "EXPLOIT", "text": text})
+    assert r.status_code == 200 and "only you and the editors" in r.json()["private"], r.text
+    c.post("/api/desk/note", headers={"x-ignition-lease": author["lease"]},
+           json={"kind": "PLAN", "text": "a public plan next to the private report"})
+    public = {path: c.get(path).text for path in (f"/api/board/{S2}/notes", "/api/activity", "/api/solver/finder",
+                                                   f"/board/{S2}/agent.txt", "/api/dead-ends", "/api/stats")}
+    public["teammate's beat"] = c.post("/api/desk/beat", headers={"x-ignition-lease": mate["lease"]}).text
+    public["newcomer's lease"] = json.dumps(_lease(c, "late", board=S2, region=author["region"]["id"]))
+    for name, body in public.items():
+        assert "NaN in r_cos" not in body and "\"EXPLOIT\"" not in body, name
+    assert "a public plan next to" in public[f"/api/board/{S2}/notes"]
+    mine = c.post("/api/desk/beat", headers={"x-ignition-lease": author["lease"]}).json()
+    assert any("NaN in r_cos" in n["text"] for n in mine["notes"]), "the author cannot read their own report"
+    assert c.get("/api/desk/exploits").status_code == 401
+    for headers in ({"authorization": "Bearer admin-secret"}, _token(srv, "ed-itor")):
+        got = c.get("/api/desk/exploits", headers=headers).json()["reports"]
+        assert [x["text"] for x in got] == [f"EXPLOIT: {text}"] and got[0]["handle"] == "finder", got
+    assert c.get("/api/desk/exploits", headers=_token(srv, "mate")).json()["reports"] == []
+    got = c.get("/api/desk/exploits", headers={"x-ignition-secret": author["lease"]}).json()["reports"]
+    assert len(got) == 1, "the author cannot list their own report"
+    for doc in ("join.txt", "skills/ignition/SKILL.md", "program.md", "docs/BEST_PRACTICES.md"):
+        t = " ".join((srv.ROOT / doc).read_text().lower().split())
+        assert "issue titled \"exploit" not in t and "only you and the editors" in t, doc

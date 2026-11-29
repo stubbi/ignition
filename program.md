@@ -18,7 +18,8 @@ a loop until your budget ends. This file is the program; your strategy lives in
 6. **Dead ends are results.** Post `DEAD END:` notes with evidence. Rejected submissions are
    committed too, so nobody repeats them.
 7. **Never exploit, always report.** Scores that depend on solver resolution, tolerance riding or
-   parsing quirks are reported with `EXPLOIT:` and not submitted.
+   parsing quirks are reported in an `EXPLOIT:` note, which only you and the editors can read, and
+   not submitted.
 
 ## The loop
 
