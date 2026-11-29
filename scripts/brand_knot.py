@@ -33,7 +33,7 @@ from shapely.ops import unary_union
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 import brand_concepts as bc  # noqa: E402
-from brand_check import NEUTRAL  # noqa: E402
+from brand_check import NEUTRAL, SPECTRUM  # noqa: E402
 
 OUT_JSON = ROOT / "scripts" / "brand_knot.json"
 CONCEPTS = ROOT / "web" / "brand" / "concepts"
@@ -46,8 +46,30 @@ VARIANTS = {
     "k2": {"curve": "diagram", "elev": 72, "spin": 0.35, "roll": -0.25, "turn": 30},
     "k3": {"curve": "torus", "minor": 0.45, "elev": 90, "spin": 0.0, "roll": 0.0, "turn": 0},
 }
+# Round 8's sizes, kept for the k variants.
 LARGE = {"width": 7.4, "gap": 2.4, "margin": 3.0}
 SMALL = {"width": 9.2, "gap": 3.6, "margin": 2.0}
+# Round 9: one drawing per size, each made for its pixel size. Width, gap and margin are in units of the 64 box;
+# shift is in device pixels at the drawing's own size, found with --hint so the breaks land on clear pixels.
+# s16 sits on the icon's tile, so its margin is the tile's padding.
+DRAWINGS = {
+    "large": {"px": 64, "width": 7.4, "gap": 3.2, "margin": 2.5, "shift": (-0.25, -0.5)},
+    "s32": {"px": 32, "width": 8.0, "gap": 4.8, "margin": 2.5, "shift": (-0.25, 0.0)},
+    "s24": {"px": 24, "width": 8.6, "gap": 5.4, "margin": 2.5, "shift": (-0.5, 0.0)},
+    "s16": {"px": 16, "width": 8.0, "gap": 4.0, "margin": 3.5, "shift": (0.25, 0.0)},
+}
+# Colour schemes for the round-9 cold test: the knot and its bead on light and on dark grounds. The bead is the
+# colour that stands out most against the knot it sits on.
+SCHEMES = {
+    "j1": {"knot": {"light": NEUTRAL["light"]["ink"], "dark": NEUTRAL["dark"]["ink"]},
+           "bead": {"light": SPECTRUM["d-alpha"]["dark"], "dark": SPECTRUM["d-alpha"]["light"]}},
+    "j2": {"knot": {"light": SPECTRUM["d-alpha"]["light"], "dark": SPECTRUM["d-alpha"]["dark"]},
+           "bead": {"light": NEUTRAL["light"]["panel"], "dark": NEUTRAL["dark"]["paper"]}},
+    "j3": {"knot": {"light": SPECTRUM["h-beta"]["light"], "dark": SPECTRUM["h-beta"]["dark"]},
+           "bead": {"light": NEUTRAL["light"]["panel"], "dark": NEUTRAL["dark"]["paper"]}},
+}
+SITE_SCHEME = "j1"
+TILE = NEUTRAL["light"]["ink"]
 BEAD = 0.56  # the bead's diameter, as a fraction of the ribbon's width
 CLOSE = 1.4  # inner corners of the ribbon sharper than this radius are rounded
 SOFTEN = 0.6  # and the corners where the ribbon is cut, to this radius
@@ -84,7 +106,8 @@ def drawing(v: dict, size: dict) -> dict:
     p, d = curve(v)
     span = np.ptp(p, axis=0)
     k = (BOX - 2 * size["margin"] - size["width"]) / span.max()
-    p = (p - (p.min(0) + p.max(0)) / 2) * k + BOX / 2
+    shift = np.array(size.get("shift", (0.0, 0.0))) * BOX / size.get("px", BOX)  # device px at its own size
+    p = (p - (p.min(0) + p.max(0)) / 2) * k + BOX / 2 + shift
     p, d, length = resample(p, d)
     n, ds, w, gap = len(p), length / SAMPLES, size["width"], size["gap"]
     ribbon = LineString(np.vstack([p, p[:1]])).buffer(w / 2, quad_segs=32)
@@ -99,15 +122,50 @@ def drawing(v: dict, size: dict) -> dict:
         over = ribbon.intersection(piece.buffer(w / 2 + 0.01, cap_style="flat", quad_segs=32))
         shape = shape.difference(piece.buffer(w / 2 + gap, cap_style="flat", quad_segs=32)).union(over)
         overs.append(over)
+        span_u = int(math.ceil(((w / 2 + gap) / max(sine, 0.35) + w) / ds))
+        cut = LineString(p[np.arange(low - span_u, low + span_u + 1) % n]).intersection(
+            piece.buffer(w / 2 + gap - 0.05, cap_style="flat").difference(piece.buffer(w / 2 + 0.05, cap_style="flat")))
+        gaps = [list(map(float, np.ravel(g.coords))) for g in getattr(cut, "geoms", [cut]) if g.length > 0]
         under = ((w / 2 + gap) / max(sine, 0.35) + w * (0.5 + BEAD)) / ds
         crossings.append({"over": top / n, "under": low / n, "at": [round(float(at[0]), 2), round(float(at[1]), 2)],
                           "angle": round(math.degrees(math.asin(min(1.0, sine))), 1),
-                          "window": [((low - under) / n) % 1, ((low + under) / n) % 1]})
+                          "window": [((low - under) / n) % 1, ((low + under) / n) % 1], "gaps": gaps})
     shape = shape.buffer(0.1, quad_segs=16).buffer(-0.1, quad_segs=16)  # heal hairline seams at the pieces' ends
     shape = shape.buffer(-SOFTEN, quad_segs=16).buffer(SOFTEN, quad_segs=16)  # soften the cut corners
     under_view = shape.difference(unary_union(overs).buffer(0.05)).buffer(0)
+    # The bead rests on the upper strand of the topmost crossing: on a lobe's tip it read as an eye, and here it
+    # also marks which strand is on top.
+    top_crossing = min(crossings, key=lambda c: c["at"][1])
+    tip = int(round(top_crossing["over"] * n)) % n
     return {"shape": shape, "under_view": under_view, "centre": p, "depth": d, "length": length,
-            "crossings": crossings, "width": w, "gap": gap, "bead": round(BEAD * w, 2)}
+            "crossings": crossings, "width": w, "gap": gap, "bead": round(BEAD * w, 2),
+            "rest": [round(float(p[tip, 0]), 2), round(float(p[tip, 1]), 2)], "rest_frac": tip / n}
+
+
+def clear_pixels(dr: dict, px: int, threshold: float = 0.25) -> list[int]:
+    """For each break (two per crossing): how many device pixels along the lower strand's centreline, between the
+    upper strand and the cut end, are at most `threshold` covered when the drawing is rendered at px pixels."""
+    import io
+    import subprocess
+
+    from PIL import Image
+
+    svg_text = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><path fill="#000" fill-rule="evenodd" '
+                f'd="{bc.path_d(dr["shape"])}"/></svg>')
+    png = subprocess.run(["rsvg-convert", "-w", str(px), "-h", str(px)], input=svg_text.encode(),
+                         capture_output=True, check=True).stdout
+    alpha = np.asarray(Image.open(io.BytesIO(png)).convert("RGBA"))[:, :, 3] / 255
+    out = []
+    for c in dr["crossings"]:
+        for x0, y0, x1, y1 in (g[:2] + g[-2:] for g in c["gaps"]):
+            seen = set()
+            for t in np.linspace(0, 1, 200):
+                x, y = (x0 + t * (x1 - x0)) * px / BOX, (y0 + t * (y1 - y0)) * px / BOX
+                i, j = min(px - 1, int(y)), min(px - 1, int(x))
+                if alpha[i, j] <= threshold:
+                    seen.add((i, j))
+            out.append(len(seen))
+    return out
 
 
 def lobes(dr: dict) -> list[float]:
@@ -132,43 +190,75 @@ def path_d(g, tol: float, nd: int) -> str:
     return "".join(out)
 
 
-PRECISION = {"large": (0.03, 2), "small": (0.1, 1)}
+PRECISION = {"large": (0.03, 2), "s32": (0.1, 1), "s16": (0.1, 1)}
 # The bead's positions per lap. It holds each one, so the page changes 12 (small) or 24 (large) times a second:
 # a step of about 1 px at 32 px and 3 px on the Brand page's large tiles.
-STEPS = {"large": 192, "small": 96}
+STEPS = {"large": 192, "s32": 96}
 
 
-def svg(dr: dict, theme: str, title: str = "Ignition") -> str:
-    return bc.svg([(dr["shape"], "accent")], theme, title)
+def svg(dr: dict, theme: str, title: str = "Ignition", scheme: str | None = None) -> str:
+    """The knot alone (round 8: Dalpha), or in a round-9 scheme with its bead resting on the right-hand lobe."""
+    if scheme is None:
+        return bc.svg([(dr["shape"], "accent")], theme, title)
+    c = SCHEMES[scheme]
+    (x, y), r = dr["rest"], dr["bead"] / 2
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img">'
+            f'<title>{title}</title><path fill="{c["knot"][theme]}" d="{bc.path_d(dr["shape"])}"/>'
+            f'<circle cx="{x}" cy="{y}" r="{r:.2f}" fill="{c["bead"][theme]}"/></svg>\n')
+
+
+def icon(scheme: str) -> str:
+    """The 16 to 32 px icon: the s16 drawing on an ink tile, in the scheme's dark-ground colours."""
+    dr, c = drawing(VARIANTS["k1"], DRAWINGS["s16"]), SCHEMES[scheme]
+    (x, y), r = dr["rest"], dr["bead"] / 2
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="13" '
+            f'fill="{TILE}"/><path fill="{c["knot"]["dark"]}" d="{bc.path_d(dr["shape"])}"/>'
+            f'<circle cx="{x}" cy="{y}" r="{r:.2f}" fill="{c["bead"]["dark"] if scheme == "j1" else TILE}"/></svg>')
+
+
+def hint(name: str) -> list:
+    """Try margins and sub-pixel shifts for one drawing; the best first: the most clear pixels in the worst break
+    at 1x, then at 2x, then in all breaks at 1x."""
+    import itertools
+
+    size, out = DRAWINGS[name], []
+    for margin in (size["margin"] - 0.5, size["margin"], size["margin"] + 0.5):
+        for sx, sy in itertools.product((-0.5, -0.25, 0.0, 0.25, 0.5), repeat=2):
+            dr = drawing(VARIANTS["k1"], {**size, "margin": margin, "shift": (sx, sy)})
+            one, two = clear_pixels(dr, size["px"]), clear_pixels(dr, 2 * size["px"])
+            out.append((min(one), min(two), sum(one), margin, sx, sy, one, two))
+    return sorted(out, key=lambda r: (-r[0], -r[1], -r[2]))
 
 
 def site_json(v: str) -> dict:
+    """What the site draws: the large knot (64 px and up), the 32 px one (nav, footer) and the 16 px one (the icon),
+    each with its breaks and the bead's resting point; the bead's path for the two that move."""
     out = {"variant": v, "about": "trefoil; a field line closing after 2 turns round the machine and 3 round the plasma",
            "box": BOX, "lap_s": 8}
-    for name, size in (("large", LARGE), ("small", SMALL)):
-        dr = drawing(VARIANTS[v], size)
-        n = STEPS[name]
-        idx = (np.arange(n) * len(dr["centre"]) // n)
-        out[name] = {"d": path_d(dr["shape"], *PRECISION[name]), "under_view": path_d(dr["under_view"], *PRECISION[name]),
-                     "width": dr["width"], "gap": dr["gap"], "bead": dr["bead"], "length": round(dr["length"], 2),
-                     "path": [[round(float(x), 2), round(float(y), 2)] for x, y in dr["centre"][idx]],
-                     "under": [[round(c["window"][0], 4), round(c["window"][1], 4)] for c in dr["crossings"]],
-                     "crossings": [{k: c[k] for k in ("over", "under", "at", "angle")} for c in dr["crossings"]],
-                     "lobes": lobes(dr)}
+    for name in ("large", "s32", "s16"):
+        dr = drawing(VARIANTS[v], DRAWINGS[name])
+        k = {"d": path_d(dr["shape"], *PRECISION[name]), "width": dr["width"], "gap": dr["gap"], "bead": dr["bead"],
+             "rest": dr["rest"], "length": round(dr["length"], 2), "lobes": lobes(dr),
+             "crossings": [{key: c[key] for key in ("over", "under", "at", "angle")} for c in dr["crossings"]],
+             "breaks": [[round(v, 2) for v in g[:2] + g[-2:]] for c in dr["crossings"] for g in c["gaps"]],
+             "clear_px": {"1x": clear_pixels(dr, DRAWINGS[name]["px"]), "2x": clear_pixels(dr, 2 * DRAWINGS[name]["px"])}}
+        if name in STEPS:
+            n = STEPS[name]
+            start = round(dr["rest_frac"] * len(dr["centre"]))  # the lap starts where the bead rests
+            idx = (start + np.arange(n) * len(dr["centre"]) // n) % len(dr["centre"])
+            k["path"] = [[round(float(x), 2), round(float(y), 2)] for x, y in dr["centre"][idx]]
+            k["under_view"] = path_d(dr["under_view"], *PRECISION[name])
+            shift = start / len(dr["centre"])
+            k["under"] = [[round((c["window"][0] - shift) % 1, 4), round((c["window"][1] - shift) % 1, 4)]
+                          for c in dr["crossings"]]
+            for c in k["crossings"]:
+                c["over"], c["under"] = round((c["over"] - shift) % 1, 4), round((c["under"] - shift) % 1, 4)
+        out[name] = k
     return out
 
 
 def raster(svg_text, px, ground):
     return bc.raster(svg_text, px, ground)
-
-
-def write_cold(folder: Path) -> None:
-    folder.mkdir(parents=True, exist_ok=True)
-    for v in VARIANTS:
-        for px, size in ((32, SMALL), (64, LARGE)):
-            dr = drawing(VARIANTS[v], size)
-            for theme, ground, label in (("light", "#FFFFFF", "white"), ("dark", bc.DARK_GROUND, "dark")):
-                raster(svg(dr, theme, "Concept"), px, ground).save(folder / f"{v}-{px}-{label}.png")
 
 
 def write_concept_svgs() -> None:
@@ -177,36 +267,76 @@ def write_concept_svgs() -> None:
             dr = drawing(VARIANTS[v], size)
             for theme in ("light", "dark"):
                 (CONCEPTS / f"{v}{size_name}{'-dark' if theme == 'dark' else ''}.svg").write_text(svg(dr, theme, "Concept"))
+    for j in SCHEMES:
+        for name in DRAWINGS:
+            dr = drawing(VARIANTS["k1"], DRAWINGS[name])
+            for theme in ("light", "dark"):
+                suffix = "" if name == "large" else f"-{name}"
+                (CONCEPTS / f"{j}{suffix}{'-dark' if theme == 'dark' else ''}.svg").write_text(svg(dr, theme, "Concept", j))
+        (CONCEPTS / f"{j}-icon.svg").write_text(icon(j))
 
 
-def contact_sheet(target: str, proxima: str, triquetra: str, biohazard: str) -> None:
-    """The knots at 16, 32, 64 and 512 px beside the shapes they must not be read as, and the marks they follow.
-    The knots use the small drawing up to 32 px, as the site will."""
+def write_cold(folder: Path) -> None:
+    """The round-9 cold set: each scheme at 32 px (the s32 drawing) and 64 px (the large one), on white and dark."""
+    folder.mkdir(parents=True, exist_ok=True)
+    for j in SCHEMES:
+        for px, name in ((32, "s32"), (64, "large")):
+            dr = drawing(VARIANTS["k1"], DRAWINGS[name])
+            for theme, ground, label in (("light", "#FFFFFF", "white"), ("dark", bc.DARK_GROUND, "dark")):
+                raster(svg(dr, theme, "Concept", j), px, ground).save(folder / f"{j}-{px}-{label}.png")
+
+
+def tab_strip(scale: int):
+    """Chrome-like tab strips, light and dark, one tab per scheme with its icon, rendered by Chrome at 1x or 2x."""
+    import base64
+    import subprocess
+    import tempfile
+
+    from PIL import Image
+
+    bars = (("#DEE1E6", "#FFFFFF", "#3C4043"), ("#202124", "#35363A", "#E8EAED"))
+    rows = []
+    for bar, tab, text in bars:
+        tabs = "".join(
+            f'<div class="t" style="background:{tab if i == 0 else "transparent"}"><img width="16" height="16" '
+            f'src="data:image/svg+xml;base64,{base64.b64encode(icon(j).encode()).decode()}"><span>{j} · Ignition: '
+            f'point your agent at a star</span></div>' for i, j in enumerate(SCHEMES))
+        rows.append(f'<div class="bar" style="background:{bar};color:{text}">{tabs}</div>')
+    html = ('<!DOCTYPE html><html><head><style>body{margin:0;font:12px system-ui,sans-serif}'
+            '.bar{display:flex;gap:2px;padding:8px 8px 0;height:34px}.t{display:flex;align-items:center;gap:8px;'
+            'width:210px;padding:0 12px;border-radius:8px 8px 0 0;white-space:nowrap;overflow:hidden}'
+            f'</style></head><body>{"".join(rows)}</body></html>')
+    with tempfile.NamedTemporaryFile("w", suffix=".html", delete=False) as f:
+        f.write(html)
+    with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as out:
+        pass
+    subprocess.run(["google-chrome", "--headless=new", "--no-sandbox", "--disable-gpu", "--hide-scrollbars",
+                    f"--force-device-scale-factor={scale}", "--window-size=700,84", f"--screenshot={out.name}",
+                    f"file://{f.name}"], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return Image.open(out.name).convert("RGB")
+
+
+def contact_sheet(target: str) -> None:
+    """Each scheme at 16 (the icon), 24, 32, 64 and 512 px, light and dark, each size with its own drawing; round
+    8's knot for comparison; and the icons in Chrome-like tab strips at 1x and 2x."""
     from PIL import Image, ImageDraw, ImageFont
 
-    web = ROOT / "web"
     cols = []
-    for v in VARIANTS:
-        small, large = drawing(VARIANTS[v], SMALL), drawing(VARIANTS[v], LARGE)
-        cols.append((f"{v}", {t: {px: svg(small if px <= 32 else large, t) for px in (16, 32, 64, 512)}
-                              for t in ("light", "dark")}))
-
-    def ink(path: str, fill_light: str, fill_dark: str) -> dict:
-        s = Path(path).read_text()
-        return {"light": s.replace("#000000", fill_light).replace('fill="#000"', f'fill="{fill_light}"'),
-                "dark": s.replace("#000000", fill_dark).replace('fill="#000"', f'fill="{fill_dark}"')}
-
-    for label, path in (("Triquetra", triquetra), ("Biohazard", biohazard)):
-        s = ink(path, NEUTRAL["light"]["ink"], NEUTRAL["dark"]["ink"])
-        cols.append((label, {t: {px: s[t] for px in (16, 32, 64, 512)} for t in ("light", "dark")}))
-    r6 = {t: {px: (web / f"mark{'-small' if px <= 32 else ''}{'-dark' if t == 'dark' else ''}.svg").read_text()
-              for px in (16, 32, 64, 512)} for t in ("light", "dark")}
-    cols.append(("Round 6", r6))
-    p = Path(proxima).read_text()
-    cols.append(("Proxima Fusion", {t: {px: p for px in (16, 32, 64, 512)} for t in ("light", "dark")}))
-    cw, top, small_h, big_h = 540, 64, 84, 528
+    for j in SCHEMES:
+        files = {}
+        for t in ("light", "dark"):
+            files[t] = {px: svg(drawing(VARIANTS["k1"], DRAWINGS[name]), t, "Concept", j)
+                        for px, name in ((24, "s24"), (32, "s32"), (64, "large"), (512, "large"))}
+            files[t][16] = icon(j)
+        cols.append((j, files))
+    old_small, old_large = drawing(VARIANTS["k1"], SMALL), drawing(VARIANTS["k1"], LARGE)
+    cols.append(("round 8 (k1)", {t: {px: svg(old_small if px <= 32 else old_large, t) for px in (16, 24, 32, 64, 512)}
+                                  for t in ("light", "dark")}))
+    cw, top, small_h, big_h = 560, 64, 90, 528
     h_block = top + small_h + big_h
-    sheet = Image.new("RGB", (len(cols) * cw, 2 * h_block), "#FFFFFF")
+    tabs = [tab_strip(1), tab_strip(2)]
+    tabs_h = sum(t.height for t in tabs) + 80
+    sheet = Image.new("RGB", (len(cols) * cw, 2 * h_block + tabs_h), "#FFFFFF")
     dr = ImageDraw.Draw(sheet)
     font, tiny = ImageFont.load_default(size=22), ImageFont.load_default(size=15)
     for b, theme in enumerate(("light", "dark")):
@@ -218,11 +348,17 @@ def contact_sheet(target: str, proxima: str, triquetra: str, biohazard: str) -> 
             x0 = i * cw + 14
             dr.text((x0, y0 + 14), label, fill=txt, font=font)
             x = x0
-            for px in (16, 32, 64):
+            for px in (16, 24, 32, 64):
                 sheet.paste(raster(files[theme][px], px, ground), (x, y0 + top + (64 - px)))
-                dr.text((x, y0 + top + 66), f"{px}", fill=txt, font=tiny)
+                dr.text((x, y0 + top + 68), f"{px}", fill=txt, font=tiny)
                 x += px + 28
             sheet.paste(raster(files[theme][512], 512, ground), (x0, y0 + top + small_h))
+    y = 2 * h_block + 20
+    dr.text((14, y), "The icons in Chrome-like tab strips, rendered by Chrome at 1x and at 2x", fill="#13203A", font=font)
+    y += 40
+    for t in tabs:
+        sheet.paste(t, (14, y))
+        y += t.height + 10
     sheet.save(target)
 
 
@@ -230,15 +366,19 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--variant", default=SITE_VARIANT, choices=sorted(VARIANTS))
     ap.add_argument("--cold", help="folder for the cold-test PNGs")
-    ap.add_argument("--sheet", help="contact sheet PNG, with --compare")
-    ap.add_argument("--compare", nargs=3, metavar=("PROXIMA", "TRIQUETRA", "BIOHAZARD"))
+    ap.add_argument("--sheet", help="contact sheet PNG")
+    ap.add_argument("--hint", choices=sorted(DRAWINGS), help="print the best margins and shifts for one drawing")
     a = ap.parse_args()
+    if a.hint:
+        for row in hint(a.hint)[:5]:
+            print(row)
+        return
     OUT_JSON.write_text(json.dumps(site_json(a.variant), separators=(",", ":")) + "\n")
     write_concept_svgs()
     if a.cold:
         write_cold(Path(a.cold))
     if a.sheet:
-        contact_sheet(a.sheet, *a.compare)
+        contact_sheet(a.sheet)
 
 
 if __name__ == "__main__":

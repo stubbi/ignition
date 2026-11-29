@@ -1,9 +1,9 @@
 """The brand assets in web/ are exactly what scripts/make_brand.py draws, and the mark keeps the properties its
-design depends on: a trefoil whose breaks and lobes stay open at 32 px, no lobe pointing down and no mirror
-symmetry (so it is not read as a triquetra or a biohazard sign), a bead that stays on the knot and passes under
-it at the crossings, motion that runs on the compositor with one timing everywhere, a pause control, a still
-mark under reduced motion, a small inline footprint, true wording, and an icon that reads on light and dark
-tab bars."""
+design depends on: an ink trefoil whose breaks land on clear pixels at 1x and 2x and whose lobes stay open, no
+lobe pointing down and no mirror symmetry (so it is not read as a triquetra or a biohazard sign), one colour in
+the bead, which stays on the knot, passes under it at the crossings and rests on the top crossing when still,
+motion that runs on the compositor with one timing everywhere, a pause control, a still mark under reduced
+motion, a small inline footprint, true wording, and an icon that reads on light and dark tab bars."""
 
 import gzip
 import importlib.util
@@ -25,7 +25,7 @@ mb = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mb)
 HTML = (WEB / "index.html").read_text()
 BOX = (0, 0, 64, 64)
-SIZES = ("large", "small")
+SIZES = ("large", "s32")
 
 
 def test_assets_match_the_generator():
@@ -49,8 +49,11 @@ def test_nav_draws_the_same_shapes_and_timing():
 
 def test_motion_is_shipped_not_computed_in_the_page():
     assert "fetch(IGN.motion)" in HTML and "(window.requestIdleCallback || setTimeout)(load)" in HTML
-    for name in ("Math.atan2", "Math.sin", "crossings", "requestAnimationFrame(", "setInterval("):
-        assert name not in HTML[HTML.index("/* ---------- the mark"):HTML.index("/* ---------- search")], name
+    script = HTML[HTML.index("/* ---------- the mark"):HTML.index("/* ---------- search")]
+    for name in ("Math.atan2", "Math.sin", "crossings", "setInterval(", "setTimeout("):
+        assert name not in script, name
+    # One deferred start per mark (two frames, so the compositor takes the animations), and no frame loop.
+    assert script.count("requestAnimationFrame(") == 2 and "requestAnimationFrame(() => requestAnimationFrame(() =>" in script
 
 
 # ------------------------------------------------------------------ the knot
@@ -81,12 +84,31 @@ def test_the_knot_is_a_trefoil():
         assert kinds in ("ououou", "uououo"), f"{size}: the crossings do not alternate ({kinds})"
 
 
+def _coverage(size: str, px: int, ss: int = 8) -> np.ndarray:
+    """How much of each device pixel the drawing covers at px pixels, by supersampling."""
+    m = sm.fill(sm.polygons(mb.KNOT[size]["d"]), BOX, (px * ss, px * ss))
+    return m.reshape(px, ss, px, ss).mean(axis=(1, 3))
+
+
+def test_the_breaks_land_on_clear_pixels():
+    # Along the lower strand, between the upper strand and the cut end, count the device pixels at most a quarter
+    # covered. The round-8 drawing had one such pixel in its worst break at 32 px, and viewers saw the crossings
+    # merge into a blob.
+    for size, px, least in (("s32", 32, 2), ("s32", 64, 4), ("s16", 16, 1), ("s16", 32, 2), ("large", 64, 3)):
+        cov = _coverage(size, px)
+        for x0, y0, x1, y1 in mb.KNOT[size]["breaks"]:
+            hit = {(int(min(px - 1, (y0 + t * (y1 - y0)) * px / 64)), int(min(px - 1, (x0 + t * (x1 - x0)) * px / 64)))
+                   for t in np.linspace(0, 1, 200)}
+            clear = sum(cov[i, j] <= 0.25 for i, j in hit)
+            assert clear >= least, f"{size} at {px} px: a break has {clear} clear pixels, needs {least}"
+
+
 def test_the_breaks_and_the_ribbon_read_at_32_px():
     # At 32 px one unit is half a pixel. Along the lower strand, the break on each side of the upper one must be
-    # at least 3 units (1.5 px) in the small drawing and 2 units in the large one.
-    for size, least in (("small", 3.0), ("large", 2.0)):
+    # at least 4 units (2 px) in the 32 px drawing and 2 units in the large one.
+    for size, least in (("s32", 4.0), ("large", 2.0)):
         k = mb.KNOT[size]
-        assert k["width"] >= (8 if size == "small" else 6) and k["bead"] < k["width"]
+        assert k["width"] >= 7 and k["bead"] < k["width"]
         m = _mask(size)
         for c in k["crossings"]:
             dx, dy = _direction(size, c["under"])
@@ -104,8 +126,8 @@ def test_the_breaks_and_the_ribbon_read_at_32_px():
 
 
 def test_the_lobes_stay_open_at_32_px():
-    m = _mask("small")
-    for lobe in mb.KNOT["small"]["lobes"]:
+    m = _mask("s32")
+    for lobe in mb.KNOT["s32"]["lobes"]:
         dx, dy = math.cos(math.radians(lobe)), -math.sin(math.radians(lobe))
         cells = [_at(m, 32 + t * dx, 32 + t * dy) for t in np.arange(0, 32, 0.05)]
         last = max(i for i, v in enumerate(cells) if v)
@@ -120,7 +142,7 @@ def test_the_lobes_stay_open_at_32_px():
 
 def test_no_lobe_points_down_and_no_mirror_symmetry():
     # The triquetra and the biohazard sign stand on a vertical axis of symmetry, with a lobe straight up or down.
-    for size in SIZES:
+    for size in (*SIZES, "s16"):
         lobes = mb.KNOT[size]["lobes"]
         assert len(lobes) == 3
         assert all(abs((a - 270 + 180) % 360 - 180) > 30 for a in lobes), f"{size}: a lobe points down ({lobes})"
@@ -142,6 +164,31 @@ def test_the_bead_stays_on_the_knot_and_goes_under_at_the_crossings():
         assert all(a < b for a, b in windows) and all(b1 <= a2 for (_, b1), (a2, _) in zip(windows, windows[1:]))
         for c in k["crossings"]:
             assert within(c["under"]) and not within(c["over"]), f"{size}: the windows miss a crossing"
+
+
+def test_the_bead_rests_on_the_top_crossing():
+    for size in (*SIZES, "s16"):
+        k = mb.KNOT[size]
+        top = min(k["crossings"], key=lambda c: c["at"][1])
+        assert math.dist(k["rest"], top["at"]) < 1.0, f"{size}: the bead does not rest on the top crossing"
+        if "path" in k:
+            assert math.dist(k["path"][0], k["rest"]) < 0.5, f"{size}: the lap does not start where the bead rests"
+    for name in ("mark.svg", "mark-small.svg", "favicon.svg", "logo.svg"):
+        assert f'fill="{mb.BEAD_FILL["light" if name != "favicon.svg" else "dark"]}" cx=' in (WEB / name).read_text(), name
+    defs = mb.inline_defs()
+    assert defs.count('class="ign-still"') == 2 and defs.count('class="ign-k"') == 2
+    assert ".ign-on{--ign-still:hidden}:root[data-motion=off] .ign-on{--ign-still:visible}" in HTML
+
+
+def test_the_mark_passes_the_brand_check():
+    from brand_check import MARK, report
+
+    r = report()
+    assert not r["failures"], r["failures"]
+    assert mb.KNOT_FILL is MARK["knot"] and mb.BEAD_FILL is MARK["bead"]
+    rows = [x for x in r["contrast"] if x["colour"].startswith("mark ")]
+    assert len(rows) == 6 and all(x["ratio"] >= 3 for x in rows)
+    assert len([x for x in r["cvd"] if x["a"] == "mark knot"]) == 8
 
 
 def test_motion_runs_on_the_compositor():
@@ -168,7 +215,7 @@ def test_motion_can_be_paused_and_follows_reduced_motion():
     assert ".markmotion[hidden]{display:none}" in HTML, "display:inline-flex on .motion would otherwise show the hidden button"
     assert 'matchMedia("(prefers-reduced-motion: reduce)")' in HTML
     assert '"Animations paused."' in HTML and '(on ? "Pause" : "Play") + " animations"' in HTML
-    assert "@media (prefers-reduced-motion:reduce){.b{display:none}}" in mb.mark_animated()
+    assert "@media (prefers-reduced-motion:reduce){.b{display:none}.r{display:inline}}" in mb.mark_animated()
     assert "if (loading || !IGN || !motionOn()) return;" in HTML, "nothing is fetched while motion is off"
 
 
@@ -177,9 +224,11 @@ def test_icon_reads_on_its_tile():
 
     fav = (WEB / "favicon.svg").read_text()
     tile = re.search(r'<rect[^>]*fill="(#[0-9A-Fa-f]{6})"', fav).group(1)
-    assert contrast(mb.RIBBON["dark"], tile) >= 4.5 and f'fill="{mb.RIBBON["dark"]}"' in fav
-    for mode, ground in (("light", "#FFFFFF"), ("light", mb.L["paper"]), ("dark", mb.D["paper"])):
-        assert contrast(mb.RIBBON[mode], ground) >= 3, f"the knot on {ground}"
+    assert contrast(mb.KNOT_FILL["dark"], tile) >= 7 and f'fill="{mb.KNOT_FILL["dark"]}"' in fav
+    for bar in ("#FFFFFF", "#DEE1E6"):
+        assert contrast(tile, bar) >= 3, f"the tile on a {bar} tab bar"
+    for bar in ("#35363A", "#202124"):
+        assert contrast(mb.KNOT_FILL["dark"], bar) >= 7, f"the knot on a {bar} tab bar"
 
 
 def test_colour_wording_does_not_claim_true_line_colours():
@@ -206,7 +255,8 @@ def test_physics_wording_is_true():
     for claim in ("The mark is a trefoil, the simplest knot",
                   "after two turns round the machine and three turns round the plasma traces this knot",
                   "not a field line from one of our records", "like a particle that follows the field line",
-                  "Its speed is drawing"):
+                  "Its speed is drawing", "The knot is drawn in ink", "The one colour in the mark is the bead",
+                  "the bead rests on the top crossing, on the strand that passes over"):
         assert claim in brand, claim
     for wrong in ("cappuccino", "steam", "twisted band", "Celtic", "triquetra"):
         assert wrong not in brand and wrong not in source, wrong

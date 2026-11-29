@@ -63,9 +63,12 @@
  ],
  "mark": {
   "knot": {
-   "light": "#C4245C",
-   "dark": "#F2618F"
+   "light": "#13203A",
+   "dark": "#E8EDF5"
   },
-  "bead": "#F8FAFB"
+  "bead": {
+   "light": "#F2618F",
+   "dark": "#C4245C"
+  }
  }
 }

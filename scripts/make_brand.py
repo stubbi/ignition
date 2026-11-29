@@ -1,13 +1,15 @@
 """Generate the Ignition brand assets from one palette (scripts/brand_check.py).
 
 The mark is a trefoil knot: the knot that a magnetic field line traces on a torus when it closes after two turns
-round the machine and three round the plasma (rotational transform 3/2). It is drawn as a ribbon of one width
-that stops short where it passes under itself. scripts/brand_knot.py draws the ribbon and the bead's path into
-scripts/brand_knot.json; this script reads that file and needs only the standard library. In motion a bead,
-a particle following the field line, runs once round the knot every LAP_S seconds and passes under the ribbon
-at the crossings. The signature element is the emission spectrum of a D-T plasma and its helium ash: four lines
-at their true positions between 400 and 700 nm. The four accent colours are named after those lines; their hues
-are chosen for contrast on our grounds, not measured from the lines. The knot uses one of them, Dalpha.
+round the machine and three round the plasma (rotational transform 3/2). It is drawn in ink as a ribbon of one
+width that stops short where it passes under itself, with one drawing per size (large, 32 px, 16 px) whose breaks
+land on clear pixels. scripts/brand_knot.py draws them and the bead's path into scripts/brand_knot.json; this
+script reads that file and needs only the standard library. The bead, a particle following the field line, is
+the mark's one colour, Dalpha. In motion it runs once round the knot every LAP_S seconds and passes under the
+ribbon at the crossings; when still, it rests on the upper strand of the top crossing. The signature element is
+the emission spectrum of a D-T plasma and its helium ash: four lines at their true positions between 400 and
+700 nm. The four accent colours are named after those lines; their hues are chosen for contrast on our grounds,
+not measured from the lines.
 
     python scripts/make_brand.py                    # favicon, marks, lockups, spectrum, palette files
     python scripts/make_brand.py --og               # also renders web/og.png and the touch icon
@@ -30,15 +32,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
-from brand_check import NEUTRAL, PLASMA, SPECTRUM  # noqa: E402
+from brand_check import MARK, NEUTRAL, PLASMA, SPECTRUM  # noqa: E402
 
 L, D = NEUTRAL["light"], NEUTRAL["dark"]
 INK, PAPER = L["ink"], L["paper"]
 
 # ------------------------------------------------------------------ the mark, on a 64-unit grid
 KNOT = json.loads((ROOT / "scripts" / "brand_knot.json").read_text())
-RIBBON = {"light": SPECTRUM["d-alpha"]["light"], "dark": SPECTRUM["d-alpha"]["dark"]}
-BEAD = L["panel"]  # light on the ribbon in both themes
+KNOT_FILL, BEAD_FILL = MARK["knot"], MARK["bead"]
 LAP_S = KNOT["lap_s"]
 MOTION_FILE = "/brand/mark-motion.svg"
 
@@ -48,14 +49,23 @@ def _f(v: float, nd: int = 2) -> str:
     return "0" if s == "-0" else s
 
 
-def knot_d(small: bool = False) -> str:
-    """The ribbon: the large drawing (64 px and up) or the small one (16 to 32 px: wider, with wider breaks)."""
-    return KNOT["small" if small else "large"]["d"]
+def drawing_for(size: int) -> str:
+    """The drawing made for a pixel size: s16 for the icon, s32 up to 32 px, the large one above."""
+    return "s16" if size <= 16 else "s32" if size <= 32 else "large"
+
+
+def knot_body(name: str, knot: str, bead: str, still_class: str = "") -> str:
+    """The ribbon and the bead at rest, in two fills (or CSS classes when the fills are empty)."""
+    k = KNOT[name]
+    (x, y), r = k["rest"], _f(k["bead"] / 2)
+    kf = f'fill="{knot}"' if knot else 'class="ign-k"'
+    bf = f'fill="{bead}"' if bead else f'class="{still_class}"'
+    return f'<path {kf} d="{k["d"]}"/><circle {bf} cx="{_f(x)}" cy="{_f(y)}" r="{r}"/>'
 
 
 def mark(size: int = 64, mode: str = "light") -> str:
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="{size}" height="{size}">'
-            f'<title>Ignition</title><path fill="{RIBBON[mode]}" d="{knot_d(size <= 32)}"/></svg>')
+            f'<title>Ignition</title>{knot_body(drawing_for(size), KNOT_FILL[mode], BEAD_FILL[mode])}</svg>')
 
 
 def mark_small(mode: str = "light") -> str:
@@ -64,10 +74,9 @@ def mark_small(mode: str = "light") -> str:
 
 
 def favicon() -> str:
-    """16 to 32 px: the small knot on an ink tile, so it reads on light and dark tab bars alike."""
+    """16 to 32 px: the 16 px knot, light on an ink tile, so it reads on light and dark tab bars alike."""
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="13" '
-            f'fill="{INK}"/><path fill="{RIBBON["dark"]}" transform="translate(32 32) scale(.8) translate(-32 -32)" '
-            f'd="{knot_d(True)}"/></svg>')
+            f'fill="{INK}"/>{knot_body("s16", KNOT_FILL["dark"], BEAD_FILL["dark"])}</svg>')
 
 
 def _windows(under: list) -> list[tuple[float, float]]:
@@ -111,7 +120,7 @@ def motion_file() -> str:
     and one to the ribbon without the strands that pass over (#ign-o and #ign-u, in the box's own units), and the
     keyframes for the path and for which clip shows the bead. Played on the compositor: transform and opacity."""
     defs, css = [], []
-    for size, c in (("large", "l"), ("small", "s")):
+    for size, c in (("large", "l"), ("s32", "s")):
         k = KNOT[size]
         for clip, d in (("o", k["d"]), ("u", k["under_view"])):
             defs.append(f'<clipPath id="ign-{clip}{c}" clipPathUnits="objectBoundingBox">'
@@ -132,19 +141,21 @@ def motion_file() -> str:
 
 def mark_animated(mode: str = "light") -> str:
     """The moving mark as a standalone file: the bead runs round the knot once every LAP_S seconds. Anyone who
-    asks for less motion sees the knot alone."""
+    asks for less motion sees the bead at rest."""
     k = KNOT["large"]
     w = _windows(k["under"])
-    r = _f(k["bead"] / 2)
+    r, bead = _f(k["bead"] / 2), BEAD_FILL[mode]
     css = (f"@keyframes p{{{_path_frames('large', 'px')}}}@keyframes u{{{_steps(w, 1, 0)}}}"
            f"@keyframes o{{{_steps(w, 0, 1)}}}.b{{animation:{LAP_S}s step-end infinite p,{LAP_S}s step-end infinite u}}"
-           f".o .b{{animation-name:p,o}}@media (prefers-reduced-motion:reduce){{.b{{display:none}}}}")
+           f".o .b{{animation-name:p,o}}.r{{display:none}}"
+           f"@media (prefers-reduced-motion:reduce){{.b{{display:none}}.r{{display:inline}}}}")
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">'
             f'<title>Ignition</title><style>{css}</style><defs>'
             f'<clipPath id="u"><path d="{k["under_view"]}"/></clipPath><clipPath id="o"><path d="{k["d"]}"/></clipPath>'
-            f'</defs><path fill="{RIBBON[mode]}" d="{k["d"]}"/>'
-            f'<g clip-path="url(#u)"><circle class="b" r="{r}" fill="{BEAD}"/></g>'
-            f'<g class="o" clip-path="url(#o)"><circle class="b" r="{r}" fill="{BEAD}"/></g></svg>')
+            f'</defs><g class="r">{knot_body("large", KNOT_FILL[mode], bead)}</g>'
+            f'<path fill="{KNOT_FILL[mode]}" d="{k["d"]}"/>'
+            f'<g clip-path="url(#u)"><circle class="b" r="{r}" fill="{bead}"/></g>'
+            f'<g class="o" clip-path="url(#o)"><circle class="b" r="{r}" fill="{bead}"/></g></svg>')
 
 
 def inline_data() -> dict:
@@ -153,16 +164,17 @@ def inline_data() -> dict:
 
 
 def inline_defs() -> str:
-    """The shapes and data web/index.html draws the nav, footer and Brand page marks from: the small drawing
-    (#ign-s, 32 px and under) and the large one (#ign-l), coloured by the page's CSS."""
-    marks = f'<path id="ign-s" class="ign-k" d="{knot_d(True)}"/><path id="ign-l" class="ign-k" d="{knot_d()}"/>'
+    """The shapes and data web/index.html draws the nav, footer and Brand page marks from: the 32 px drawing
+    (#ign-s) and the large one (#ign-l), each with its bead at rest, coloured by the page's CSS."""
+    marks = (f'<g id="ign-s">{knot_body("s32", "", "", "ign-still")}</g>'
+             f'<g id="ign-l">{knot_body("large", "", "", "ign-still")}</g>')
     data = json.dumps(inline_data(), separators=(",", ":"))
     return f'<defs>{marks}</defs><script type="application/json" id="ign-knot">{data}</script>'
 
 
 def write_inline(index: Path) -> None:
     html = index.read_text()
-    new, n = re.subn(r'<defs><path id="ign-s".*?</script>', lambda _: inline_defs(), html, count=1, flags=re.S)
+    new, n = re.subn(r'<defs><(?:path|g) id="ign-s".*?</script>', lambda _: inline_defs(), html, count=1, flags=re.S)
     if n != 1:
         raise SystemExit(f"{index}: the nav mark's <defs> block is missing")
     index.write_text(new)
@@ -178,7 +190,7 @@ def lockup(mode: str = "light") -> str:
     width = math.ceil(x0 + wm["advance"] * k + 6)
     runs = "".join(f'<path d="{r["d"]}" fill="{n["ink"] if i == 0 else n["muted"]}"/>' for i, r in enumerate(wm["runs"]))
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} 64" width="{width}" height="64">'
-            f'<title>ignition.cafe</title><path fill="{RIBBON[mode]}" d="{knot_d()}"/>'
+            f'<title>ignition.cafe</title>{knot_body("large", KNOT_FILL[mode], BEAD_FILL[mode])}'
             f'<g transform="translate({x0} {base}) scale({k})">{runs}</g></svg>')
 
 
@@ -220,7 +232,7 @@ def palette_files(web: Path) -> None:
     (web / "brand").mkdir(exist_ok=True)
     (web / "brand" / "tokens.css").write_text("\n".join(css) + "\n")
     (web / "brand" / "palette.json").write_text(json.dumps(
-        {"spectrum": SPECTRUM, "neutral": NEUTRAL, "plasma": PLASMA, "mark": {"knot": RIBBON, "bead": BEAD}}, indent=1,
+        {"spectrum": SPECTRUM, "neutral": NEUTRAL, "plasma": PLASMA, "mark": {"knot": KNOT_FILL, "bead": BEAD_FILL}}, indent=1,
         ensure_ascii=False))
 
 
@@ -261,7 +273,7 @@ def _shot(html: str, out: Path, width: int = 1200, height: int = 630) -> None:
 def big_mark(size: int = 470) -> str:
     """The mark for the social cards."""
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="{size}" height="{size}">'
-            f'<path fill="{RIBBON["dark"]}" d="{knot_d()}"/></svg>')
+            f'{knot_body("large", KNOT_FILL["dark"], BEAD_FILL["dark"])}</svg>')
 
 
 def og_home() -> str:

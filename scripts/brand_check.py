@@ -60,6 +60,13 @@ def contrast(a: str, b: str) -> float:
     return (la + 0.05) / (lb + 0.05)
 
 
+# The mark: an ink knot whose one colour is the bead, Dalpha of the other theme, which stands out most against
+# the knot it sits on. The knot must clear 3:1 on its grounds; the bead must clear 3:1 on the knot and stay
+# apart from it under each colour-vision deficiency.
+MARK = {"knot": {"light": NEUTRAL["light"]["ink"], "dark": NEUTRAL["dark"]["ink"]},
+        "bead": {"light": SPECTRUM["d-alpha"]["dark"], "dark": SPECTRUM["d-alpha"]["light"]}}
+
+
 # Machado, Oliveira and Fernandes (2009), severity 1.0, applied in linear RGB
 CVD = {
     "protanopia": [[0.152286, 1.052583, -0.204868], [0.114503, 0.786281, 0.099216], [-0.003882, -0.048116, 1.051998]],
@@ -125,6 +132,22 @@ def report() -> dict:
                 out["cvd"].append(row)
                 if not row["ok"]:
                     out["failures"].append(f"{mode}/{kind}: {ka} vs {kb} deltaE {d:.1f}")
+        knot, bead = MARK["knot"][mode], MARK["bead"][mode]
+        for name, a, b in (("mark knot on paper", knot, n["paper"]), ("mark knot on panel", knot, n["panel"]),
+                           ("mark bead on knot", bead, knot)):
+            c = contrast(a, b)
+            out["contrast"].append({"mode": mode, "colour": name, "hex": a, "on": b, "ratio": round(c, 2), "need": 3.0,
+                                    "ok": c >= 3.0})
+            if c < 3.0:
+                out["failures"].append(f"{mode}: {name} = {c:.2f}, needs 3")
+        for kind in ("normal", *CVD):
+            sa = tuple(_lin(c) for c in rgb(knot)) if kind == "normal" else simulate(knot, kind)
+            sb = tuple(_lin(c) for c in rgb(bead)) if kind == "normal" else simulate(bead, kind)
+            d = delta_e(sa, sb)
+            out["cvd"].append({"mode": mode, "vision": kind, "a": "mark knot", "b": "mark bead", "delta_e": round(d, 1),
+                               "ok": d >= 18})
+            if d < 18:
+                out["failures"].append(f"{mode}/{kind}: mark bead vs knot deltaE {d:.1f}")
         for track, v in TRACKS.items():
             for ground in ("paper", "panel"):
                 c = contrast(v[mode], n[ground])
