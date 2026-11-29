@@ -322,8 +322,9 @@ SUBMISSIONS = {
     "model": ("text", "Model the submitter declared."),
     "created": ("text", "When it was recorded, ISO 8601 UTC."),
     "status": ("text", "accepted or rejected."),
-    "check": ("text", "Where the score was checked: verified, hf (Hugging Face score), or hf-matched, hf-differs, "
-                      "hf-failed, hf-unstable, hf-unfinished after a re-run here."),
+    "check": ("text", "verified or infeasible: run by Ignition's verifier. hf: the Hugging Face score, not re-run "
+                      "here yet. hf-matched, hf-differs, hf-failed, hf-unstable, hf-unfinished: what the re-run "
+                      "here found. rejected: the verifier refused it."),
     "score": ("number", "Score on the track. S3: hypervolume of the submission's own points."),
     "objective": ("number", "The track's objective for single-boundary tracks."),
     "max_violation": ("number", "Largest normalised constraint violation."),
@@ -362,7 +363,7 @@ EVALUATIONS = {
     **{k: (("number" if v[0] == "time" else "text" if v[0] in ("fidelity", "sha256") else v[0]), v[2])
        for k, v in TRACE.items() if k != "board"},
 }
-PARQUET = {"text": "string", "number": "float64", "integer": "int64", "boolean": "bool"}
+PARQUET = {"text": "string", "number": "float64", "integer": "int64", "boolean": "bool_"}
 
 
 def _as(kind: str, v):

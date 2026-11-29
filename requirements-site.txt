@@ -7,3 +7,4 @@ mcp==2.3.0
 marimo==0.25.2
 model2vec==0.11.0                # semantic search: static embeddings, no torch
 numpy==2.2.6
+pyarrow==25.0.1                  # Parquet exports at /data

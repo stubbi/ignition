@@ -317,3 +317,83 @@ def test_submit_refuses_a_trace_the_gate_would_refuse(tmp_path, monkeypatch, cap
         cs.main(["submit", "cand.json", "--board", "s2-simple-to-build", "--desc", "x", "--no-check",
                  "--trace", "results.tsv", "--via", "desk"])
     assert "line 2 has 1 field" in capsys.readouterr().err
+
+
+# ---------------------------------------------------------------------- exports
+TRACE_TEXT = ("time\tfidelity\tstatus\tfeasible\tscore\telapsed_s\tmy_column\n"
+              "1795900000\tlow_fidelity\tok\ttrue\t0.31\t12.5\ta\n1795900100\tofficial\tok\ttrue\t0.33\t90\tb\n")
+COMPUTE = {"v": 1, "tool": "harness.cs", "wall_s": 600.0, "cores": 2, "peak_rss_mb": 2700.0,
+           "evaluations": {"official": 1, "low_fidelity": 1}, "eval_s": {"official": 90.0, "low_fidelity": 12.5},
+           "tokens_in": 1000, "cost_usd": 0.5}
+
+
+def landed_records(tmp_path, monkeypatch):
+    """A records repository with one pull request landed, carrying compute and a trace."""
+    from arena import engine
+    from arena import github_verify as gv
+    from tests.test_github_verify import make_pr, sh
+
+    monkeypatch.setattr(engine, "AUDIT_RATE", 1.0)
+    repo, base, head, rel = make_pr(tmp_path, meta={"compute": COMPUTE})
+    sh(repo.path, "git", "checkout", "-q", "pr")
+    (repo.path / rel / "trace.tsv").write_text(TRACE_TEXT)
+    sh(repo.path, "git", "add", "-A")
+    sh(repo.path, "git", "-c", "user.name=alice", "-c", "user.email=a@x", "commit", "-q", "-m", "trace")
+    head = repo.git("rev-parse", "HEAD").strip()
+    sh(repo.path, "git", "checkout", "-q", "main")
+    work = tmp_path / "pr"
+    work.mkdir()
+    for name in ("meta.json", "submission.json", "METHOD.md"):
+        (work / name).write_text(repo.git("show", f"{head}:{rel}/{name}"))
+    rcdir = tmp_path / "receipts" / "S-0123456789ab"
+    gv.run_dir(str(work), "s2-simple-to-build", str(rcdir / "part-000.json"))
+    (rcdir / "submission.ref.json").write_text(json.dumps({"dir": str(rel)}))
+    gv.land(str(repo.path), 7, head, str(tmp_path / "receipts"), "alice", 1001)
+    return repo
+
+
+def test_exports_carry_compute_traces_and_metrics(tmp_path, monkeypatch):
+    import csv
+    import hashlib
+    import io
+
+    import pyarrow.parquet as pq
+
+    repo = landed_records(tmp_path, monkeypatch)
+    monkeypatch.setenv("ARENA_REPO", str(repo.path))
+    server, client = desk(tmp_path, monkeypatch)
+    with client as c:
+        man = c.get("/api/data.json").json()
+        assert man["license"] == "CC BY 4.0" and man["records_commit"]
+        for f in man["files"]:
+            body = c.get(f["path"]).content
+            assert hashlib.sha256(body).hexdigest() == f["sha256"] and len(body) == f["bytes"], f["path"]
+        subs = list(csv.DictReader(io.StringIO(c.get("/data/s2-simple-to-build/submissions.csv").text)))
+        row = next(r for r in subs if r["id"] == "S-0123456789ab")
+        assert row["check"] == "infeasible" and row["source"] == "github" and row["pull_request"] == "7"
+        assert row["compute_wall_s"] == "600.0" and row["evaluations_official"] == "1" and row["compute_tokens_in"] == "1000"
+        assert row["trace_rows"] == "2" and float(row["verify_peak_rss_mb"]) > 5 and row["second_run_match"] == "true"
+        assert float(row["metric_aspect_ratio"]) > 0 and row["url"].endswith("/s/S-0123456789ab")
+        assert list(subs[0]) == list(ad.SUBMISSIONS)
+
+        t = pq.read_table(io.BytesIO(c.get("/data/s2-simple-to-build/submissions.parquet").content))
+        assert t.column_names == list(ad.SUBMISSIONS) and str(t.schema.field("compute_wall_s").type) == "double"
+        assert t.schema.field("score").metadata[b"description"]
+
+        ev = list(csv.DictReader(io.StringIO(c.get("/data/s2-simple-to-build/evaluations.csv").text)))
+        assert [(r["submission"], r["row"], r["fidelity"], r["score"]) for r in ev] == [
+            ("S-0123456789ab", "1", "low_fidelity", "0.31"), ("S-0123456789ab", "2", "official", "0.33")]
+        assert "my_column" not in ev[0]
+        et = pq.read_table(io.BytesIO(c.get("/data/s2-simple-to-build/evaluations.parquet").content))
+        assert et.num_rows == 2 and str(et.schema.field("feasible").type) == "bool"
+
+        tr = c.get("/data/trace/S-0123456789ab.csv")
+        assert tr.status_code == 200 and tr.text.splitlines()[0].endswith("my_column")
+        assert c.get("/data/trace/S-ffffffffffff.csv").status_code == 404
+        assert c.get("/data/s2-simple-to-build/other.csv").status_code == 404
+        assert man["traces"] == [{"submission": "S-0123456789ab", "track": "s2-simple-to-build",
+                                  "path": "/data/trace/S-0123456789ab.csv", "rows": 2}]
+        card = c.get("/data/README.md").text
+        assert card.startswith("---\nlicense: cc-by-4.0") and "data_files: s2-simple-to-build/submissions.parquet" in card
+        # Imports and older records without compute or trace export too, with empty cells.
+        assert c.get("/data/s1-geometrical/submissions.csv").status_code == 200

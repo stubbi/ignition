@@ -623,6 +623,14 @@ from . import site as _site  # noqa: E402
 
 _site.register(app, store, engine, ROOT, DEFAULT_VIEW, repo)
 
+from . import exports as _exports  # noqa: E402
+
+_exports.register(app, store, repo, lambda s: not _hidden(s), os.environ.get("ARENA_PUBLIC_URL") or "https://ignition.cafe")
+
+from . import live as _live  # noqa: E402
+
+_live.register(app, store, lambda s: not _hidden(s), LEASE_STALE_S)
+
 # MCP over streamable HTTP at /mcp, calling this same app in-process.
 
 from .mcp_server import Api as _McpApi  # noqa: E402
