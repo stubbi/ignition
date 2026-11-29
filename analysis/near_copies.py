@@ -28,18 +28,17 @@ from arena import repo as repo_mod  # noqa: E402
 
 
 def entries(path: str) -> list[dict]:
-    """The records replayed under the rule on main 6e9c1d8: no earlier design rules anything out."""
+    """The records replayed under the rule on main 6e9c1d8: no copies and no tolerance."""
     es = repo_mod.RecordsRepo(path).entries()
     for e in es:
-        e["receipt"] = {k: v for k, v in e["receipt"].items() if k != "similar"}
-    saved = engine.near, repo_mod._Designs.similar, repo_mod._Designs.copies
-    engine.near = lambda similar, score: None
-    repo_mod._Designs.similar = lambda self, b: None
-    repo_mod._Designs.copies = lambda self, payload, indices: {}
+        e["receipt"] = {**{k: v for k, v in e["receipt"].items() if k not in ("copy_of", "copies")},
+                        "copy_of": None, "copies": {}}
+    saved = engine.TOLERANCE
+    engine.TOLERANCE = 0.0
     try:
         repo_mod.replay(es, history={})
     finally:
-        engine.near, repo_mod._Designs.similar, repo_mod._Designs.copies = saved
+        engine.TOLERANCE = saved
     return es
 
 
