@@ -189,3 +189,12 @@ def test_reproduce_runs_the_canonical_payload_when_submission_json_was_kept_as_s
            "n_field_periods": 3}
     code, out = _reproduce(monkeypatch, capsys, _verified(raw), raw=raw)
     assert code == cs.SAME, out
+
+
+def test_reproduce_still_runs_imported_history_beyond_the_submission_limits(monkeypatch, capsys):
+    many = [copy.deepcopy(BOUNDARY) for _ in range(S3.max_boundaries + 1)]
+    sub = {"id": "hf-0123456789ab", "board": S3.id, "status": "accepted", "score": None, "results": None, "receipt": {}}
+    monkeypatch.setattr(cs, "_client", lambda: _Site(sub))
+    monkeypatch.setattr(cs, "_payload", lambda c, sid: many)
+    assert cs.reproduce(sub["id"]) == 0
+    assert f"{len(many)} boundaries" in capsys.readouterr().out

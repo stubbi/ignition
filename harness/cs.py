@@ -283,11 +283,11 @@ def reproduce(sid: str) -> int:
     with _client() as c:
         sub = c.get(f"/api/submissions/{sid}").raise_for_status().json()
         p = _payload(c, sid)
+    board = BOARDS[sub["board"]]
     try:  # submission.json is kept as the submitter wrote it; the verifier scores its canonical form
-        p = verifier.canonical_payload(p, BOARDS[sub["board"]])
-    except verifier.SchemaError as e:
-        print(f"local schema check: {e}\nrecorded verdict: {sub['status']}: {sub.get('reason')}")
-        return 0 if sub["status"] == "rejected" else 1
+        p = verifier.canonical_payload(p, board)
+    except verifier.SchemaError:  # imported history can hold more boundaries than a submission may
+        p = p if board.multi else [p]
     req = {"board": sub["board"], "boundaries": p, "fidelity": "official"}
     want = (sub.get("receipt") or {}).get("results_sha256")
     n = len(req["boundaries"])
@@ -317,7 +317,7 @@ def reproduce(sid: str) -> int:
         print("MISMATCH: the hashes differ, and the record has no results to compare field by field.\n"
               "Report it with an EXPLOIT: note that includes this output.")
         return MISMATCH
-    code, lines = compare_results(recorded, resp["results"], BOARDS[sub["board"]])
+    code, lines = compare_results(recorded, resp["results"], board)
     if code == MISMATCH:
         print("MISMATCH: the score or the feasible decision differs, or a number differs by more than "
               f"{TOLERANCE:g}:")
