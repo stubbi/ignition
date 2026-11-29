@@ -112,10 +112,13 @@
       if (gap <= 0.5 && (boxy(A) || boxy(B)) && !joined) add("touching", B, `touches ${name(A)} (${axis} gap 0)`, {prev: name(A)});
       else if (gap > 0.5 && gap < 120 && !onScale(gap)) add("off-scale-gap", B, `${axis} gap of ${gap} px after ${name(A)}`, {prev: name(A), gap});
     }
+    // Each element of a column against the column's most common left edge, so one stray element is one fault.
     const col = [...new Set(column)];
-    for (let i = 0; i < col.length; i++) for (let j = i + 1; j < col.length; j++) {
-      const d = r1(Math.abs(leftEdge(col[i]) - leftEdge(col[j])));
-      if (d >= 1 && d <= 7) { add("near-miss-edge", col[j], `left edge ${d} px off ${name(col[i])}`, {other: name(col[i]), delta: d}); }
+    if (col.length >= 2) {
+      const edges = col.map(e => r1(leftEdge(e))), freq = {};
+      for (const x of edges) freq[x] = (freq[x] || 0) + 1;
+      const mode = +Object.keys(freq).sort((p, q) => freq[q] - freq[p] || edges.indexOf(+p) - edges.indexOf(+q))[0];
+      col.forEach((e, i) => { const d = r1(Math.abs(edges[i] - mode)); if (d >= 1 && d <= 7) add("near-miss-edge", e, `left edge ${d} px off the column's edge at ${mode} px`, {delta: d}); });
     }
   }
 
