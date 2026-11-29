@@ -26,6 +26,7 @@ import os
 import re
 import time
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 
 from contextlib import asynccontextmanager
@@ -470,13 +471,18 @@ def get_submission(sid: str, payload: bool = False):
     s["repo"] = {"dir": rel, "commit": repo.commit_for(rel), "history": repo.history(rel), "files": repo.files(rel),
                  "web": repo.web_link(rel, "tree"), "molab": repo.molab_link(rel + "/explore.py"),
                  "notebook": f"/files/{rel}/explore.py" if (repo.path / rel / "explore.py").exists() else None}
+    first = (s["repo"]["history"] or [None])[0]
+    if s["source"] == "hf" and first and (win := repo.recorded(first["sha"])):
+        iso = lambda t: datetime.fromtimestamp(t, timezone.utc).isoformat()  # noqa: E731
+        s["repo"]["imported"] = {"not_before": iso(win[0]), "not_after": iso(win[1]) if win[1] else None}
     if s.get("method") is None and (repo.path / rel / "METHOD.md").exists():
         s["method"] = (repo.path / rel / "METHOD.md").read_text()
     s["explain"] = _explain.explain(s, b, _explain_context(s, b, rel),
                                     os.environ.get("ARENA_PUBLIC_URL") or "https://ignition.cafe")
     trace = (repo.path / rel / "trace.tsv").read_text() if (repo.path / rel / "trace.tsv").exists() else next(
         (a["content"] for a in store.attachments(sid) if a["kind"] == "trace"), None)
-    t = _explain.trace_summary(trace, higher_is_better=True, tolerance=b.tolerance)
+    t = _explain.trace_summary(trace, higher_is_better=True, tolerance=b.tolerance,
+                               verified=s.get("score") if s.get("status") == "accepted" else None)
     s["explain"]["trace"] = t
     s["explain"]["trace_check"] = _explain.trace_check(t, s, b)
     return s
@@ -496,22 +502,40 @@ def _set_rows(s: dict, b, rel: str) -> list[list]:
 
 
 def _fronts_around(b, sid: str, created: float) -> dict:
-    """The community front just before a submission landed, which of its points joined the front then, and the
-    (submission, index) of every point on the front today. front_points keeps every point that was ever on the
-    front, so the front at any moment is the non-dominated subset of the points sent before it."""
+    """The community front just before a submission landed, which of its points joined the front then, which
+    were copies of points already on it, and the (submission, index) of every point on the front today.
+    front_points keeps every point that was ever on the front, so the front at any moment is the non-dominated
+    subset of the points sent before it. A point is credited to the earliest submission that sent its exact
+    coordinates; later copies of it, and repeats inside one set, never count as joining the front."""
     from . import pareto
 
-    rows = [r for r in store.q("SELECT f.submission, f.idx, f.x, f.y, s.created, s.source, s.visibility "
-                               "FROM front_points f JOIN submissions s ON s.id = f.submission WHERE f.board=?",
-                               (b.id,)) if not _hidden(r)]
-    before = [r for r in rows if r["submission"] != sid and r["created"] < created]
+    rows = sorted((r for r in store.q("SELECT f.submission, f.idx, f.x, f.y, s.created, s.source, s.visibility "
+                                      "FROM front_points f JOIN submissions s ON s.id = f.submission "
+                                      "WHERE f.board=?", (b.id,)) if not _hidden(r)),
+                  key=lambda r: (r["created"], r["submission"], r["idx"]))
+    me = (created, sid)
+    before = [r for r in rows if (r["created"], r["submission"]) < me]
     own = [r for r in rows if r["submission"] == sid]
     front_before = pareto.front([(r["x"], r["y"]) for r in before])
+    had = set(front_before)
     after = set(pareto.front(front_before + [(r["x"], r["y"]) for r in own]))
+    first: dict = {}
+    for r in rows:
+        first.setdefault((r["x"], r["y"]), (r["submission"], r["idx"]))
     now = pareto.front([(r["x"], r["y"]) for r in rows])
-    on = set(now)
-    return {"before": front_before, "then": {r["idx"] for r in own if (r["x"], r["y"]) in after},
-            "now": now, "on_now": {(r["submission"], r["idx"]) for r in rows if (r["x"], r["y"]) in on}}
+    seen: set = set()
+    then, already = set(), set()
+    for r in own:
+        xy = (r["x"], r["y"])
+        if xy in seen:
+            continue
+        seen.add(xy)
+        if xy in had:
+            already.add(r["idx"])
+        elif xy in after:
+            then.add(r["idx"])
+    return {"before": front_before, "then": then, "already": already, "now": now,
+            "on_now": {first[xy] for xy in now}}
 
 
 def _explain_context(s: dict, b, rel: str) -> dict:
@@ -531,44 +555,71 @@ def _explain_context(s: dict, b, rel: str) -> dict:
     if b.multi:
         fr = _fronts_around(b, s["id"], s["created"])
         ctx["points_on_front_then"] = len(fr["then"])
+        ctx["points_already_on_front"] = len(fr["already"])
         ctx["points_on_front_now"] = sum(1 for sid, _ in fr["on_now"] if sid == s["id"])
         rows = _set_rows(s, b, rel)
         if rows:
-            ctx["n_feasible"] = sum(1 for r in rows if r[2] is not None and r[2] <= b.tolerance)
+            ok = [r for r in rows if r[2] is not None and r[2] <= b.tolerance]
+            ctx["n_feasible"] = len(ok)
+            ctx["n_counting"] = sum(1 for r in ok if _in_box(r))
+            ctx["n_outside_box"] = sum(1 for r in rows if r[0] is not None and r[1] is not None and not _in_box(r))
     return ctx
+
+
+def _in_box(r: list) -> bool:
+    """Whether a set row (aspect ratio, L∇B, ...) lies inside the region the hypervolume is scored over."""
+    from . import pareto
+
+    return r[0] is not None and r[1] is not None and pareto.in_box((-r[1], r[0]))
 
 
 @app.get("/api/submissions/{sid}/set")
 def get_set(sid: str):
-    """Every boundary of a set, in submitted order, with whether its coefficients are stored and whether it was
-    on the community front when the set landed and is today; and both fronts, to draw them."""
+    """Every boundary of a set, in submitted order: whether its coefficients are stored, whether it joined the
+    community front when the set landed or was a copy of a point already on it, whether it is on the front today,
+    and whether it counts (inside the scored region and within the tolerance); and both fronts, to draw them."""
+    from . import pareto
+
     s = _visible_or_404(sid)
     b = BOARDS[s["board"]]
     if not b.multi:
         raise HTTPException(400, f"{b.id} takes one boundary per submission; sets exist only on multi-objective tracks")
     fr = _fronts_around(b, sid, s["created"])
-    on, then = {i for x, i in fr["on_now"] if x == sid}, fr["then"]
+    on, then, had = {i for x, i in fr["on_now"] if x == sid}, fr["then"], fr["already"]
     g = lambda v: None if v is None else float(f"{v:.6g}")  # noqa: E731
     rel = repo.rel_dir(b.id, sid, s["created"])
     rows = _set_rows(s, b, rel)
     stored = (repo.path / rel / "submission.json")
     disp = lambda pts: sorted([g(y), g(-x)] for x, y in pts)  # noqa: E731  (aspect ratio, L-grad-B)
+    has = lambda r, ids: r[3] is not None and r[3] in ids  # noqa: E731
     return {"id": sid, "board": b.id, "tolerance": b.tolerance,
+            "scored_region": {"aspect_ratio_below": pareto.REFERENCE_POINT[1],
+                              "L_gradB_above": -pareto.REFERENCE_POINT[0]},
             "columns": ["index", "aspect_ratio", "L_gradB", "max_violation", "on_front_now", "payload_index",
-                        "on_front_then"],
-            "points": [[i, g(r[0]), g(r[1]), g(r[2]), r[3] is not None and r[3] in on, r[3],
-                        r[3] is not None and r[3] in then] for i, r in enumerate(rows)],
+                        "on_front_then", "already_on_front", "counts"],
+            "points": [[i, g(r[0]), g(r[1]), g(r[2]), has(r, on), r[3], has(r, then), has(r, had),
+                        r[2] is not None and r[2] <= b.tolerance and _in_box(r)] for i, r in enumerate(rows)],
             "front_before": disp(fr["before"]), "front_now": disp(fr["now"]),
             "stored": {"path": f"{rel}/submission.json", "bytes": stored.stat().st_size} if stored.exists() else None}
 
 
 @app.get("/api/submissions/{sid}/payload")
-def get_payload(sid: str):
-    """The canonical payload exactly as the verifier saw it (hash = receipt.payload_sha256)."""
+def get_payload(sid: str, index: int | None = Query(None, ge=0)):
+    """The canonical payload exactly as the verifier saw it (hash = receipt.payload_sha256). On a multi-objective
+    track, `index` returns one boundary of the set by its payload position (payload_index in /set)."""
     s = _visible_or_404(sid)
     if s.get("payload") is None:
         raise HTTPException(404, "payload not stored (imported entries keep only front points)")
-    p = s["payload"] if BOARDS[s["board"]].multi else s["payload"][0]
+    multi = BOARDS[s["board"]].multi
+    if index is not None:
+        if not multi:
+            raise HTTPException(400, "index applies to sets only; this track takes one boundary per submission, "
+                                     "so ask for the payload without index")
+        if index >= len(s["payload"]):
+            raise HTTPException(404, f"the stored set has {len(s['payload'])} boundaries; use a payload_index from "
+                                     f"/api/submissions/{sid}/set")
+        return s["payload"][index]
+    p = s["payload"] if multi else s["payload"][0]
     return JSONResponse(p, headers={"content-disposition": f'attachment; filename="{sid}.json"'})
 
 

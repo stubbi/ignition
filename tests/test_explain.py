@@ -11,6 +11,8 @@ import os
 import re
 import shutil
 import subprocess
+from datetime import datetime
+from html import unescape
 from pathlib import Path
 
 import pytest
@@ -126,21 +128,98 @@ def _s3_points(d: Path) -> list[tuple[float, float, int]]:
             if o[2] <= S3.tolerance]
 
 
-def test_s3_front_at_the_time_is_recomputed_from_the_files(sample):
-    sets = sorted((json.loads((d / "meta.json").read_text())["created"], sid, d) for sid, d in _files(SAMPLE).items()
-                  if "s3-mhd-stable" in str(d))
+def check_s3_fronts(c, root: Path) -> None:
+    """Replays every S3 set in landing order from its files alone. A point joins the front only when its
+    coordinates are new; a copy of a point already on the front never counts as joining, and adds no area."""
+    sets = sorted((json.loads((d / "meta.json").read_text())["created"], sid, d) for sid, d in _files(root).items()
+                  if "s3-mhd-stable" in str(d) and (d / "objectives.json").exists())
     seen: list = []
+    g = lambda v: float(f"{v:.6g}")  # noqa: E731  (the API rounds to 6 significant digits)
     for _, sid, d in sets:
-        own = [(x, y) for x, y, _ in _s3_points(d)]
-        after = set(pareto.front(pareto.front(seen) + own))
-        then = sum(1 for p in set(own) if p in after)
-        r = sample.get(f"/api/submissions/{sid}/set").json()
-        g = lambda v: float(f"{v:.6g}")  # noqa: E731  (the API rounds to 6 significant digits)
-        assert sorted(map(tuple, r["front_before"])) == sorted((g(y), g(-x)) for x, y in pareto.front(seen))
-        assert sum(1 for p in r["points"] if p[6]) >= then  # tied duplicates may each count
-        e = get(sample, sid)["explain"]
-        assert e["context"]["points_on_front_then"] == sum(1 for p in r["points"] if p[6])
-        seen += own
+        s = get(c, sid)
+        if s["status"] != "accepted":
+            continue
+        own = {(x, y) for x, y, i in _s3_points(d) if i >= 0}
+        had = set(pareto.front(seen))
+        after = set(pareto.front(list(had) + [(x, y) for x, y, _ in _s3_points(d)]))
+        new, copies = (own & after) - had, own & had & after
+        r = c.get(f"/api/submissions/{sid}/set").json()
+        assert sorted(map(tuple, r["front_before"])) == sorted((g(y), g(-x)) for x, y in had), sid
+        assert sum(1 for p in r["points"] if p[6]) == len(new), sid
+        assert sum(1 for p in r["points"] if p[7]) == len(copies), sid
+        assert not any(p[6] and p[7] for p in r["points"]), sid
+        e = s["explain"]
+        ctx = e["context"]
+        assert ctx["points_on_front_then"] == len(new) and ctx.get("points_already_on_front", 0) == len(copies), sid
+        assert ctx["points_on_front_now"] <= ctx["points_on_front_then"], sid
+        # Area and new points go together: a set adds area exactly when one of its points is new to the front.
+        assert (s["credit"] > 0) == bool(new), (sid, s["credit"], len(new))
+        text = " ".join(e["summary"])
+        if not new:
+            assert "It added no new area" in text and "joined the community front;" not in text, (sid, text)
+        else:
+            assert f"When it landed, {len(new):,} of its points joined the community front;" in text, (sid, text)
+        if copies:
+            assert f"{len(copies):,} of its points {'was a copy' if len(copies) == 1 else 'were copies'}" in text, sid
+        seen += [(x, y) for x, y, _ in _s3_points(d)]
+
+
+def check_s3_counting(c, root: Path) -> None:
+    """A boundary counts when it lies inside the scored region (aspect ratio below the reference) and within the
+    tolerance; the summary, the set endpoint and the context agree on how many do."""
+    for sid, d in _files(root).items():
+        if "s3-mhd-stable" not in str(d) or not (d / "objectives.json").exists():
+            continue
+        s = get(c, sid)
+        if s["status"] != "accepted":
+            continue
+        objs = json.loads((d / "objectives.json").read_text())
+        inside = [pareto.in_box((o[0], o[1])) for o in objs]
+        n_count = sum(1 for o, ok in zip(objs, inside) if ok and o[2] <= S3.tolerance)
+        n_out = sum(1 for ok in inside if not ok)
+        ctx, text = s["explain"]["context"], " ".join(s["explain"]["summary"])
+        assert (ctx["n_counting"], ctx["n_outside_box"]) == (n_count, n_out), sid
+        pts = c.get(f"/api/submissions/{sid}/set").json()["points"]
+        assert sum(1 for p in pts if p[8]) == n_count, sid
+        n = s["n_boundaries"]
+        word = "all of them count" if n_count == n else "none of them count" if n_count == 0 else \
+            f"{n_count:,} of them count"
+        assert word in text, (sid, text)
+        if n_out:
+            assert f"{n_out:,} {'has' if n_out == 1 else 'have'} an aspect ratio of 20 or more" in text, sid
+        if s.get("robust") and n_count:
+            assert f"The {n_count:,} that count would still count" in text, sid
+
+
+def check_descriptions(c, root: Path) -> None:
+    """Meta and Open Graph descriptions stop at the end of a sentence, never inside a number."""
+    for sid in _files(root):
+        html = c.get(f"/s/{sid}").text
+        desc = unescape(re.search(r'<meta name="description" content="([^"]*)"', html).group(1))
+        og = unescape(re.search(r'<meta property="og:description" content="([^"]*)"', html).group(1))
+        assert desc == og and 0 < len(desc) <= 300, (sid, desc)
+        assert desc.endswith((".", "…")), (sid, desc)
+        assert not re.search(r"\d[.,]?…$", desc), (sid, desc)
+
+
+def check_traces(c, root: Path) -> None:
+    """The trace sentence never shows a change that its digits cannot show, and the log is flagged against the
+    verdict only when no feasible run at the verifier's fidelity has the verified score."""
+    for sid, d in _files(root).items():
+        if not (d / "trace.tsv").exists():
+            continue
+        s = get(c, sid)
+        t, warn = s["explain"].get("trace"), s["explain"].get("trace_check")
+        if not t:
+            continue
+        m = re.search(r"from ([\d.−-]+) to ([\d.−-]+)", t["sentence"])
+        if m:
+            assert m.group(1) != m.group(2), (sid, t["sentence"])
+        vals = [x["value"] for x in t["improvements"]]
+        assert all(ex.sig(a) != ex.sig(b) for a, b in zip(vals, vals[1:])), sid
+        if warn and "not feasible" not in warn:
+            assert not t.get("verdict_run"), (sid, warn)
+            assert ex.sig(s["score"]) in warn
 
 
 def test_s3_growth_shows_digits_that_differ(sample):
@@ -151,16 +230,53 @@ def test_s3_growth_shows_digits_that_differ(sample):
         assert m and m.group(1) != m.group(2), text
 
 
-def test_s3_robust_counts_only_boundaries_that_count(sample):
+def test_s3_front_at_the_time_is_recomputed_from_the_files(sample):
+    check_s3_fronts(sample, SAMPLE)
+
+
+def test_s3_counts_only_boundaries_inside_the_scored_region(sample):
+    check_s3_counting(sample, SAMPLE)
     s = get(sample, "hf-306ce78ec45a")
-    text = " ".join(s["explain"]["summary"])
-    objs = json.loads((_files(SAMPLE)["hf-306ce78ec45a"] / "objectives.json").read_text())
-    n_ok = sum(1 for o in objs if o[2] <= S3.tolerance)
-    assert n_ok < len(objs)
-    assert f"{n_ok:,} count" in text
-    if s.get("robust"):
-        assert f"The {n_ok:,} that count would still count" in text
-        assert "It would still pass" not in text
+    assert s["explain"]["context"]["n_counting"] < s["n_boundaries"]
+
+
+def test_s3_copies_of_front_points_never_join_the_front(tmp_path, monkeypatch):
+    """A set that resends points already on the front adds nothing; its page says so and claims no new points."""
+    src = tmp_path / "src"
+    shutil.copytree(SAMPLE, src)
+    d = _files(src)["hf-d7c0358b930c"]
+    meta = json.loads((d / "meta.json").read_text())
+    copy = d.parent / "hf-c0ffee000001"
+    shutil.copytree(d, copy)
+    meta.update(id="hf-c0ffee000001", created=meta["created"] + 3600, handle="hf:copier")
+    (copy / "meta.json").write_text(json.dumps(meta))
+    (copy / "receipt.json").write_text((copy / "receipt.json").read_text().replace("hf-d7c0358b930c", "hf-c0ffee000001"))
+    with _client(tmp_path / "run", monkeypatch, src) as c:
+        s = get(c, "hf-c0ffee000001")
+        ctx, text = s["explain"]["context"], " ".join(s["explain"]["summary"])
+        assert s["credit"] == 0 and ctx["points_on_front_then"] == 0 and ctx["points_already_on_front"] > 0
+        assert "None of its points joined the community front when it landed." in text
+        pts = c.get("/api/submissions/hf-c0ffee000001/set").json()["points"]
+        assert not any(p[6] or p[4] for p in pts) and sum(p[7] for p in pts) == ctx["points_already_on_front"]
+        check_s3_fronts(c, src)
+
+
+def test_descriptions_end_at_a_sentence(sample):
+    check_descriptions(sample, SAMPLE)
+    from arena.snippet import clip
+    cut = clip("A set of 1,365 boundaries. " * 20)
+    assert len(cut) <= 300 and cut.endswith(" 1,365 boundaries.")
+    long = "word " * 100
+    assert clip(long).endswith("…") and len(clip(long)) <= 300
+
+
+def test_constraint_list_reads_as_english():
+    s = {"status": "accepted", "objective": 1.3, "score": 0.0, "feasibility": 0.3}
+    cs = [{"label": "log10 QI residual", "state": "broken"}, {"label": "edge mirror ratio", "state": "broken"}]
+    text = " ".join(ex.summary(s, S1, {"checks": cs}))
+    assert "It breaks the constraints on log10 QI residual and edge mirror ratio:" in text
+    text = " ".join(ex.summary(s, S1, {"checks": cs[:1]}))
+    assert "It breaks the constraint on log10 QI residual:" in text
 
 
 def test_citation_is_valid_bibtex(sample):
@@ -172,6 +288,16 @@ def test_citation_is_valid_bibtex(sample):
     assert "∇" not in bib and "−" not in bib
     dil = get(sample, "hf-005848d1ec6f")["explain"]["citation"]["bibtex"]
     assert "author = {{DIL (T06)}}" in dil
+
+
+def test_imported_citation_gives_both_dates(sample):
+    """An import names the day it was sent to Hugging Face and the day Ignition imported it, never one as the other."""
+    s = get(sample, "hf-ce3dcfd9032e")
+    c, imp = s["explain"]["citation"], s["repo"]["imported"]
+    assert datetime.fromisoformat(imp["not_before"]) >= datetime.fromisoformat(s["repo"]["history"][0]["committed"])
+    assert "Scored on the ConStellaration leaderboard on Hugging Face, 13 Nov 2026; imported into Ignition " in c["text"]
+    assert "submitted to Hugging Face 13 Nov 2026, imported into Ignition " in c["bibtex"]
+    assert "recorded by Ignition, 13 Nov 2026" not in c["text"]
 
 
 def test_headlines_reach_record_and_artifact_rows(sample):
@@ -218,20 +344,137 @@ def test_trace_counts_only_feasible_official_runs_and_is_labelled_self_reported(
     assert "0.8222" not in ex.trace_check(t, {"status": "accepted", "score": 0.81, "feasibility": 0.0}, S1)
 
 
+S2E7 = ("environment\tvariant\tfidelity\tstatus\tfeasible\tscore\tobjective\tmax_normalized_violation\tnote\n"
+        "macos-arm64\tbaseline\tofficial\tok\tTrue\t0.6955790169539802\t13.9\t0.008\t\n"
+        "macos-arm64\tblend-10\tofficial\tok\tTrue\t0.6936004084510176\t13.8\t0.0077\t\n"
+        "macos-arm64\tdamp-high-modes\tofficial\tok\tTrue\t0.6955790248733464\t13.9\t0.008\t\n"
+        "linux-amd64\tblend-10\tofficial\tok\tTrue\t0.6936004100085861\t13.8\t0.0077\t\n"
+        "linux-amd64\tblend-18\tofficial\tfault\t\t\t\t\tWorker exited -9\n")
+
+
+def test_trace_matches_the_submitted_run_and_hides_invisible_changes():
+    """S-2e741a5aca27: the log's linux blend-10 row is the verdict to all 16 digits, and its 'best' moved by 8e-9."""
+    verdict = 0.6936004100085861
+    t = ex.trace_summary(S2E7, tolerance=0.01, verified=verdict)
+    assert len(t["improvements"]) == 1 and t["verdict_run"]["step"] == "linux-amd64 blend-10"
+    assert "improved" not in t["sentence"] and "from 0.6956 to 0.6956" not in t["sentence"]
+    assert "Its run linux-amd64 blend-10 has the same score as the verifier, 0.6936." in t["sentence"]
+    assert ex.trace_check(t, {"status": "accepted", "score": verdict, "feasibility": 0.0077}, S2) is None
+    other = ex.trace_summary(S2E7, tolerance=0.01, verified=0.69)
+    assert "0.69" in ex.trace_check(other, {"status": "accepted", "score": 0.69, "feasibility": 0.0077}, S2)
+
+
 def test_number_pairs_and_significant_digits():
     assert ex.num_pair(285.2477, 285.2709) == ("285.2477", "285.2709")
     assert ex.num_pair(285.25, 285.250566)[0] != ex.num_pair(285.25, 285.250566)[1]
     assert ex.sig(1.1730452) == "1.17305" and ex.sig(13.91162) == "13.9116"
 
 
+def test_static_site_keeps_one_small_copy_of_each_boundary(sample, tmp_path):
+    """The static build stores each distinct boundary once, rounded to a millionth of its major radius, and a set
+    page finds every stored boundary of the set by key; the server returns one boundary by its index."""
+    import sys
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    import build_static
+
+    d = _files(SAMPLE)["hf-d7c0358b930c"]
+    stored = json.loads((d / "submission.json").read_text())
+    rel = d.relative_to(SAMPLE).as_posix()
+    shapes: dict = {}
+    one = build_static.shape_keys({"stored": {"path": f"{rel}/submission.json"}}, SAMPLE, shapes)
+    twice = build_static.shape_keys({"stored": {"path": f"{rel}/submission.json"}}, SAMPLE, shapes)
+    assert "stored" not in one and one["shapes"] == twice["shapes"] and len(shapes) == len(set(one["shapes"]))
+    build_static.write_shapes(tmp_path, shapes)
+    for i, k in enumerate(one["shapes"]):
+        got = json.loads((tmp_path / "files" / "shapes" / f"{k[:build_static.SHAPE_SHARD]}.json").read_text())[k]
+        rc = stored[i]["r_cos"]
+        r00 = abs(rc[0][(len(rc[0]) - 1) // 2])
+        for key in ("r_cos", "z_sin"):
+            assert max(abs(a - b) for ra, rb in zip(got[key], stored[i][key]) for a, b in zip(ra, rb)) <= 1e-6 * r00
+        assert sample.get(f"/api/submissions/hf-d7c0358b930c/payload?index={i}").json() == stored[i]
+    r = sample.get(f"/api/submissions/hf-d7c0358b930c/payload?index={len(stored)}")
+    assert r.status_code == 404 and "payload_index" in r.text
+
+
+def _page_js(*names: str) -> str:
+    """Top-level definitions from web/index.html, to run the page's own number code in node."""
+    src = (Path(__file__).parents[1] / "web" / "index.html").read_text()
+    out = []
+    for n in names:
+        i = src.index(f"\nconst {n} = ") + 1
+        j = re.compile(r"\n(?=const |function |async function |/\*|let )").search(src, i).start()
+        out.append(src[i:j])
+    return "\n".join(out)
+
+
+def _node(script: str, data) -> list:
+    r = subprocess.run(["node", "-e", script], input=json.dumps(data), capture_output=True, text=True, check=True)
+    return json.loads(r.stdout)
+
+
+COMPARE_JS = _page_js("fmt", "numPair", "SCORED_AR", "counts") + """
+let buf = ""; process.stdin.on("data", d => buf += d).on("end", () => { const q = JSON.parse(buf);
+  const pairs = q.pairs.map(([x, y, d]) => numPair(x, y, d));
+  const sets = q.sets.map(st => { const k = st.points.filter(p => counts(p, st));
+    return [k.length, k.length ? Math.min(...k.map(p => p[1])) : null, k.length ? Math.max(...k.map(p => p[2])) : null]; });
+  console.log(JSON.stringify({pairs, sets})); });
+"""
+
+
+def check_compare_numbers(c, root: Path) -> None:
+    """What /compare shows for each record and the one before it, computed by the page's own code: two values
+    that differ never print the same, each printed value rounds correctly, and an S3 set's 'that count' figures
+    use only boundaries inside the scored region and within the tolerance."""
+    if not shutil.which("node"):
+        pytest.skip("node is not installed")
+    pairs, sets, truth = [], [], []
+    for b in BOARDS.values():
+        recs = sorted(c.get(f"/api/board/{b.id}/leaderboard").json()["records"], key=lambda r: r["created"])
+        subs = {r["id"]: get(c, r["id"]) for r in recs}
+        for prev, r in zip(recs, recs[1:]):
+            x, y = subs[r["id"]], subs[prev["id"]]
+            keys = (("score", 4),) if b.multi else (("score", 6), ("objective", 5), ("feasibility", 4))
+            pairs += [(x[k], y[k], d) for k, d in keys if x[k] is not None and y[k] is not None]
+        if b.multi:
+            for sid in subs:
+                d = _files(root)[sid]
+                objs = json.loads((d / "objectives.json").read_text())
+                ok = [o for o in objs if pareto.in_box((o[0], o[1])) and o[2] <= b.tolerance]
+                truth.append((sid, len(ok), min((o[1] for o in ok), default=None), max((-o[0] for o in ok), default=None)))
+                sets.append(c.get(f"/api/submissions/{sid}/set").json())
+    out = _node(COMPARE_JS, {"pairs": pairs, "sets": sets})
+    for (x, y, _), (sx, sy) in zip(pairs, out["pairs"]):
+        if x != y:
+            assert sx != sy, (x, y, sx, sy)
+        for v, sv in ((x, sx), (y, sy)):
+            dec = len(sv.split(".")[1]) if "." in sv else 0
+            assert abs(float(sv.replace("−", "-")) - v) <= 0.5 * 10 ** -dec + 1e-15, (v, sv)
+    g = lambda v: None if v is None else float(f"{v:.6g}")  # noqa: E731
+    for (sid, n, lo, hi), (pn, plo, phi) in zip(truth, out["sets"]):
+        assert (pn, plo, phi) == (n, g(lo), g(hi)), (sid, (pn, plo, phi), (n, lo, hi))
+
+
+def test_compare_numbers_on_the_sample(sample):
+    check_compare_numbers(sample, SAMPLE)
+    assert _node(COMPARE_JS, {"pairs": [[1.17297206047778, 1.1729894969492944, 5]], "sets": []})["pairs"] == \
+        [["1.17297", "1.17299"]]
+
+
 @pytest.mark.skipif(not os.environ.get("IGNITION_RECORDS"), reason="set IGNITION_RECORDS to a records clone")
 def test_whole_records_repository(tmp_path, monkeypatch):
+    """Every claim check above, over every entry of a full records clone."""
     src = Path(os.environ["IGNITION_RECORDS"])
     with _client(tmp_path, monkeypatch, src) as c:
         for sid, d in _files(src).items():
             s = get(c, sid)
             text = " ".join(s["explain"]["summary"])
             assert not BAD.search(text), (sid, text)
-            if not BOARDS[s["board"]].multi and (d / "submission.json").exists():
+            if not BOARDS[s["board"]].multi and (d / "submission.json").exists() and s["status"] == "accepted":
                 m, n = _modes(d / "submission.json")
                 assert f"m = {m}, n = {n}" in text, sid
+        check_s3_fronts(c, src)
+        check_s3_counting(c, src)
+        check_descriptions(c, src)
+        check_traces(c, src)
+        check_compare_numbers(c, src)

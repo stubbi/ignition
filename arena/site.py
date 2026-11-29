@@ -22,6 +22,7 @@ from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Res
 from . import content
 from . import explain as _explain
 from .boards import BOARDS, CATALOG
+from .snippet import clip
 
 SITE = "Ignition"
 DOMAIN = "ignition.cafe"
@@ -106,10 +107,10 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
             if s and visible(s):
                 bd = BOARDS[s["board"]]
                 head, said = _explain.headline(s, bd), _explain.summary(s, bd)
-                desc = f"By {s['handle'].removeprefix('hf:')} on {bd.title}. " + " ".join(said[:2])
+                desc = clip(f"By {s['handle'].removeprefix('hf:')} on {bd.title}. " + " ".join(said[1:]))
                 ssr = (f"<h1>{esc(head)}</h1><p>Submission {esc(s['id'])} by {esc(s['handle'].removeprefix('hf:'))} "
                        f"on {esc(bd.title)}.</p>" + "".join(f"<p>{esc(x)}</p>" for x in said))
-                return f"{head} · {SITE}", desc[:300], ssr, []
+                return f"{head} · {SITE}", desc, ssr, []
         static = {
             "boards": ("All boards", "Every Ignition board: live simulation boards and the certified "
                        "and Lean-verified boards in development."),

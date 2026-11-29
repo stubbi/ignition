@@ -278,6 +278,26 @@ class RecordsRepo:
                          "url": f"{self.web_url}/commit/{sha}" if self.web_url else None})
         return rows[-limit:]
 
+    def recorded(self, sha: str) -> tuple[float, float | None] | None:
+        """When a commit was really made, as (not before, not after) in seconds. Imported records are committed
+        with their original Hugging Face times, so their dates run backwards; the commits around them that run
+        forward bound when the import ran. None when the commit is not on the main line."""
+        head = self.git("rev-parse", "HEAD").strip()
+        if getattr(self, "_recorded_head", None) != head:
+            rows = [ln.split() for ln in self.git("log", "--first-parent", "--reverse", "--format=%H %ct").splitlines()
+                    if ln.strip()]
+            lo, lows = 0.0, []
+            for _, t in rows:
+                lo = max(lo, float(t))
+                lows.append(lo)
+            his: list = [None] * len(rows)
+            for i in range(len(rows) - 1, -1, -1):  # the earliest forward-running commit at or after each one
+                t = float(rows[i][1])
+                his[i] = t if t >= lows[i] else (his[i + 1] if i + 1 < len(rows) else None)
+            self._recorded = {h: (lows[i], his[i]) for i, (h, _) in enumerate(rows)}
+            self._recorded_head = head
+        return self._recorded.get(sha)
+
     def identities(self) -> dict[str, dict]:
         """GitHub accounts proved by a pull request the gate accepted, by lower-case login."""
         out = {}

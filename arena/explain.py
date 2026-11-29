@@ -10,6 +10,7 @@ import math
 import re
 from datetime import datetime, timezone
 
+from . import pareto
 from .boards import Board
 
 # The physical quantity behind each single-objective score, and how the score is computed from it.
@@ -293,13 +294,21 @@ def summary(s: dict, board: Board, ctx: dict | None = None) -> list[str]:
 
     if board.multi:
         n = s.get("n_boundaries") or 0
-        nf = ctx.get("n_feasible")
-        if nf is not None:
-            count = "all count" if nf == n else ("none count" if nf == 0 else f"{nf:,} count")
-            out.append(f"This entry is a set of {n:,} boundar{'y' if n == 1 else 'ies'}; {count} (they are within "
-                       f"the tolerance).")
+        nc, nf, nout = ctx.get("n_counting"), ctx.get("n_feasible"), ctx.get("n_outside_box")
+        sets = f"This entry is a set of {n:,} boundar{'y' if n == 1 else 'ies'}"
+        if nc is None:
+            out.append(sets + ".")
         else:
-            out.append(f"This entry is a set of {n:,} boundar{'y' if n == 1 else 'ies'}.")
+            count = ("all of them count" if nc == n else "none of them count" if nc == 0 else
+                     f"{nc:,} of them count")
+            out.append(f"{sets}, and {count}.")
+            out.append(f"A boundary counts when its aspect ratio is below {num(pareto.REFERENCE_POINT[1])} "
+                       "and its constraints hold within the tolerance.")
+            if nout:
+                out.append(f"{nout:,} {'has' if nout == 1 else 'have'} an aspect ratio of "
+                           f"{num(pareto.REFERENCE_POINT[1])} or more.")
+            if nf is not None and nf < n:
+                out.append(f"{n - nf:,} {'breaks' if n - nf == 1 else 'break'} a constraint.")
         out.append(f"On their own they cover a hypervolume of {num(s.get('score'))}.")
         credit, before = s.get("credit") or 0, s.get("prev_record")
         if credit > 0:
@@ -312,19 +321,28 @@ def summary(s: dict, board: Board, ctx: dict | None = None) -> list[str]:
         else:
             out.append("It added no new area: the community front already covered every point in it.")
         then, now = ctx.get("points_on_front_then"), ctx.get("points_on_front_now")
+        had = ctx.get("points_already_on_front") or 0
+        copies = (f"{had:,} of its points {'was a copy' if had == 1 else 'were copies'} of points already on the "
+                  "front, sent earlier, so they added nothing.")
         if then is not None and now is not None:
             if then == 0:
-                out.append("None of its points were on the community front when it landed.")
+                out.append("None of its points joined the community front when it landed.")
+                if had:
+                    out.append(copies)
             else:
-                still = ("none are today" if now == 0 else "all still are" if now == then else
-                         f"{now:,} still {'is' if now == 1 else 'are'} today")
-                out.append(f"When it landed, {then:,} of its points {'was' if then == 1 else 'were'} on the community "
-                           f"front; {still}.")
+                if then == 1:
+                    still = "it still is today" if now else "it is not on it today"
+                else:
+                    still = ("none are today" if now == 0 else "all still are" if now == then else
+                             f"{now:,} still {'is' if now == 1 else 'are'} today")
+                out.append(f"When it landed, {then:,} of its points joined the community front; {still}.")
+                if had:
+                    out.append("Another " + copies)
         elif now is not None:
             out.append("None of its points are on the community front today." if now == 0 else
                        f"{now:,} of its points {'is' if now == 1 else 'are'} on the community front today.")
-        if s.get("robust") and nf:
-            out.append(f"The {nf:,} that count would still count if the tolerance were {num(board.robust_margin)}.")
+        if s.get("robust") and nc:
+            out.append(f"The {nc:,} that count would still count if the tolerance were {num(board.robust_margin)}.")
         out.append(evidence(s)["text"])
         return out
 
@@ -337,7 +355,8 @@ def summary(s: dict, board: Board, ctx: dict | None = None) -> list[str]:
                    f"({o['formula']}).")
     if infeasible:
         broken = [c["label"] for c in cs if c["state"] == "broken"]
-        out.append(f"It breaks {'the constraint on ' + ', '.join(broken) if broken else 'a constraint'}: the "
+        which = (f"the constraint{'s' if len(broken) > 1 else ''} on {_and(broken)}" if broken else "a constraint")
+        out.append(f"It breaks {which}: the "
                    f"largest normalised violation is {num(fv)} and at most {num(board.tolerance)} is allowed, "
                    "so it scores 0.")
     elif cs:
@@ -389,6 +408,10 @@ def summary(s: dict, board: Board, ctx: dict | None = None) -> list[str]:
 
 def terms(board: Board) -> list[dict]:
     return [{"term": TERMS[k][0], "meaning": TERMS[k][1]} for k in BOARD_TERMS.get(board.id, ()) if k in TERMS]
+
+
+def _and(items: list[str]) -> str:
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
 
 
 def _name(h: str | None) -> str:
@@ -448,9 +471,20 @@ def _row_feasible(r: dict, tolerance: float | None) -> bool | None:
         return None
 
 
-def trace_summary(tsv: str | None, higher_is_better: bool = True, tolerance: float | None = None) -> dict | None:
+def _same(a: float, b: float) -> bool:
+    return abs(a - b) <= 1e-9 * max(1.0, abs(b))
+
+
+def _row_name(r: dict, i: int) -> str:
+    return r.get("step") or " ".join(x for x in (r.get("environment"), r.get("variant")) if x) or str(i + 1)
+
+
+def trace_summary(tsv: str | None, higher_is_better: bool = True, tolerance: float | None = None,
+                  verified: float | None = None) -> dict | None:
     """Read the submitter's log (v1 columns or an older layout). "Best so far" counts only feasible runs at the
-    verifier's fidelity; other fidelities are reported apart, since their scores do not compare with a verdict."""
+    verifier's fidelity, and only changes that show at six significant digits; other fidelities are reported
+    apart, since their scores do not compare with a verdict. With `verified`, it also finds the run whose score
+    is the verified one, which is the submitted design when the log contains it."""
     if not tsv or not tsv.strip():
         return None
     lines = [ln.split("\t") for ln in tsv.strip().splitlines() if ln.strip() and not ln.startswith("#")]
@@ -461,7 +495,8 @@ def trace_summary(tsv: str | None, higher_is_better: bool = True, tolerance: flo
     col = next((c for c in ("score", "merit", "objective", "value") if c in head), None)
     out: dict = {"n": len(rows), "columns": head, "v1": all(c in head for c in TRACE_COLUMNS[:7]),
                  "by_fidelity": {}, "crashes": 0, "improvements": [], "duration_s": None, "metric": col,
-                 "n_official_feasible": 0, "best_other": None, "self_reported": True}
+                 "n_official_feasible": 0, "best": None, "best_other": None, "verdict_run": None,
+                 "self_reported": True}
     for r in rows:
         f = r.get("fidelity") or ""
         if f:
@@ -484,14 +519,17 @@ def trace_summary(tsv: str | None, higher_is_better: bool = True, tolerance: flo
                 continue
             if (r.get("fidelity") or "").lower() in OFFICIAL_FIDELITY:
                 out["n_official_feasible"] += 1
+                if verified is not None and out["verdict_run"] is None and _same(v, verified):
+                    out["verdict_run"] = {"step": _row_name(r, i), "value": v}
                 if best is None or better(v, best):
                     best = v
-                    out["improvements"].append({"step": r.get("step") or str(i + 1), "value": v,
-                                                "note": r.get("note", "")})
+                    if not out["improvements"] or sig(v) != sig(out["improvements"][-1]["value"]):
+                        out["improvements"].append({"step": _row_name(r, i), "value": v, "note": r.get("note", "")})
             else:
                 o = out["best_other"]
                 if o is None or better(v, o["value"]):
                     out["best_other"] = {"value": v, "fidelity": r.get("fidelity") or "unstated"}
+        out["best"] = best
     out["sentence"] = _trace_sentence(out)
     return out
 
@@ -514,14 +552,20 @@ def _trace_sentence(t: dict) -> str:
         parts[0] += ": " + ", ".join(f"{n:,} at {_fidelity_name(f)}" for f, n in
                                      sorted(t["by_fidelity"].items(), key=lambda kv: -kv[1]))
     out = parts[0] + "."
-    imp, m = t["improvements"], t["metric"] or "value"
-    if len(imp) > 1:
-        out += (f" Among its feasible runs at the verifier's fidelity, the best {m} improved {len(imp) - 1} "
-                f"time{'s' if len(imp) != 2 else ''}, from {num(imp[0]['value'])} to {num(imp[-1]['value'])}.")
-    elif len(imp) == 1:
-        out += f" Its one feasible run at the verifier's fidelity has a {m} of {num(imp[0]['value'])}."
-    else:
+    imp, m, n = t["improvements"], t["metric"] or "value", t["n_official_feasible"]
+    if n == 0:
         out += " None of its runs is a feasible run at the verifier's fidelity."
+    elif n == 1:
+        out += f" Its one feasible run at the verifier's fidelity has a {m} of {sig(imp[0]['value'])}."
+    elif len(imp) > 1:
+        out += (f" Among its {n:,} feasible runs at the verifier's fidelity, the best {m} improved {len(imp) - 1} "
+                f"time{'s' if len(imp) != 2 else ''}, from {sig(imp[0]['value'])} to {sig(imp[-1]['value'])}.")
+    else:
+        out += f" The best {m} among its {n:,} feasible runs at the verifier's fidelity is {sig(t['best'])}."
+    v = t.get("verdict_run")
+    if v:
+        where = f"at step {v['step']}" if v["step"].isdigit() else v["step"]
+        out += f" Its run {where} has the same {m} as the verifier, {sig(v['value'])}."
     if t.get("best_other"):
         o = t["best_other"]
         out += (f" At {_fidelity_name(o['fidelity'])} its best feasible {m} was {num(o['value'])}; scores at other "
@@ -543,10 +587,10 @@ def trace_check(t: dict | None, s: dict, board: Board) -> str | None:
             return ("The verifier found the submitted design not feasible (it scores 0), although the log reports "
                     "feasible runs. The log is the submitter's own record and was not checked.")
         return None
-    imp = t["improvements"]
-    if imp and abs(imp[-1]["value"] - verified) > 1e-9 * max(1.0, abs(verified)):
-        return (f"The verifier scored the submitted design {sig(verified)}; the log's best at the verifier's fidelity "
-                f"is {sig(imp[-1]['value'])}. The log is the submitter's own record and was not checked.")
+    if t.get("best") is not None and not t.get("verdict_run") and not _same(t["best"], verified):
+        return (f"The verifier scored the submitted design {sig(verified)}. No feasible run in the log at the "
+                f"verifier's fidelity has that score; its best is {sig(t['best'])}. The log is the submitter's own "
+                "record and was not checked.")
     return None
 
 
@@ -588,6 +632,14 @@ def citation(s: dict, board: Board, base_url: str, head: str | None = None) -> d
         notes.append(f"attestation {att}")
     if agent:
         notes.append(f"agent {agent}")
+    imp = ((s.get("repo") or {}).get("imported") or {}) if imported else {}
+    when_imported = None
+    if imp.get("not_before"):
+        a = datetime.fromisoformat(imp["not_before"]).strftime("%d %b %Y")
+        b = datetime.fromisoformat(imp["not_after"]).strftime("%d %b %Y") if imp.get("not_after") else None
+        when_imported = f"on {a}" if b in (None, a) else f"between {a} and {b}"
+        notes.insert(1, f"submitted to Hugging Face {created.strftime('%d %b %Y')}, imported into Ignition "
+                        f"{when_imported}")
     where = ("ConStellaration leaderboard on Hugging Face, as recorded by Ignition" if imported else "Ignition")
     key = re.sub(r"[^A-Za-z0-9]+", "", person)[:20] + created.strftime("%Y") + "_" + re.sub(r"[^A-Za-z0-9]", "", sid)
     bib = ("@misc{" + key + ",\n"
@@ -599,9 +651,14 @@ def citation(s: dict, board: Board, base_url: str, head: str | None = None) -> d
            f"  note = {{{_bib('; '.join(notes))}}}\n"
            "}")
     said = [n for n in notes[1:] if not n.startswith("agent ")]
-    text = (f"{person}{' with ' + agent if agent else ''} ({created.year}). {title}. "
-            f"{'Scored on the ConStellaration leaderboard on Hugging Face; recorded by Ignition' if imported else 'Ignition'}, "
-            f"{created.strftime('%d %b %Y')}. {url}. " + "; ".join(said) + ("." if said else ""))
+    said = [n for n in said if not n.startswith("submitted to Hugging Face ")]
+    if imported:
+        place = (f"Scored on the ConStellaration leaderboard on Hugging Face, {created.strftime('%d %b %Y')}"
+                 + (f"; imported into Ignition {when_imported}" if when_imported else "; recorded by Ignition"))
+    else:
+        place = f"Ignition, {created.strftime('%d %b %Y')}"
+    text = (f"{person}{' with ' + agent if agent else ''} ({created.year}). {title}. {place}. {url}. "
+            + "; ".join(said) + ("." if said else ""))
     return {"bibtex": bib, "text": text.replace(" .", "."), "url": url}
 
 
@@ -619,7 +676,8 @@ def explain(s: dict, board: Board, ctx: dict | None = None, base_url: str = "htt
     b = binding(cs)
     return {"headline": head, "summary": summary(s, board, ctx), "evidence": evidence(s), "state": state(s, board),
             "checks": cs, "binding": b["label"] if b else None, "shape": ctx.get("shape"),
-            "context": {k: ctx.get(k) for k in ("record_before", "record_today", "n_feasible", "points_on_front_then",
+            "context": {k: ctx.get(k) for k in ("record_before", "record_today", "n_feasible", "n_counting",
+                                                "n_outside_box", "points_on_front_then", "points_already_on_front",
                                                 "points_on_front_now") if ctx.get(k) is not None},
             "terms": terms(board), "method": method_sections(s.get("method")),
             "citation": citation(s, board, base_url, head)}

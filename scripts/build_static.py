@@ -14,7 +14,9 @@ from __future__ import annotations
 
 import argparse
 import atexit
+import hashlib
 import json
+import math
 import os
 import shutil
 import sys
@@ -25,6 +27,7 @@ from urllib.parse import quote, unquote
 
 ROOT = Path(__file__).resolve().parent.parent
 SAFE = "!~*'()"  # what encodeURIComponent leaves alone
+SHAPE_KEY, SHAPE_SHARD = 16, 3  # hex characters: the key of one boundary, and of the file that holds it
 
 
 def main() -> None:
@@ -126,17 +129,20 @@ def main() -> None:
 
         # The public view: imported entries, and desk entries their owners published.
         st = Store(os.environ["ARENA_DB"])
+        shapes: dict[str, dict] = {}
         for row in st.q("SELECT id, handle, board FROM submissions WHERE source != 'arena' OR visibility = 'public' "
                         "ORDER BY created"):
-            api(f"/api/submissions/{row['id']}?payload=true", f"/api/submissions/{row['id']}", static_sub)
-            if BOARDS[row["board"]].multi:
-                st_ = api(f"/api/submissions/{row['id']}/set").get("stored")
-                if st_:  # the full set, loaded by the page only on request, from this site rather than GitHub
-                    dst = out / "files" / st_["path"]
+            v = api(f"/api/submissions/{row['id']}?payload=true", f"/api/submissions/{row['id']}", static_sub)
+            for f in (v.get("repo") or {}).get("files", []):  # read by the page itself, so served from this site
+                if f["name"] == "trace.tsv" or f["name"].startswith("code/"):
+                    dst = out / "files" / f["path"]
                     dst.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copy(Path(a.records) / st_["path"], dst)
+                    shutil.copy(Path(a.records) / f["path"], dst)
+            if BOARDS[row["board"]].multi:
+                api(f"/api/submissions/{row['id']}/set", transform=lambda d: shape_keys(d, Path(a.records), shapes))
             sids.append(row["id"])
             handles.add(row["handle"])
+        write_shapes(out, shapes)
         for h in sorted(handles):
             api(f"/api/solver/{quote(h, safe=SAFE)}")
         known = set(sids)
@@ -216,6 +222,44 @@ def main() -> None:
     (out / "build.json").write_text(json.dumps({"code": a.code_sha, "records": a.records_sha, "built": built}))
     size = sum(f.stat().st_size for f in out.rglob("*") if f.is_file())
     print(json.dumps({"pages": n_pages, "api_files": n_api, "bytes": size, "built": built}))
+
+
+def drawing_copy(bd: dict) -> dict:
+    """A boundary rounded to a millionth of its major radius: drawn, it cannot be told from the original (a
+    millionth of a 400-pixel figure is far below a pixel). The exact payload is the record's submission.json."""
+    rc = bd["r_cos"]
+    r00 = abs(rc[0][(len(rc[0]) - 1) // 2]) or 1.0
+    digits = 6 - math.floor(math.log10(r00))
+    r = lambda v: (lambda x: 0 if x == 0 else x)(round(v, digits))  # noqa: E731
+    return {"r_cos": [[r(v) for v in row] for row in rc], "z_sin": [[r(v) for v in row] for row in bd["z_sin"]],
+            "n_field_periods": bd["n_field_periods"], "is_stellarator_symmetric": bd.get("is_stellarator_symmetric")}
+
+
+def shape_keys(d: dict, records: Path, shapes: dict[str, dict]) -> dict:
+    """Give each stored boundary of a set a content key and collect it once. Sets repeat each other's boundaries
+    (a later set often resends the front it started from), so the site keeps one copy of each, in small files on
+    this site; the page fetches only the file of the boundary someone picks."""
+    st = d.pop("stored", None)
+    if not st:
+        return d
+    keys = []
+    for bd in json.loads((records / st["path"]).read_text()):
+        c = drawing_copy(bd)
+        k = hashlib.sha256(json.dumps(c, separators=(",", ":"), sort_keys=True).encode()).hexdigest()[:SHAPE_KEY]
+        shapes.setdefault(k, c)
+        keys.append(k)
+    d["shapes"] = keys
+    return d
+
+
+def write_shapes(out: Path, shapes: dict[str, dict]) -> None:
+    """files/shapes/<first SHAPE_SHARD characters of the key>.json, each an object from key to boundary."""
+    by: dict[str, dict] = {}
+    for k in sorted(shapes):
+        by.setdefault(k[:SHAPE_SHARD], {})[k] = shapes[k]
+    (out / "files" / "shapes").mkdir(parents=True, exist_ok=True)
+    for prefix, group in by.items():
+        (out / "files" / "shapes" / f"{prefix}.json").write_text(json.dumps(group, separators=(",", ":")))
 
 
 def local_avatars(d: dict, out: Path) -> dict:

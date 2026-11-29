@@ -13,6 +13,7 @@ from fastapi.responses import PlainTextResponse, Response
 from . import library as lib
 from . import problems as prob
 from . import reports as rep
+from .snippet import clip
 
 esc = html.escape
 _cache: dict = {"t": 0.0, "reports": []}
@@ -173,7 +174,7 @@ def meta(path: str, b: str, store, repo, site: str):
         p = prob.by_id(parts[1])
         if not p:
             return None
-        desc = f"{p['id']}. {p['title']}: {p['question']} {p['why']}"[:300]
+        desc = clip(f"{p['id']}. {p['title']}: {p['question']} {p['why']}")
         ssr = (f"<h1>{p['id']}. {esc(p['title'])}</h1><p>{esc(p['question'])}</p><h2>Why it matters</h2><p>{esc(p['why'])}</p>"
                f"<h2>Statement</h2>{p['statement']}<h2>Resolution</h2>{p['resolution']}<h2>Checker</h2>{p['checker']}")
         return (f"{p['id']}. {p['title']} · The Ignition Problems", desc, ssr,
@@ -203,7 +204,7 @@ def meta(path: str, b: str, store, repo, site: str):
               "description": it["summary"] or "", "datePublished": it["published"] or None,
               "author": [{"@type": "Person", "name": a} for a in lib._authors(it)] or None,
               "sameAs": f"https://doi.org/{it['doi']}" if it.get("doi") else None}
-        desc = (it["summary"] or it["title"])[:300]
+        desc = clip(it["summary"] or it["title"])
         ssr = (f"<h1>{esc(it['title'])}</h1><p>{esc(it.get('authors') or '')}</p><p>{esc(it.get('source') or '')}, "
                f"{esc(it.get('published') or '')}</p><p>{esc(it.get('summary') or '')}</p>"
                f"<p><a href='{esc(it['url'])}'>Read at the source</a></p>")

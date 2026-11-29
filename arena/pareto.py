@@ -18,13 +18,15 @@ REFERENCE_POINT = (1.0, 20.0)
 Point = tuple[float, float]
 
 
-def _dominated_by_ref(p: Point, ref: Point) -> bool:
+def in_box(p: Point, ref: Point = REFERENCE_POINT) -> bool:
+    """Whether a point lies inside the region the hypervolume is measured over; points outside add nothing."""
     return p[0] < ref[0] and p[1] < ref[1]
+
 
 
 def front(points: Iterable[Point], ref: Point = REFERENCE_POINT) -> list[Point]:
     """Non-dominated subset (both coordinates minimised), sorted by x ascending."""
-    pts = sorted({(float(x), float(y)) for x, y in points if _dominated_by_ref((x, y), ref)})
+    pts = sorted({(float(x), float(y)) for x, y in points if in_box((x, y), ref)})
     out: list[Point] = []
     best_y = float("inf")
     for x, y in pts:
