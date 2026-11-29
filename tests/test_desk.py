@@ -901,7 +901,7 @@ def test_forwarded_for_counts_only_from_trusted_proxies(desk, monkeypatch):
                    headers={"x-forwarded-for": f"198.51.100.{i}"}) for i in range(7)]
     assert [r.status_code for r in codes[:6]] == [200] * 6, [r.text for r in codes]
     assert codes[6].status_code == 429, "a client-written X-Forwarded-For reset the per-address limit"
-    assert "address" in codes[6].json()["detail"] and "login" not in codes[6].json()["detail"]
+    assert "address" in codes[6].json()["detail"] and "harness.cs login" not in codes[6].json()["detail"]
 
     def req(peer, xff):
         return Request({"type": "http", "client": (peer, 1), "headers": [(b"x-forwarded-for", xff.encode())]})
@@ -1497,3 +1497,41 @@ def test_the_default_track_follows_headroom(tmp_path):
 
     text = brief.track_brief(st, eng, BOARDS[S2], "http://site", lambda s: s)
     assert "Headroom: S1 1, S2 3, S3 2." in text, [x for x in text.splitlines() if "eadroom" in x]
+
+
+# ---------------------------------------------------------------------- small fixes (round 5, Low)
+def test_ready_answers_503_while_indexing_and_fetch_errors_read_plainly(desk):
+    srv, c, mirror, seed = desk
+    srv.READY.clear()
+    try:
+        r = c.get("/api/ready")
+        assert r.status_code == 503 and r.headers["retry-after"] == "30" and r.json()["ready"] is False
+    finally:
+        srv.READY.set()
+    assert c.get("/api/ready").status_code == 200
+    _git(mirror, "remote", "set-url", "origin", str(seed.path.parent / "gone.git"))
+    with pytest.raises(RuntimeError):
+        srv.mirror.sync()
+    stale = c.get("/api/boards").headers["x-ignition-stale"]
+    assert "repository exists" not in stale and "cannot fetch the records from origin" in stale, stale
+    assert "repository exists" in c.get("/api/ready").json()["mirror"]["fetch_detail"]
+    _git(mirror, "remote", "set-url", "origin", str(seed.path.parent / "origin.git"))
+
+
+def test_a_duplicate_names_its_original_in_the_detail_without_cli_flags(desk):
+    _, c, _, _ = desk
+    r = c.post("/api/submit", json={"board": S2, "handle": "bob", "agent": "t", "model": "m", "payload": _b(3, 0.5),
+                                    "description": "d"})
+    d = r.json()["detail"]
+    assert r.status_code == 409 and "S-pub1" in d and "--parent" not in d and "parent" in d, d
+
+
+def test_the_address_limit_says_what_raises_it(desk, monkeypatch):
+    srv, c, _, _ = desk
+    for i in range(srv.lim.LEASES_UNVERIFIED_PER_ADDRESS):
+        _lease(c, f"m{i}")
+    d = c.get("/api/desk/next", params={"handle": "m9", "agent": "t", "model": "m"}).json()["detail"]
+    assert "no GitHub login" in d and "pull request" in d, d
+    monkeypatch.setattr(srv, "GITHUB_CLIENT_ID", "configured")
+    d = c.get("/api/desk/next", params={"handle": "m9", "agent": "t", "model": "m"}).json()["detail"]
+    assert "python -m harness.cs login" in d and str(srv.MAX_LEASES) in d, d

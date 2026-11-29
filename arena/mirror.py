@@ -44,6 +44,7 @@ class Mirror:
         self.failures = 0
         self.last_error: str | None = None
         self.fetch_error: str | None = None
+        self.fetch_detail: str | None = None  # git's own words, for the operator
         self.last_ok: float | None = None
         self.last: dict = {}
         self.origin: str | None = None
@@ -79,7 +80,7 @@ class Mirror:
             return (f"the desk is re-indexing the records (for {time.time() - self.busy['since']:.0f} s); answers "
                     f"come from commit {short} until it is done")
         if self.fetch_error:
-            return f"the desk cannot fetch the records ({self.fetch_error}); answers come from commit {short}"
+            return f"the desk cannot fetch the records from origin ({self.fetch_error}); answers come from commit {short}"
         if self.failures:
             return f"the last sync of the records failed ({self.last_error}); answers come from commit {short}"
         n = len(self.skipped())
@@ -92,7 +93,8 @@ class Mirror:
         return {"indexed": indexed, "origin": self.origin,
                 "behind": None if self.fetch_error or not self.origin else self.origin != indexed,
                 "syncing": self.busy, "last_sync": self.last_ok, "failures": self.failures,
-                "last_error": self.last_error, "fetch_error": self.fetch_error, "skipped": self.skipped(),
+                "last_error": self.last_error, "fetch_error": self.fetch_error, "fetch_detail": self.fetch_detail,
+                "skipped": self.skipped(),
                 "last": self.last, "stale": self.stale(), "degraded": self.stale() is not None and not (
                     self.busy and self.busy["mode"] == "full" and not self.failures)}
 
@@ -121,9 +123,10 @@ class Mirror:
         try:
             self._git("fetch", "--quiet", "origin", "main")
         except RuntimeError as e:
-            self.fetch_error = str(e).splitlines()[-1][:300] if str(e) else "git fetch failed"
+            self.fetch_error = "git fetch failed: check the origin address and the network"
+            self.fetch_detail = str(e)[:600]
             raise
-        self.fetch_error = None
+        self.fetch_error = self.fetch_detail = None
         target = self.origin = self._git("rev-parse", "FETCH_HEAD")
         base = self.indexed()
         if target == base:

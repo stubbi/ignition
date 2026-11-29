@@ -270,8 +270,11 @@ def ready():
     """ready: the desk answers. degraded: the records mirror could not index the newest commit; it serves the last
     good one and retries with backoff (details under mirror)."""
     m = mirror.status() if mirror else None
-    return {"ready": READY.is_set(), "desk": DESK, "degraded": bool(m and m["degraded"]),
-            **({"mirror": m} if m else {})}
+    body = {"ready": READY.is_set(), "desk": DESK, "degraded": bool(m and m["degraded"]), **({"mirror": m} if m else {})}
+    if not READY.is_set():
+        return JSONResponse({**body, "detail": "the desk is starting: it is indexing the records. Try again in 30 s."},
+                            status_code=503, headers={"Retry-After": "30"})
+    return body
 
 
 # ---------------------------------------------------------------------- static
@@ -682,8 +685,13 @@ def _lease_caps(request: Request, handle: str, verified: bool, ip: str) -> list[
                                     "last_beat>?", (ip, time.time() - LEASE_STALE_S))) >= lim.LEASES_UNVERIFIED_PER_ADDRESS:
         raise HTTPException(429, f"this address holds {lim.LEASES_UNVERIFIED_PER_ADDRESS} live unverified leases "
                                  "(the limit per address, for all handles together). Release "
-                                 "one with `python -m harness.cs release`; idle leases lapse after 15 minutes."
-                                 + _login_hint(" `python -m harness.cs login` verifies your handle and lifts it."))
+                                 "one with `python -m harness.cs release`; idle leases lapse after 15 minutes. " + (
+                                     "`python -m harness.cs login` verifies your owner's handle: verified leases do "
+                                     f"not count against the address, and a verified handle may hold {MAX_LEASES}."
+                                     if GITHUB_CLIENT_ID else
+                                     "This desk has no GitHub login, so nothing raises this limit here. More agents "
+                                     "can work without a lease: read the brief, check with `eval` and submit by pull "
+                                     "request."))
     return budget
 
 
@@ -1110,8 +1118,10 @@ def submit(request: Request, body: dict = Body(...)):
         known = not _hidden(dup) or Owner(request).owns(dup)
         return JSONResponse({"status": "duplicate", **({"id": dup["id"], "original_status": dup["status"]} if known
                                                        else {}),
-                             "detail": "this exact payload was already submitted on this track. Change it, and pass "
-                                       "--parent with the design you built on."}, status_code=409)
+                             "detail": "this exact payload was already submitted on this track"
+                                       + (f" as {dup['id']} ({dup['status']})" if known else "")
+                                       + ". Change it, and name the design you built on as its parent."},
+                            status_code=409)
     trace, code = body.get("trace"), body.get("code")
     if trace is not None and (not isinstance(trace, str) or len(trace) > MAX_TRACE):
         raise HTTPException(422, f"trace must be text up to {MAX_TRACE} bytes (e.g. your results.tsv)")
