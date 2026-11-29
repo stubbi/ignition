@@ -215,8 +215,8 @@ def meta(path: str, b: str, store, repo, site: str):
     if parts[0] == "problems" and len(parts) == 1:
         allp = prob.all_public()
         rows = "".join(f"<li><a href='/problems/{p['id']}'>{p['id']}. {esc(p['title'])}</a>: {esc(p['question'])} "
-                       f"{esc(p['kind_label'])}. Status: {esc(p['status_label'])}. {esc(p['statement_label'])}. "
-                       f"{esc(p['checker_label'])}.</li>" for p in allp["problems"])
+                       f"{esc(p['kind_label'])}. Status: {esc(p['status_label'])}."
+                       + (f" Missing: {esc(p['missing'])}." if p["missing"] else "") + "</li>" for p in allp["problems"])
         stages = "".join(f"<dt id='stage-{st['id']}'>{esc(st['label'])}</dt><dd>{esc(st['text'])}</dd>"
                          for st in allp["stages"])
         terms = "".join(f"<dt id='kind-{k['id']}'>{esc(k['label'])}</dt><dd>{esc(k['text'])}</dd>" for k in allp["kinds"])
@@ -225,7 +225,7 @@ def meta(path: str, b: str, store, repo, site: str):
         desc = ("The Ignition Problems: twelve computational problems between today's experiments and a fusion power "
                 "plant, each with an exact statement, a checker and a rule for what counts.")
         return (f"The Ignition Problems · {site}", desc,
-                f"<h1>The Ignition Problems</h1><p>{esc(desc)}</p><ol>{rows}</ol><h2>How a problem opens</h2>"
+                f"<h1>The Ignition Problems</h1><p>{esc(desc)}</p><ol>{rows}</ol><h2>Status</h2>"
                 f"<p>{esc(allp['opening_rule'])}</p><dl>{stages}</dl><h2>Terms</h2><dl>{terms}</dl>"
                 f"<h2>The collection</h2><p>{esc(allp['scope'])}</p>",
                 [{"@context": "https://schema.org", "@type": "ItemList", "name": "The Ignition Problems",
@@ -262,8 +262,11 @@ def meta(path: str, b: str, store, repo, site: str):
         if p["evidence"]:
             links = "".join(f"<li><a href='{esc(u)}'>{esc(t)}</a></li>" for t, u in p["evidence_links"])
             status += f"<h3>What the checker has shown</h3><p>{esc(p['evidence'])}</p><ul>{links}</ul>"
-        for k, t in (("why_not", "Why it does not accept submissions yet"), ("to_open", "What it takes"),
-                     ("you_can", "What you can do now")):
+        if p["missing"]:
+            status += (f"<h3>Why it does not accept submissions yet</h3><p>Missing: {esc(p['missing'])}."
+                       + (" <a href='#not-fixed'>What the draft does not fix</a>" if p["status"] == "draft" else "")
+                       + "</p>")
+        for k, t in (("to_open", "What it takes"), ("you_can", "What you can do now")):
             if p[k]:
                 status += f"<h3>{t}</h3><p>{esc(p[k])}</p>"
         subs = "".join(f"<li><a href='{t['url']}'>Track {esc(t['label'])}: {esc(t['name'])}</a></li>" if t["url"] else

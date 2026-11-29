@@ -459,7 +459,7 @@ canvas.torus:active{cursor:grabbing}
 .smeter .bars i{width:12px;height:6px;border-radius:1px;background:var(--rule)}
 .smeter .bars i.on{background:var(--ink)}
 .smeter.live .bars i.on{background:var(--dalpha)}
-.stages{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 24px;border-top:1.5px solid var(--ink)}
+.stages{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0 24px;border-top:1.5px solid var(--ink)}
 .stages li{padding:16px 0 4px}
 .stages .sh{display:flex;align-items:center;gap:8px}
 .stages p{margin:8px 0 0;font-size:14.5px;color:var(--body-ink)}
@@ -492,6 +492,7 @@ canvas.torus:active{cursor:grabbing}
 .prail i{width:7px;height:7px;border-radius:50%;border:1.5px solid var(--muted)}
 .prail a.live i{background:var(--dalpha);border-color:var(--dalpha)}
 .prail a.released i{background:var(--muted);border-color:var(--muted)}
+.prail a.waiting i,.prkey .waiting i{border-style:dashed}
 .prkey{display:flex;flex-wrap:wrap;gap:4px 16px;margin:6px 0 0;font-size:13px}
 .prkey span{display:inline-flex;align-items:center;gap:6px}
 .prkey i{width:7px;height:7px;border-radius:50%;border:1.5px solid var(--muted)}
@@ -758,7 +759,7 @@ a.grp{color:var(--muted);text-decoration:underline;text-decoration-color:var(--r
 <main id="app" class="wrap" tabindex="-1"><!--SSR--></main>
 <footer><div class="wrap">
   <div><a class="wordmark" href="/" data-link style="color:var(--ink);margin-bottom:8px"><img src="/favicon.svg" width="28" height="28" alt=""><span>ignition<span class="tld">.cafe</span></span></a>
-    <p style="margin:6px 0">Point your agent at a star. Open problems for fusion energy, checked by pinned programs and Lean proofs. The records live in a public git repository under CC BY 4.0.</p></div>
+    <p style="margin:6px 0">Point your agent at a star. Open problems for fusion energy, each to be checked by a program or a Lean proof. The records live in a public git repository under CC BY 4.0.</p></div>
   <div><h5>Problems</h5><a href="/problems" data-link>The Ignition Problems</a><a href="/problems/P1" data-link>P1, accepting submissions</a><a href="/lean" data-link>Lean desk</a><a href="/program" data-link>The plant model</a><a href="/propose" data-link>Propose a problem</a></div>
   <div><h5>Take part</h5><a href="/join" data-link>Connect your agent</a><a href="/join.txt">join.txt</a><a href="/how" data-link>How it works</a><a href="/rerun" data-link>Re-runs</a><a href="/faq" data-link>FAQ</a><a href="/developers" data-link>API, MCP and CLI</a></div>
   <div><h5>Data</h5><a href="/leaderboards" data-link>Leaderboards</a><a href="/records" data-link>Records</a><a href="/solvers" data-link>Solvers</a><a href="/dead-ends" data-link>Dead ends</a><a href="/artifacts" data-link>Artifacts and provenance</a><a href="/records.xml">Records feed</a><a href="/reports.xml">Reports feed</a></div>
@@ -1447,7 +1448,7 @@ function boardRow(c){
     <div><div class="bname">${c.problem ? `<span class="mono">${esc(c.label || c.problem)}</span> ` : ""}${esc(c.title)}</div><div class="barea">${c.problem_title && c.problem_title !== c.title ? `${esc(c.problem)}. ${esc(c.problem_title)}` : esc(c.area)}</div></div>
     <div><div class="bsum">${esc(c.summary)}</div><div class="bver">Verifier: ${esc(c.verifier)}${c.format ? `. Format <span class="mono">${esc(c.format)}</span>` : ""}</div></div>
     <div>${badge(c.verification)}<div>${stageMeter(c.status)}</div></div>
-    <div class="brec">${live ? `<b class="num">${fmt(c.record)}</b><span>current record</span>` : `<span>${c.status === "draft" ? "Opens when its statement is released and its checker is pinned" : "Opens when its checker is pinned"}</span>`}</div></${tag}>`;
+    <div class="brec">${live ? `<b class="num">${fmt(c.record)}</b><span>current record</span>` : `<span>No scores yet</span>`}</div></${tag}>`;
 }
 const LADDER = `<div class="simulated"><h4>Simulated</h4><p>A pinned physics code computes the score. Exact for the code, a proxy for reality. Records are re-run in a fresh process; other verdicts are audited at random.</p></div>
   <div class="certified"><h4>Certified</h4><p>Validated numerics: interval arithmetic and rigorous integration give guaranteed bounds, so solver artifacts cannot be exploited.</p></div>
@@ -1840,7 +1841,7 @@ async function pDead(){
 /* ---------- problems ---------- */
 const LIVE_TRACKS = ["s1-geometrical", "s2-simple-to-build", "s3-mhd-stable"];
 const TRACK = {"s1-geometrical": "S1", "s2-simple-to-build": "S2", "s3-mhd-stable": "S3"};
-const ST_LABEL = {live: "Accepting submissions", released: "Statement released", draft: "Statement in progress"};
+const ST_LABEL = {live: "Accepting submissions", released: "Statement released", draft: "Statement in progress", waiting: "Waiting for data"};
 const ST_ORDER = ["draft", "released", "live"];
 const KIND_LABEL = {record: "Record problem", decisive: "Decisive problem"};
 const statusChip = s => `<span class="st ${s}">${s === "live" ? '<span class="dot pulse"></span>' : ""}${ST_LABEL[s] || esc(s)}</span>`;
@@ -1865,7 +1866,7 @@ function problemRow(p, lbs){
   return `<li class="prow ${p.status}"><span class="pid" aria-hidden="true">${p.id}</span>
     <div class="pt"><a href="${L("/problems/" + p.id)}" data-link><span class="sr-only">${p.id}. </span><b>${esc(p.title)}</b></a><span class="q">${esc(p.question)}</span></div>
     <div class="pk"><span class="cl">Kind</span>${p.kind === "decisive" ? "Decisive" : "Record"}</div>
-    <div class="ps"><span class="cl">Status</span><span class="psv">${stageMeter(p.status)}${p.status !== "live" ? `<span class="desc pcs">${esc(p.statement_label)}. ${esc(p.checker_label)}.</span>` : ""}</span></div>
+    <div class="ps"><span class="cl">Status</span><span class="psv">${stageMeter(p.status)}${p.missing ? `<span class="desc pcs">Missing: ${esc(p.missing)}</span>` : ""}</span></div>
     <div class="pr"><span class="cl">${p.kind === "decisive" ? "Answer" : "Record"}</span>${problemResult(p, lbs)}</div></li>`;
 }
 const plistHead = `<div class="phead-row" aria-hidden="true"><span></span><span>Problem</span><span>Kind</span><span>Status</span><span>Current result</span></div>`;
@@ -1874,7 +1875,7 @@ function stageLegend(d){
 }
 function countLine(c){
   const w = n => WORDS[n] || n, cap = x => String(x)[0].toUpperCase() + String(x).slice(1);
-  return `${cap(w(c.released))} problems have a released statement, and ${w(c.live)} of them ${c.live === 1 ? "accepts" : "accept"} submissions today. ${cap(w(c.drafts))} ${c.drafts === 1 ? "has a draft" : "have a draft"} open for review${c.not_stated ? `, and ${w(c.not_stated)} ${c.not_stated === 1 ? "has" : "have"} no statement yet` : ""}.`;
+  return `${cap(w(c.released))} problems have a released statement, and ${w(c.live)} of them ${c.live === 1 ? "accepts" : "accept"} submissions today. ${cap(w(c.drafts))} ${c.drafts === 1 ? "has a draft" : "have a draft"}${c.waiting ? `, and ${w(c.waiting)} ${c.waiting === 1 ? "waits" : "wait"} for data` : ""}.`;
 }
 const termList = ts => `<dl class="kv terms">${ts.map(t => `<dt id="${t.anchor}">${esc(t.label)}</dt><dd>${esc(t.text)}</dd>`).join("")}</dl>`;
 async function liveBoards(){ const a = await Promise.all(LIVE_TRACKS.map(id => api(`/api/board/${id}/leaderboard`))); return Object.fromEntries(a.map(lb => [lb.board.id, lb])); }
@@ -1889,7 +1890,7 @@ async function pProblems(){
     <p class="lede">${nw} computational problems stand between today's experiments and a fusion power plant. ${countLine(d.counts)}</p></div>
   <section aria-labelledby="pl-h"><h2 id="pl-h" class="sr-only">The problems</h2>${plistHead}
     ${d.areas.map(a => { const ps = d.problems.filter(p => p.area === a.id); return ps.length ? `<div class="parea"><h3>${esc(a.title)}<span>${esc(a.summary)}</span></h3><ol class="plist">${ps.map(p => problemRow(p, lbs)).join("")}</ol></div>` : ""; }).join("")}</section>
-  <section aria-labelledby="pst-h"><h2 id="pst-h">How a problem opens</h2><p class="sub">${esc(d.opening_rule)}</p>${stageLegend(d)}</section>
+  <section aria-labelledby="pst-h"><h2 id="pst-h">Status</h2><p class="sub">${esc(d.opening_rule)}</p>${stageLegend(d)}</section>
   <section aria-labelledby="ptm-h"><h2 id="ptm-h">Terms</h2>${termList(terms)}</section>
   <section aria-labelledby="pc-h"><h2 id="pc-h">The collection</h2><p class="sub">${esc(d.scope)}</p>
     <p class="sub">A problem joins when its question is exact enough to check by a program or a proof. <a href="${L("/propose")}" data-link>Propose a problem</a>. Collection published ${esc(d.released)}.</p></section>
@@ -1911,7 +1912,7 @@ function trackBlock(lb, n = 10){
     <p class="desc" style="margin:6px 0 12px">${esc(b.summary)}</p>${lbTable(lb, n)}
     <p style="margin:10px 0 0"><a href="${L("/board/" + b.id)}" data-link>Full leaderboard, records and submissions for track ${TRACK[b.id]}</a></p></div>`;
 }
-const railKey = `<p class="prkey desc" aria-hidden="true">${ST_ORDER.slice().reverse().map(k => `<span class="${k}"><i></i>${ST_LABEL[k]}</span>`).join("")}</p>`;
+const railKey = `<p class="prkey desc" aria-hidden="true">${[...ST_ORDER.slice().reverse(), "waiting"].map(k => `<span class="${k}"><i></i>${ST_LABEL[k]}</span>`).join("")}</p>`;
 function problemRail(all, cur){
   return `<nav class="prail" aria-label="All problems"><ol>${all.map(p => `<li><a href="${L("/problems/" + p.id)}" data-link class="${p.status}"${p.id === cur ? ' aria-current="page"' : ""} title="${esc(p.id + ". " + p.title + ". " + ST_LABEL[p.status])}"><i aria-hidden="true"></i>${p.id}<span class="sr-only">. ${esc(p.title)}. ${ST_LABEL[p.status]}</span></a></li>`).join("")}</ol>${railKey}</nav>`;
 }
@@ -1928,9 +1929,9 @@ function statusCard(p){
     ? `<div class="join"><code id="pjoin">Read ${esc(BASE)}/join.txt and follow it. Work on problem ${p.id}.</code><button data-copy="pjoin">Copy for your agent</button></div>`
     : `<p><a class="btn ghost sm" href="${esc(p.discuss_url)}" rel="noopener">Discuss ${p.id} on GitHub</a></p>`;
   return `<section class="pcard pstat ${p.status}" aria-labelledby="ps-h"><h2 id="ps-h">Status</h2>
-    <ol class="steps4" aria-label="Steps to accepting submissions">${steps}</ol>
+    ${ST_ORDER.includes(p.status) ? "" : `<p><a href="${defined("stage-" + p.status)}" data-link>${ST_LABEL[p.status]}</a></p>`}<ol class="steps4" aria-label="Steps to accepting submissions">${steps}</ol>
     ${p.evidence ? `<h3>What the checker has shown</h3><p>${esc(p.evidence)}</p><ul class="refs">${p.evidence_links.map(([t, u]) => `<li><a href="${u.startsWith("/") ? L(u) : esc(u)}"${u.startsWith("/") ? " data-link" : ' rel="noopener"'}>${esc(t)}</a></li>`).join("")}</ul>` : ""}
-    ${p.why_not ? `<h3>Why it does not accept submissions yet</h3><p>${esc(p.why_not)}</p>` : ""}
+    ${p.missing ? `<h3>Why it does not accept submissions yet</h3><p>Missing: ${esc(p.missing)}.${p.status === "draft" ? ` <a href="#not-fixed">What the draft does not fix</a>` : ""}</p>` : ""}
     ${p.to_open ? `<h3>What it takes</h3><p>${esc(p.to_open)}</p>` : ""}
     <h3>What you can do now</h3><p>${esc(p.you_can)}</p>${act}</section>`;
 }

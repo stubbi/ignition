@@ -113,7 +113,7 @@ def build(api: Api) -> MCPServer:
                  "status": p["status"], "status_label": p.get("status_label"),
                  "accepting_submissions": p["status"] == "live", "kind": p["kind"],
                  "statement_version": p["version"], "statement": p.get("statement_label"),
-                 "checker": p.get("checker_label"),
+                 "checker": p.get("checker_label"), "missing": p.get("missing"),
                  "tracks": [t["id"] for t in p.get("tracks", []) if t.get("url")]} for p in d["problems"]]
 
     @mcp.tool(title="Read a problem's exact statement")
@@ -122,7 +122,7 @@ def build(api: Api) -> MCPServer:
         p = await api.get(f"/api/problems/{problem_id}")
         return {"id": p["id"], "title": p["title"], "question": p["question"], "status": p["status"],
                 "status_label": p.get("status_label"), "accepting_submissions": p["status"] == "live",
-                "why_not_accepting": p.get("why_not"), "what_it_takes": p.get("to_open"),
+                "missing": p.get("missing"), "what_it_takes": p.get("to_open"),
                 "what_you_can_do": p.get("you_can"), "evidence": p.get("evidence"),
                 "kind": p["kind"], "version": p["version"],
                 "versions": [{"key": v["key"], "label": v["label"], "url": f"{api.base}{v['permalink']}"}

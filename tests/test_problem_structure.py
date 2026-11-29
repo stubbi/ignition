@@ -10,13 +10,18 @@ from arena.boards import BOARDS, CATALOG
 def test_every_problem_has_an_explained_status():
     d = problems.all_public()
     stage_ids = [st["id"] for st in d["stages"]]
-    assert stage_ids == ["draft", "released", "live"]
+    assert stage_ids == ["waiting", "draft", "released", "live"]
     listed = [pid for st in d["stages"] for pid in st["problems"]]
     assert sorted(listed) == sorted(p["id"] for p in problems.PROBLEMS), "each problem in exactly one stage"
     for p in d["problems"]:
         assert p["status_label"] and p["status_text"] and p["you_can"], p["id"]
         if p["status"] != "live":
-            assert p["why_not"] and p["to_open"], f"{p['id']} must say why it is not open and what it takes"
+            assert 3 <= len(p["missing"].split()) <= 5, f"{p['id']}: say what is missing in 3 to 5 words"
+        if p["status"] in ("waiting", "released"):
+            assert p["to_open"], f"{p['id']} must say what it takes"
+        if p["status"] == "draft":
+            assert not p["to_open"], f"{p['id']}: the draft's own list says what it takes"
+            assert re.search(r'<p id="not-fixed">Not fixed yet', p["statement"]), f"{p['id']}: the list the card links to"
 
 
 def test_status_follows_the_statement_version_and_the_checker_state():
@@ -436,13 +441,13 @@ def test_counts_add_up():
     c = d["counts"]
     stage = {st["id"]: len(st["problems"]) for st in d["stages"]}
     assert c["released"] == stage["released"] + stage["live"]
-    assert c["drafts"] + c["not_stated"] == stage["draft"]
-    assert c["released"] + c["drafts"] + c["not_stated"] == c["problems"]
+    assert c["drafts"] == stage["draft"] and c["waiting"] == stage["waiting"]
+    assert c["released"] + c["drafts"] + c["waiting"] == c["problems"]
 
 
 def test_status_words_are_not_overloaded():
     for p in map(problems.public, problems.PROBLEMS):
-        text = " ".join(str(p[k] or "") for k in ("resolution", "checker", "why_not", "to_open", "you_can"))
+        text = " ".join(str(p[k] or "") for k in ("resolution", "checker", "missing", "to_open", "you_can"))
         assert not re.search(r">\s*Open\.\s*<", text), f"{p['id']}: 'Open' means unsolved, not a status"
 
 
@@ -480,7 +485,7 @@ def test_each_sentence_has_one_home():
                                      *(x["text"] for x in d["terms"]), *(x["text"] for x in d["kinds"])])}
     for p in d["problems"]:
         routes[f"/problems/{p['id']}"] = " ".join(str(x) for x in [
-            p["why"], p["statement"], p["resolution"], p["checker"], p["derived"], p["evidence"], p["why_not"],
+            p["why"], p["statement"], p["resolution"], p["checker"], p["derived"], p["evidence"], p["missing"],
             p["to_open"], p["you_can"], *(m["text"] for m in p["amendments"]), *(t["text"] for t in p["draft_tracks"]),
             *(x["known"] for x in p["parts"]), (p["withdrawn"] or {}).get("text")] if x)
     seen: dict[str, str] = {}
@@ -509,7 +514,7 @@ def test_drafts_name_only_confirmed_versions_and_sources():
     for p in map(problems.public, problems.PROBLEMS):
         if p["statement_released"]:
             continue
-        text = " ".join(str(p[k] or "") for k in ("statement", "checker", "why_not", "to_open", "you_can"))
+        text = " ".join(str(p[k] or "") for k in ("statement", "checker", "missing", "to_open", "you_can"))
         for c in re.findall(r"\b(?=[0-9a-f]*\d)[0-9a-f]{7}\b", text):
             assert c in _UPSTREAM and c[:4] in text, f"{p['id']} names commit {c}, which nobody confirmed"
     p3 = problems.by_id("P3")["statement"]
@@ -524,7 +529,7 @@ def test_drafts_name_only_confirmed_versions_and_sources():
         assert exact in p7, exact
     p8 = problems.by_id("P8")
     assert "FENDL-3.2c" in p8["statement"] and "INDC(NDS)-0905" in p8["statement"]
-    assert not re.search(r"with FENDL-3\.2(?![bc])", p8["statement"] + p8["checker"] + p8["to_open"])
+    assert not re.search(r"with FENDL-3\.2(?![bc])", p8["statement"] + p8["checker"] + p8["missing"])
     p10 = problems.by_id("P10")["statement"]
     assert "tag v3.4.2" in p10 and "14 August 2026" in p10 and "1000 MW" in p10
 
@@ -538,13 +543,13 @@ def test_fixed_and_pinned_each_have_one_meaning():
     assert [t["id"] for t in d["terms"]] == ["fixed", "pinned", "version"] and all(t["text"] for t in d["terms"])
     for p in d["problems"]:
         text = " ".join(re.sub(r"<[^>]+>", "", str(p[k] or "")) for k in
-                        ("statement", "checker", "why_not", "to_open", "you_can", "evidence", "status_text"))
+                        ("statement", "checker", "missing", "to_open", "you_can", "evidence", "status_text"))
         for s in re.split(r"(?<=[.;])\s+", text):
             if re.search(r"\bpin(ned|s|ning)?\b", s, re.IGNORECASE):
                 assert any(w in s for w in _CHECKER_WORDS), f"{p['id']}: 'pinned' is only said of a checker: {s}"
         if not p["statement_released"] or p["id"] == "P1":
             assert not re.search(r"\b[Dd]ecided\b", text), f"{p['id']}: say 'fixed', not 'decided'"
-    assert "Everything is pinned" not in problems.READINESS["P7"]["why_not"]
+    assert "Everything is pinned" not in problems.READINESS["P7"]["missing"]
 
 
 def test_p1_states_what_the_checker_does_with_a_failed_or_slow_run():
@@ -623,7 +628,7 @@ def test_p1_status_claims_only_what_the_evidence_shows():
     urls = [u for _, u in p1["evidence_links"]]
     assert any(u.endswith("analysis/out/record_threshold.json") for u in urls) and "/rerun" in urls
     for p in problems.all_public()["problems"]:
-        for k in ("status_text", "checker", "why_not", "to_open", "you_can"):
+        for k in ("status_text", "checker", "missing", "to_open", "you_can"):
             assert "reproduces known results" not in str(p[k] or ""), (p["id"], k)
     assert "reproduces known results" not in problems.OPENING_RULE
 
@@ -638,7 +643,7 @@ def test_p4_says_what_a_visitor_can_do_now_and_which_target_is_proposed():
     s2 = max(runs["s2-simple-to-build"], key=lambda r: r["recorded_score"])
     st = p4["statement"]
     assert f"submission {s2['id']}" in st and "Not fixed yet: the target boundary" in st
-    assert "target boundary" in p4["why_not"]
+    assert "target" in p4["missing"]
 
 
 def test_an_agent_reads_the_evidence_and_every_version_address_over_mcp():
@@ -680,7 +685,7 @@ def test_reproducibility_is_stated_per_platform():
     relative (S-d4bb65522d70: the QI residual by 9.4e-8), with the same feasibility and record decision."""
     for p in map(problems.public, problems.PROBLEMS):
         text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", " ".join(str(p[k] or "") for k in (
-            "statement", "resolution", "checker", "evidence", "why_not", "to_open", "you_can"))))
+            "statement", "resolution", "checker", "evidence", "missing", "to_open", "you_can"))))
         for s in re.split(r"(?<=[.;])\s+", text):
             if "bit for bit" in s:
                 assert "one machine" in s, f"{p['id']}: bit for bit holds on one machine only: {s}"
@@ -690,3 +695,41 @@ def test_reproducibility_is_stated_per_platform():
     assert "9.4 × 10<sup>−8</sup> relative" in st and "S-d4bb65522d70" in st, "what was measured, not a bound"
     assert "compares feasibility and the record decision exactly and reports every other difference" in st
     assert "within 10<sup>−6</sup>" not in st and "agree within" not in st, "no promise the checker cannot keep"
+
+
+def test_a_problem_that_cannot_be_stated_says_what_it_waits_for():
+    p9 = problems.by_id("P9")
+    assert p9["status"] == "waiting" and p9["status_label"] == "Waiting for data" and p9["missing"] == "fusion irradiation data"
+    assert p9["stage"] == 0, "not a step on the way to accepting submissions"
+    assert "irradiation data" in p9["statement"]
+
+
+def test_open_means_unsolved_only():
+    from pathlib import Path
+
+    d = problems.all_public()
+    texts = [d["scope"], d["opening_rule"], *(x["text"] + " " + x["label"] for x in d["stages"]),
+             *(t["text"] for t in d["terms"]), *(o["reason"] for o in d["out_of_scope"])]
+    for p in d["problems"]:
+        texts += [str(p[k] or "") for k in ("why", "statement", "resolution", "checker", "derived", "missing",
+                                             "to_open", "you_can", "statement_label", "status_label")]
+    for t in texts:
+        t = re.sub(r"<[^>]+>", " ", t)
+        assert not re.search(r"\bopen(s|ed|ly)?\b(?!-source)", t, re.I), f"'open' only for unsolved problems: {t[:120]}"
+    html = (Path(__file__).parents[1] / "web/index.html").read_text()
+    for said in ("open for review", "Opens when", "How a problem opens", "checked by pinned programs"):
+        assert said not in html, said
+
+
+def test_index_rows_say_what_is_missing_and_drafts_link_to_their_list():
+    from pathlib import Path
+
+    html = (Path(__file__).parents[1] / "web/index.html").read_text()
+    row = html[html.index("function problemRow("):html.index("const plistHead")]
+    assert "Missing: ${esc(p.missing)}" in row
+    card = html[html.index("function statusCard("):html.index("function subCard(")]
+    assert 'href="#not-fixed"' in card and "p.why_not" not in card
+    from arena import content
+
+    page = content.meta("/problems/P6", "https://x", None, None, "Ignition")[2]
+    assert "Missing: limits, a heating floor." in page and "href='#not-fixed'" in page

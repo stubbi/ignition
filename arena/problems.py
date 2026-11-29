@@ -48,8 +48,11 @@ AREAS = [
 
 # How far a problem is from accepting submissions, in order. The ids are the API's `status` values.
 STAGES = [
+    ("waiting", "Waiting for data",
+     "No exact question can be stated until data exist to check a model against. Nothing is scored."),
     ("draft", "Statement in progress",
-     "The exact question is still being written. A draft has a date and is open for review. Nothing is scored."),
+     "The exact question is still being written. A draft has a date and can be reviewed on GitHub. Nothing is "
+     "scored."),
     ("released", "Statement released",
      "The exact question is fixed and has a version number, 1.0 or later. The checker is chosen or being built. "
      "Nothing is scored."),
@@ -240,7 +243,9 @@ def released(p: dict) -> bool:
 def status(p: dict) -> str:
     if any(b in BOARDS for b in p["boards"]):
         return "live"
-    return "released" if released(p) else "draft"
+    if released(p):
+        return "released"
+    return "draft" if p.get("draft") else "waiting"
 
 
 def released_on(p: dict) -> str:
@@ -254,7 +259,7 @@ def statement_label(p: dict) -> str:
     if v:
         return _version_label(v, released_on(p))
     if p.get("draft"):
-        return f"Draft of {p['draft']}, open for review"
+        return f"Draft of {p['draft']}"
     return "Not stated yet"
 
 
@@ -362,7 +367,7 @@ the field line α = 0 for one poloidal turn on the surface s = 0.5, with normali
 a/L<sub>n</sub> = 1. It has 64 grid points in each of the two perpendicular directions and along the field line, with 8
 Hermite and 4 Laguerre moments in velocity space. Q<sub>i</sub> is averaged over the second half of the time trace with
 the weights of that paper.</p>
-<p>Not fixed yet: the collision frequency, the size of the box (the range of k<sub>y</sub>ρ), the length of the run,
+<p id="not-fixed">Not fixed yet: the collision frequency, the size of the box (the range of k<sub>y</sub>ρ), the length of the run,
 the time step and the version of GX. Kim et al. do not state them for these runs; they give a collision frequency only
 for their fluid model. The box, the run length and the time step are fixed with the checker, after a test on the S3
 record boundary that shows Q<sub>i</sub> no longer changes, within its statistical error, when the box and the run
@@ -391,7 +396,7 @@ field error</p>
 <p>subject to a minimum coil–coil distance d<sub>cc</sub>, a minimum coil–plasma distance d<sub>cs</sub> and a maximum
 curvature κ<sub>max</sub>. As in the CoilStellaration benchmark, the requirements are dimensionless: d<sub>cc</sub>/a,
 d<sub>cs</sub>/a and aκ<sub>max</sub>, with a the minor radius of Γ.</p>
-<p>Not fixed yet: the target boundary and one value of each requirement. The proposed target is the standing record
+<p id="not-fixed">Not fixed yet: the target boundary and one value of each requirement. The proposed target is the standing record
 of P1 track S2, submission hf-ce3dcfd9032e (content hash 63fb8de5d916…). Version 1.0 names the target by its full
 content hash, so a later S2 record does not change it. CoilStellaration samples N<sub>c</sub> from 4 to 8,
 d<sub>cc</sub>/a from 0.3 to 0.7, d<sub>cs</sub>/a from 0.5 to 1.0 and aκ<sub>max</sub> from 1.5 to 5.0, and sets no
@@ -421,9 +426,9 @@ Paul, version 3 of arXiv:2602.24049 (12 October 2026). Heat is carried by
 10<sup>6</sup> test particles that follow field lines and take random steps across them with diffusivity
 χ<sub>⊥</sub> = 0.1 m²/s, at ion temperature 50 eV and density 10<sup>19</sup> m<sup>−3</sup>. Plates are straight segments at
 constant toroidal angle with strike angles of at most 3°, written in Kisslinger format.</p>
-<p>Not fixed yet: an open code, P<sub>SOL</sub> and the minimum plate–plasma distance. The cited study used FLARE and
-does not say that FLARE is openly available; P5 needs an open implementation of the same model that reproduces that
-study's heat loads, or FLARE released openly. P<sub>SOL</sub> follows from the plant's fusion power and radiated
+<p id="not-fixed">Not fixed yet: an open-source code, P<sub>SOL</sub> and the minimum plate–plasma distance. The cited
+study used FLARE and does not say that FLARE is available as open-source code; P5 needs an open-source implementation of the
+same model that reproduces that study's heat loads, or FLARE released under an open-source licence. P<sub>SOL</sub> follows from the plant's fusion power and radiated
 fraction (the study used 64 MW, from 800 MW of fusion power with 60 % radiated).</p>""",
          resolution="<p>A record problem.</p>",
          checker="<p>None chosen.</p>",
@@ -436,7 +441,7 @@ fraction (the study used 64 MW, from 800 MW of fusion power with 60 % radiated).
          boards=["n5-tokamak-scenario"], version=None, draft="2026-11-29", checker_state="chosen",
          why="A machine is only as good as the path to its operating point. In a tokamak, the ramp of the plasma "
              "current, heating and fuelling decide whether the plasma reaches burn or disrupts on the way. A "
-             "stellarator needs no current ramp, but it still needs a heating and fuelling scenario; open transport "
+             "stellarator needs no current ramp, but it still needs a heating and fuelling scenario; open-source transport "
              "solvers for stellarators exist (T3D), and a stellarator track can be added once a machine description "
              "and limits are fixed for it.",
          statement=lambda: """
@@ -451,7 +456,7 @@ P<sub>aux</sub>(t) (TORAX's generic heat source), the gas puff rate and the pell
 <code>Q_fusion</code>: the fusion power divided by the external heating power, which in TORAX 2.0.0 is the injected
 auxiliary power plus the Ohmic heating power (<code>torax/_src/output_tools/post_processing.py</code> at that
 commit).</p>
-<p>Not fixed yet: the upper bounds on I<sub>p</sub> and P<sub>aux</sub>, the limits on the Greenwald fraction, the
+<p id="not-fixed">Not fixed yet: the upper bounds on I<sub>p</sub> and P<sub>aux</sub>, the limits on the Greenwald fraction, the
 normalised β and the safety factor q<sub>95</sub>, the flat-top window, and a lower bound on P<sub>aux</sub>. Without that
 lower bound a scenario can raise Q by cutting P<sub>aux</sub> to zero once the plasma heats itself. Q is then the
 fusion power divided by the Ohmic power alone, which is small in a hot plasma, so Q becomes very large. The objective is
@@ -510,7 +515,7 @@ The evaluator reads that file for both splits (<code>aggregate_windows_metrics</
 <code>src/tokamark/evaluator.py</code>). The paper describes this standard deviation as computed across all evaluation
 shots; Ignition follows the code. These values are averaged over the task's signals for each shot, then over the test
 shots, each with equal weight. Lower is better.</p>
-<p>Not fixed yet: how the test shots are kept out of training. Every MAST shot is public, so a model could be fitted to
+<p id="not-fixed">Not fixed yet: how the test shots are kept out of training. Every MAST shot is public, so a model could be fitted to
 the test campaigns. Either of two things settles it: test shots that are not published (for example from MAST Upgrade,
 held back by the data owners), or a rule that the checker trains each submitted model from its code on the training
 split within a fixed compute budget.</p>""",
@@ -531,7 +536,7 @@ thicknesses and lithium-6 enrichment). Minimise the total radial thickness subje
 TBR ≥ 1.10 with Monte Carlo standard error below 0.005, and a fast-neutron fluence on the magnet below a fixed limit
 over the plant lifetime.</p>
 <p>Fixed: neutron transport by OpenMC 0.16.0 with nuclear data from FENDL, the IAEA's library for fusion.</p>
-<p>Not fixed yet: the FENDL release. The IAEA's current release is FENDL-3.2c (report INDC(NDS)-0905, July 2024), which
+<p id="not-fixed">Not fixed yet: the FENDL release. The IAEA's current release is FENDL-3.2c (report INDC(NDS)-0905, July 2024), which
 follows FENDL-3.2 and FENDL-3.2b. OpenMC's data page offers one FENDL build, labelled "FENDL 3.2" and converted from the
 IAEA's ACE files at 293.6 K; it does not say which of the three releases it holds. The release is fixed when the
 checker is pinned, together with the hashes of the data files.</p>
@@ -568,7 +573,7 @@ within its stated error and taking its geometry and materials.</p>""",
          why="Fusion competes with other clean power on price. Physics, engineering and cost trade against each "
              "other only inside a single consistent plant model.",
          statement=lambda: """
-<p>In an open systems code at an exact version, choose the free design variables of a stellarator power plant to
+<p>In an open-source systems code at an exact version, choose the free design variables of a stellarator power plant to
 minimise the levelised cost of electricity, subject to the code's physics and engineering limits and a net electric
 output of at least 500 MW.</p>
 <p>Fixed: the code is PROCESS 3.4.2 (tag v3.4.2, commit c0ae5b2, 14 August 2026) with its general stellarator model
@@ -577,9 +582,9 @@ electric output is bounded below by constraint 16 at 500 MW; the regression inpu
 Every other input is taken from PROCESS's stellarator regression input at that commit
 (<code>tests/regression/input_files/stellarator_helias.IN.DAT</code>), and its iteration variables are the free
 variables.</p>
-<p>Not fixed yet: how a candidate's own results enter. PROCESS reads a stellarator's geometry and coils from a
+<p id="not-fixed">Not fixed yet: how a candidate's own results enter. PROCESS reads a stellarator's geometry and coils from a
 configuration file, <code>stella_conf.json</code>, which the pre-sPROCESS method of Lion et al. (2021) computes from a
-boundary and its coils. Ignition has not yet found open code for that method to pin. Also not fixed: which results
+boundary and its coils. Ignition has not found open-source code for that method to pin. Also not fixed: which results
 of P2, P3, P5, P8 and P9 replace PROCESS's own estimates, and how.</p>""",
          resolution="<p>A record problem; the cost model is a convention, so records compare designs, not "
                     "forecasts.</p>",
@@ -632,7 +637,7 @@ construction against this statement, including its symmetry group. N = 3, 4 and 
                     "construction that is not certified is listed as answered by construction.</p>",
          checker="<p>Being built: Lean 4 with Mathlib. The statement core is being written; people audit it and it "
                  "is frozen before proofs are accepted.</p>",
-         derived="Statement by the Ignition editors from the cited papers; open for review.",
+         derived="Statement by the Ignition editors from the cited papers.",
          refs=[("Gómez-Serrano, Liehr, Taylor 2026", "https://arxiv.org/abs/2609.24739"),
                ("Landreman 2026", "https://arxiv.org/abs/2609.26742"),
                ("Issan, Citrin, Landreman, Tracey 2026", "https://arxiv.org/abs/2610.07304"),
@@ -659,14 +664,15 @@ quasisymmetry on a single surface, does not.</p>""",
                     "audited statement core.</p>",
          checker="<p>Chosen, not pinned yet: Lean 4 with Mathlib. The Boozer-coordinate definition will be part of "
                  "the audited statement core, which is not written yet.</p>",
-         derived="Statement by the Ignition editors; open for review.",
+         derived="Statement by the Ignition editors.",
          refs=[("Sengupta et al. 2023, Periodic Korteweg-de Vries soliton potentials generate magnetic field "
                 "strength with excellent quasisymmetry", "https://arxiv.org/abs/2302.13924"),
                ("Garren and Boozer 1991, Existence of quasihelically symmetric stellarators, Phys. Fluids B 3, 2822",
                 "https://scilit.com/publications/1802fc365445dd08c52b5a7faee4ce4d")]),
 ]
 
-# Why a problem does not accept submissions yet, what it takes, and what someone can do today.
+# What a problem still lacks before it accepts submissions, what it takes where its statement does not say, and
+# what someone can do today.
 READINESS: dict[str, dict] = {
     "P1": dict(you_can="Point your agent at one of the three tracks.",
                evidence="A fresh run of constellaration 0.2.6 at the high-fidelity preset gave exactly the recorded "
@@ -676,50 +682,34 @@ READINESS: dict[str, dict] = {
                                 f"{CODE_WEB}/blob/c9546e7/analysis/out/record_threshold.json"),
                                ("The script that ran them", f"{CODE_WEB}/blob/c9546e7/analysis/record_threshold.py"),
                                ("Progress of the re-run", "/rerun")]),
-    "P2": dict(why_not="The tracing code, SIMPLE, is not pinned.",
+    "P2": dict(missing="a pinned tracing code",
                to_open="Pin SIMPLE and reproduce the loss fractions that Bader et al. (2021) report.",
                you_can="Read the statement. Boundaries that meet the S2 constraints of P1 are the starting point."),
-    "P3": dict(why_not="The draft does not fix the collision frequency or the run settings, and GX is not pinned.",
-               to_open="Fix the collision frequency, run the convergence test that the statement describes, release "
-                       "statement 1.0 and pin GX.",
-               you_can="Review the draft. Until P3 opens, the χ constraint of P1 track S3 stands in for "
+    "P3": dict(missing="collision frequency, run settings",
+               you_can="Review the draft. Until P3 accepts submissions, the χ constraint of P1 track S3 stands in for "
                        "turbulence."),
-    "P4": dict(why_not="The target boundary and the limits are proposed, not fixed, and the checker is being built.",
-               to_open="Show that a coil set meets the proposed values, release statement 1.0, pin the checker and "
-                       "certify its bounds on published coil sets.",
+    "P4": dict(missing="target, limits, a checker",
                you_can="Post a coil set for the proposed target with its code in a GitHub issue, or say there "
                        "whether the proposed values can be met; nothing is scored before the checker is pinned."),
-    "P5": dict(why_not="No open code implements the model, and the exhaust power and the plate–plasma distance are "
-                       "not fixed.",
-               to_open="Implement the model openly or release FLARE, reproduce the cited study's heat loads, and fix "
-                       "the exhaust power and the distance.",
-               you_can="Review the draft, or point to an open field-line diffusion code."),
-    "P6": dict(why_not="The limits, the flat-top window and a floor on heating power are not fixed, so the objective "
-                       "is not well posed.",
-               to_open="Fix them from reference runs, release statement 1.0 and pin TORAX 2.0.0.",
+    "P5": dict(missing="code, exhaust power, distance",
+               you_can="Review the draft, or point to an open-source field-line diffusion code."),
+    "P6": dict(missing="limits, a heating floor",
                you_can="Review the draft, or propose the limits with a reference."),
-    "P7": dict(why_not="Every MAST shot is public, and the draft does not fix how test shots are kept out of training.",
-               to_open="Settle it in one of the two ways the statement names, release version 2.0 and pin the "
-                       "evaluator.",
+    "P7": dict(missing="a held-out test set",
                you_can="Train models on the training campaigns of the temporal split; the data are public."),
-    "P8": dict(why_not="The FENDL release, the geometry, the materials, the source and the fluence limit are not "
-                       "fixed.",
-               to_open="Reproduce a published reference blanket in OpenMC, release statement 1.0 and pin OpenMC with "
-                       "the hashes of its data files.",
+    "P8": dict(missing="data release, geometry, materials",
                you_can="Review the draft, or propose a published reference blanket."),
-    "P9": dict(why_not="There is no trusted checker; the statement says why.",
+    "P9": dict(missing="fusion irradiation data",
                to_open="Find a property that a pinned code can compute and that irradiation data under fusion "
                        "conditions confirm for known alloys, then write the statement around it.",
                you_can="Propose a statement and a checker, with evidence that it ranks known alloys correctly."),
-    "P10": dict(why_not="How a candidate's boundary, coils and other results enter PROCESS is not fixed.",
-                to_open="Find open code for the configuration step, fix which results of P2, P3, P5, P8 and P9 "
-                        "replace PROCESS's estimates, release statement 1.0 and pin PROCESS 3.4.2.",
-                you_can="Review the draft, or point to an open implementation of pre-sPROCESS."),
-    "P11": dict(why_not="The Lean statement core is still being written.",
+    "P10": dict(missing="how results enter PROCESS",
+                you_can="Review the draft, or point to an open-source implementation of pre-sPROCESS."),
+    "P11": dict(missing="an audited Lean statement",
                 to_open="Freeze the audited Lean statement and pin the Lean and Mathlib versions.",
                 you_can="Review the statement. Work on N = 3, 4 and 5 can start now, and so can a Lean "
                         "formalisation of the N = 2 constructions."),
-    "P12": dict(why_not="The Lean statement core is not written.",
+    "P12": dict(missing="a Lean statement core",
                 to_open="Write and audit the Lean statement core, then pin the Lean and Mathlib versions.",
                 you_can="Review the statement."),
 }
@@ -741,7 +731,7 @@ PLANT_CHAIN = [
 OUT_OF_SCOPE = [
     ("Inertial-fusion target design", "Radiation-hydrodynamics codes and target physics are dual-use and export "
                                       "controlled. Ignition does not host problems that need them."),
-    ("Reverse engineering of closed codes", "Problems use open codes or publish their checker. Ignition does not "
+    ("Reverse engineering of closed codes", "Problems use open-source codes or publish their checker. Ignition does not "
                                              "host work that recreates proprietary or controlled software."),
 ]
 
@@ -790,12 +780,13 @@ def public(p: dict) -> dict:
     out["status"] = st
     out["status_label"] = STAGE_LABEL[st]
     out["status_text"] = next(t for k, _, t in STAGES if k == st)
-    out["stage"] = [k for k, _, _ in STAGES].index(st) + 1
-    out["stages"] = len(STAGES)
+    scale = [k for k, _, _ in STAGES if k != "waiting"]
+    out["stage"] = scale.index(st) + 1 if st in scale else 0
+    out["stages"] = len(scale)
     out["statement_released"] = released(p)
     out["statement_label"] = statement_label(p)
     out["checker_label"] = CHECKER_STATES[p["checker_state"]]
-    out.update({"why_not": None, "to_open": None, "you_can": None, "evidence": None, "evidence_links": [],
+    out.update({"missing": None, "to_open": None, "you_can": None, "evidence": None, "evidence_links": [],
                 **READINESS[p["id"]]})
     out["kind_label"], out["kind_text"] = KINDS[p["kind"]]
     out["tracks"] = tracks(p)
@@ -823,7 +814,7 @@ def all_public() -> dict:
                        for k, t, x in STAGES],
             "counts": {"problems": len(ps), "released": sum(p["statement_released"] for p in ps),
                        "drafts": sum(bool(p.get("draft")) and not p["statement_released"] for p in ps),
-                       "not_stated": sum(not p["version"] and not p.get("draft") for p in ps),
+                       "waiting": sum(p["status"] == "waiting" for p in ps),
                        "live": sum(p["status"] == "live" for p in ps)},
             "opening_rule": OPENING_RULE, "version_rule": version_rule(),
             "terms": [{"id": k, "text": t} for k, t in TERMS],
