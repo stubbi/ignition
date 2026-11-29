@@ -22,7 +22,7 @@ import os
 from datetime import datetime, timezone
 
 from . import pareto, verifier
-from .boards import BY_HF_TYPE
+from .boards import BY_HF_TYPE, multi_verdict, single_verdict
 from .store import Store
 
 REPO = "proxima-fusion/constellaration-bench-results"
@@ -55,6 +55,7 @@ def import_history(store: Store, root: str) -> dict:
     rows.sort(key=lambda d: d["submission_time"])
     stats = {}
     best: dict[str, float] = {}
+    standing: dict[str, float] = {}
     s3_front: list[tuple[tuple[float, float], str, int, dict]] = []
     for d in rows:
         board = BY_HF_TYPE[d["problem_type"]]
@@ -68,8 +69,8 @@ def import_history(store: Store, root: str) -> dict:
                       versions=json.dumps({"constellaration": "0.2.6 (HF)"}))
         if not board.multi:
             score = float(d.get("score") or 0.0)
-            prev = best.get(board.id, 0.0)
-            is_rec = score > prev + 1e-12
+            prev = standing.get(board.id, 0.0)
+            is_rec, credit = single_verdict(board, prev, best.get(board.id, 0.0), score) if score > 0 else (False, 0.0)
             try:
                 payload = [verifier.canonical_boundary(d["boundary_json"], board)]
             except verifier.SchemaError:
@@ -80,10 +81,12 @@ def import_history(store: Store, root: str) -> dict:
                     "payload, payload_hash, n_boundaries, score, objective, feasibility, credit, record, "
                     "robust, prev_record) VALUES (" + ",".join("?" * 25) + ")",
                     (*common.values(), json.dumps(payload), h, 1, score, d.get("objective"),
-                     d.get("feasibility"), (score - prev) if is_rec else 0.0, int(is_rec),
+                     d.get("feasibility"), credit, int(is_rec),
                      int(score > 0 and (d.get("feasibility") or 0) <= board.robust_margin), prev))
-            if is_rec:
+            if credit > 0:
                 best[board.id] = score
+            if is_rec:
+                standing[board.id] = score
         else:
             objs, feas = _loads(d["objectives"]), _loads(d["feasibilities"])
             bjs = _loads(d["boundary_json"])
@@ -107,7 +110,7 @@ def import_history(store: Store, root: str) -> dict:
                     "payload_hash, n_boundaries, score, feasibility, credit, record, robust, prev_record) "
                     "VALUES (" + ",".join("?" * 23) + ")",
                     (*common.values(), "hf:" + sid, len(objs), float(d.get("score") or 0.0),
-                     max(feas) if feas else None, gain, int(gain > 1e-9),
+                     max(feas) if feas else None, gain, int(multi_verdict(board, gain)),
                      int(bool(new) and max(fe for fe in feas if fe <= board.tolerance) <= board.robust_margin),
                      base_hv))
         stats[board.id] = stats.get(board.id, 0) + 1

@@ -40,7 +40,8 @@ def main() -> None:
 
     tmp = tempfile.mkdtemp()
     os.environ.update(ARENA_DB=f"{tmp}/index.db", ARENA_REPO=str(Path(a.records).resolve()), ARENA_NO_WORKERS="1",
-                      ARENA_PUBLIC_URL=a.base, ARENA_REPO_WEB=a.records_web, ARENA_VIEW="public")
+                      ARENA_PUBLIC_URL=a.base, ARENA_REPO_WEB=a.records_web, ARENA_VIEW="public",
+                      ARENA_CODE_WEB=a.code_web)
     sys.path.insert(0, str(ROOT))
     from fastapi.testclient import TestClient
 

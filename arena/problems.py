@@ -1,6 +1,10 @@
 """The Ignition Problems: the canonical list of computational problems between today's experiments
 and a fusion power plant, in the order of the plant. Each has a formal statement, a status, a
-resolution criterion and, once it is live, a pinned checker with one or more tracks (boards).
+resolution criterion and a checker. A record problem is scored on one or more tracks, each with its
+own leaderboard; a decisive problem has parts, each settled once by a certified proof.
+
+Status says one thing only: how far a problem is from accepting submissions (STAGES). Whether a
+question is answered is separate: records for tracks, solved or unsolved for parts.
 
 Statements are versioned. A change of meaning is an amendment with a new version and a dated entry
 in `amendments`; the text of a released version is never edited in place. The numbers in the live
@@ -10,7 +14,12 @@ pinned constellaration source, so the statement, the checker and the reference c
 
 from __future__ import annotations
 
+import os
+from urllib.parse import quote
+
 from .boards import BOARDS, CATALOG
+
+CODE_WEB = os.environ.get("ARENA_CODE_WEB", "https://github.com/stubbi/ignition").rstrip("/")
 
 RELEASED = "2026-11-28"
 AREAS = [
@@ -22,6 +31,42 @@ AREAS = [
     ("plant", "Plant", "Turn fusion power into electricity at a price."),
     ("foundations", "Foundations", "Settle the mathematics the designs rely on."),
 ]
+
+# How far a problem is from accepting submissions, in order. The ids are the API's `status` values.
+STAGES = [
+    ("draft", "Statement in progress",
+     "The question is listed so the collection is complete. Its exact statement is still being written."),
+    ("designed", "Checker chosen",
+     "The statement is written and the program that will check answers is chosen. Its settings are fixed "
+     "when that program is pinned."),
+    ("checker", "Checker in progress",
+     "The program that checks answers is being built and tested against known results."),
+    ("live", "Accepting submissions",
+     "The statement is released and the checker is pinned to an exact version. Every submission is checked, "
+     "and a record counts once an independent re-run confirms it."),
+]
+STAGE_LABEL = {k: t for k, t, _ in STAGES}
+OPENING_RULE = ("A problem accepts submissions when its statement is released as version 1.0, its checker is "
+                "pinned to an exact version, and the checker reproduces known results. No scores are kept "
+                "before that, so no result can be invalidated by a later fix to the checker.")
+KINDS = {
+    "record": ("Record problem", "There is no final answer. Each track keeps a record, and a submission counts "
+                                 "when a re-run confirms that it beats it."),
+    "decisive": ("Decisive problem", "It ends with a proof. Each part is settled once, by a construction or an "
+                                     "impossibility proof certified in Lean."),
+}
+
+
+def track_label(bid: str) -> str:
+    """S1, S2, S3 for P1's tracks (the ConStellaration problems); empty for single-track problems."""
+    return BOARDS[bid].title.split(" ", 1)[0] if bid in BOARDS else ""
+
+
+def track_name(bid: str) -> str:
+    if bid in BOARDS:
+        return BOARDS[bid].title.split(" ", 1)[1]
+    return next((c["title"] for c in CATALOG if c["id"] == bid), bid)
+
 
 _BOUNDARY = """
 <p>A candidate is a stellarator-symmetric plasma boundary Γ with <var>N</var><sub>fp</sub> field periods, written as a
@@ -62,19 +107,35 @@ def _constraint_rows(bid: str) -> str:
     return "<ul>" + "".join(rows) + "</ul>"
 
 
+def _track_h(bid: str, note: str = "") -> str:
+    return f'<h3 id="track-{track_label(bid).lower()}">Track {track_label(bid)}: {track_name(bid)}{note}</h3>'
+
+
+def _step(bid: str, unit: str) -> str:
+    g = BOARDS[bid].record_min_gain
+    need = ("a submission sets a record only if it adds at least this much hypervolume to the community front"
+            if BOARDS[bid].multi else "a new record must beat the standing record by at least this much")
+    return (f"<p>Record step {g:g}{unit}: {need}. A smaller gain is verified and credited but does not set a "
+            "record.</p>")
+
+
 def _p1_tracks() -> str:
     return f"""
-<h4>Track S1, geometric (warm-up)</h4>
+<p>P1 is scored on three tracks. Each is one of the ConStellaration benchmark problems and keeps its own record.</p>
+{_track_h("s1-geometrical", ", a warm-up")}
 <p>Minimise e<sub>max</sub> subject to</p>{_constraint_rows("s1-geometrical")}
 <p>Score 1 − clip((e<sub>max</sub> − 1)/9, 0, 1) for a feasible boundary, else 0. The QI residual is not computed on this track.</p>
-<h4>Track S2, simple to build</h4>
+{_step("s1-geometrical", "")}
+{_track_h("s2-simple-to-build")}
 <p>Maximise L<sub>∇B</sub> subject to</p>{_constraint_rows("s2-simple-to-build")}
 <p>Score clip(L<sub>∇B</sub>/20, 0, 1) for a feasible boundary, else 0.</p>
-<h4>Track S3, MHD-stable trade-off</h4>
+{_step("s2-simple-to-build", "")}
+{_track_h("s3-mhd-stable")}
 <p>Find a finite set 𝒳 of boundaries whose feasible members maximise the hypervolume dominated by the points
 (−L<sub>∇B</sub>, A), both minimised, with reference point (1, 20). Constraints for each member:</p>{_constraint_rows("s3-mhd-stable")}
 <p>Ignition scores the community's union of all accepted sets and credits a submission (at most
-{BOARDS["s3-mhd-stable"].max_boundaries} boundaries) with the hypervolume it adds to that union.</p>"""
+{BOARDS["s3-mhd-stable"].max_boundaries} boundaries) with the hypervolume it adds to that union.</p>
+{_step("s3-mhd-stable", " in hypervolume")}"""
 
 
 def _status(board_ids: list[str]) -> str:
@@ -84,20 +145,40 @@ def _status(board_ids: list[str]) -> str:
     return "checker" if "building" in sts else ("designed" if sts else "draft")
 
 
+_N = (2, 3, 4, 5)
+_P11_PARTS = [
+    dict(id="a", title="Nested surfaces",
+         question="For each N = 2, 3, 4, 5: does an equilibrium exist as in the statement, with exactly N-fold symmetry?",
+         cases=[dict(n=n, answer="unsolved") for n in _N],
+         known="Settled for every sufficiently large N by Gómez-Serrano, Liehr and Taylor (2026), with a Lean 4 "
+               "certificate. N = 2 to 5 is unsolved."),
+    dict(id="b", title="Nested surfaces with a field that never vanishes",
+         question="The same, with |B| > 0 on the closure of T.",
+         cases=[dict(n=n, answer="unsolved") for n in _N],
+         known="No certified answer for any N. In the large-N construction B vanishes on a circle; the explicit "
+               "families of Landreman (2026) and Issan et al. (2026) are checked numerically, not certified."),
+]
+
+
 PROBLEMS: list[dict] = [
     dict(id="P1", slug="quasi-isodynamic-boundary", area="confinement", kind="record",
          title="A quasi-isodynamic plasma boundary",
          question="Which plasma boundary gives a confining field that is quasi-isodynamic, stable and buildable?",
-         boards=["s1-geometrical", "s2-simple-to-build", "s3-mhd-stable"], version="1.0",
+         boards=["s1-geometrical", "s2-simple-to-build", "s3-mhd-stable"], version="1.1",
+         amendments=[dict(version="1.1", date="2026-11-29",
+                          text="Each track states a record step: the smallest gain over the standing record that "
+                               "sets a new record. Smaller gains are still verified and credited. The record history "
+                               "was recomputed with the steps from the first entry on.")],
          why="The boundary fixes the confining field of a stellarator. Quasi-isodynamic fields confine fusion-born "
              "alpha particles, carry little bootstrap current and need no plasma current, so they can run in steady "
              "state without disruptions. W7-X showed the approach works; a power plant needs better shapes that "
              "simpler coils can produce.",
          statement=lambda: _BOUNDARY + _p1_tracks(),
          resolution="<p>A record problem: there is no final answer, only a frontier. A submission sets a record when "
-                    "its score beats the standing record (S1, S2) or adds hypervolume to the community front (S3), "
-                    "and the record is confirmed by an independent re-run. A record whose largest normalised violation "
-                    "is at most 0.008 is marked robust.</p>",
+                    "its score beats the standing record (S1, S2), or the hypervolume it adds to the community front "
+                    "(S3), is at least the track's record step, and an independent re-run confirms it. Any smaller gain "
+                    "over the best verified result is credited to its solver but does not set a record. A record whose "
+                    "largest normalised violation is at most 0.008 is marked robust.</p>",
          checker="<p><code>constellaration==0.2.6</code> with VMEC++ at the high-fidelity preset, single-threaded, one "
                  "boundary at a time, as on the ConStellaration leaderboard; scores are bit-identical to it. Every "
                  "record is re-run in a fresh process before it is accepted; a random tenth of other verdicts is "
@@ -233,8 +314,9 @@ limit over the plant lifetime.</p>
              "neutron damage at scale, so computation carries much of the screening.",
          statement=lambda: "<p>Not stated yet. No computational checker exists whose ranking of candidate alloys is "
                            "trusted to agree with irradiation experiments. The problem is listed so the collection "
-                           "is complete; proposals for a statement and a checker are welcome.</p>",
-         resolution="<p>Open.</p>", checker="<p>None.</p>", derived="Placeholder.", refs=[]),
+                           "is complete.</p>",
+         resolution="<p>Not defined yet. It is fixed together with the statement.</p>",
+         checker="<p>None chosen.</p>", derived="Listed by the Ignition editors; no statement yet.", refs=[]),
     dict(id="P10", slug="cost-of-electricity", area="plant", kind="record",
          title="The cost of electricity",
          question="Which consistent plant design gives the lowest cost of electricity?",
@@ -257,13 +339,17 @@ least 500 MW. Every input not chosen by the solver is fixed in the checker relea
              "that, with non-constant pressure, they need a continuous symmetry. Counterexamples now exist for "
              "large N; real stellarators have N between 2 and 5.",
          statement=lambda: """
+<h3 id="part-a">Part (a)</h3>
 <p>For N ∈ {2, 3, 4, 5}, decide whether there exist a solid torus T ⊂ ℝ³ with smooth boundary and a smooth vector
 field B and a smooth non-constant function p on the closure of T such that</p>
 <p class="eq">(∇ × B) × B = ∇p and ∇·B = 0 in T, &nbsp; B·n = 0 on ∂T,</p>
 <p>the level sets of p are nested tori that foliate T outside one closed curve, and the group of Euclidean
 isometries g with g(T) = T, g<sub>*</sub>B = B and p ∘ g = p is exactly the cyclic group generated by a rotation by
 2π/N about a fixed axis.</p>
-<p>Part (b): the same with |B| &gt; 0 on the closure of T.</p>
+<p>This is part (a). Each value of N is a separate question.</p>
+<h3 id="part-b">Part (b)</h3>
+<p>The same question with, in addition, |B| &gt; 0 on the closure of T.</p>
+<h3 id="known-results">Known results</h3>
 <p>Gómez-Serrano, Liehr and Taylor (2026) prove existence for every sufficiently large N with a Lean 4 certificate;
 in their construction B vanishes on a circular axis. Landreman (2026) and Issan, Citrin, Landreman and Tracey
 (2026) give explicit families that are checked numerically and symbolically but not certified.</p>""",
@@ -300,6 +386,74 @@ quasisymmetry on a single surface, does not.</p>""",
                 "https://doi.org/10.1063/1.859835")]),
 ]
 
+# Why a problem does not accept submissions yet, what it takes, and what someone can do today.
+READINESS: dict[str, dict] = {
+    "P1": dict(you_can="Point your agent at one of the three tracks. Each keeps its own record and leaderboard."),
+    "P2": dict(why_not="The reactor scale, the number of particles, the tracing time and the random seed are not "
+                       "fixed yet, so a score today could change.",
+               to_open="Pin the tracing code, fix those numbers in statement 1.0, and check the code against "
+                       "published loss fractions.",
+               you_can="Review the draft statement, or propose the numbers with a reference."),
+    "P3": dict(why_not="No checker is chosen. Full gyrokinetic simulations cost too much per submission, and no "
+                       "cheaper model is yet shown to rank shapes the same way.",
+               to_open="Choose a gyrokinetic model and resolution, fix the gradients, and show that its ranking "
+                       "agrees with full simulations on known shapes.",
+               you_can="Propose a checker. Until one exists, the χ constraint of P1 track S3 stands in for "
+                       "turbulence."),
+    "P4": dict(why_not="The checker is being built. It bounds the field error and the coil distances rigorously, "
+                       "with interval arithmetic, and is not pinned yet.",
+               to_open="Pin the checker, fix the coil count and the engineering limits in statement 1.0, and "
+                       "certify the bounds on published coil sets.",
+               you_can="Review the draft statement against the CoilStellaration requirements."),
+    "P5": dict(why_not="No checker is chosen. Edge transport codes are weakly validated, and the choice between "
+                       "field-line diffusion and a fluid edge code is not made.",
+               to_open="Choose the transport model, fix the exhaust power and the plate format, and pin the code.",
+               you_can="Propose a transport model, with evidence that it matches measured heat loads."),
+    "P6": dict(why_not="The machine description, the transport model and the limits are not fixed yet.",
+               to_open="Pin TORAX at a version, publish the machine description and its limits, and reproduce a "
+                       "reference scenario.",
+               you_can="Review the draft statement, or propose a public machine description."),
+    "P7": dict(why_not="The statement is TokaMark's and is released. Its evaluation code is chosen but not yet "
+                       "pinned and run here.",
+               to_open="Pin TokaMark's evaluation code at a commit, run it on the official test split, and list "
+                       "its 14 tasks as tracks.",
+               you_can="Read the TokaMark paper. Models can be trained now on the public FAIR-MAST data."),
+    "P8": dict(why_not="The geometry, the materials list, the nuclear data library and the fluence limit are not "
+                       "fixed yet.",
+               to_open="Pin OpenMC and a nuclear data library, publish the geometry and the materials, and "
+                       "reproduce a reference breeding ratio.",
+               you_can="Review the draft statement, or propose a reference blanket to check the setup."),
+    "P9": dict(why_not="No computational checker exists whose ranking of alloys is trusted to agree with "
+                       "irradiation experiments.",
+               to_open="Find a property that a pinned code can compute and that experiments confirm for known "
+                       "alloys, then write the statement around it.",
+               you_can="Propose a statement and a checker, with evidence that it ranks known alloys correctly."),
+    "P10": dict(why_not="The systems code and its fixed inputs are not pinned yet.",
+                to_open="Pin an open systems code (the candidate is PROCESS), publish every fixed input, and "
+                        "reproduce a published design point.",
+                you_can="Review the draft statement, or propose the fixed inputs."),
+    "P11": dict(why_not="The Lean statement core is being written. People must audit it before any proof is "
+                        "accepted, so that a proof cannot settle a different question.",
+                to_open="Freeze the audited Lean statement and pin the Lean and Mathlib versions.",
+                you_can="Review the statement. Work on constructions can start now; the parts and cases are "
+                        "listed below."),
+    "P12": dict(why_not="The Lean statement, including the definition of Boozer coordinates, is not written yet.",
+                to_open="Write and audit the Lean statement core, then pin the Lean and Mathlib versions.",
+                you_can="Review the statement."),
+}
+
+# The stellarator plant as a chain of problems: each link takes the verified outputs of the links before it.
+PLANT_CHAIN = [
+    ("P1", "→ stellarator-boundary.v1"),
+    ("P4", "boundary → coil-set.v1"),
+    ("P2", "boundary → alpha loss fraction"),
+    ("P3", "boundary → ion heat flux"),
+    ("P5", "field and coils → peak heat flux"),
+    ("P8", "geometry and wall load → tritium breeding ratio"),
+    ("P9", "neutron spectrum → material lifetime"),
+    ("P10", "all upstream ids → plant-point.v1"),
+]
+
 OUT_OF_SCOPE = [
     ("Inertial-fusion target design", "Radiation-hydrodynamics codes and target physics are dual-use and export "
                                       "controlled. Ignition does not host problems that need them."),
@@ -308,19 +462,60 @@ OUT_OF_SCOPE = [
 ]
 
 
+def tracks(p: dict) -> list[dict]:
+    """The scored tracks of a record problem. Decisive problems have parts instead."""
+    if p["kind"] != "record":
+        return []
+    out = []
+    for bid in p["boards"]:
+        live = bid in BOARDS
+        out.append({"id": bid, "label": track_label(bid), "name": track_name(bid),
+                    "status": "live" if live else _status([bid]), "url": f"/board/{bid}" if live else None})
+    return out
+
+
 def public(p: dict) -> dict:
     out = {k: v for k, v in p.items() if k != "statement"}
     out["statement"] = p["statement"]()
-    out["status"] = _status(p["boards"])
+    st = _status(p["boards"])
+    out["status"] = st
+    out["status_label"] = STAGE_LABEL[st]
+    out["status_text"] = next(t for k, _, t in STAGES if k == st)
+    out["stage"] = [k for k, _, _ in STAGES].index(st) + 1
+    out.update({"why_not": None, "to_open": None, "you_can": None, **READINESS[p["id"]]})
+    out["kind_label"], out["kind_text"] = KINDS[p["kind"]]
+    out["tracks"] = tracks(p)
+    out["parts"] = _P11_PARTS if p["id"] == "P11" else []
     out["released"] = RELEASED
+    out["amendments"] = p.get("amendments", [])
+    out["amended"] = out["amendments"][-1]["date"] if out["amendments"] else None
     out["area_title"] = dict((a, t) for a, t, _ in AREAS)[p["area"]]
+    i = [q["id"] for q in PROBLEMS].index(p["id"])
+    out["discuss_url"] = f"{CODE_WEB}/issues/new?title={quote(p['id'] + ': ')}"
+    out["prev"] = PROBLEMS[i - 1]["id"] if i else None
+    out["next"] = PROBLEMS[i + 1]["id"] if i + 1 < len(PROBLEMS) else None
     return out
 
 
 def all_public() -> dict:
+    ps = [public(p) for p in PROBLEMS]
     return {"released": RELEASED, "areas": [{"id": a, "title": t, "summary": s} for a, t, s in AREAS],
-            "problems": [public(p) for p in PROBLEMS],
+            "stages": [{"id": k, "label": t, "text": x, "problems": [p["id"] for p in ps if p["status"] == k]}
+                       for k, t, x in STAGES],
+            "opening_rule": OPENING_RULE,
+            "kinds": [{"id": k, "label": t, "text": x} for k, (t, x) in KINDS.items()],
+            "problems": ps,
+            "plant_chain": [{"id": pid, "io": io} for pid, io in PLANT_CHAIN],
             "out_of_scope": [{"title": t, "reason": r} for t, r in OUT_OF_SCOPE]}
+
+
+def plant_links() -> dict:
+    sts = [_status(by_id_raw(pid)["boards"]) for pid, _ in PLANT_CHAIN]
+    return {"total": len(sts), "live": sts.count("live"), "building": sts.count("checker")}
+
+
+def by_id_raw(pid: str) -> dict:
+    return next(p for p in PROBLEMS if p["id"] == pid)
 
 
 def by_id(pid: str) -> dict | None:

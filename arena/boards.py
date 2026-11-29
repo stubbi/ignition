@@ -49,6 +49,9 @@ class Board:
     hints: tuple[str, ...] = field(default_factory=tuple)
     summary: str = ""
     format: str = "stellarator-boundary.v1"
+    # Smallest gain over the standing record that sets a new record, in score units (S3: hypervolume).
+    # Smaller gains are verified and credited but leave the record where it is.
+    record_min_gain: float = 0.0
 
     def spec(self) -> dict:
         return {
@@ -68,6 +71,7 @@ class Board:
             "verifier": self.verifier,
             "timeout_s": self.timeout_s,
             "max_boundaries": self.max_boundaries,
+            "record_min_gain": self.record_min_gain,
             "fidelity_ladder": list(self.fidelity_ladder),
             "hints": list(self.hints),
         }
@@ -95,6 +99,7 @@ S1 = Board(
                    "absolute value since 0.2.6"),
     ),
     credit="record_delta",
+    record_min_gain=1e-3,  # see analysis/record_threshold.py: the official grid resolves steps to ~2e-4..3e-3
     summary="Make the plasma boundary as round as possible while keeping it compact, "
             "D-shaped and twisted enough. The warm-up board; close to saturation.",
     timeout_s=1800,
@@ -122,6 +127,7 @@ S2 = Board(
         Constraint("max elongation", "max_elongation", "<=", 5.0),
     ),
     credit="record_delta",
+    record_min_gain=1e-3,  # see analysis/record_threshold.py: the official grid resolves steps to ~2e-4..3e-3
     summary="Maximize the magnetic gradient length, a proxy for simple coils, while keeping "
             "quasi-isodynamic quality, mirror ratio and elongation in bounds. Most headroom.",
     fidelity_ladder=LADDER,
@@ -150,6 +156,7 @@ S3 = Board(
         Constraint("vacuum well", "vacuum_well", ">=", 0.0, "normalized by max(0.1, bound)"),
     ),
     credit="marginal_hypervolume",
+    record_min_gain=0.1,  # the S2 step in L∇B (0.02) over an aspect-ratio interval of 5
     format="stellarator-boundary-set.v1",
     summary="Trade compactness against coil simplicity for ideal-MHD-stable QI shapes. "
             "Scored as a shared Pareto front: you earn the area your points add.",
@@ -194,6 +201,25 @@ def normalized_violations(board: Board, m: dict) -> list[float]:
 # Boards that are designed but not yet verifiable here. Shown on the site so solvers
 # see where the program is going; each opens the day its pinned checker exists.
 # verification: simulated | certified (validated numerics) | lean (proof-checked)
+TIE = 1e-12  # scores closer than this are equal
+
+
+def single_verdict(board: Board, record: float, best: float, score: float) -> tuple[bool, float]:
+    """(is_record, credit) for a feasible score on a single-objective track.
+
+    `record` is the standing record and `best` the best verified score so far; the rule keeps
+    best - record below record_min_gain. Any gain over `best` is credited, so credits add up to the
+    frontier's movement; a record needs at least record_min_gain over the standing record.
+    """
+    credit = score - best if score > best + TIE else 0.0
+    return credit > 0 and score >= record + board.record_min_gain - TIE, credit
+
+
+def multi_verdict(board: Board, gain: float) -> bool:
+    """Whether hypervolume `gain` added to the community front sets a record (the gain is credited anyway)."""
+    return gain > 1e-9 and gain >= board.record_min_gain - TIE
+
+
 CATALOG: list[dict] = [
     {"id": "n1-coils-certified", "title": "Coils, certified", "area": "Stellarator engineering",
      "verification": "certified", "status": "building",
@@ -202,11 +228,6 @@ CATALOG: list[dict] = [
                 "Biot-Savart integral - no PDE in the loop.",
      "verifier": "SIMSOPT geometry + interval-arithmetic Biot-Savart bounds", "format": "coil-set.v1",
      "plant_link": "coils"},
-    {"id": "fusion-circuits-lean", "title": "Fusion circuits, Lean", "area": "Quantum simulation",
-     "verification": "lean", "status": "building",
-     "summary": "Shrink quantum circuits for fusion-relevant simulation subroutines. Correctness and "
-                "qubit x Toffoli cost are machine-checked in Lean 4, as in ecdsa.fail Lean.",
-     "verifier": "Lean 4 + Mathlib, pinned", "format": "lean-proof.v1", "plant_link": None},
     {"id": "lean-grad-small-n", "title": "Grad's conjecture at small N", "area": "Theory",
      "verification": "lean", "status": "building",
      "summary": "Counterexamples to Grad's conjecture exist for every sufficiently large number of "

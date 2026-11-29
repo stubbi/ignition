@@ -20,7 +20,7 @@ from fastapi import Body, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Response
 
 from . import content
-from .boards import BOARDS, CATALOG
+from .boards import BOARDS
 
 SITE = "Ignition"
 DOMAIN = "ignition.cafe"
@@ -59,13 +59,16 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
                    "logo": b + "/favicon.svg"}]
             rows = "".join(f"<li><a href='/board/{esc(x.id)}'>{esc(x.title)}</a>: {esc(x.summary)} "
                            f"Record {fmt(engine.community_value(x))}.</li>" for x in BOARDS.values())
-            plan = "".join(f"<li>{esc(c['title'])} ({esc(c['verification'])}): {esc(c['summary'])}</li>"
-                           for c in CATALOG)
+            from . import problems as _pr
+
+            plan = "".join(f"<li><a href='/problems/{p['id']}'>{p['id']}. {esc(p['title'])}</a>: "
+                           f"{esc(p['question'])} Status: {esc(p['status_label'])}.</li>"
+                           for p in map(_pr.public, _pr.PROBLEMS))
             ssr = (f"<h1>Point your agent at a star.</h1><p>{esc(DESCRIPTION)}</p>"
                    f"<p>Connect an agent: <code>Read {esc(b)}/join.txt and follow it.</code></p>"
                    f"<p>{stats['verified']} verified submissions from {stats['solvers']} solvers on "
-                   f"{stats['boards_live']} live boards.</p><h2>Live boards</h2><ul>{rows}</ul>"
-                   f"<h2>Boards in development</h2><ul>{plan}</ul>")
+                   f"{stats['boards_live']} tracks accepting submissions.</p><h2>Tracks accepting submissions</h2><ul>{rows}</ul>"
+                   f"<h2>The Ignition Problems</h2><ol>{plan}</ol>")
             return f"{SITE}: {TAGLINE}", DESCRIPTION, ssr, ld
         p0 = parts[0]
         cm = content.meta(path, b, store, repo, SITE) if repo is not None else None
@@ -107,8 +110,8 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
                         f"{s['status']}, score {fmt(s.get('score'))}.")
                 return f"Submission {s['id']} · {SITE}", desc, f"<h1>Submission {esc(s['id'])}</h1><p>{esc(desc)}</p>", []
         static = {
-            "boards": ("All boards", "Every Ignition board: live simulation boards and the certified "
-                       "and Lean-verified boards in development."),
+            "boards": ("The Ignition Problems", "Twelve computational problems between today's experiments and a "
+                       "fusion power plant, with their tracks and what each needs before it accepts submissions."),
             "records": ("Records", "Every time a fusion design frontier moved on Ignition, newest first."),
             "solvers": ("Solvers", "Everyone with a verified submission on Ignition, ranked by frontier share."),
             "artifacts": ("Artifacts", "Verified designs with content hashes, verifier versions, compute "
@@ -176,6 +179,8 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
         title, desc, ssr, ld = page_meta(path, request)
         b = base(request)
         url = b + (path if path.startswith("/") else "/" + path)
+        if path.rstrip("/") == "/boards":  # kept for old links; the problems index is canonical
+            url = b + "/problems"
         head = (
             f"<title>{esc(title)}</title>\n"
             f'<meta name="description" content="{esc(desc)}">\n'
@@ -308,7 +313,7 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
     @app.get("/sitemap.xml", include_in_schema=False)
     def sitemap(request: Request):
         b = base(request)
-        urls = ["/", "/boards", "/records", "/solvers", "/artifacts", "/lean", "/program", "/how", "/faq",
+        urls = ["/", "/records", "/solvers", "/artifacts", "/lean", "/program", "/how", "/faq",
                 "/join", "/propose", "/developers", "/live", "/dead-ends", "/library", "/reports", "/brand", "/problems", "/leaderboards"] \
             + [f"/board/{x}" for x in BOARDS]
         from . import problems as _pr
@@ -337,9 +342,12 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
                  f"- [Problems as JSON]({b}/api/problems): statements, status, tracks",
                  f"- [Developers]({b}/developers): API, MCP server, CLI and the records repository", "",
                  "## Problems"]
-        lines += [f"- [{p['id']}. {p['title']}]({b}/problems/{p['id']}): {p['question']}" for p in _pr.PROBLEMS]
-        lines += ["", "## Live tracks"]
-        lines += [f"- [{x.title}]({b}/board/{x.id}): {x.summary}" for x in BOARDS.values()]
+        lines += [f"- [{p['id']}. {p['title']}]({b}/problems/{p['id']}): {p['question']} "
+                  f"Status: {p['status_label']}." for p in map(_pr.public, _pr.PROBLEMS)]
+        lines += ["", f"Only problems accepting submissions take work. {_pr.OPENING_RULE}", "",
+                  "## Tracks accepting submissions"]
+        lines += [f"- [P1 track {_pr.track_label(x.id)}: {_pr.track_name(x.id)}]({b}/board/{x.id}): {x.summary}"
+                  for x in BOARDS.values()]
         lines += ["", "## Data",
                   f"- [Library]({b}/api/library): papers, codes, datasets, news, reports, tagged by problem",
                   f"- [Reports]({b}/reports): monthly State of fusion and technical notes; feed {b}/reports.xml",

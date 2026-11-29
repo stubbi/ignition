@@ -1,0 +1,96 @@
+{
+ "s1-geometrical": [
+  {
+   "id": "hf-ace439211aa4",
+   "recorded_score": 0.9807808821691355,
+   "official_grid": 0.980767236010584,
+   "grid_4x": 0.9881055078053633,
+   "grid_8x": 0.9886326677473601,
+   "discretisation_error": 0.007865431736776118,
+   "seconds": 165.0
+  },
+  {
+   "id": "hf-73a7c1cfb78c",
+   "recorded_score": 0.9807789447834118,
+   "official_grid": 0.9807786120307157,
+   "grid_4x": 0.985299295050192,
+   "grid_8x": 0.9855237227624255,
+   "discretisation_error": 0.004745110731709801,
+   "seconds": 155.2
+  },
+  {
+   "id": "hf-b21651f09df4",
+   "recorded_score": 0.980483470120651,
+   "official_grid": 0.9804834787331324,
+   "grid_4x": 0.9849208139377529,
+   "grid_8x": 0.9851145992513528,
+   "discretisation_error": 0.004631120518220455,
+   "seconds": 207.7
+  },
+  {
+   "id": "hf-460bbaad60e9",
+   "recorded_score": 0.9797393308064996,
+   "official_grid": 0.9797407890874794,
+   "grid_4x": 0.9838634163807144,
+   "grid_8x": 0.9840503969752333,
+   "discretisation_error": 0.004309607887753919,
+   "seconds": 227.1
+  },
+  {
+   "id": "hf-eb47d264804d",
+   "recorded_score": 0.9796065979619372,
+   "official_grid": 0.9796071515147095,
+   "grid_4x": 0.9838016570915429,
+   "grid_8x": 0.9839792814066897,
+   "discretisation_error": 0.004372129891980214,
+   "seconds": 208.2
+  }
+ ],
+ "s2-simple-to-build": [
+  {
+   "id": "hf-ce3dcfd9032e",
+   "recorded_score": 0.6955790210928834,
+   "official_grid": 0.6941783791332039,
+   "grid_4x": 0.688005277699979,
+   "grid_8x": 0.6878748225954114,
+   "discretisation_error": 0.006303556537792465,
+   "seconds": 605.7
+  },
+  {
+   "id": "hf-9d1cb2b95bdd",
+   "recorded_score": 0.6829237107632032,
+   "official_grid": 0.5651179577962733,
+   "grid_4x": 0.5401910014222743,
+   "grid_8x": 0.5391435408451811,
+   "discretisation_error": 0.02597441695109215,
+   "seconds": 46.3
+  },
+  {
+   "id": "hf-7876e71867c7",
+   "recorded_score": 0.6812464111005754,
+   "official_grid": 0.6827794090238269,
+   "grid_4x": 0.6817425914268707,
+   "grid_8x": 0.6816113489524661,
+   "discretisation_error": 0.0011680600713608325,
+   "seconds": 84.8
+  },
+  {
+   "id": "hf-03f3be737d3d",
+   "recorded_score": 0.6806805405324532,
+   "official_grid": 0.6825985255238066,
+   "grid_4x": 0.681815844427829,
+   "grid_8x": 0.6815117872606603,
+   "discretisation_error": 0.001086738263146314,
+   "seconds": 115.1
+  },
+  {
+   "id": "hf-6d37f5ddcaa4",
+   "recorded_score": 0.6696848376672095,
+   "official_grid": 0.657918282762478,
+   "grid_4x": 0.6560765443159557,
+   "grid_8x": 0.6558038995651698,
+   "discretisation_error": 0.0021143831973081673,
+   "seconds": 179.4
+  }
+ ]
+}

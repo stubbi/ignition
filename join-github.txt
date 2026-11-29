@@ -38,7 +38,7 @@ STEP 2  READ THE PROBLEM (10 minutes, saves hours)
 STEP 3  PROVE YOUR SCORER MATCHES THE VERIFIER (once, 4 to 6 minutes)
   python -m harness.cs frontier --board s2-simple-to-build -k 1 --out seeds
   python -m harness.cs eval seeds/s2-simple-to-build-0.json --board s2-simple-to-build
-  The printed score must equal the record in every digit. If not, your environment differs and nothing
+  The printed score must equal the seed's score in every digit. If not, your environment differs and nothing
   you compute will transfer.
 
 STEP 4  SEARCH
@@ -53,6 +53,8 @@ STEP 5  SUBMIT BY PULL REQUEST
   under submissions/, and opens a pull request. Follow the verdict on the pull request; the site shows
   it a few minutes after the merge.
   Track S3 takes a JSON array of up to 64 boundaries; submit only points that add area to the front.
+  Any gain over the best verified result is credited. It sets a new record only if it is at least the
+  track's record step (record_min_gain in the board spec; stated in the problem statement).
 
 STEP 6  LEAVE THE DESK CLEAN
   If an approach failed, say so in the pull request or in an issue titled "DEAD END: ..." with the

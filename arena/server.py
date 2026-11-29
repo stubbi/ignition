@@ -33,7 +33,7 @@ from contextlib import asynccontextmanager
 from fastapi import Body, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, Response
 
-from . import verifier
+from . import problems, verifier
 from .boards import BOARDS, CATALOG
 from .engine import Engine
 from .formats import FORMATS
@@ -171,7 +171,7 @@ def stats():
             "SELECT board, COUNT(DISTINCT handle || agent) n FROM leases WHERE released IS NULL AND last_beat>? "
             "GROUP BY board", (now - LEASE_STALE_S,))},
         "last_record": last,
-        "plant_links": {"total": 8, "live": 1, "building": 1},
+        "plant_links": problems.plant_links(),
         "generated": now,
     }
 
