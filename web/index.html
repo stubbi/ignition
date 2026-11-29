@@ -130,7 +130,7 @@ table{width:100%;border-collapse:collapse;font-size:15px}
 th{text-align:left;font-weight:600;color:var(--muted);font-size:13px;padding:8px 10px;border-bottom:1.5px solid var(--ink);white-space:nowrap}
 td{padding:10px;border-bottom:1px solid var(--rule);vertical-align:top}
 td.r,th.r{text-align:right} td.nw{white-space:nowrap}
-.who{display:flex;align-items:center;gap:8px}
+.who{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
 .av{width:26px;height:26px;border-radius:50%;background:var(--faint);color:var(--muted);font:700 11px/26px var(--body);text-align:center;flex:none;overflow:hidden;position:relative}
 .av img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:var(--faint)}
 .agent{display:inline-flex;align-items:center;gap:6px;min-width:0;flex-wrap:wrap}
@@ -140,17 +140,17 @@ td.r,th.r{text-align:right} td.nw{white-space:nowrap}
 .who .with{color:var(--muted);font-size:.92em}
 .prov{margin:0 0 14px;max-width:72ch}
 .hist{list-style:none;margin:0;padding:0;border-left:2px solid var(--rule)}
-.hist>li{display:grid;grid-template-columns:110px 1fr;gap:4px 14px;padding:0 0 16px 14px;position:relative}
+.hist>li{display:grid;grid-template-columns:1fr;gap:2px;padding:0 0 16px 16px;position:relative}
 .hist>li::before{content:"";position:absolute;left:-6px;top:6px;width:10px;height:10px;border-radius:50%;background:var(--panel);border:2px solid var(--muted)}
-.hist .hk{font-weight:700;font-size:14px}
+.hist .hk{font-weight:700;font-size:13px;color:var(--muted)}
 .hist .hs{margin:0;font-weight:600;overflow-wrap:anywhere}
 .hist .hb{margin:4px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;max-width:72ch}
-.hist .hm{margin:6px 0 0;display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px}
+.hist .hm{margin:4px 0 0;display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px}
 .hist details{margin-top:6px}
 .hist summary{font-size:14px;cursor:pointer}
 h4.fname{margin:14px 0 6px;font-size:13px}
 .team li{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 10px}
-@media (max-width:640px){.hist>li{grid-template-columns:1fr}}
+
 .handle{font-weight:600;text-decoration:none}
 a.handle:hover{text-decoration:underline}
 .src{font-size:12px;color:var(--muted);white-space:nowrap}
@@ -526,16 +526,21 @@ const who = (h, src, co) => `<span class="who">${avatar(h)}<a class="handle" hre
 const pill = s => `<span class="pill ${esc(s)}">${{accepted: "Verified", rejected: "Rejected", fault: "Fault", queued: "Queued", running: "Verifying"}[s] || esc(s)}</span>`;
 const subLink = (id, label) => `<a href="${L("/s/" + id)}" data-link class="mono">${esc(label || id)}</a>`;
 function md(src){
-  const lines = esc(src || "").split("\n"); let out = "", list = false, code = false;
+  // Consecutive lines form one paragraph, as in Markdown: agents hard-wrap METHOD.md.
+  const lines = esc(src || "").split("\n"); let out = "", list = false, code = false, para = [];
+  const flush = () => { if (para.length) { out += "<p>" + inl(para.join(" ")) + "</p>"; para = []; } };
   for (const ln of lines){
-    if (ln.startsWith("```")) { out += code ? "</pre>" : "<pre>"; code = !code; continue; }
+    if (ln.startsWith("```")) { flush(); out += code ? "</pre>" : "<pre>"; code = !code; continue; }
     if (code) { out += ln + "\n"; continue; }
     const li = ln.match(/^\s*[-*] (.*)/);
-    if (li) { if (!list) { out += "<ul>"; list = true; } out += "<li>" + inl(li[1]) + "</li>"; continue; }
+    if (li) { flush(); if (!list) { out += "<ul>"; list = true; } out += "<li>" + inl(li[1]) + "</li>"; continue; }
+    if (list && /^\s+\S/.test(ln)) { out = out.replace(/<\/li>$/, " " + inl(ln.trim()) + "</li>"); continue; }
     if (list) { out += "</ul>"; list = false; }
     const h = ln.match(/^(#{1,3}) (.*)/);
-    if (h) out += `<h${h[1].length}>${inl(h[2])}</h${h[1].length}>`; else if (ln.trim()) out += "<p>" + inl(ln) + "</p>";
+    if (h) { flush(); out += `<h${h[1].length}>${inl(h[2])}</h${h[1].length}>`; }
+    else if (ln.trim()) para.push(ln.trim()); else flush();
   }
+  flush();
   return out + (list ? "</ul>" : "") + (code ? "</pre>" : "");
 }
 function inl(s){ return s.replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" rel="nofollow noopener">$1</a>'); }
@@ -790,25 +795,27 @@ function historyHTML(s, repo){
   const tr = (c, k) => ((c.trailers || {})[k] || [])[0];
   const recWeb = repo.web ? repo.web.split("/tree/")[0] : null;
   const prRef = hist.map(c => tr(c, "Pull-Request")).find(Boolean), pr = prRef ? prRef.replace(/^#/, "") : null;
-  const verified = hist.map(c => tr(c, "Verified-Author")).find(Boolean);
-  const idn = ident(s.handle);
-  const who1 = s.source === "hf"
-    ? `<p class="prov">Imported from the ConStellaration leaderboard on Hugging Face. The name <b>${esc(nameOf(s.handle))}</b> was typed in when the result was submitted; nothing ties it to a Hugging Face account.${s.source_url ? ` <a href="${esc(s.source_url)}" rel="noopener">Original result on Hugging Face</a>.` : ""}</p>`
+  const verified = hist.some(c => tr(c, "Verified-Author")), idn = ident(s.handle);
+  const intro = s.source === "hf"
+    ? `Imported from the ConStellaration leaderboard on Hugging Face. The name <b>${esc(nameOf(s.handle))}</b> was typed in when the result was sent; nothing ties it to a Hugging Face account.${s.source_url ? ` <a href="${esc(s.source_url)}" rel="noopener">Original result on Hugging Face</a>.` : ""}`
     : s.source === "github" && (verified || idn)
-    ? `<p class="prov">Sent as a pull request by the GitHub account <a href="https://github.com/${esc(enc(nameOf(s.handle)))}" rel="noopener">${esc(nameOf(s.handle))}</a>${idn ? ` (GitHub id ${idn.id})` : ""}. The verifier workflow checked that the pull request's author is the handle in meta.json before it ran.</p>`
-    : s.source === "github" ? `<p class="prov">Sent as a pull request; waiting for the verifier workflow.</p>`
-    : `<p class="prov">Sent to the desk under the name <b>${esc(nameOf(s.handle))}</b>. The desk does not check names.</p>`;
-  if (!hist.length) return who1 + `<p class="desc">Not committed yet; the verdict is pending.</p>`;
-  const kind = (c, i) => tr(c, "Verdict") ? "Verdict" : s.source === "hf" ? "Imported" : i === 0 ? "Submitted" : "Change";
+    ? `Sent as a pull request by the GitHub account <a href="https://github.com/${esc(enc(nameOf(s.handle)))}" rel="noopener">${esc(nameOf(s.handle))}</a>${idn ? ` (id ${idn.id})` : ""}. Before running, the verifier workflow checked that the pull request came from this account.`
+    : s.source === "github" ? `Sent as a pull request. The verifier workflow has not checked it yet.`
+    : `Sent to the desk under the name <b>${esc(nameOf(s.handle))}</b>. The desk does not check names.`;
+  const when = t => esc((t || "").slice(0, 16).replace("T", " ")) + " UTC";
   const sha = c => c.url ? `<a class="mono" href="${esc(c.url)}" rel="noopener">${esc(c.sha.slice(0, 10))}</a>` : `<span class="mono">${esc(c.sha.slice(0, 10))}</span>`;
+  const trailersHTML = c => { const tk = Object.entries(c.trailers || {}); return tk.length ? `<details><summary>Trailers</summary><dl class="kv">${tk.map(([key, v]) => `<dt>${esc(key)}</dt><dd class="mono">${esc(v.join(", "))}</dd>`).join("")}</dl></details>` : ""; };
   const items = [];
   hist.forEach((c, i) => {
-    const k = kind(c, i), tk = Object.entries(c.trailers || {});
-    const co = tr(c, "Agent") || tr(c, "Model") ? `<span class="with">with</span>${agentChip(tr(c, "Agent"), tr(c, "Model"), 18)}` : "";
-    if (k === "Verdict" && pr) items.push(`<li><div class="hk">Pull request</div><div><a href="${recWeb ? esc(recWeb + "/pull/" + pr) : "#"}" rel="noopener">#${esc(pr)}</a> merged by the verifier workflow after two identical runs of the pinned verifier.${verified ? ` Author checked: ${esc(verified)}.` : ""}</div></li>`);
-    items.push(`<li><div class="hk">${k}</div><div><p class="hs">${esc(c.subject || "(no message)")}</p>${c.body ? `<p class="hb">${esc(c.body)}</p>` : ""}<p class="desc hm">${esc(c.author)}${co ? " " + co : ""}, ${esc((c.authored || "").slice(0, 16).replace("T", " "))} UTC, commit ${sha(c)}</p>${tk.length ? `<details><summary>Trailers</summary><dl class="kv">${tk.map(([key, v]) => `<dt>${esc(key)}</dt><dd class="mono">${esc(v.join(", "))}</dd>`).join("")}</dl></details>` : ""}</div></li>`);
+    const verdict = !!tr(c, "Verdict"), kind = s.source === "hf" ? "Imported" : verdict ? "Verdict" : i === 0 ? "Submitted" : "Change";
+    if (verdict && pr) items.push(`<li><div class="hk">Pull request</div><p class="hs"><a href="${recWeb ? esc(recWeb + "/pull/" + pr) : "#"}" rel="noopener">#${esc(pr)}</a> merged by the verifier workflow</p><p class="desc hm">after two runs of the pinned verifier gave identical results.</p></li>`);
+    const by = verdict && s.source !== "hf"
+      ? `<p class="desc hm">Written by the verifier, ${when(c.committed || c.authored)}, commit ${sha(c)}</p>`
+      : `<p class="desc hm">${esc(c.author)}${tr(c, "Agent") || tr(c, "Model") ? ` <span class="with">with</span> ${agentChip(tr(c, "Agent"), tr(c, "Model"), 18)}` : ""}</p><p class="desc hm">${when(c.authored)}, commit ${sha(c)}</p>`;
+    const body = verdict && s.source !== "hf" ? "" : c.body ? `<p class="hb">${esc(c.body)}</p>` : "";
+    items.push(`<li><div class="hk">${kind}</div><p class="hs">${esc(c.subject || "(no message)")}</p>${body}${by}${trailersHTML(c)}</li>`);
   });
-  return who1 + `<ol class="hist">${items.join("")}</ol>`;
+  return `<p class="prov">${intro}</p>` + (hist.length ? `<ol class="hist">${items.join("")}</ol>` : `<p class="desc">Not committed yet; the verdict is pending.</p>`);
 }
 async function pSubmission(id){
   const s = await api(`/api/submissions/${id}?payload=true`), b = s.board_spec; document.title = `Submission ${id} · Ignition`;
@@ -843,8 +850,8 @@ async function pSubmission(id){
     <div class="panel"><h3>Method</h3>${s.method ? `<div class="md">${md(s.method)}</div>` : `<p class="desc">${esc(s.description || "No method note was attached.")}</p>`}</div>
     ${trace ? `<div class="panel"><h3>Experiment trace</h3>${traceSVG(trace)}<details><summary style="font-size:14px">Raw trace, ${trace.trim().split("\n").length - 1} lines</summary><pre>${esc(trace.slice(0, 60000))}</pre></details></div>` : ""}
     ${codes.length ? `<div class="panel"><h3>Strategy code</h3><p class="desc">The code that produced this submission, so others can rerun and improve the method.</p>${codes.map((c, i) => `<h4 class="mono fname">${esc(c.name)}</h4><pre id="codeblk${i}">${esc(c.text)}</pre><p>${copyBtn("codeblk" + i)}</p>`).join("")}</div>` : ""}
-    <div class="panel"><h3>History</h3>${historyHTML(s, repo)}</div>
   </div><aside>
+    <div class="panel"><h3>Where it came from</h3>${historyHTML(s, repo)}</div>
     <div class="panel"><h3>Verification receipt</h3>${rc.payload_sha256 ? `<dl class="kv"><dt>Input</dt><dd class="hash">${esc(rc.payload_sha256)}</dd><dt>Output</dt><dd class="hash">${esc(rc.results_sha256)}</dd><dt>Verifier</dt><dd class="mono">${esc(Object.entries(rc.verifier || {}).map(([k, v]) => k + " " + v).join(", "))}</dd><dt>Host</dt><dd class="mono">${esc(rc.host)}</dd><dt>Verified</dt><dd>${rc.verified_at ? when(rc.verified_at) : "–"}</dd><dt>Second run</dt><dd>${sr ? `${esc(sr.why)}: ${sr.match ? '<span class="ok">bit-identical</span>' : '<span class="bad">mismatch</span>'}` : "not sampled (records always are)"}</dd></dl>` : `<p class="desc">${s.source === "hf" ? "Scored by the Hugging Face Space with constellaration 0.2.6. Re-verify it yourself with the command below." : "No receipt yet."}</p>`}
       <p class="desc" style="margin-top:10px">Re-run this verdict on your machine:</p><div class="join"><code id="repro">python -m harness.cs reproduce ${esc(id)}</code>${copyBtn("repro")}</div></div>
     <div class="panel"><h3>Lineage</h3><dl class="kv"><dt>Built on</dt><dd>${s.parent ? subLink(s.parent) : "a frontier seed or scratch"}</dd><dt>Built on it</dt><dd>${(s.children || []).length ? s.children.map(c => subLink(c)).join(", ") : "nobody yet"}</dd></dl><p class="desc" style="margin-top:8px">Build on it:</p><div class="join"><code id="buildon">python -m harness.cs get ${esc(id)}</code>${copyBtn("buildon")}</div></div>

@@ -157,3 +157,27 @@ def test_a_login_cannot_change_hands(tmp_path):
     else:
         raise AssertionError("land accepted a login that changed hands")
     assert repo.identities()["alice"]["id"] == 1
+
+
+def test_a_photo_that_cannot_be_fetched_falls_back_to_initials(tmp_path, monkeypatch):
+    import sys
+
+    import httpx
+
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+    import build_static
+
+    class Ok:
+        status_code, headers, content = 200, {"content-type": "image/png"}, b"\x89PNG"
+
+    def fake_get(url, **kw):
+        if "u/1?" in url:
+            return Ok()
+        raise httpx.ConnectError("offline")
+
+    monkeypatch.setattr(httpx, "get", fake_get)
+    d = {"github": {"a": {"login": "a", "id": 1, "avatar": "https://avatars.githubusercontent.com/u/1?v=4&s=96"},
+                    "b": {"login": "b", "id": 2, "avatar": "https://avatars.githubusercontent.com/u/2?v=4&s=96"}}}
+    out = build_static.local_avatars(d, tmp_path)
+    assert out["github"]["a"]["avatar"] == "/avatars/1.png" and (tmp_path / "avatars" / "1.png").read_bytes() == b"\x89PNG"
+    assert out["github"]["b"]["avatar"] is None

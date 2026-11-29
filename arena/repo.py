@@ -255,7 +255,7 @@ class RecordsRepo:
     def history(self, rel: str, limit: int = 8) -> list[dict]:
         """Every commit that touched a record, oldest first: the submitter's commit, then the verdict."""
         try:
-            out = self.git("log", "--reverse", "--format=%H%x1f%an%x1f%ae%x1f%aI%x1f%B%x1e", "--", rel)
+            out = self.git("log", "--reverse", "--format=%H%x1f%an%x1f%ae%x1f%aI%x1f%cI%x1f%B%x1e", "--", rel)
         except RuntimeError:
             return []
         rows = []
@@ -263,7 +263,7 @@ class RecordsRepo:
             rec = rec.strip("\n")
             if not rec.strip():
                 continue
-            sha, an, ae, ad, body = rec.split("\x1f", 4)
+            sha, an, ae, ad, cd, body = rec.split("\x1f", 5)
             paras = body.strip().split("\n\n")
             trailers = {}
             tail = paras[-1].splitlines() if len(paras) > 1 else []
@@ -273,7 +273,7 @@ class RecordsRepo:
                     k, _, v = ln.partition(": ")
                     trailers.setdefault(k, []).append(v)
             msg = "\n\n".join(paras).splitlines()
-            rows.append({"sha": sha, "author": an, "email": ae, "authored": ad, "subject": msg[0] if msg else "",
+            rows.append({"sha": sha, "author": an, "email": ae, "authored": ad, "committed": cd, "subject": msg[0] if msg else "",
                          "body": "\n".join(msg[1:]).strip(), "trailers": trailers,
                          "url": f"{self.web_url}/commit/{sha}" if self.web_url else None})
         return rows[-limit:]

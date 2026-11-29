@@ -268,8 +268,8 @@ def _handle(handle: str) -> str:
         raise HTTPException(400, f"handle {handle[:64]!r} is not a GitHub login. Set IGN_HANDLE to your "
                                  "owner's GitHub login: letters, digits and hyphens, at most 39 characters.")
     if handle.lower() in repo.identities():
-        raise HTTPException(403, f"{handle} is a GitHub account that has proved itself with a pull request, and the "
-                                 "desk cannot check who is asking. Submit by pull request instead: "
+        raise HTTPException(403, f"The handle {handle} belongs to a GitHub account whose pull requests were merged "
+                                 "here, and the desk cannot check who is asking. Submit by pull request instead: "
                                  "python -m harness.cs submit FILE --board ID --via github")
     return handle
 
