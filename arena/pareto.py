@@ -49,6 +49,13 @@ def open_to(base: Iterable[Point], points: Sequence[Point], ref: Point = REFEREN
     return out
 
 
+def worse(points: Iterable[Point], rel: float) -> list[Point]:
+    """Each point moved by rel of each coordinate toward the worse (both coordinates are minimised). Hypervolume
+    only falls as points move worse, so a set's added area at these points is the least any re-run within rel can
+    give."""
+    return [(float(x) + rel * abs(float(x)), float(y) + rel * abs(float(y))) for x, y in points]
+
+
 def hypervolume(points: Iterable[Point], ref: Point = REFERENCE_POINT) -> float:
     """Exact 2-D hypervolume dominated by `points` w.r.t. `ref` (minimisation)."""
     f = front(points, ref)

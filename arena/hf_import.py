@@ -55,7 +55,7 @@ def import_history(store: Store, root: str) -> dict:
     rows.sort(key=lambda d: d["submission_time"])
     stats = {}
     best: dict[str, float] = {}
-    from .repo import _Designs, similar_history
+    from .repo import _Designs, measured, similar_history
 
     history = similar_history()
     designs = {b.id: _Designs(b) for b in BY_HF_TYPE.values()}
@@ -77,11 +77,10 @@ def import_history(store: Store, root: str) -> dict:
                 payload = [verifier.canonical_boundary(d["boundary_json"], board)]
             except verifier.SchemaError:
                 continue
-            similar = None
-            if score > prev + engine.EPS:
-                similar = history.get(sid) or designs[board.id].similar(payload[0])
-            is_rec, credit = engine.single_record(score, prev, similar=similar)
-            designs[board.id].add(sid, payload[0], score)
+            entry = {"payload": payload[0]}
+            copy = (history.get(sid) or measured(entry, board, designs[board.id]))["copy_of"]
+            is_rec, credit = engine.single_record(score, prev, copy=bool(copy))
+            designs[board.id].add(sid, entry)
             h = verifier.payload_hash(payload)
             store.x("INSERT OR IGNORE INTO submissions (id, board, handle, agent, model, lease, source, "
                     "created, finished, status, reason, attempts, visibility, description, versions, "
@@ -96,13 +95,18 @@ def import_history(store: Store, root: str) -> dict:
             objs, feas = _loads(d["objectives"]), _loads(d["feasibilities"])
             bjs = _loads(d["boundary_json"])
             new = []
-            copies = (history.get(sid) or {}).get("copies") or {}
+            entry = {"payload": bjs}
+            copies = (history.get(sid) or measured(entry, board, designs[board.id]))["copies"]
+            designs[board.id].add(sid, entry)
             for i, (o, fe) in enumerate(zip(objs, feas)):
                 if fe <= board.tolerance and str(i) not in copies:
                     new.append(((-float(o[0][0]), float(o[1][0])), sid, i, bjs[i]))
             base_pts = [p for p, *_ in s3_front]
             base_hv = pareto.hypervolume(base_pts)
-            is_rec, credit = engine.multi_record(pareto.marginal_hypervolume(base_pts, [p for p, *_ in new]))
+            new_pts = [p for p, *_ in new]
+            is_rec, credit = engine.multi_record(pareto.marginal_hypervolume(base_pts, new_pts),
+                                                 pareto.marginal_hypervolume(base_pts,
+                                                                             pareto.worse(new_pts, engine.TOLERANCE)))
             merged = s3_front + new
             f = set(pareto.front([p for p, *_ in merged]))
             seen = set()

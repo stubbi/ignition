@@ -460,61 +460,65 @@ class RecordsRepo:
 SIMILAR_HISTORY = Path(__file__).with_name("similar_history.json")
 
 
-def similar_history() -> dict:
-    """The nearest earlier designs of the entries whose receipts predate the field (arena/similar_history.json,
-    written by python -m arena.repo similar)."""
+def rounded(d: float) -> float:
+    """A distance as it is stored: 0 below 1e-12, where only round-off is left, otherwise three significant digits,
+    so measuring again gives the same bytes."""
+    return 0.0 if d < 1e-12 else float(f"{d:.2e}")
+
+
+def similar_history(path: Path = SIMILAR_HISTORY) -> dict:
+    """The copies found among the entries whose receipts predate the copy_of and copies fields
+    (arena/similar_history.json, written by python -m arena.repo similar). A missing or unreadable file is an error:
+    without it the replay would measure the whole history again."""
     try:
-        return json.loads(SIMILAR_HISTORY.read_text())["entries"]
-    except (OSError, ValueError, KeyError):
-        return {}
+        doc = json.loads(Path(path).read_text())
+        return doc["entries"]
+    except (OSError, ValueError, KeyError) as err:
+        raise RuntimeError(f"{path} is missing or unreadable ({err}); write it with python -m arena.repo similar "
+                           "--repo <records>") from None
 
 
 class _Designs:
     """The designs before the entry being replayed, measured only for an entry that stores no measurement."""
 
     def __init__(self, board: Board):
-        self.board, self.pending, self.scores = board, [], {}
+        self.board, self.pending = board, []
         self.all: similarity.Index | None = None
-        self.scored: similarity.Index | None = None
 
-    def add(self, key: str, b, score: float | None = None) -> None:
-        """b: a boundary, or (entry, index) to read it from only if a measurement is needed."""
-        if b is not None:
-            self.pending.append((key, b, score))
+    def add(self, sid: str, e: dict) -> None:
+        self.pending.append((sid, e))
 
     def _sync(self) -> None:
         if self.all is None:
-            self.all, self.scored = similarity.Index(), similarity.Index()
+            self.all = similarity.Index()
         items = []
-        for key, b, score in self.pending:
-            if isinstance(b, tuple):
-                b = _boundary(*b)
-            if b is not None:
-                items.append((key, b, score))
-        self.all.add_many([(key, b) for key, b, _ in items])
-        self.scored.add_many([(key, b) for key, b, score in items if score and score > 0])
-        self.scores.update({key: score for key, _, score in items if score and score > 0})
+        for sid, e in self.pending:
+            payload = e.get("payload")
+            payload = [payload] if isinstance(payload, dict) else payload or []
+            if self.board.multi:
+                items += [(f"{sid}#{i}", b) for i, b in enumerate(payload) if isinstance(b, dict)]
+            elif payload and isinstance(payload[0], dict):
+                items.append((sid, payload[0]))
+        self.all.add_many(items)
         self.pending = []
 
-    def similar(self, b: dict) -> dict:
+    def copy_of(self, b) -> dict | None:
         self._sync()
-        out: dict = {"nearest": None, "scored": None}
-        hit = self.all.nearest(b, engine.NEAR, settle=engine.COPY)
-        if hit:
-            out["nearest"] = {"id": hit[0], "distance": hit[1]}
-            hit = self.scored.nearest(b, engine.NEAR, settle=engine.COPY)
-            if hit:
-                out["scored"] = {"id": hit[0], "distance": hit[1], "score": self.scores[hit[0]]}
-        return out
+        hit = self.all.nearest(b, engine.COPY, settle=engine.COPY) if isinstance(b, dict) else None
+        return {"id": hit[0], "distance": rounded(hit[1])} if hit else None
 
-    def copies(self, payload: list, indices: list[int]) -> dict:
-        self._sync()
+
+def measured(e: dict, board: Board, designs: _Designs) -> dict:
+    """What a receipt keeps about copies: S1, S2 {"copy_of": ...}; S3 {"copies": {index: ...}}."""
+    payload = e.get("payload")
+    if board.multi:
         out = {}
-        for i in indices:
-            hit = self.all.nearest(payload[i], engine.COPY, settle=engine.COPY) if 0 <= i < len(payload) else None
+        for i, b in enumerate(payload if isinstance(payload, list) else []):
+            hit = designs.copy_of(b)
             if hit:
-                out[str(i)] = {"of": hit[0], "distance": hit[1]}
-        return out
+                out[str(i)] = hit
+        return {"copies": out}
+    return {"copy_of": designs.copy_of(_boundary(e, 0))}
 
 
 def replay(entries: list[dict], history: dict | None = None, measure: bool = False) -> None:
@@ -525,9 +529,8 @@ def replay(entries: list[dict], history: dict | None = None, measure: bool = Fal
     community front. Mutates each entry, adding a 'derived' dict.
     Where our verifier completed a re-run of an imported boundary (matched or differs), its numbers replace the
     imported ones; any other outcome keeps the imported numbers.
-    The nearest earlier designs come from each receipt's "similar" field, or for older receipts from
-    arena/similar_history.json; an entry with neither is measured here. With measure, every entry is measured
-    here (S1/S2: every accepted design) and the result is kept in derived["similar"].
+    Copies come from each receipt's copy_of or copies field, or for older receipts from arena/similar_history.json;
+    an entry with neither is measured here, and with measure every accepted entry is (derived["measured"]).
     """
     history = similar_history() if history is None else history
     best: dict[str, float] = {}
@@ -540,8 +543,14 @@ def replay(entries: list[dict], history: dict | None = None, measure: bool = Fal
         e["derived"] = der
         if rc.get("status") != "accepted":
             continue
+        key = "copies" if b.multi else "copy_of"
+        known = None if measure else rc if key in rc else history.get(m.get("id"))
+        if known is None:
+            known = measured(e, b, designs[b.id])
+            if measure:
+                der["measured"] = known
+        designs[b.id].add(m.get("id"), e)
         ov = e.get("rerun_overrides") or {}
-        known = None if measure else rc.get("similar") or history.get(m.get("id"))
         if not b.multi:
             score = float(rc.get("score") or 0.0)
             if 0 in ov:
@@ -549,20 +558,13 @@ def replay(entries: list[dict], history: dict | None = None, measure: bool = Fal
             der["score"] = score
             prev = best.get(b.id, 0.0)
             der["prev_record"] = prev
-            design = _boundary(e, 0)
-            similar = None
-            if measure and design:
-                similar = der["similar"] = designs[b.id].similar(design)
-            elif score > prev + engine.EPS:
-                similar = known if known is not None else designs[b.id].similar(design) if design else None
-                why = engine.near(similar, score)
-                if why:
-                    der["near"] = {"why": why, **similar}
-            record, credit = engine.single_record(score, prev, similar=similar)
+            copy = known.get("copy_of")
+            if copy:
+                der["copy_of"] = copy
+            record, credit = engine.single_record(score, prev, copy=bool(copy))
             if record:
                 der.update(record=1, credit=credit)
                 best[b.id] = score
-            designs[b.id].add(m.get("id"), design, score)
         else:
             if e["objectives"] is not None:  # imported: [[x, y, feasibility, boundary_index or -1], ...]
                 pts = []
@@ -579,40 +581,35 @@ def replay(entries: list[dict], history: dict | None = None, measure: bool = Fal
                        if r.get("feasible")]
             base = fronts.get(b.id, [])
             der["prev_record"] = pareto.hypervolume(base)
-            if known is not None:
-                copies = known.get("copies") or {}
-            else:
-                open_ = [i for (_, i), o in zip(pts, pareto.open_to(base, [p for p, _ in pts])) if o]
-                copies = designs[b.id].copies(e.get("payload") or [], open_) if open_ else {}
-                if measure:
-                    der["similar"] = {"copies": copies, "compared": len(open_)}
+            copies = known.get("copies") or {}
             if copies:
                 pts = [(p, i) for p, i in pts if str(i) not in copies]
                 der["copies"] = copies
-            record, credit = engine.multi_record(pareto.marginal_hypervolume(base, [p for p, _ in pts]))
+            new = [p for p, _ in pts]
+            gain = pareto.marginal_hypervolume(base, new)
+            record, credit = engine.multi_record(gain, pareto.marginal_hypervolume(base, pareto.worse(new, engine.TOLERANCE)))
             if record:
                 der.update(record=1, credit=credit)
-            merged = pareto.front(base + [p for p, _ in pts])
+            merged = pareto.front(base + new)
             on = set(merged)
             der["front_idx"] = [(i, p) for p, i in pts if p in on and i >= 0]
-            for i, _ in der["front_idx"]:
-                designs[b.id].add(f"{m.get('id')}#{i}", (e, i))
             fronts[b.id] = merged
 
 
-def write_similar_history(repo: RecordsRepo, out: str) -> dict:
-    """Measure the nearest earlier designs of every entry whose receipt has no "similar" field and write them to
-    out, for replay to read instead of measuring again."""
+def write_similar_history(repo: RecordsRepo, out: str, boards: tuple[str, ...] | None = None) -> dict:
+    """Measure the copies among every entry whose receipt has no copy_of or copies field and write them to out, for
+    the replay to read instead of measuring again. Only distances and ids are kept, so a re-run that changes a
+    score leaves the file valid, and measuring the same records again gives the same bytes."""
     t = time.time()
-    entries = repo.entries()
-    replay(entries, measure=True)
-    keep = {e["meta"]["id"]: e["derived"]["similar"] for e in entries
-            if "similar" in e["derived"] and "similar" not in e["receipt"]}
+    entries = [e for e in repo.entries() if boards is None or e["meta"]["board"] in boards]
+    replay(entries, history={}, measure=True)
+    keep = {e["meta"]["id"]: e["derived"]["measured"] for e in entries
+            if "measured" in e["derived"] and not ({"copy_of", "copies"} & set(e["receipt"]))}
     commit = repo.git("rev-parse", "HEAD").strip() if (repo.path / ".git").exists() else None
-    doc = {"about": "The nearest earlier design of each entry whose receipt predates the field (S1, S2: within "
-                    "engine.NEAR, with the nearest one that has a score) and the S3 boundaries within engine.COPY of a "
-                    "point that had been on the front. Written by python -m arena.repo similar.",
-           "records": commit, "copy": engine.COPY, "near": engine.NEAR, "entries": keep}
+    doc = {"about": "Copies among the entries whose receipts predate the copy_of and copies fields: S1, S2 the "
+                    "earliest accepted design within engine.COPY; S3 each boundary within engine.COPY of a boundary "
+                    "of an earlier set. Distances as repo.rounded keeps them. Written by python -m arena.repo similar.",
+           "records": commit, "copy": engine.COPY, "entries": keep}
     Path(out).write_text(json.dumps(doc, sort_keys=True, separators=(",", ":")) + "\n")
     return {"entries": len(keep), "seconds": round(time.time() - t, 1)}
 
