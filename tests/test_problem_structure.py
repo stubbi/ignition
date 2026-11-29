@@ -404,3 +404,33 @@ def test_the_version_rule_is_dated_and_names_every_text_edited_in_place():
     html = (Path(__file__).parents[1] / "web/index.html").read_text()
     assert "released text is never edited" not in html and "d.version_rule" in html
     assert "of those problem accepts" not in html and "1 ? \"problem accepts\"" not in html
+
+
+# Every commit a draft names was read from the upstream repository at that tag on 2026-11-29 (git ls-remote).
+_UPSTREAM = {"8a8ee83": "google-deepmind/torax tag v2.0.0", "c0ae5b2": "ukaea/PROCESS tag v3.4.2",
+             "1a200f4": "UKAEA-IBM-STFC-Fusion-FMs/tokamark tag OS_v2.0",
+             "1e7c489": "UKAEA-IBM-STFC-Fusion-FMs/tokamark_baseline tag OS_v2.0"}
+
+
+def test_drafts_name_only_confirmed_versions_and_sources():
+    for p in map(problems.public, problems.PROBLEMS):
+        if p["statement_released"]:
+            continue
+        text = " ".join(str(p[k] or "") for k in ("statement", "checker", "why_not", "to_open", "you_can"))
+        for c in re.findall(r"\b(?=[0-9a-f]*\d)[0-9a-f]{7}\b", text):
+            assert c in _UPSTREAM and c[:4] in text, f"{p['id']} names commit {c}, which nobody confirmed"
+    p3 = problems.by_id("P3")["statement"]
+    assert "collisionless" not in p3 and "collision frequency" in p3
+    p5 = problems.by_id("P5")
+    assert p5["refs"][0][1] == "https://arxiv.org/abs/2602.24049v3" and "64 MW" in p5["statement"]
+    p6 = problems.by_id("P6")["statement"]
+    assert "Ohmic" in p6 and "Q_fusion" in p6 and "tag v2.0.0" in p6
+    p7 = problems.by_id("P7")["statement"]
+    for exact in ("src/tokamark/metadata/TokaMark_temporal_data_splits.csv", "11,188", "3,109", "6,525", "1,554",
+                  "src/tokamark/metadata/random_split_signals_stats.yaml", "3,107", "6,473", "1,547"):
+        assert exact in p7, exact
+    p8 = problems.by_id("P8")
+    assert "FENDL-3.2c" in p8["statement"] and "INDC(NDS)-0905" in p8["statement"]
+    assert not re.search(r"with FENDL-3\.2(?![bc])", p8["statement"] + p8["checker"] + p8["to_open"])
+    p10 = problems.by_id("P10")["statement"]
+    assert "tag v3.4.2" in p10 and "14 August 2026" in p10 and "1000 MW" in p10

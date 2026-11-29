@@ -223,7 +223,7 @@ CATALOG: list[dict] = [
      "verification": "simulated",
      "summary": "Minimise blanket thickness at a tritium breeding ratio of at least 1.10, with Monte Carlo "
                 "error bars.",
-     "verifier": "OpenMC 0.16.0 with FENDL-3.2", "format": "openmc-model.v1"},
+     "verifier": "OpenMC 0.16.0 with FENDL data, release not fixed yet", "format": "openmc-model.v1"},
     {"id": "n4-plant-cost", "problem": "P10",
      "verification": "simulated",
      "summary": "Minimise the cost of electricity of a self-consistent plant design point.",

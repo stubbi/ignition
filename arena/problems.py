@@ -347,21 +347,23 @@ f<sub>α</sub> ≤ 0.1, since (0.1 × 0.9 / 10,000)<sup>1/2</sup> = 0.003.</p>""
 <p>Given a boundary Γ in the format of P1 that satisfies the constraints of track S3 of P1, minimise the time-averaged
 ion heat flux Q<sub>i</sub>, in gyro-Bohm units, of nonlinear gyrokinetic turbulence in a flux tube of its P1
 equilibrium.</p>
-<p>Decided: the model and resolution of Kim et al. (2024), who optimised stellarators against this flux with the code
-GX. The model is electrostatic and collisionless, with an adiabatic (Boltzmann) electron response. The flux tube follows
+<p>Fixed: the model and resolution of Kim et al. (2024), who optimised stellarators against this flux with the code
+GX. The model is electrostatic, with an adiabatic (Boltzmann) electron response. The flux tube follows
 the field line α = 0 for one poloidal turn on the surface s = 0.5, with normalised gradients a/L<sub>T</sub> = 3 and
 a/L<sub>n</sub> = 1. It has 64 grid points in each of the two perpendicular directions and along the field line, with 8
 Hermite and 4 Laguerre moments in velocity space. Q<sub>i</sub> is averaged over the second half of the time trace with
 the weights of that paper.</p>
-<p>Not fixed yet: the size of the box (the range of k<sub>y</sub>ρ), the length of the run, the time step and the
-version of GX. Kim et al. do not state them. They are fixed with the checker, after a test on the S3 record boundary
-that shows Q<sub>i</sub> no longer changes, within its statistical error, when the box and the run grow.</p>""",
+<p>Not fixed yet: the collision frequency, the size of the box (the range of k<sub>y</sub>ρ), the length of the run,
+the time step and the version of GX. Kim et al. do not state them for these runs; they give a collision frequency only
+for their fluid model. The box, the run length and the time step are fixed with the checker, after a test on the S3
+record boundary that shows Q<sub>i</sub> no longer changes, within its statistical error, when the box and the run
+grow.</p>""",
          resolution="<p>A record problem. A record must also beat the standing record when it is recomputed at the "
                     "resolution Kim et al. (2024) use to confirm results: two poloidal turns, 128 points in each "
                     "direction, 16 Hermite and 8 Laguerre moments.</p>",
          checker="<p>Chosen, not pinned yet: GX, a gyrokinetic code that runs on GPUs.</p>",
          derived="Draft by the Ignition editors; model and resolution from Kim et al. (2024).",
-         refs=[("Kim et al. 2024, Optimization of nonlinear turbulence in stellarators, J. Plasma Phys.",
+         refs=[("Kim et al. 2024, Optimization of nonlinear turbulence in stellarators, J. Plasma Phys. 90, 905900210",
                 "https://arxiv.org/abs/2310.18842")]),
     dict(id="P4", slug="coils-for-a-target-plasma", area="magnets", kind="record",
          title="Coils for a target plasma",
@@ -402,7 +404,8 @@ the target boundary. If none is found, the bounds move toward the easier ends of
 <p>Given the magnetic field of a P1 boundary and its coils (P4), and target plates described as surfaces in a fixed
 format, minimise the peak steady-state heat flux q<sub>peak</sub> on the plates for the exhaust power P<sub>SOL</sub> that
 crosses the last closed flux surface, subject to a minimum distance between plates and plasma.</p>
-<p>Decided: the field-line diffusion model of the island divertor shape optimisation cited below. Heat is carried by
+<p>Fixed: the field-line diffusion model of the island divertor shape optimisation of Veksler, Bader, Frerichs and
+Paul, version 3 of arXiv:2602.24049 (12 October 2026). Heat is carried by
 10<sup>6</sup> test particles that follow field lines and take random steps across them with diffusivity
 χ<sub>⊥</sub> = 0.1 m²/s, at ion temperature 50 eV and density 10<sup>19</sup> m<sup>−3</sup>. Plates are straight segments at
 constant toroidal angle with strike angles of at most 3°, written in Kisslinger format.</p>
@@ -411,9 +414,10 @@ does not say that FLARE is openly available; P5 needs an open implementation of 
 study's heat loads, or FLARE released openly. P<sub>SOL</sub> follows from the plant's fusion power and radiated
 fraction (the study used 64 MW, from 800 MW of fusion power with 60 % radiated).</p>""",
          resolution="<p>A record problem.</p>",
-         checker="<p>None chosen: the model is decided, but no open code that implements it is.</p>",
+         checker="<p>None chosen: the model is fixed, but no open code implements it yet.</p>",
          derived="Draft by the Ignition editors; model from the cited island divertor study.",
-         refs=[("Stellarator island divertor shape optimisation", "https://arxiv.org/abs/2602.24049")]),
+         refs=[("Veksler et al., Stellarator island divertor shape optimization for reduced peak heat fluxes, "
+                "arXiv:2602.24049v3 (12 October 2026)", "https://arxiv.org/abs/2602.24049v3")]),
     dict(id="P6", slug="operating-scenario", area="operation", kind="record",
          title="An operating scenario",
          question="Which actuator programme takes a given tokamak to its highest fusion gain within its limits?",
@@ -426,17 +430,21 @@ fraction (the study used 64 MW, from 800 MW of fusion power with 60 % radiated).
          statement=lambda: """
 <p>For a fixed public machine description, find time traces of the actuators over a discharge that maximise the
 fusion gain Q at flat-top, within the machine's limits at every time step.</p>
-<p>Decided: the machine and the physics model are those of the ITER hybrid scenario configuration that comes with
-TORAX 2.0.0 (<code>torax/examples/iterhybrid_rampup.py</code> at commit 8a8ee83): major radius 6.2 m, minor radius
+<p>Fixed: the machine and the physics model are those of the ITER hybrid scenario configuration that comes with
+TORAX 2.0.0 (<code>torax/examples/iterhybrid_rampup.py</code> at tag v2.0.0, commit 8a8ee83, 4 November 2026): major
+radius 6.2 m, minor radius
 2.0 m, field 5.3 T on axis, a 50:50 deuterium–tritium plasma with neon impurity at Z<sub>eff</sub> = 1.6, QLKNN core
 transport and a prescribed pedestal. The actuators are the plasma current I<sub>p</sub>(t), the auxiliary heating power
-P<sub>aux</sub>(t) (TORAX's generic heat source), the gas puff rate and the pellet rate. Q is P<sub>fus</sub>/P<sub>aux</sub>
-as TORAX computes it.</p>
+P<sub>aux</sub>(t) (TORAX's generic heat source), the gas puff rate and the pellet rate. Q is TORAX's
+<code>Q_fusion</code>: the fusion power divided by the external heating power, which in TORAX 2.0.0 is the injected
+auxiliary power plus the Ohmic heating power (<code>torax/_src/output_tools/post_processing.py</code> at that
+commit).</p>
 <p>Not fixed yet: the upper bounds on I<sub>p</sub> and P<sub>aux</sub>, the limits on the Greenwald fraction, the
 normalised β and the safety factor q<sub>95</sub>, the flat-top window, and a lower bound on P<sub>aux</sub>. Without that
-lower bound Q grows without limit if the plasma ignites while P<sub>aux</sub> falls to zero, so the objective is not
-yet well posed. They are fixed after reference runs of the unchanged configuration, starting from ITER's design
-limits.</p>""",
+lower bound a scenario can raise Q by cutting P<sub>aux</sub> to zero once the plasma heats itself. Q is then the
+fusion power divided by the Ohmic power alone, which is small in a hot plasma, so Q becomes very large. The objective is
+not yet well posed. These values are fixed after reference runs of the unchanged configuration, starting from ITER's
+design limits.</p>""",
          resolution="<p>A record problem.</p>",
          checker="<p>Chosen, not pinned yet: TORAX 2.0.0.</p>", derived="Draft by the Ignition editors.",
          refs=[("TORAX", "https://github.com/google-deepmind/torax"),
@@ -474,17 +482,22 @@ each scored by normalised root-mean-square error (NRMSE). Each task is a track.<
 <tr><td>4-4</td><td>Plasma current</td><td>Autoregressive forecast, with history</td></tr>
 <tr><td>4-5</td><td>Mirnov coils</td><td>Autoregressive forecast, with history</td></tr>
 </tbody></table>
-<p>Decided. Code: the TokaMark package at tag OS_v2.0 (commit 1a200f4, 5 June 2026), which defines the tasks, the
+<p>Fixed. Code: the TokaMark package at tag OS_v2.0 (commit 1a200f4, 5 June 2026), which defines the tasks, the
 splits and the evaluator; the CNN baseline is <a href="https://github.com/UKAEA-IBM-STFC-Fusion-FMs/tokamark_baseline"
-rel="noopener">tokamark_baseline</a> at the same tag. Data: TokaMark dataset v1, read anonymously from the STFC Echo
-object store (endpoint <code>s3.echo.stfc.ac.uk</code>, path <code>/mast/tokamark/v1</code>). Split: the temporal split,
-which holds out MAST campaigns M8 and M9 (3,109 test shots; 6,525 for training and 1,554 for validation). A plant's model
-must predict later operation, and a random split puts shots from the same session in training and test.</p>
-<p>Score of a track: the task's NRMSE as TokaMark's evaluator computes it (<code>NRMSE_mean</code> in the task row). For
-each test shot and signal, the error is the root mean square over all prediction windows, divided by the signal's
-standard deviation in TokaMark's signal statistics (the random-split file, which the evaluator uses for both splits).
-These values are averaged over the task's signals for each shot, then over the test shots, each with equal weight.
-Lower is better.</p>
+rel="noopener">tokamark_baseline</a> at its own tag OS_v2.0 (commit 1e7c489). Data: TokaMark dataset v1, read
+anonymously from the STFC Echo object store (endpoint <code>s3.echo.stfc.ac.uk</code>, path <code>/mast/tokamark/v1</code>). Split: the temporal split
+in <code>src/tokamark/metadata/TokaMark_temporal_data_splits.csv</code> at that commit, which holds out MAST campaigns M8
+and M9. Of its 11,188 shots, 3,109 are test shots (all of M8 and M9), 6,525 are for training and 1,554 for validation.
+Each task uses only the shots that have its signals, so its own counts are smaller: Table B.1 of the paper gives them,
+at most 3,107 test, 6,473 training and 1,547 validation shots (task 4-4). A plant's model must predict later operation,
+and a random split puts shots from the same session in training and test.</p>
+<p>Score of a track: the task's NRMSE as TokaMark's evaluator computes it (<code>NRMSE_mean</code> in the task's
+<code>task_metrics.csv</code>). For each test shot and signal, the error is the root mean square over all prediction
+windows, divided by the signal's standard deviation in <code>src/tokamark/metadata/random_split_signals_stats.yaml</code>.
+The evaluator reads that file for both splits (<code>aggregate_windows_metrics</code> in
+<code>src/tokamark/evaluator.py</code>). The paper describes this standard deviation as computed across all evaluation
+shots; Ignition follows the code. These values are averaged over the task's signals for each shot, then over the test
+shots, each with equal weight. Lower is better.</p>
 <p>Not fixed yet: how the test shots are kept out of training. Every MAST shot is public, so a model could be fitted to
 the test campaigns. Either of two things settles it: test shots that are not published (for example from MAST Upgrade,
 held back by the data owners), or a rule that the checker trains each submitted model from its code on the training
@@ -505,16 +518,23 @@ split within a fixed compute budget.</p>""",
 thicknesses and lithium-6 enrichment). Minimise the total radial thickness subject to a tritium breeding ratio
 TBR ≥ 1.10 with Monte Carlo standard error below 0.005, and a fast-neutron fluence on the magnet below a fixed limit
 over the plant lifetime.</p>
-<p>Decided: neutron transport by OpenMC 0.16.0 with FENDL-3.2, the IAEA's nuclear data library for fusion.</p>
-<p>Not fixed yet: the geometry (a one-dimensional model, or the first wall of a P1 boundary), the materials list with
+<p>Fixed: neutron transport by OpenMC 0.16.0 with nuclear data from FENDL, the IAEA's library for fusion.</p>
+<p>Not fixed yet: the FENDL release. The IAEA's current release is FENDL-3.2c (report INDC(NDS)-0905, July 2024), which
+follows FENDL-3.2 and FENDL-3.2b. OpenMC's data page offers one FENDL build, labelled "FENDL 3.2" and converted from the
+IAEA's ACE files at 293.6 K; it does not say which of the three releases it holds. The release is fixed when the
+checker is pinned, together with the hashes of the data files.</p>
+<p>Also not fixed: the geometry (a one-dimensional model, or the first wall of a P1 boundary), the materials list with
 compositions and densities, the neutron source, the fusion power and plant lifetime that set the fluence, and the
 fluence limit of the magnet's superconductor. They are fixed by reproducing a published reference blanket in OpenMC
 within its stated error and taking its geometry and materials.</p>""",
          resolution="<p>A record problem.</p>",
-         checker="<p>Chosen, not pinned yet: OpenMC 0.16.0 with FENDL-3.2.</p>",
+         checker="<p>Chosen, not pinned yet: OpenMC 0.16.0 with FENDL data, release not fixed yet.</p>",
          derived="Draft by the Ignition editors.",
          refs=[("OpenMC", "https://github.com/openmc-dev/openmc"),
-               ("FENDL: a library for fusion research and applications", "https://arxiv.org/abs/2311.10063")]),
+               ("OpenMC data libraries", "https://openmc.org/data"),
+               ("FENDL: a library for fusion research and applications", "https://arxiv.org/abs/2311.10063"),
+               ("Lopez Aldama and Schnabel 2024, Updating the fusion library FENDL-3.2b to FENDL-3.2c, INDC(NDS)-0905",
+                "https://nds.iaea.org/publications/indc/indc-nds-0905")]),
     dict(id="P9", slug="materials-under-neutrons", area="nuclear", kind="record",
          title="Materials under fusion neutrons",
          question="Which structural material keeps its strength after years of 14 MeV neutrons?",
@@ -536,17 +556,18 @@ within its stated error and taking its geometry and materials.</p>""",
          why="Fusion competes with other clean power on price. Physics, engineering and cost trade against each "
              "other only inside a single consistent plant model.",
          statement=lambda: """
-<p>In an open systems code at a pinned version, choose the free design variables of a stellarator power plant to
+<p>In an open systems code at an exact version, choose the free design variables of a stellarator power plant to
 minimise the levelised cost of electricity, subject to the code's physics and engineering limits and a net electric
 output of at least 500 MW.</p>
-<p>Decided: the code is PROCESS 3.4.2 (commit c0ae5b2) with its general stellarator model (<code>istell = 6</code>) and
-figure of merit 6, the cost of electricity. The net electric output is bounded below by constraint 16 at 500 MW.
+<p>Fixed: the code is PROCESS 3.4.2 (tag v3.4.2, commit c0ae5b2, 14 August 2026) with its general stellarator model
+(<code>istell = 6</code>) and figure of merit 6 (<code>i_figure_merit = 6</code>), the cost of electricity. The net
+electric output is bounded below by constraint 16 at 500 MW; the regression input below uses 1000 MW.
 Every other input is taken from PROCESS's stellarator regression input at that commit
 (<code>tests/regression/input_files/stellarator_helias.IN.DAT</code>), and its iteration variables are the free
 variables.</p>
 <p>Not fixed yet: how a candidate's own results enter. PROCESS reads a stellarator's geometry and coils from a
 configuration file, <code>stella_conf.json</code>, which the pre-sPROCESS method of Lion et al. (2021) computes from a
-boundary and its coils. Ignition has not yet found an open implementation of it to pin. Also not fixed: which results
+boundary and its coils. Ignition has not yet found open code for that method to pin. Also not fixed: which results
 of P2, P3, P5, P8 and P9 replace PROCESS's own estimates, and how.</p>""",
          resolution="<p>A record problem; the cost model is a convention, so records compare designs, not "
                     "forecasts.</p>",
@@ -640,10 +661,10 @@ READINESS: dict[str, dict] = {
                        "version, with its integration settings and random number generator.",
                to_open="Pin SIMPLE and reproduce the loss fractions that Bader et al. (2021) report.",
                you_can="Read the statement. Boundaries that meet the S2 constraints of P1 are the starting point."),
-    "P3": dict(why_not="The model and resolution are decided, but the box size, the run length and the GX version "
-                       "are not, and GX is not pinned.",
-               to_open="Run GX on the S3 record boundary with a growing box and run length, fix them where the flux "
-                       "stops changing, pin GX and release statement 1.0.",
+    "P3": dict(why_not="The model and resolution are fixed, but the collision frequency, the box size, the run length "
+                       "and the GX version are not, and GX is not pinned.",
+               to_open="Fix the collision frequency. Run GX on the S3 record boundary with a growing box and run "
+                       "length, fix them where the flux stops changing, pin GX and release statement 1.0.",
                you_can="Review the draft. Until P3 opens, the χ constraint of P1 track S3 stands in for "
                        "turbulence."),
     "P4": dict(why_not="The coil count and the three engineering limits are proposed, not fixed. The checker, which "
@@ -651,12 +672,12 @@ READINESS: dict[str, dict] = {
                to_open="Show that a coil set meeting the proposed values exists for the target boundary, release "
                        "statement 1.0, pin the checker and certify the bounds on published coil sets.",
                you_can="Review the draft, or submit a coil set for the target boundary that meets the proposed values."),
-    "P5": dict(why_not="The model is decided, but no open code implements it, and the exhaust power and the "
+    "P5": dict(why_not="The model is fixed, but no open code implements it, and the exhaust power and the "
                        "plate–plasma distance are not fixed.",
                to_open="Implement the field-line diffusion model openly, or use FLARE if it is released, reproduce the "
                        "reference study's heat loads, and fix the exhaust power and the distance.",
                you_can="Review the draft, or point to an open field-line diffusion code."),
-    "P6": dict(why_not="The machine and the model are decided, but the limits, the flat-top window and a lower bound "
+    "P6": dict(why_not="The machine and the model are fixed, but the limits, the flat-top window and a lower bound "
                        "on heating power are not, so the objective is not yet well posed.",
                to_open="Run the unchanged ITER hybrid configuration as a reference, fix the limits and bounds from "
                        "ITER's design values, release statement 1.0 and pin TORAX 2.0.0.",
@@ -666,17 +687,18 @@ READINESS: dict[str, dict] = {
                to_open="Agree unpublished test shots with the data owners, or fix a retraining rule with a compute "
                        "budget, then release the statement as version 2.0 and pin the evaluator.",
                you_can="Train models on the training campaigns of the temporal split; the data are public."),
-    "P8": dict(why_not="The code and the nuclear data library are decided. The geometry, the materials, the source and "
-                       "the fluence limit are not.",
-               to_open="Reproduce a published reference blanket in OpenMC with FENDL-3.2, take its geometry and "
-                       "materials, fix the source and the fluence limit, release statement 1.0 and pin the code.",
+    "P8": dict(why_not="The code and the nuclear data library (FENDL) are fixed. The FENDL release, the geometry, "
+                       "the materials, the source and the fluence limit are not.",
+               to_open="Fix the FENDL release. Reproduce a published reference blanket in OpenMC, take its geometry "
+                       "and materials, fix the source and the fluence limit, release statement 1.0 and pin the code "
+                       "with the hashes of its data files.",
                you_can="Review the draft, or propose a published reference blanket."),
     "P9": dict(why_not="No computational model is known whose ranking of alloys agrees with irradiation experiments "
                        "under fusion conditions.",
                to_open="Find a property that a pinned code can compute and that irradiation data under fusion "
                        "conditions confirm for known alloys, then write the statement around it.",
                you_can="Propose a statement and a checker, with evidence that it ranks known alloys correctly."),
-    "P10": dict(why_not="The code, the model, the objective and the fixed inputs are decided. How a candidate's "
+    "P10": dict(why_not="The code, the model, the objective and the other inputs are fixed. How a candidate's "
                         "boundary, coils and other results enter PROCESS is not.",
                 to_open="Pin an open implementation of the stellarator configuration step, decide which results of "
                         "P2, P3, P5, P8 and P9 replace PROCESS's estimates, and release statement 1.0.",
