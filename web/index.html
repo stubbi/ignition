@@ -1949,10 +1949,7 @@ function subCard(p, lbs){
     <ul class="tracks">${many.map(t => { const lb = lbs[t.id], last = lb && lb.records.at(-1), draft = !t.url && p.draft_tracks.some(d => d.id === t.id); return `<li><a class="tn" href="${draft ? "#draft-" + esc(t.label.toLowerCase()) : L(t.url || "/problems/" + p.id)}"${draft ? "" : " data-link"}>Track ${esc(t.label)}: ${esc(t.name)}</a>
       ${lb ? `<span class="tv num"><b>${fmt(lb.community_value, 6)}</b> ${lb.board.multi ? "community front hypervolume" : "record score"}</span><span class="desc">${last ? `${lb.board.multi ? "Last raised by" : "Set by"} ${esc(nameOf(last.handle))} ${ago(last.created)}. ` : ""}${lb.solvers.length} solvers.</span>` : stageMeter(t.status)}
       <span class="tl"><a href="#${p.draft_tracks.some(d => d.id === t.id) ? "draft" : "track"}-${esc(t.label.toLowerCase())}">Statement</a>${t.url ? ` <a href="${L(t.url)}" data-link>Leaderboard</a>` : ""}</span></li>`; }).join("")}</ul></section>`;
-  const t = p.tracks[0];
-  const when = p.status === "draft" ? "once the statement is released and the checker is pinned" : "when the checker is pinned";
-  const note = p.id === "P7" ? `Each of TokaMark's 14 tasks becomes a track ${when}.` : `One track: ${esc(t.name)}. Its leaderboard starts ${when}.`;
-  return `<section class="pcard" aria-labelledby="pt-h"><h2 id="pt-h">Tracks</h2><p>${note}</p><p class="desc">No scores yet.</p></section>`;
+  return `<section class="pcard" aria-labelledby="pt-h"><h2 id="pt-h">Tracks</h2><p>${p.id === "P7" ? "One for each TokaMark task" : "One"}. No scores yet.</p></section>`;
 }
 // Every released text of a problem stays readable at /problems/<id>/<version>; the current one renders the problem's page.
 function versionsCard(vs, here, withdrawn){

@@ -416,7 +416,7 @@ until one is.</p>""",
          resolution="<p>A record problem. The certified track ranks by a rigorous upper bound on f<sub>B</sub>, not by "
                     "the floating-point estimate, so a record cannot be an artefact of quadrature.</p>",
          checker="<p>Being built: SIMSOPT geometry; f<sub>B</sub> and the distances bounded with interval arithmetic "
-                 "over the Biot–Savart integral and the curve parametrisation. Until the checker is pinned, no scores are kept.</p>",
+                 "over the Biot–Savart integral and the curve parametrisation.</p>",
          derived="Draft by the Ignition editors; requirement types and ranges from CoilStellaration (Ewers et al. 2026).",
          refs=[("CoilStellaration (Ewers et al. 2026)", "https://arxiv.org/abs/2611.12689"),
                ("SIMSOPT", "https://github.com/hiddenSymmetries/simsopt")]),
@@ -440,7 +440,7 @@ does not say that FLARE is openly available; P5 needs an open implementation of 
 study's heat loads, or FLARE released openly. P<sub>SOL</sub> follows from the plant's fusion power and radiated
 fraction (the study used 64 MW, from 800 MW of fusion power with 60 % radiated).</p>""",
          resolution="<p>A record problem.</p>",
-         checker="<p>None chosen: the model is fixed, but no open code implements it yet.</p>",
+         checker="<p>None chosen.</p>",
          derived="Draft by the Ignition editors; model from the cited island divertor study.",
          refs=[("Veksler et al., Stellarator island divertor shape optimization for reduced peak heat fluxes, "
                 "arXiv:2602.24049v3 (12 October 2026)", "https://arxiv.org/abs/2602.24049v3")]),
@@ -491,7 +491,7 @@ design limits.</p>""",
          statement=lambda: """
 <p>A submission is a model that reconstructs or forecasts MAST plasma signals. The tasks are those of TokaMark,
 version 3 of the paper (11 June 2026): 14 tasks on 39 harmonised signals from 11,573 shots of the FAIR-MAST data,
-each scored by normalised root-mean-square error (NRMSE). Each task is a track.</p>
+each scored by normalised root-mean-square error (NRMSE).</p>
 <table class="formal"><thead><tr><th>Task</th><th>Target</th><th>Kind</th></tr></thead><tbody>
 <tr><td>1-1</td><td>Shape parameters, current-density metrics</td><td>Reconstruction</td></tr>
 <tr><td>1-2</td><td>Plasma boundary</td><td>Reconstruction</td></tr>
@@ -508,7 +508,7 @@ each scored by normalised root-mean-square error (NRMSE). Each task is a track.<
 <tr><td>4-4</td><td>Plasma current</td><td>Autoregressive forecast, with history</td></tr>
 <tr><td>4-5</td><td>Mirnov coils</td><td>Autoregressive forecast, with history</td></tr>
 </tbody></table>
-<p>Fixed. Code: the TokaMark package at tag OS_v2.0 (commit 1a200f4, 5 June 2026), which defines the tasks, the
+<p>Fixed: the TokaMark package at tag OS_v2.0 (commit 1a200f4, 5 June 2026), which defines the tasks, the
 splits and the evaluator; the CNN baseline is <a href="https://github.com/UKAEA-IBM-STFC-Fusion-FMs/tokamark_baseline"
 rel="noopener">tokamark_baseline</a> at its own tag OS_v2.0 (commit 1e7c489). Data: TokaMark dataset v1, read
 anonymously from the STFC Echo object store (endpoint <code>s3.echo.stfc.ac.uk</code>, path <code>/mast/tokamark/v1</code>). Split: the temporal split
@@ -554,7 +554,7 @@ compositions and densities, the neutron source, the fusion power and plant lifet
 fluence limit of the magnet's superconductor. They are fixed by reproducing a published reference blanket in OpenMC
 within its stated error and taking its geometry and materials.</p>""",
          resolution="<p>A record problem.</p>",
-         checker="<p>Chosen, not pinned yet: OpenMC 0.16.0 with FENDL data, release not fixed yet.</p>",
+         checker="<p>Chosen, not pinned yet: OpenMC 0.16.0 with FENDL data.</p>",
          derived="Draft by the Ignition editors.",
          refs=[("OpenMC", "https://github.com/openmc-dev/openmc"),
                ("OpenMC data libraries", "https://openmc.org/data"),
@@ -691,65 +691,50 @@ READINESS: dict[str, dict] = {
                                 f"{CODE_WEB}/blob/c9546e7/analysis/out/record_threshold.json"),
                                ("The script that ran them", f"{CODE_WEB}/blob/c9546e7/analysis/record_threshold.py"),
                                ("Progress of the re-run", "/rerun")]),
-    "P2": dict(why_not="The statement is released, but the tracing code is not pinned yet: SIMPLE at an exact "
-                       "version, with its integration settings and random number generator.",
+    "P2": dict(why_not="The tracing code, SIMPLE, is not pinned.",
                to_open="Pin SIMPLE and reproduce the loss fractions that Bader et al. (2021) report.",
                you_can="Read the statement. Boundaries that meet the S2 constraints of P1 are the starting point."),
-    "P3": dict(why_not="The model and resolution are fixed, but the collision frequency, the box size, the run length "
-                       "and the GX version are not, and GX is not pinned.",
-               to_open="Fix the collision frequency. Run GX on the S3 record boundary with a growing box and run "
-                       "length, fix them where the flux stops changing, pin GX and release statement 1.0.",
+    "P3": dict(why_not="The draft does not fix the collision frequency or the run settings, and GX is not pinned.",
+               to_open="Fix the collision frequency, run the convergence test that the statement describes, release "
+                       "statement 1.0 and pin GX.",
                you_can="Review the draft. Until P3 opens, the χ constraint of P1 track S3 stands in for "
                        "turbulence."),
-    "P4": dict(why_not="The target boundary, the coil count and the three engineering limits are proposed, not fixed. "
-                       "The checker, which bounds the field error and the distances with interval arithmetic, is "
-                       "being built.",
-               to_open="Show that a coil set meeting the proposed values exists for the proposed target, release "
-                       "statement 1.0 with the target's content hash, pin the checker and certify the bounds on "
-                       "published coil sets.",
-               you_can="Review the draft and say on GitHub whether the proposed values can be met. P4 has no "
-                       "submission route yet and nothing is scored. A coil set for the proposed target, posted in a "
-                       "GitHub issue with its code, helps to fix the values."),
-    "P5": dict(why_not="The model is fixed, but no open code implements it, and the exhaust power and the "
-                       "plate–plasma distance are not fixed.",
-               to_open="Implement the field-line diffusion model openly, or use FLARE if it is released, reproduce the "
-                       "reference study's heat loads, and fix the exhaust power and the distance.",
+    "P4": dict(why_not="The target boundary and the limits are proposed, not fixed, and the checker is being built.",
+               to_open="Show that a coil set meets the proposed values, release statement 1.0, pin the checker and "
+                       "certify its bounds on published coil sets.",
+               you_can="Post a coil set for the proposed target with its code in a GitHub issue, or say there "
+                       "whether the proposed values can be met; nothing is scored before the checker is pinned."),
+    "P5": dict(why_not="No open code implements the model, and the exhaust power and the plate–plasma distance are "
+                       "not fixed.",
+               to_open="Implement the model openly or release FLARE, reproduce the cited study's heat loads, and fix "
+                       "the exhaust power and the distance.",
                you_can="Review the draft, or point to an open field-line diffusion code."),
-    "P6": dict(why_not="The machine and the model are fixed, but the limits, the flat-top window and a lower bound "
-                       "on heating power are not, so the objective is not yet well posed.",
-               to_open="Run the unchanged ITER hybrid configuration as a reference, fix the limits and bounds from "
-                       "ITER's design values, release statement 1.0 and pin TORAX 2.0.0.",
+    "P6": dict(why_not="The limits, the flat-top window and a floor on heating power are not fixed, so the objective "
+                       "is not well posed.",
+               to_open="Fix them from reference runs, release statement 1.0 and pin TORAX 2.0.0.",
                you_can="Review the draft, or propose the limits with a reference."),
-    "P7": dict(why_not="The tasks, the code, the data, the split and the score are fixed. One point is not: every "
-                       "MAST shot is public, so the statement cannot yet stop a model from being fitted to the test "
-                       "shots.",
-               to_open="Agree unpublished test shots with the data owners, or fix a retraining rule with a compute "
-                       "budget, then release the statement as version 2.0 and pin the evaluator.",
+    "P7": dict(why_not="Every MAST shot is public, and the draft does not fix how test shots are kept out of training.",
+               to_open="Settle it in one of the two ways the statement names, release version 2.0 and pin the "
+                       "evaluator.",
                you_can="Train models on the training campaigns of the temporal split; the data are public."),
-    "P8": dict(why_not="The code and the nuclear data library (FENDL) are fixed. The FENDL release, the geometry, "
-                       "the materials, the source and the fluence limit are not.",
-               to_open="Fix the FENDL release. Reproduce a published reference blanket in OpenMC, take its geometry "
-                       "and materials, fix the source and the fluence limit, release statement 1.0 and pin the code "
-                       "with the hashes of its data files.",
+    "P8": dict(why_not="The FENDL release, the geometry, the materials, the source and the fluence limit are not "
+                       "fixed.",
+               to_open="Reproduce a published reference blanket in OpenMC, release statement 1.0 and pin OpenMC with "
+                       "the hashes of its data files.",
                you_can="Review the draft, or propose a published reference blanket."),
-    "P9": dict(why_not="No computational model is known whose ranking of alloys agrees with irradiation experiments "
-                       "under fusion conditions.",
+    "P9": dict(why_not="There is no trusted checker; the statement says why.",
                to_open="Find a property that a pinned code can compute and that irradiation data under fusion "
                        "conditions confirm for known alloys, then write the statement around it.",
                you_can="Propose a statement and a checker, with evidence that it ranks known alloys correctly."),
-    "P10": dict(why_not="The code, the model, the objective and the other inputs are fixed. How a candidate's "
-                        "boundary, coils and other results enter PROCESS is not.",
-                to_open="Pin an open implementation of the stellarator configuration step, decide which results of "
-                        "P2, P3, P5, P8 and P9 replace PROCESS's estimates, and release statement 1.0.",
+    "P10": dict(why_not="How a candidate's boundary, coils and other results enter PROCESS is not fixed.",
+                to_open="Find open code for the configuration step, fix which results of P2, P3, P5, P8 and P9 "
+                        "replace PROCESS's estimates, release statement 1.0 and pin PROCESS 3.4.2.",
                 you_can="Review the draft, or point to an open implementation of pre-sPROCESS."),
-    "P11": dict(why_not="The statement is released, but its Lean statement core is still being written. People "
-                        "must audit it before any proof is accepted, so that a proof cannot settle a different "
-                        "question.",
+    "P11": dict(why_not="The Lean statement core is still being written.",
                 to_open="Freeze the audited Lean statement and pin the Lean and Mathlib versions.",
                 you_can="Review the statement. Work on N = 3, 4 and 5 can start now, and so can a Lean "
                         "formalisation of the N = 2 constructions."),
-    "P12": dict(why_not="The statement is released, but its Lean statement core, including the definition of "
-                        "Boozer coordinates, is not written yet.",
+    "P12": dict(why_not="The Lean statement core is not written.",
                 to_open="Write and audit the Lean statement core, then pin the Lean and Mathlib versions.",
                 you_can="Review the statement."),
 }
