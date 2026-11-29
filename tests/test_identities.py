@@ -125,6 +125,10 @@ def test_one_definition_of_verified():
     assert verdicts.kind(hf | {"rerun": {"state": "match"}}) == "verified"
     for st in ("none", "pending", "partial"):
         assert verdicts.kind(hf | {"rerun": {"state": st}}) == "hf"
+    rerun_matched = hf | {"rerun": {"state": "match"}, "board": "s1-geometrical"}
+    assert verdicts.kind(rerun_matched | {"feasibility": 1.00995, "score": 0.0}) == "infeasible"
+    assert verdicts.kind(rerun_matched | {"feasibility": 0.0099}) == "verified"
+    assert verdicts.kind(hf | {"rerun": {"state": "match"}, "board": "s3-mhd-stable", "feasibility": 0.5}) == "verified"
     assert verdicts.counts([base, base | {"reason": "infeasible"}, hf, hf | {"status": "rejected"}]) == \
         {"verified": 1, "infeasible": 1, "hf": 1, "other": 1}
 
