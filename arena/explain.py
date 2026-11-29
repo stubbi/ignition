@@ -691,8 +691,9 @@ def explain(s: dict, board: Board, ctx: dict | None = None, base_url: str = "htt
     return {"headline": head, "description": description(s), "summary": summary(s, board, ctx),
             "evidence": evidence(s), "kind": verdicts.kind(s),
             "checks": cs, "binding": b["label"] if b else None, "shape": ctx.get("shape"),
-            "context": {k: ctx.get(k) for k in ("record_before", "record_today", "parent", "n_feasible", "n_counting",
-                                                "n_outside_box", "points_on_front_then", "points_already_on_front",
-                                                "points_on_front_now") if ctx.get(k) is not None},
+            "context": {k: ctx.get(k) for k in ("record_before", "record_today", "parent", "children", "n_feasible",
+                                                "n_counting", "n_outside_box", "points_on_front_then",
+                                                "points_already_on_front", "points_on_front_now")
+                        if ctx.get(k) is not None},
             "terms": terms(board), "method": method_sections(s.get("method")),
             "citation": citation(s, board, base_url, head)}

@@ -433,7 +433,7 @@ def _page_js(*names: str) -> str:
     src = (Path(__file__).parents[1] / "web" / "index.html").read_text()
     out = []
     for n in names:
-        i = src.index(f"\nconst {n} = ") + 1
+        i = (src.find(f"\nconst {n} = ") + 1) or src.index(f"\nfunction {n}(") + 1
         j = re.compile(r"\n(?=const |function |async function |/\*|let )").search(src, i).start()
         out.append(src[i:j])
     return "\n".join(out)
@@ -492,6 +492,65 @@ def test_compare_numbers_on_the_sample(sample):
         [["1.17297", "1.17299"]]
 
 
+SECTIONS_JS = _page_js("EX", "compareTargets", "subSections") + """
+let buf = ""; process.stdin.on("data", d => buf += d).on("end", () => {
+  console.log(JSON.stringify(JSON.parse(buf).map(([s, b, has]) => [subSections(s, b, has), compareTargets(s)]))); });
+"""
+
+
+def check_parity(c, root: Path) -> None:
+    """The sections of a submission page follow from its track and data, never from its source: the same entry
+    with its source changed gets the same sections and the same entries to compare with."""
+    if not shutil.which("node"):
+        pytest.skip("node is not installed")
+    cases = []
+    for sid in _files(root):
+        s = get(c, sid)
+        s["payload"] = (s.get("payload") or [])[:1]
+        for src in ("hf", "github", "arena"):
+            cases.append([{**s, "source": src}, s["board_spec"], {"trace": False, "code": False}])
+    out = _node(SECTIONS_JS, cases)
+    for i in range(0, len(cases), 3):
+        assert out[i] == out[i + 1] == out[i + 2], cases[i][0]["id"]
+
+
+def test_every_source_gets_the_same_view(sample):
+    check_parity(sample, SAMPLE)
+    real = {sid: get(sample, sid) for sid in ("hf-78bac4a2c875", "S-d4bb65522d70", "S-2e741a5aca27", "hf-ce3dcfd9032e")}
+    for s in real.values():
+        s["payload"] = (s.get("payload") or [])[:1]
+    out = dict(zip(real, _node(SECTIONS_JS, [[s, s["board_spec"], {}] for s in real.values()])))
+    # An S2 import and the owner's pull request on S2: the same sections, the record chart and the comparison
+    # with the record included.
+    assert out["hf-78bac4a2c875"][0] == out["S-d4bb65522d70"][0]
+    assert {"compare", "record", "checks", "shape"} <= set(out["S-d4bb65522d70"][0])
+    today = real["S-d4bb65522d70"]["explain"]["context"]["record_today"]["id"]
+    for sid in ("S-d4bb65522d70", "hf-78bac4a2c875"):
+        assert any(i == today and "Record" in label for i, label in out[sid][1]), (sid, out[sid][1])
+    assert out["S-d4bb65522d70"][1][0] == ["hf-78bac4a2c875", "Parent"]
+    assert out["S-2e741a5aca27"][1] == [["hf-ce3dcfd9032e", "Parent and record"]]
+    assert not any("Parent" in label for _, label in out["hf-ce3dcfd9032e"][1])
+
+
+def test_notebooks_are_served_from_the_current_template(sample):
+    from arena import notebooks as nb
+
+    for sid, d in _files(SAMPLE).items():
+        if not (d / "explore.py").exists():
+            continue
+        old = (d / "explore.py").read_text()
+        s = get(sample, sid)
+        if nb.stale(old):
+            assert s["repo"]["molab"] is None, sid
+        served = sample.get(s["repo"]["notebook"]).text
+        assert not nb.stale(served) and "python -m harness.cs reproduce" in served
+        assert nb.refresh(served) == served
+        a, z = nb.data_of(old), nb.data_of(served)
+        assert a["boundaries"] == z["boundaries"] and a["results"] == z["results"], sid
+        assert z["submission"]["reason"] == (nb.IMPORT_REASON if s["source"] == "hf" else a["submission"]["reason"])
+        assert not nb.stale(s["reason"] or "")
+
+
 @pytest.mark.skipif(not os.environ.get("IGNITION_RECORDS"), reason="set IGNITION_RECORDS to a records clone")
 def test_whole_records_repository(tmp_path, monkeypatch):
     """Every claim check above, over every entry of a full records clone."""
@@ -509,3 +568,4 @@ def test_whole_records_repository(tmp_path, monkeypatch):
         check_descriptions(c, src)
         check_traces(c, src)
         check_compare_numbers(c, src)
+        check_parity(c, src)

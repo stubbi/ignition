@@ -7,11 +7,19 @@ numpy and matplotlib, so it runs three ways:
   * as a plain script:  python explore.py
 It cannot re-run VMEC++ in the browser (native code); it shows the verified
 metrics and recomputes the geometry live. To re-run the verifier: python -m harness.cs reproduce <id>.
+
+Notebooks written by older templates are rebuilt from the data they embed (`refresh`): the site serves every
+notebook that way, and `python -m arena.notebooks refresh <records>` rewrites stale copies in a records clone,
+to be committed like any other change.
 """
 
 from __future__ import annotations
 
+import ast
 import json
+import re
+import sys
+from pathlib import Path
 
 from .boards import Board
 
@@ -41,15 +49,20 @@ def _():
 def _(json, mo):
     DATA = json.loads(__DATA__)
     if DATA["boundaries"] is None:
-        # Large submission: read the payload stored next to this notebook
-        # (works locally and in molab/WASM, where repo files are served alongside).
+        # Large submission: the payload is submission.json next to this notebook in the records repository.
         _loc = mo.notebook_location()
         try:
             _raw = json.loads((_loc / "submission.json").read_text())
         except Exception:
-            from pyodide.http import open_url
+            _url = DATA.get("payload_url") or str(_loc / "submission.json")
+            try:
+                from pyodide.http import open_url
 
-            _raw = json.load(open_url(str(_loc / "submission.json")))
+                _raw = json.load(open_url(_url))
+            except ImportError:
+                from urllib.request import urlopen
+
+                _raw = json.load(urlopen(_url))
         DATA["boundaries"] = _raw if isinstance(_raw, list) else [_raw]
     return (DATA,)
 
@@ -229,6 +242,19 @@ if __name__ == "__main__":
 '''
 
 
+# Imports carry the importer's reason, which once named a script that does not exist and a verifier version
+# Hugging Face never recorded. A notebook containing either is stale.
+IMPORT_REASON = "Imported from the Hugging Face ConStellaration leaderboard, where it was scored."
+STALE = ("scripts/reproduce.py", "scored there with constellaration")
+_DATA = re.compile(r"^    DATA = json\.loads\((.*)\)$", re.M)
+
+
+def render(data: dict) -> str:
+    blob = json.dumps(data, separators=(",", ":"), default=str)
+    return (TEMPLATE.replace("__SID__", str(data["submission"]["id"]))
+            .replace("__BOARD_TITLE__", data["board"]["title"]).replace("__DATA__", repr(blob)))
+
+
 def make_notebook(sub: dict, board: Board, boundaries: list[dict], results: list | None,
                   front: list | None = None) -> str:
     data = {
@@ -242,6 +268,51 @@ def make_notebook(sub: dict, board: Board, boundaries: list[dict], results: list
         "results": results or [],
         "front": front,
     }
-    blob = json.dumps(data, separators=(",", ":"), default=str)
-    return (TEMPLATE.replace("__SID__", str(sub["id"])).replace("__BOARD_TITLE__", board.title)
-            .replace("__DATA__", repr(blob)))
+    if data["submission"].get("source") == "hf":
+        data["submission"]["reason"] = IMPORT_REASON
+    return render(data)
+
+
+def data_of(text: str) -> dict | None:
+    m = _DATA.search(text)
+    try:
+        return json.loads(ast.literal_eval(m.group(1))) if m else None
+    except (ValueError, SyntaxError):
+        return None
+
+
+def refresh(text: str, payload_url: str | None = None) -> str | None:
+    """The same notebook from the current template, with an import's reason corrected; None if `text` holds no
+    data this module wrote. With `payload_url`, a notebook too large to embed its boundaries reads them there
+    when submission.json is not beside it."""
+    data = data_of(text)
+    if data is None:
+        return None
+    if data["submission"].get("source") == "hf":
+        data["submission"]["reason"] = IMPORT_REASON
+    if payload_url and data.get("boundaries") is None:
+        data["payload_url"] = payload_url
+    return render(data)
+
+
+def stale(text: str) -> bool:
+    return any(s in text for s in STALE)
+
+
+def refresh_records(root: Path) -> list[Path]:
+    """Rewrite every stale explore.py under root/submissions from the current template; return those changed."""
+    changed = []
+    for f in sorted(root.glob("submissions/*/*/*/*/explore.py")):
+        old = f.read_text()
+        new = refresh(old) if stale(old) else None
+        if new and new != old:
+            f.write_text(new)
+            changed.append(f)
+    return changed
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 3 or sys.argv[1] != "refresh":
+        sys.exit("usage: python -m arena.notebooks refresh <records-dir>")
+    for f in refresh_records(Path(sys.argv[2])):
+        print(f)

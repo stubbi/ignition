@@ -35,7 +35,7 @@ import httpx as _httpx
 from fastapi import Body, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, Response
 
-from . import aliases, fields, problems, verdicts, verifier
+from . import aliases, fields, notebooks, problems, verdicts, verifier
 from . import explain as _explain
 from .boards import BOARDS, CATALOG
 from .engine import Engine
@@ -473,6 +473,9 @@ REGISTRY = [
 ]
 
 
+HEX64 = re.compile(r"[0-9a-f]{64}")  # a payload hash; S3 imports carry a placeholder, as their full set is not stored
+
+
 @app.get("/api/artifacts")
 def artifacts(view: str = DEFAULT_VIEW, limit: int = 200):
     """Everything the program tracks: verified designs (with provenance and lineage) plus
@@ -489,7 +492,8 @@ def artifacts(view: str = DEFAULT_VIEW, limit: int = 200):
         designs.append({"kind": "design", "id": r["id"], "board": r["board"], "by": r["handle"],
                         "model": r["model"], "created": r["created"], "score": r["score"],
                         "credit": r["credit"], "record": bool(r["record"]),
-                        "content_hash": r["payload_hash"], "verifier": json.loads(r["versions"] or "{}"),
+                        "content_hash": r["payload_hash"] if HEX64.fullmatch(r["payload_hash"] or "") else None,
+                        "verifier": json.loads(r["versions"] or "{}"),
                         "verify_s": r["verify_s"], "compute": json.loads(r["compute"] or "{}"),
                         "parent": r["parent"], "visibility": r["visibility"], "source": r["source"],
                         "verdict": verdicts.kind(r),
@@ -524,6 +528,8 @@ def _visible_or_404(sid: str) -> dict:
 def get_submission(sid: str, payload: bool = False):
     """Full record: verdict, metrics per boundary, receipt, lineage, attachment index."""
     s = _visible_or_404(sid)
+    if s["source"] == "hf" and notebooks.stale(s.get("reason") or ""):
+        s["reason"] = notebooks.IMPORT_REASON
     if not payload:
         s.pop("payload", None)
     s["children"] = [r["id"] for r in store.q("SELECT id, source, visibility FROM submissions WHERE parent=? "
@@ -546,10 +552,15 @@ def get_submission(sid: str, payload: bool = False):
                            f"{f.removesuffix('.json')}_results.json")
     hist = repo.history(rel)
     pr = repo.pull_request(hist) or (repo.merged_pull_request(rel) if s["source"] == "github" else None)
+    nb = repo.path / rel / "explore.py"
+    # molab opens the records repository's copy, so it is linked only when that copy is not stale; /files serves
+    # every notebook rebuilt from the current template.
     s["repo"] = {"dir": rel, "commit": repo.commit_for(rel), "history": hist, "pull_request": pr,
                  "pull_request_url": _pull_url(pr), "files": repo.files(rel),
-                 "web": repo.web_link(rel, "tree"), "molab": repo.molab_link(rel + "/explore.py"),
-                 "notebook": f"/files/{rel}/explore.py" if (repo.path / rel / "explore.py").exists() else None}
+                 "web": repo.web_link(rel, "tree"),
+                 "molab": repo.molab_link(f"{rel}/explore.py") if nb.exists() and not notebooks.stale(nb.read_text())
+                 else None,
+                 "notebook": f"/files/{rel}/explore.py" if nb.exists() else None}
     from . import rerun as _rerun
 
     ver = _rerun.read_provenance(repo.path / rel / "verification")
@@ -641,7 +652,14 @@ def _explain_context(s: dict, b, rel: str) -> dict:
     p = store.submission(s["parent"]) if s.get("parent") else None
     if p and not _hidden(p) and p["board"] == b.id:
         ctx["parent"] = {"id": p["id"], "handle": p["handle"], "score": p["score"], "status": p["status"],
-                         "objective": None if b.multi else p["objective"], "feasibility": p["feasibility"]}
+                         "objective": None if b.multi else p["objective"], "feasibility": p["feasibility"],
+                         "headline": _explain.headline(p, b)}
+    kids = [r for r in store.q("SELECT id, board, handle, source, visibility, status, reason, objective, feasibility, "
+                               "n_boundaries, record, prev_record, credit, score FROM submissions WHERE parent=? "
+                               "ORDER BY created", (s["id"],)) if not _hidden(r)]
+    if kids:
+        ctx["children"] = [{"id": r["id"], "score": r["score"], "headline": _explain.headline(r, BOARDS[r["board"]])}
+                           for r in kids[:50]]
     if b.multi:
         fr = _fronts_around(b, s["id"], s["created"])
         ctx["points_on_front_then"] = len(fr["then"])
@@ -745,6 +763,10 @@ def repo_file(path: str):
         data = repo.read(path)
     except FileNotFoundError:
         raise HTTPException(404, "not found") from None
+    if path.startswith("submissions/") and parts[-1] == "explore.py":
+        raw = (repo.web_url or "").replace("https://github.com/", "https://raw.githubusercontent.com/")
+        text = data.decode()
+        data = notebooks.refresh(text, f"{raw}/main/{path.rsplit('/', 1)[0]}/submission.json" if raw else None) or text
     kind = "application/json" if path.endswith(".json") else "text/plain; charset=utf-8"
     headers = {"content-disposition": f'inline; filename="{parts[-1]}"'}
     return Response(data, media_type=kind, headers=headers)

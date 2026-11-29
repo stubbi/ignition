@@ -125,8 +125,6 @@ def main() -> None:
             f = next((x["path"] for x in repo.get("files", []) if x["name"] == "submission.json"), None)
             if f:
                 v["payload_url"] = raw + f
-            if repo.get("notebook"):
-                repo["notebook"] = raw + repo["notebook"].removeprefix("/files/")
             return v
 
         from arena.store import Store
@@ -146,6 +144,12 @@ def main() -> None:
                     dst = out / "files" / f["path"]
                     dst.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy(Path(a.records) / f["path"], dst)
+            # The notebook as the current template writes it, not the records repository's copy, which can be older.
+            nb = (v.get("repo") or {}).get("notebook")
+            if nb:
+                dst = out / unquote(nb).lstrip("/")
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                dst.write_bytes(get(nb).content)
             handles.add(row["handle"])
         write_shapes(out, shapes)
         for h in sorted(handles):
