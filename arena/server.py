@@ -256,7 +256,7 @@ def front_history(bid: str, view: str = DEFAULT_VIEW):
 
 
 @app.get("/api/board/{bid}/frontier")
-def frontier(bid: str, k: int = Query(5, le=50)):
+def frontier(bid: str, k: int = Query(5, ge=1, le=50)):
     return {"board": bid, "seeds": engine.seeds(_board(bid), k)}
 
 

@@ -1,6 +1,7 @@
 """The agent command line: reproduce compares a verdict field by field, frontier gives the seeds asked for."""
 
 import copy
+import json
 import os
 
 os.environ.setdefault("ARENA_FAKE_EVAL", "1")
@@ -130,3 +131,54 @@ def test_reproduce_has_three_outcomes_and_only_a_mismatch_asks_for_an_exploit_no
     wrong[0]["score"] = 0.5
     code, out = _reproduce(monkeypatch, capsys, wrong)
     assert code == cs.MISMATCH == 2 and "MISMATCH" in out and "score" in out and "EXPLOIT:" in out
+
+
+class _StaticSite(_Site):
+    """The static site: a fixed file of five seeds, whatever k the request asks for."""
+
+    def __init__(self, n=5):
+        super().__init__({"board": S2.id, "seeds": [{"submission": f"S-00000000000{i}", "handle": "a", "score": 0.5 - i / 10,
+                                                      "boundary": BOUNDARY} for i in range(n)]})
+
+
+@pytest.mark.parametrize("k,n", [(3, 3), (1, 1), (5, 5), (8, 5)])
+def test_frontier_gives_at_most_k_seeds_whatever_the_site_returns(monkeypatch, capsys, tmp_path, k, n):
+    monkeypatch.setattr(cs, "_client", lambda: _StaticSite())
+    cs.main(["frontier", "--board", S2.id, "-k", str(k), "--out", str(tmp_path)])
+    out = capsys.readouterr()
+    assert len(json.loads(out.out)) == n and len(list(tmp_path.glob("*.json"))) == n
+    assert ("fewer than the" in out.err) == (k > n), out.err
+
+
+@pytest.mark.parametrize("k", ["0", "-1"])
+def test_frontier_refuses_k_below_one(monkeypatch, k):
+    monkeypatch.setattr(cs, "_client", lambda: _StaticSite())
+    with pytest.raises(SystemExit) as e:
+        cs.main(["frontier", "--board", S2.id, "-k", k])
+    assert e.value.code == 2
+
+
+def test_the_frontier_endpoint_honours_k(tmp_path, monkeypatch):
+    import importlib
+
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setenv("ARENA_DB", str(tmp_path / "frontier.db"))
+    monkeypatch.setenv("ARENA_REPO", str(tmp_path / "records"))
+    monkeypatch.setenv("ARENA_NO_WORKERS", "1")
+    import arena.server as srv
+
+    importlib.reload(srv)
+    with TestClient(srv.app) as c:
+        for i in range(7):
+            b = copy.deepcopy(BOUNDARY)
+            b["r_cos"][1][3] = 0.01 + i / 1000
+            srv.store.insert_submission(id=f"S-00000000010{i}", board=S2.id, handle="a", created=float(i),
+                                        status="accepted", score=0.1 + i / 100, payload=json.dumps([b]),
+                                        payload_hash=f"h{i}", n_boundaries=1, visibility="public")
+        for k, n in ((3, 3), (1, 1), (7, 7), (50, 7)):
+            seeds = c.get(f"/api/board/{S2.id}/frontier", params={"k": k}).json()["seeds"]
+            assert len(seeds) == n and seeds[0]["score"] == 0.16, (k, seeds)
+        for k in (0, -1, 51):
+            assert c.get(f"/api/board/{S2.id}/frontier", params={"k": k}).status_code == 422, k
+        assert c.get("/api/board/s3-mhd-stable/frontier", params={"k": 0}).status_code == 422
