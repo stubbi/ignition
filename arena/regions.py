@@ -275,6 +275,25 @@ def rank(items: list[dict], region: str | None, limit: int, per_handle: int = 1,
     return out
 
 
+FEED_PER_HANDLE = 3  # notes from one handle in a track's notes
+ACTIVITY_PER_HANDLE = 2  # and in the activity feed, which covers every track
+
+
+def per_handle(rows: list[dict], cap: int, limit: int) -> list[dict]:
+    """Rows in their order (newest first), at most `cap` from one handle and `limit` in all. Verified and
+    unverified use of a handle count apart, so strangers writing under a handle cannot push out its owner's."""
+    seen: Counter = Counter()
+    out = []
+    for r in rows:
+        k = (str(r.get("handle") or "").lower(), bool(int(r.get("verified") or 0)))
+        if seen[k] < cap:
+            seen[k] += 1
+            out.append(r)
+            if len(out) >= limit:
+                break
+    return out
+
+
 def dead_ends(store, board: str, region: str | None = None, limit: int = 10, only_region: bool = False) -> list[dict]:
     """DEAD END notes and rejected verdicts, ranked by rank(): for a region, its own first, then the track's.
     Private desk verdicts are not dead ends anyone else may read."""

@@ -1452,3 +1452,28 @@ def test_regions_seeds_and_brief_follow_a_score_that_changed_in_place(desk):
     assert srv.reg.seeds(srv.store, srv.engine, BOARDS[S2], 5)[0]["submission"] == "S-pub1"
     srv.store.x("UPDATE submissions SET status='rejected' WHERE id='S-pub2'")
     assert not any("S-pub2" in r["seeds"] for r in srv.reg.regions(srv.store, srv.engine, BOARDS[S2]))
+
+
+def test_one_handle_cannot_fill_the_track_notes_or_the_activity_feed(desk):
+    srv, c, _, _ = desk
+    flood = _lease(c, "flood-er", board=S2)
+    others = [_lease(c, h, board=S2) for h in ("ann", "bob")]
+    for i, x in enumerate(others):
+        c.post("/api/desk/note", headers={"x-ignition-lease": x["lease"]},
+               json={"kind": "PLAN", "text": f"an honest plan number {i} with numbers"})
+    for i in range(srv.lim.NOTES_PER_LEASE):
+        assert c.post("/api/desk/note", headers={"x-ignition-lease": flood["lease"]},
+                      json={"kind": "PLAN", "text": f"flooding the board with note {i}"}).status_code == 200
+    notes = [n["handle"] for n in c.get(f"/api/board/{S2}/notes").json()["notes"]]
+    assert notes.count("flood-er") <= 3 and {"ann", "bob"} <= set(notes), notes
+    feed = [n["handle"] for n in c.get("/api/activity", params={"limit": 14}).json()["notes"]]
+    assert feed.count("flood-er") <= 2 and {"ann", "bob"} <= set(feed), feed
+    owner = _token(srv, "ann")  # a stranger posting as ann cannot push the owner's own notes out
+    mine = c.get("/api/desk/next", params={"handle": "ann", "agent": "t", "model": "m", "board": S2}, headers=owner)
+    c.post("/api/desk/note", headers={**owner, "x-ignition-lease": mine.json()["lease"]},
+           json={"kind": "DONE", "text": "the owner's own result, verified"})
+    for i in range(4):
+        c.post("/api/desk/note", headers={"x-ignition-lease": others[0]["lease"]},
+               json={"kind": "PLAN", "text": f"a stranger writing as ann, note {i}"})
+    notes = c.get(f"/api/board/{S2}/notes").json()["notes"]
+    assert any(n["handle"] == "ann" and n["verified"] for n in notes), notes
