@@ -54,13 +54,22 @@ def drawing_for(size: int) -> str:
     return "s16" if size <= 16 else "s32" if size <= 32 else "large"
 
 
-def knot_body(name: str, knot: str, bead: str, still_class: str = "") -> str:
-    """The ribbon and the bead at rest, in two fills (or CSS classes when the fills are empty)."""
+def knot_body(name: str, knot: str, bead: str) -> str:
+    """The still mark for files, on any ground: the ribbon with the bead's casing cut out, and the bead."""
     k = KNOT[name]
     (x, y), r = k["rest"], _f(k["bead"] / 2)
-    kf = f'fill="{knot}"' if knot else 'class="ign-k"'
-    bf = f'fill="{bead}"' if bead else f'class="{still_class}"'
-    return f'<path {kf} d="{k["d"]}"/><circle {bf} cx="{_f(x)}" cy="{_f(y)}" r="{r}"/>'
+    return (f'<path fill="{knot}" fill-rule="evenodd" d="{k["d_still"]}"/>'
+            f'<circle fill="{bead}" cx="{_f(x)}" cy="{_f(y)}" r="{r}"/>')
+
+
+def page_body(name: str) -> str:
+    """The still mark for web/index.html: the whole ribbon, and the bead with a casing painted in the ground
+    colour, so the moving bead can take over from it; coloured by the page's CSS."""
+    k = KNOT[name]
+    (x, y) = k["rest"]
+    return (f'<path class="ign-k" d="{k["d"]}"/><circle class="ign-still-c" cx="{_f(x)}" cy="{_f(y)}" '
+            f'r="{_f(k["bead"] / 2 + k["casing"])}"/><circle class="ign-still" cx="{_f(x)}" cy="{_f(y)}" '
+            f'r="{_f(k["bead"] / 2)}"/>')
 
 
 def mark(size: int = 64, mode: str = "light") -> str:
@@ -79,83 +88,56 @@ def favicon() -> str:
             f'fill="{INK}"/>{knot_body("s16", KNOT_FILL["dark"], BEAD_FILL["dark"])}</svg>')
 
 
-def _windows(under: list) -> list[tuple[float, float]]:
-    """The bead's under-crossing windows as fractions of a lap, split where they wrap past the start."""
-    out = []
-    for a, b in under:
-        out += [(a, b)] if a < b else [(a, 1.0), (0.0, b)]
-    return sorted(out)
-
-
-def _steps(windows: list, inside: float, outside: float, prop: str = "opacity") -> str:
-    """Keyframes that hold one value inside the windows and another outside (played with step-end)."""
-    frames, t = [], 0.0
-    for a, b in windows:
-        if a > t:
-            frames.append((t, outside))
-        frames.append((a, inside))
-        t = b
-    if t < 1:
-        frames.append((t, outside))
-    frames.append((1.0, frames[0][1]))
-    return "".join(f"{_f(100 * at, 3)}%{{{prop}:{v}}}" for at, v in frames)
-
-
 def _path_frames(size: str, unit: str) -> str:
     """Keyframes that move the bead along the knot's centreline, held one step each (step-end), so the page
-    redraws the bead only when it moves on. In the page (unit %) the bead is an HTML box whose translate is a
-    percentage of its own width; in the standalone file (unit px) it is an SVG circle."""
-    k, d = KNOT[size], KNOT[size]["bead"]
-    pts = k["path"] + k["path"][:1]
+    redraws the bead only when it moves on; it shrinks to nothing where it passes under the ribbon. In the page
+    (unit %) the bead is an HTML box whose translate is a percentage of its own width; in the standalone file
+    (unit px) it is an SVG circle."""
+    k = KNOT[size]
+    box = k["bead"] + 2 * k["casing"]  # the box is the bead with its casing
+    pts, scale = k["path"] + k["path"][:1], k["scale"] + k["scale"][:1]
     n = len(pts) - 1
-    if unit == "%":
-        pos = [((x - d / 2) / d * 100, (y - d / 2) / d * 100) for x, y in pts]
-        return "".join(f"{_f(100 * i / n, 3)}%{{transform:translate({_f(x, 1)}%,{_f(y, 1)}%)}}"
-                       for i, (x, y) in enumerate(pos))
-    return "".join(f"{_f(100 * i / n, 3)}%{{transform:translate({_f(x)}px,{_f(y)}px)}}" for i, (x, y) in enumerate(pts))
+    out = []
+    for i, ((x, y), sc) in enumerate(zip(pts, scale)):
+        move = (f"translate({_f((x - box / 2) / box * 100, 1)}%,{_f((y - box / 2) / box * 100, 1)}%)" if unit == "%"
+                else f"translate({_f(x)}px,{_f(y)}px)")
+        out.append(f"{_f(100 * i / n, 3)}%{{transform:{move}{f' scale({_f(sc)})' if sc < 1 else ''}}}")
+    return "".join(out)
 
 
 def motion_file() -> str:
-    """What the page needs to move the bead, fetched once motion is on: per drawing, a clip to the whole ribbon
-    and one to the ribbon without the strands that pass over (#ign-o and #ign-u, in the box's own units), and the
-    keyframes for the path and for which clip shows the bead. Played on the compositor: transform and opacity."""
-    defs, css = [], []
+    """What the page needs to move the bead, fetched once motion is on: per drawing, keyframes for its path, in
+    which it shrinks to nothing where it passes under the ribbon. Played on the compositor: transform only, no
+    clips."""
+    css = []
     for size, c in (("large", "l"), ("s32", "s")):
         k = KNOT[size]
-        for clip, d in (("o", k["d"]), ("u", k["under_view"])):
-            defs.append(f'<clipPath id="ign-{clip}{c}" clipPathUnits="objectBoundingBox">'
-                        f'<path transform="scale(.015625)" d="{d}"/></clipPath>')
-        w = _windows(k["under"])
-        bead = _f(100 * k["bead"] / 64, 3)
+        box = k["bead"] + 2 * k["casing"]
+        bead, inset = _f(100 * box / 64, 3), _f(100 * k["casing"] / box, 2)
         css.append(f"@keyframes ign-p{c}{{{_path_frames(size, '%')}}}"
-                   f"@keyframes ign-u{c}{{{_steps(w, 1, 0)}}}@keyframes ign-o{c}{{{_steps(w, 0, 1)}}}"
-                   f".ign-win.{c} .ign-u{{clip-path:url(#ign-u{c})}}.ign-win.{c} .ign-o{{clip-path:url(#ign-o{c})}}"
-                   f".ign-win.{c} i{{width:{bead}%;height:{bead}%}}"
-                   f".ign-win.{c} .ign-u i{{animation-name:ign-p{c},ign-u{c}}}"
-                   f".ign-win.{c} .ign-o i{{animation-name:ign-p{c},ign-o{c}}}")
+                   f".ign-win.{c} i{{width:{bead}%;height:{bead}%;animation-name:ign-p{c}}}"
+                   f".ign-win.{c} i::before{{inset:{inset}%}}")
     css.append(f".ign-win i{{animation-duration:{LAP_S}s;animation-timing-function:step-end;"
                "animation-iteration-count:infinite;animation-delay:var(--ign-t0,0s)}")
-    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0"><defs>{"".join(defs)}</defs>'
-            f'<style>{"".join(css)}</style></svg>')
+    return f'<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0"><style>{"".join(css)}</style></svg>'
 
 
 def mark_animated(mode: str = "light") -> str:
-    """The moving mark as a standalone file: the bead runs round the knot once every LAP_S seconds. Anyone who
-    asks for less motion sees the bead at rest."""
+    """The moving mark as a standalone file: the bead runs round the knot once every LAP_S seconds and shrinks to
+    nothing where it passes under the ribbon; its casing is a moving mask on the ribbon, so the file works on any
+    ground. Anyone who asks for less motion sees the bead at rest."""
     k = KNOT["large"]
-    w = _windows(k["under"])
-    r, bead = _f(k["bead"] / 2), BEAD_FILL[mode]
-    css = (f"@keyframes p{{{_path_frames('large', 'px')}}}@keyframes u{{{_steps(w, 1, 0)}}}"
-           f"@keyframes o{{{_steps(w, 0, 1)}}}.b{{animation:{LAP_S}s step-end infinite p,{LAP_S}s step-end infinite u}}"
-           f".o .b{{animation-name:p,o}}.r{{display:none}}"
-           f"@media (prefers-reduced-motion:reduce){{.b{{display:none}}.r{{display:inline}}}}")
+    r, rc, bead = _f(k["bead"] / 2), _f(k["bead"] / 2 + k["casing"]), BEAD_FILL[mode]
+    css = (f"@keyframes p{{{_path_frames('large', 'px')}}}"
+           f".b{{animation:{LAP_S}s step-end infinite p}}.r{{display:none}}"
+           f"@media (prefers-reduced-motion:reduce){{.b,.k{{display:none}}.r{{display:inline}}}}")
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">'
             f'<title>Ignition</title><style>{css}</style><defs>'
-            f'<clipPath id="u"><path d="{k["under_view"]}"/></clipPath><clipPath id="o"><path d="{k["d"]}"/></clipPath>'
-            f'</defs><g class="r">{knot_body("large", KNOT_FILL[mode], bead)}</g>'
-            f'<path fill="{KNOT_FILL[mode]}" d="{k["d"]}"/>'
-            f'<g clip-path="url(#u)"><circle class="b" r="{r}" fill="{bead}"/></g>'
-            f'<g class="o" clip-path="url(#o)"><circle class="b" r="{r}" fill="{bead}"/></g></svg>')
+            f'<mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64">'
+            f'<path d="M0 0H64V64H0Z" fill="#fff"/><circle class="b" r="{rc}"/></mask></defs>'
+            f'<g class="r">{knot_body("large", KNOT_FILL[mode], bead)}</g>'
+            f'<path class="k" fill="{KNOT_FILL[mode]}" mask="url(#m)" d="{k["d"]}"/>'
+            f'<circle class="b" r="{r}" fill="{bead}"/></svg>')
 
 
 def inline_data() -> dict:
@@ -166,8 +148,7 @@ def inline_data() -> dict:
 def inline_defs() -> str:
     """The shapes and data web/index.html draws the nav, footer and Brand page marks from: the 32 px drawing
     (#ign-s) and the large one (#ign-l), each with its bead at rest, coloured by the page's CSS."""
-    marks = (f'<g id="ign-s">{knot_body("s32", "", "", "ign-still")}</g>'
-             f'<g id="ign-l">{knot_body("large", "", "", "ign-still")}</g>')
+    marks = f'<g id="ign-s">{page_body("s32")}</g><g id="ign-l">{page_body("large")}</g>'
     data = json.dumps(inline_data(), separators=(",", ":"))
     return f'<defs>{marks}</defs><script type="application/json" id="ign-knot">{data}</script>'
 
