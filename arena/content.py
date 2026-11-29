@@ -4,6 +4,7 @@ page content (title, description, crawlable HTML, JSON-LD) for /library, /report
 from __future__ import annotations
 
 import html
+import json
 import time
 from pathlib import Path
 
@@ -68,7 +69,8 @@ def register(app, store, repo, base) -> None:
         p = prob.by_id(pid.removesuffix(".json"))
         if not p:
             raise HTTPException(404, "unknown problem; see /api/problems")
-        return {**p, "reading": [_public(i) for i in lib.for_problem(store, p["id"], 12)]}
+        return {**p, **prob.checker_evidence(prob.by_id_raw(p["id"]), rerun_progress(store)),
+                "reading": [_public(i) for i in lib.for_problem(store, p["id"], 12)]}
 
     @app.get("/api/problems/{pid}/versions/{key}")
     def api_problem_version(pid: str, key: str):
@@ -202,6 +204,20 @@ def register(app, store, repo, base) -> None:
                 "contrast": r["contrast"], "cvd": r["cvd"], "failures": r["failures"]}
 
 
+def rerun_progress(store) -> dict[str, dict]:
+    """Per track, the imported boundaries and how many the pinned checker has re-run and matched."""
+    out: dict[str, dict] = {}
+    for r in store.q("SELECT board, rerun FROM submissions WHERE source='hf' AND rerun IS NOT NULL"):
+        s = json.loads(r["rerun"]) if r["rerun"] else None
+        if not s or not s.get("total"):
+            continue
+        t = out.setdefault(r["board"], {"boundaries": 0, "done": 0, "match": 0})
+        t["boundaries"] += s["total"]
+        t["done"] += s.get("done", 0)
+        t["match"] += s.get("match", 0)
+    return out
+
+
 def crumbs(b: str, trail: list[tuple[str, str]]) -> dict:
     return {"@type": "BreadcrumbList", "itemListElement": [
         {"@type": "ListItem", "position": i + 1, "name": n, "item": b + u} for i, (n, u) in enumerate(trail)]}
@@ -249,7 +265,8 @@ def meta(path: str, b: str, store, repo, site: str):
         amend = "".join(f"<li>{esc(m['label'])}. {esc(m['text'])}</li>" for m in v["amendments"])
         ssr = (f"<h1>{pid}. {esc(v['title'])}, {esc(short)}</h1>{head}"
                f"<p>{esc(v['question'])}</p><h2>Statement</h2>{v['statement']}<h2>What counts</h2>{v['resolution']}"
-               f"<h2>Checker</h2>{v['checker']}" + (f"<h2>Change notes at the time</h2><ul>{amend}</ul>" if amend else "")
+               f"<h2>How answers were to be checked</h2>{v['checker']}"
+               + (f"<h2>Change notes at the time</h2><ul>{amend}</ul>" if amend else "")
                + f"<h2>All versions of {pid}</h2><ul>{lst}</ul>")
         return (f"{pid} {short} (superseded). {v['title']} · The Ignition Problems",
                 _clip(f"{pid}, {v['label']}: a superseded text of the statement, kept as it was published."), ssr, [])
@@ -257,6 +274,8 @@ def meta(path: str, b: str, store, repo, site: str):
         p = prob.by_id(parts[1])
         if not p:
             return None
+        if store is not None:
+            p.update(prob.checker_evidence(prob.by_id_raw(p["id"]), rerun_progress(store)))
         desc = _clip(f"{p['id']}. {p['title']}: {p['question']} {p['why']}")
         status = f"<h2>Status: <a href='/problems#stage-{p['status']}'>{esc(p['status_label'])}</a></h2>"
         if p["evidence"]:
@@ -289,11 +308,12 @@ def meta(path: str, b: str, store, repo, site: str):
                f"<p><a href='/problems#kind-{p['kind']}'>{esc(p['kind_label'])}</a>. {esc(p['area_title'])}. "
                f"{esc(p['statement_label'])}.</p>"
                f"<h2>Why it matters</h2><p>{esc(p['why'])}</p>"
-               f"<h2>Statement</h2>{p['statement']}<h2>What counts</h2>{p['resolution']}<h2>Checker</h2>{p['checker']}"
+               f"<h2>Statement</h2>{p['statement']}<h2>What counts</h2>{p['resolution']}"
+               f"<h2>How answers are checked</h2>{p['checker']}"
                f"{status}"
                + (f"<h2>{'Tracks' if p['tracks'] else 'Parts'}</h2><ul>{subs}</ul>" if subs else "")
-               + "".join(f"<h2 id=\"draft-{esc(d['label'].lower())}\">Draft track {esc(d['label'])}: {esc(d['name'])}</h2><p>Not part of version "
-                         f"{esc(p['version'])}.</p>{d['text']}" for d in p["draft_tracks"])
+               + "".join(f"<h2 id=\"draft-{esc(d['label'].lower())}\">Draft track {esc(d['label'])}: {esc(d['name'])}</h2><p>Draft of "
+                         f"{esc(d['draft'])}, not part of version {esc(p['version'])}.</p>{d['text']}" for d in p["draft_tracks"])
                + (f"<h2>Change notes</h2><details><summary>Show the change notes</summary><ul>{amend}</ul></details>"
                   if amend else "")
                + ("<h2>Versions</h2>" + (f"<p>Version {esc(p['withdrawn']['version'])} was withdrawn on "

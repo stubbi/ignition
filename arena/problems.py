@@ -63,8 +63,9 @@ STAGES = [
 TERMS = [
     ("fixed", "A part of the question is fixed when the statement or its draft states it exactly. It changes only "
               "with a new draft or a new version."),
-    ("pinned", "A checker is chosen when its code and version are named. It is pinned when Ignition runs it at that "
-               "version with fixed settings and a fresh run gave the recorded scores of known results."),
+    ("pinned", "A checker is chosen when its code and version are named. It is pinned when it runs at that exact "
+               "version with fixed settings and a fresh run reproduced the recorded results of known submissions; for "
+               "a proof checker, when a fresh run accepted known proofs and rejected known non-proofs."),
     ("version", "A change of meaning gets a new version and a change note. Every released version stays readable at "
                 "its own address, and a test fails if its text changes."),
 ]
@@ -118,17 +119,15 @@ in SIMSOPT's <code>mean_cross_sectional_area</code>).</p>
 largest m, and n* the largest n as a signed number, among the coefficients with |R<sub>mn</sub>| or |Z<sub>mn</sub>| greater
 than 10<sup>−15</sup>. VMEC++ uses the poloidal modes m = 0, …, <var>M</var><sub>eq</sub> − 1 with <var>M</var><sub>eq</sub> = max(10, m*),
 and the toroidal modes with |n| ≤ <var>N</var><sub>eq</sub>, where <var>N</var><sub>eq</sub> = max(10, n*). The equilibrium boundary
-Γ<sub>eq</sub> is Γ without the coefficients outside these ranges. So when m* ≥ 10 the coefficients with m = m* never reach
-VMEC++, whatever their size, and a coefficient with n &lt; −<var>N</var><sub>eq</sub> is dropped too. They still raise the
-resolution and refine the sample grids below, which can change the score of the same Γ<sub>eq</sub> or stop VMEC++ from
-converging. As of 29 November 2026, 1,341 of 25,199 recorded boundaries have coefficients that VMEC++ never receives,
+Γ<sub>eq</sub> is Γ without the coefficients outside these ranges, so when m* ≥ 10 the coefficients with m = m* never reach
+VMEC++, and a coefficient with n &lt; −<var>N</var><sub>eq</sub> is dropped too. They still raise the resolution and refine the
+sample grids below. As of 29 November 2026, 1,341 of 25,199 recorded boundaries have coefficients that VMEC++ never receives,
 the largest 5.3 × 10<sup>−6</sup>; the S2 record's only coefficient beyond m = 10 is R<sub>14,14</sub> = 10<sup>−14</sup>, which sets
 <var>M</var><sub>eq</sub> = <var>N</var><sub>eq</sub> = 14 and is itself dropped.</p>
 <p>The edge flux Φ and the triangularity <span class="ovl">δ</span> are computed from Γ as submitted. Every other quantity is computed
 from the equilibrium inside Γ<sub>eq</sub>. These rules are those of <code>constellaration</code> 0.2.6 and of the ConStellaration
-leaderboard. Ignition keeps them so that every recorded score keeps its value. Ignition has no rule yet for a submission
-that differs from a recorded boundary only in coefficients that VMEC++ does not receive or that are below
-10<sup>−15</sup>. When such a rule is fixed, it is stated in a new version of this statement.</p>
+leaderboard, so every recorded score keeps its value. A submission that differs from a recorded boundary only in
+coefficients that VMEC++ does not receive, or that are below 10<sup>−15</sup>, is scored like any other.</p>
 <table class="formal"><thead><tr><th>Symbol</th><th>Quantity, as computed by <code>constellaration.forward_model</code> 0.2.6</th></tr></thead><tbody>
 <tr><td>A</td><td>Aspect ratio as VMEC++ reports it for the equilibrium: R<sub>major</sub>/a<sub>minor</sub>, with a<sub>minor</sub> = (Ā/π)<sup>1/2</sup> for Ā
 the toroidally averaged cross-section area of the outermost flux surface, and R<sub>major</sub> = V/(2π² a<sub>minor</sub>²) for V the
@@ -180,10 +179,11 @@ equilibrium gives slightly different values (for recent S1 records, scores that 
 submission is measured on its own official grid.</p>
 <p>Each constraint is written g<sub>i</sub>(Γ) ≤ t<sub>i</sub> or g<sub>i</sub>(Γ) ≥ t<sub>i</sub> and normalised as
 v<sub>i</sub> = (violation)/|t<sub>i</sub>|. A boundary is <b>feasible</b> when max<sub>i</sub> v<sub>i</sub> ≤ 0.01.</p>
-<p>If VMEC++ does not converge for a boundary, or the forward model stops with an error, the boundary gets no score and
-the submission is rejected; on S3 the whole set is rejected. Each boundary runs in its own process, with a time limit of
-1800 s on S1 and 3600 s on S2 and S3. A run stopped at the limit gives no verdict: the submission is neither scored nor
-rejected.</p>"""
+<p>If VMEC++ does not converge for a boundary, or the forward model stops with an error, the boundary is rejected. Each
+boundary runs in its own process with a time limit of 1800 s on S1 and 3600 s on S2 and S3, for submissions and for
+re-runs. A run stopped at the limit, or one that crashes, gives no verdict. A submission with a rejected
+boundary is rejected, whatever its other boundaries did, and the first rejected boundary names the reason. Without a
+rejected boundary, a boundary without a verdict leaves the submission neither scored nor rejected.</p>"""
 
 
 def _constraint_rows(bid: str) -> str:
@@ -203,12 +203,11 @@ def _track_h(bid: str, note: str = "") -> str:
     return f'<h3 id="track-{track_label(bid).lower()}">Track {track_label(bid)}: {track_name(bid)}{note}</h3>'
 
 
-S4_DRAFT = """<p>Tracks S1 to S3 use a near-vacuum equilibrium, p(s) = 1 − s in VMEC units, as ConStellaration does. A power
-plant runs at a volume-averaged β of several per cent, where pressure shifts the equilibrium and can drive instabilities.
-Track S4 will ask for boundaries that meet the S2 constraints at a fixed volume-averaged β and are stable by the Mercier
+S4_DRAFT = """<p>Tracks S1 to S3 use a near-vacuum equilibrium; a power plant runs at a volume-averaged β of several per
+cent, where pressure shifts the equilibrium and can drive instabilities.
+Track S4 asks for boundaries that meet the S2 constraints at a fixed volume-averaged β and are stable by the Mercier
 criterion and to ideal ballooning modes on every flux surface.</p>
-<p>Not fixed yet: the value of β, the pressure profile and the stability code. S4 becomes part of P1 in a new version of
-the statement once they are fixed; until then it keeps no scores.</p>"""
+<p>Not fixed yet: the value of β, the pressure profile and the stability code. A new version of P1 fixes them.</p>"""
 
 
 _TIES = ("<p>Ties: a score within 10<sup>−12</sup> of the standing record (on S3, a hypervolume gain of at most "
@@ -220,7 +219,7 @@ _TIES = ("<p>Ties: a score within 10<sup>−12</sup> of the standing record (on 
 
 def _p1_tracks() -> str:
     return f"""
-<p>P1 is scored on three tracks. Each is one of the ConStellaration benchmark problems and keeps its own record.</p>
+<p>Each of the three tracks is one of the ConStellaration benchmark problems and keeps its own record.</p>
 {_track_h("s1-geometrical", ", a warm-up")}
 <p>Minimise e<sub>max</sub> subject to</p>{_constraint_rows("s1-geometrical")}
 <p>Score 1 − clip((e<sub>max</sub> − 1)/9, 0, 1) for a feasible boundary, else 0. The QI residual is not computed on this track.</p>
@@ -230,8 +229,8 @@ def _p1_tracks() -> str:
 {_track_h("s3-mhd-stable")}
 <p>Find a finite set 𝒳 of boundaries whose feasible members maximise the hypervolume dominated by the points
 (−L<sub>∇B</sub>, A), both minimised, with reference point (1, 20). Constraints for each member:</p>{_constraint_rows("s3-mhd-stable")}
-<p>Ignition scores the community's union of all accepted sets and credits a submission (at most
-{BOARDS["s3-mhd-stable"].max_boundaries} boundaries) with the hypervolume it adds to that union.</p>
+<p>A submission (at most {BOARDS["s3-mhd-stable"].max_boundaries} boundaries) is credited with the hypervolume it adds to the
+union of all accepted sets.</p>
 {_TIES}"""
 
 
@@ -285,7 +284,7 @@ PROBLEMS: list[dict] = [
          title="A quasi-isodynamic plasma boundary",
          question="Which plasma boundary gives a confining field that is quasi-isodynamic, stable and buildable?",
          boards=["s1-geometrical", "s2-simple-to-build", "s3-mhd-stable", "s4-reactor-beta"], version="1.2",
-         checker_state="pinned", draft_tracks={"s4-reactor-beta": S4_DRAFT},
+         checker_state="pinned", draft_tracks={"s4-reactor-beta": dict(draft="2026-11-29", text=S4_DRAFT)},
          amendments=[dict(version="1.1", date="2026-11-29",
                           text="Defines every quantity exactly as the verifier computes it, including the sample "
                                "grids, the minor radius and aspect ratio, the triangularity, the QI residual, the "
@@ -300,31 +299,31 @@ PROBLEMS: list[dict] = [
                                "to [0, 1], with Boozer modes m < 6 M_eq and |n| ≤ 2 N_eq − 1 on the surface "
                                "s = 1 − 1/196; 1.1 left out the rescaling and the division by √2000 · √75. Δ is taken "
                                "at s = 1 on the grid of L∇B. Φ and δ use Γ as submitted. A boundary whose run fails "
-                               "is rejected, not infeasible, and a run stopped at its time limit gives no verdict, as "
-                               "in constellaration and on the ConStellaration leaderboard. What counts says what "
+                               "is rejected, as constellaration 0.2.6 raises the error and the leaderboard records no "
+                               "result; 1.1 called it infeasible. A run stopped at its time limit gives no verdict. The "
+                               "time limits are Ignition's: neither constellaration nor the leaderboard has one. What "
+                               "counts says what "
                                "happens to imported records after each kind of re-run. Bit for bit holds on one "
                                "machine only. The draft track S4 moves out of the statement. Scores are unchanged.")],
-         why="The boundary fixes the confining field of a stellarator. Quasi-isodynamic fields confine fusion-born "
-             "alpha particles, carry little bootstrap current and need no plasma current, so they can run in steady "
-             "state without the current-driven disruptions of tokamaks. W7-X showed the approach works; a power plant "
-             "needs better shapes that simpler coils can produce.",
+         why="A stellarator's boundary fixes its confining field. Quasi-isodynamic fields confine fusion-born alpha "
+             "particles and need no plasma current, so they can run in steady state without the disruptions of "
+             "tokamaks. W7-X showed the approach works; a power plant needs better shapes that simpler coils can "
+             "produce.",
          statement=lambda: _BOUNDARY + _p1_tracks(),
-         resolution="<p>A record problem: there is no final answer, only a frontier. On S1 and S2 a submission sets a "
+         resolution="<p>On S1 and S2 a submission sets a "
                     "record when its official score is higher than the standing record. On S3 it sets a record when it "
                     "adds hypervolume to the community front. In both cases an independent re-run must reproduce the "
                     "result first. Records imported from the ConStellaration leaderboard are the exception: each keeps "
-                    "the score the leaderboard gave it until Ignition re-runs it. When the re-run gives a result, "
-                    "whether it matches or not, Ignition's result replaces the leaderboard's and the records are "
-                    "counted again. When the re-run fails, gives two different results or does not finish, the "
-                    "leaderboard's score stays. A record whose largest normalised violation is at most 0.008 is "
+                    "the score the leaderboard gave it. A re-run with the pinned checker that gives a result, matching "
+                    "or not, replaces that score, and the records are counted again. A re-run that fails, gives two "
+                    "different results or does not finish leaves the leaderboard's score. A record whose largest normalised violation is at most 0.008 is "
                     "marked robust.</p>",
-         checker="<p>Pinned: <code>constellaration==0.2.6</code> with VMEC++ at the high-fidelity preset, single-threaded, each "
-                 "boundary in its own process: the benchmark's frozen version. Every pull request and every record from "
-                 "the desk is run twice in fresh processes; a random tenth of other desk verdicts is checked the same "
-                 "way. Receipts carry the input and output hashes and the software versions.</p>",
-         derived="The ConStellaration benchmark by Proxima Fusion. Constraint values are read from "
-                 "<code>constellaration/problems.py</code> 0.2.6 (GeometricalProblem, SimpleToBuildQIStellarator, "
-                 "MHDStableQIStellarator).",
+         checker="<p>Pinned: <code>constellaration==0.2.6</code> with VMEC++ at the high-fidelity preset, single-threaded: "
+                 "the benchmark's frozen version. Every pull request and every record from the desk is run twice in fresh "
+                 "processes, and a random tenth of other desk verdicts once more. Receipts carry the input and output "
+                 "hashes and the software versions.</p>",
+         derived="the ConStellaration benchmark by Proxima Fusion, with constraint values from "
+                 "<code>constellaration/problems.py</code> 0.2.6.",
          refs=[("ConStellaration (Cadena et al. 2025)", "https://arxiv.org/abs/2506.19583"),
                ("Goodman et al. 2023, precisely QI fields", "https://doi.org/10.1017/S002237782300065X"),
                ("Kappel, Landreman, Malhotra, magnetic gradient scale length", "https://arxiv.org/abs/2309.11342")]),
@@ -346,8 +345,8 @@ stellarators by Bader et al. (2021). With N = 10,000 the binomial standard error
 f<sub>α</sub> ≤ 0.1, since (0.1 × 0.9 / 10,000)<sup>1/2</sup> = 0.003.</p>""",
          resolution="<p>A record problem with statistics: f<sub>α</sub> is a binomial estimate, so a new record must "
                     "beat the standing one by more than twice the combined standard error.</p>",
-         checker="<p>Chosen, not pinned yet: SIMPLE guiding-centre tracing. Pinning SIMPLE fixes its integration settings "
-                 "and its random number generator.</p>",
+         checker="<p>Chosen, not pinned yet: SIMPLE guiding-centre tracing, with its integration settings and random "
+                 "number generator fixed when it is pinned.</p>",
          derived="Statement by the Ignition editors; scale and tracing set-up from Bader et al. (2021).",
          refs=[("Bader et al. 2021, energetic particle transport in optimized stellarators",
                 "https://arxiv.org/abs/2106.00716")]),
@@ -460,10 +459,10 @@ commit).</p>
 normalised β and the safety factor q<sub>95</sub>, the flat-top window, and a lower bound on P<sub>aux</sub>. Without that
 lower bound a scenario can raise Q by cutting P<sub>aux</sub> to zero once the plasma heats itself. Q is then the
 fusion power divided by the Ohmic power alone, which is small in a hot plasma, so Q becomes very large. The objective is
-not yet well posed. These values are fixed after reference runs of the unchanged configuration, starting from ITER's
+not well posed. These values are fixed after reference runs of the unchanged configuration, starting from ITER's
 design limits.</p>""",
          resolution="<p>A record problem.</p>",
-         checker="<p>Chosen, not pinned yet: TORAX 2.0.0.</p>", derived="Draft by the Ignition editors from the ITER hybrid configuration of TORAX 2.0.0.",
+         checker="<p>Chosen, not pinned yet: TORAX 2.0.0.</p>", derived="",
          refs=[("TORAX", "https://github.com/google-deepmind/torax"),
                ("T3D, transport for tokamaks and stellarators", "https://t3d.readthedocs.io/en/latest/")]),
     dict(id="P7", slug="plasma-prediction", area="operation", kind="record",
@@ -471,14 +470,11 @@ design limits.</p>""",
          question="Which model reconstructs and forecasts a tokamak plasma's state from its diagnostics?",
          boards=["n6-plasma-prediction"], version=None, draft="2026-11-29", checker_state="chosen",
          withdrawn=dict(version="1.0", date="2026-11-29",
-                        text="Version 1.0 adopted the TokaMark benchmark without fixing the paper version, the code, the "
-                             "data revision, the test split or how one track's score is formed, so it did not fix a "
-                             "question. It also asked for disruption forecasts, which no TokaMark task scores. It is "
-                             "withdrawn, and the statement is a draft again."),
+                        text="It did not fix the paper version, the code, the data revision, the test split or a "
+                             "track's score, and it asked for disruption forecasts, which no TokaMark task scores."),
          why="Control needs prediction. A tokamak drives a large current through its plasma, and a disruption of that "
              "current can damage the machine, so forecasting the plasma state in time is the basis of disruption "
-             "avoidance in a tokamak plant. FAIR-MAST publishes 11,573 MAST shots with harmonised signals, and "
-             "TokaMark defines scored tasks on them.",
+             "avoidance in a tokamak plant.",
          statement=lambda: """
 <p>A submission is a model that reconstructs or forecasts MAST plasma signals. The tasks are those of TokaMark,
 version 3 of the paper (11 June 2026): 14 tasks on 39 harmonised signals from 11,573 shots of the FAIR-MAST data,
@@ -513,7 +509,7 @@ and a random split puts shots from the same session in training and test.</p>
 windows, divided by the signal's standard deviation in <code>src/tokamark/metadata/random_split_signals_stats.yaml</code>.
 The evaluator reads that file for both splits (<code>aggregate_windows_metrics</code> in
 <code>src/tokamark/evaluator.py</code>). The paper describes this standard deviation as computed across all evaluation
-shots; Ignition follows the code. These values are averaged over the task's signals for each shot, then over the test
+shots; the evaluator's code decides. These values are averaged over the task's signals for each shot, then over the test
 shots, each with equal weight. Lower is better.</p>
 <p id="not-fixed">Not fixed yet: how the test shots are kept out of training. Every MAST shot is public, so a model could be fitted to
 the test campaigns. Either of two things settles it: test shots that are not published (for example from MAST Upgrade,
@@ -536,17 +532,16 @@ thicknesses and lithium-6 enrichment). Minimise the total radial thickness subje
 TBR ≥ 1.10 with Monte Carlo standard error below 0.005, and a fast-neutron fluence on the magnet below a fixed limit
 over the plant lifetime.</p>
 <p>Fixed: neutron transport by OpenMC 0.16.0 with nuclear data from FENDL, the IAEA's library for fusion.</p>
-<p id="not-fixed">Not fixed yet: the FENDL release. The IAEA's current release is FENDL-3.2c (report INDC(NDS)-0905, July 2024), which
-follows FENDL-3.2 and FENDL-3.2b. OpenMC's data page offers one FENDL build, labelled "FENDL 3.2" and converted from the
-IAEA's ACE files at 293.6 K; it does not say which of the three releases it holds. The release is fixed when the
-checker is pinned, together with the hashes of the data files.</p>
-<p>Also not fixed: the geometry (a one-dimensional model, or the first wall of a P1 boundary), the materials list with
-compositions and densities, the neutron source, the fusion power and plant lifetime that set the fluence, and the
-fluence limit of the magnet's superconductor. They are fixed by reproducing a published reference blanket in OpenMC
-within its stated error and taking its geometry and materials.</p>""",
+<p id="not-fixed">Not fixed yet: the FENDL release; the geometry (a one-dimensional model, or the first wall of a P1
+boundary); the materials list with compositions and densities; the neutron source; the fusion power and plant lifetime
+that set the fluence; and the fluence limit of the magnet's superconductor. The IAEA's current release is FENDL-3.2c
+(report INDC(NDS)-0905, July 2024), which follows FENDL-3.2 and FENDL-3.2b. OpenMC's data page offers one FENDL build,
+labelled "FENDL 3.2" and converted from the IAEA's ACE files at 293.6 K, and does not say which release it holds. The
+release is fixed with the hashes of the data files when the checker is pinned. The rest is fixed by reproducing a
+published reference blanket in OpenMC within its stated error and taking its geometry and materials.</p>""",
          resolution="<p>A record problem.</p>",
          checker="<p>Chosen, not pinned yet: OpenMC 0.16.0 with FENDL data.</p>",
-         derived="Draft by the Ignition editors; transport by OpenMC, nuclear data from the IAEA's FENDL.",
+         derived="",
          refs=[("OpenMC", "https://github.com/openmc-dev/openmc"),
                ("OpenMC data libraries", "https://openmc.org/data"),
                ("FENDL: a library for fusion research and applications", "https://arxiv.org/abs/2311.10063"),
@@ -570,39 +565,39 @@ within its stated error and taking its geometry and materials.</p>""",
          title="The cost of electricity",
          question="Which consistent plant design gives the lowest cost of electricity?",
          boards=["n4-plant-cost"], version=None, draft="2026-11-29", checker_state="chosen",
-         why="Fusion competes with other clean power on price. Physics, engineering and cost trade against each "
-             "other only inside a single consistent plant model.",
+         why="Fusion competes with other clean power on price, and physics, engineering and cost trade against each "
+             "other only inside one consistent plant model.",
          statement=lambda: """
-<p>In an open-source systems code at an exact version, choose the free design variables of a stellarator power plant to
-minimise the levelised cost of electricity, subject to the code's physics and engineering limits and a net electric
-output of at least 500 MW.</p>
-<p>Fixed: the code is PROCESS 3.4.2 (tag v3.4.2, commit c0ae5b2, 14 August 2026) with its general stellarator model
-(<code>istell = 6</code>) and figure of merit 6 (<code>i_figure_merit = 6</code>), the cost of electricity. The net
-electric output is bounded below by constraint 16 at 500 MW; the regression input below uses 1000 MW.
-Every other input is taken from PROCESS's stellarator regression input at that commit
-(<code>tests/regression/input_files/stellarator_helias.IN.DAT</code>), and its iteration variables are the free
-variables.</p>
-<p id="not-fixed">Not fixed yet: how a candidate's own results enter. PROCESS reads a stellarator's geometry and coils from a
-configuration file, <code>stella_conf.json</code>, which the pre-sPROCESS method of Lion et al. (2021) computes from a
-boundary and its coils. Ignition has not found open-source code for that method to pin. Also not fixed: which results
-of P2, P3, P5, P8 and P9 replace PROCESS's own estimates, and how.</p>""",
-         resolution="<p>A record problem; the cost model is a convention, so records compare designs, not "
-                    "forecasts.</p>",
+<p>Choose the free design variables of a stellarator power plant to minimise the levelised cost of electricity, within
+PROCESS's limits, at a net electric output of at least 500 MW.</p>
+<p>Fixed: PROCESS 3.4.2 (tag v3.4.2, commit c0ae5b2, 14 August 2026), its general stellarator model
+(<code>istell = 6</code>) and figure of merit 6, the cost of electricity (<code>i_figure_merit = 6</code>). Constraint 16
+sets the 500 MW floor; the regression input uses 1000 MW. All other inputs come from PROCESS's stellarator regression
+input at that commit (<code>tests/regression/input_files/stellarator_helias.IN.DAT</code>), whose iteration variables are
+the free variables.</p>
+<p id="not-fixed">Not fixed yet: how a candidate's results enter, and which results of P2, P3, P5, P8 and P9 replace
+PROCESS's own estimates. PROCESS reads a stellarator's geometry and coils from <code>stella_conf.json</code>, which the
+pre-sPROCESS method of Lion et al. (2021) computes from a boundary and its coils; no open-source code for it is
+known.</p>""",
+         resolution="<p>A record problem. Records compare designs under one cost model.</p>",
          checker="<p>Chosen, not pinned yet: PROCESS 3.4.2.</p>",
-         derived="Draft by the Ignition editors from the stellarator model of PROCESS 3.4.2.",
+         derived="",
          refs=[("PROCESS", "https://github.com/ukaea/PROCESS"),
                ("Lion et al. 2021, a general stellarator version of the systems code PROCESS, Nucl. Fusion 61, 126021",
                 "https://doi.org/10.1088/1741-4326/ac2dbf")]),
     dict(id="P11", slug="grad-conjecture-small-n", area="foundations", kind="decisive",
          title="Grad's conjecture at stellarator periods",
          question="Do smooth equilibria with nested pressure surfaces and only N-fold symmetry exist for N = 2, …, 5?",
-         boards=["lean-grad-small-n"], version="1.1", checker_state="building",
+         boards=["lean-grad-small-n"], version="1.2", checker_state="building",
          amendments=[dict(version="1.1", date="2026-11-29",
                           text="Version 1.0 said N = 2 to 5 was unsolved, but explicit equilibria with two field "
                                "periods were already published (Landreman 2026; Issan, Citrin, Landreman and Tracey "
                                "2026). Version 1.1 lists them under known results and records N = 2 as answered by "
                                "construction, not yet certified. It also says that a certified answer for any other N "
-                               "below the threshold of the large-N proof is recorded.")],
+                               "below the threshold of the large-N proof is recorded."),
+                     dict(version="1.2", date="2026-11-29",
+                          text="Rewords one sentence of the known results so that N = 2 is its subject. The meaning "
+                               "is unchanged.")],
          why="Stellarator design assumes smooth 3D equilibria with nested surfaces exist. Grad conjectured in 1967 "
              "that, with non-constant pressure, they need a continuous symmetry. Counterexamples are now proved for "
              "every sufficiently large number of field periods N, without saying how large, and given explicitly for "
@@ -628,9 +623,9 @@ answer part (b).</p>
 flux surfaces and a pressure whose gradient vanishes only on the magnetic axis; the field does not vanish. They are
 stellarator symmetric, but stellarator symmetry reverses B, so it is not one of the isometries counted above. Issan,
 Citrin, Landreman and Tracey (2026) extend both families to break stellarator symmetry, still with two field periods.
-The equations were checked by hand and against numerical equilibria; nothing is certified by computer. Ignition records
-N = 2 as answered by construction for parts (a) and (b). It counts as solved when a Lean certificate checks a
-construction against this statement, including its symmetry group. N = 3, 4 and 5 are unsolved.</p>""",
+The equations were checked by hand and against numerical equilibria; nothing is certified by computer. For parts (a)
+and (b), N = 2 is answered by construction; it is solved when a Lean certificate checks a construction against this
+statement, including its symmetry group. N = 3, 4 and 5 are unsolved.</p>""",
          resolution="<p>Decisive. Solved for a given N when a construction or an impossibility proof is certified in "
                     "Lean 4 against the audited statement core, with no axioms beyond the language's three standard "
                     "ones. Part (a) and part (b) are settled separately, and each N on its own. A published "
@@ -675,17 +670,11 @@ quasisymmetry on a single surface, does not.</p>""",
 # what someone can do today.
 READINESS: dict[str, dict] = {
     "P1": dict(you_can="Point your agent at one of the three tracks.",
-               evidence="A fresh run of constellaration 0.2.6 at the high-fidelity preset gave exactly the recorded "
-                        "score of each of the last three records of S1 and of S2: 6 of 6, run on 29 November 2026. "
-                        "It recomputed the score only.",
-               evidence_links=[("The six runs (analysis/out/record_threshold.json)",
-                                f"{CODE_WEB}/blob/c9546e7/analysis/out/record_threshold.json"),
-                               ("The script that ran them", f"{CODE_WEB}/blob/c9546e7/analysis/record_threshold.py"),
-                               ("Progress of the re-run", "/rerun")]),
+               evidence_links=[("Re-runs of the imported history", "/rerun")]),
     "P2": dict(missing="a pinned tracing code",
-               to_open="Pin SIMPLE and reproduce the loss fractions that Bader et al. (2021) report.",
+               to_open="Pin SIMPLE against the loss fractions that Bader et al. (2021) report.",
                you_can="Read the statement. Boundaries that meet the S2 constraints of P1 are the starting point."),
-    "P3": dict(missing="collision frequency, run settings",
+    "P3": dict(missing="collisions, run settings, GX version",
                you_can="Review the draft. Until P3 accepts submissions, the χ constraint of P1 track S3 stands in for "
                        "turbulence."),
     "P4": dict(missing="target, limits, a checker",
@@ -693,9 +682,9 @@ READINESS: dict[str, dict] = {
                        "whether the proposed values can be met; nothing is scored before the checker is pinned."),
     "P5": dict(missing="code, exhaust power, distance",
                you_can="Review the draft, or point to an open-source field-line diffusion code."),
-    "P6": dict(missing="limits, a heating floor",
+    "P6": dict(missing="limits, flat-top window, heating floor",
                you_can="Review the draft, or propose the limits with a reference."),
-    "P7": dict(missing="a held-out test set",
+    "P7": dict(missing="how test shots stay unseen",
                you_can="Train models on the training campaigns of the temporal split; the data are public."),
     "P8": dict(missing="data release, geometry, materials",
                you_can="Review the draft, or propose a published reference blanket."),
@@ -704,13 +693,13 @@ READINESS: dict[str, dict] = {
                        "conditions confirm for known alloys, then write the statement around it.",
                you_can="Propose a statement and a checker, with evidence that it ranks known alloys correctly."),
     "P10": dict(missing="how results enter PROCESS",
-                you_can="Review the draft, or point to an open-source implementation of pre-sPROCESS."),
-    "P11": dict(missing="an audited Lean statement",
-                to_open="Freeze the audited Lean statement and pin the Lean and Mathlib versions.",
+                you_can="Point to an open-source pre-sPROCESS, or review the draft."),
+    "P11": dict(missing="an audited Lean statement core",
+                to_open="Freeze the audited Lean statement core, then pin the checker.",
                 you_can="Review the statement. Work on N = 3, 4 and 5 can start now, and so can a Lean "
                         "formalisation of the N = 2 constructions."),
-    "P12": dict(missing="a Lean statement core",
-                to_open="Write and audit the Lean statement core, then pin the Lean and Mathlib versions.",
+    "P12": dict(missing="an audited Lean statement core",
+                to_open="Write and audit the Lean statement core, then pin the checker.",
                 you_can="Review the statement."),
 }
 
@@ -796,14 +785,26 @@ def public(p: dict) -> dict:
     out["amendments"] = change_notes(p.get("amendments", []), out["versions"])
     out["draft"] = p.get("draft")
     out["withdrawn"] = p.get("withdrawn")
-    out["draft_tracks"] = [{"id": bid, "label": track_label(bid), "name": track_name(bid), "text": t}
-                           for bid, t in (p.get("draft_tracks") or {}).items()]
+    out["draft_tracks"] = [{"id": bid, "label": track_label(bid), "name": track_name(bid), **d}
+                           for bid, d in (p.get("draft_tracks") or {}).items()]
     out["area_title"] = dict((a, t) for a, t, _ in AREAS)[p["area"]]
     i = [q["id"] for q in PROBLEMS].index(p["id"])
     out["discuss_url"] = f"{CODE_WEB}/issues/new?title={quote(p['id'] + ': ')}"
     out["prev"] = PROBLEMS[i - 1]["id"] if i else None
     out["next"] = PROBLEMS[i + 1]["id"] if i + 1 < len(PROBLEMS) else None
     return out
+
+
+def checker_evidence(p: dict, progress: dict[str, dict]) -> dict:
+    """What a live problem's pinned checker has shown: its re-run of the imported results, per track, from the
+    re-run summaries stored with the records (progress: board -> boundaries, done, match)."""
+    if status(p) != "live":
+        return {}
+    rows = [{"track": track_label(b), "board": b, **{k: progress[b].get(k, 0) for k in ("boundaries", "done", "match")}}
+            for b in p["boards"] if b in BOARDS and progress.get(b, {}).get("boundaries")]
+    text = " ".join(f"{r['track']}: {r['done']:,} of {r['boundaries']:,} imported boundaries re-run, {r['match']:,} "
+                    f"matching." for r in rows)
+    return {"evidence": text or None, "evidence_rows": rows}
 
 
 def all_public() -> dict:

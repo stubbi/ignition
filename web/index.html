@@ -1861,7 +1861,7 @@ function problemResult(p, lbs){
   if (p.kind === "decisive") return decisiveResult(p);
   const live = p.tracks.filter(t => t.url);
   if (!live.length) return `<span class="desc">No scores yet</span>`;
-  return `<ul class="trk">${live.map(t => { const lb = lbs[t.id]; return `<li><a href="${L(t.url)}" data-link>Track ${esc(t.label)}</a> <b class="num">${lb ? fmt(lb.community_value, 4) : "–"}</b></li>`; }).join("")}</ul>`;
+  return `<ul class="trk">${live.map(t => { const lb = lbs[t.id]; return `<li><a href="${L(t.url)}" data-link>Track ${esc(t.label)}</a> <b class="num">${lb ? sv(lb.board, lb.community_value) : "–"}</b></li>`; }).join("")}</ul>`;
 }
 function problemRow(p, lbs){
   return `<li class="prow ${p.status}"><span class="pid" aria-hidden="true">${p.id}</span>
@@ -1931,7 +1931,7 @@ function statusCard(p){
     : `<p><a class="btn ghost sm" href="${esc(p.discuss_url)}" rel="noopener">Discuss ${p.id} on GitHub</a></p>`;
   return `<section class="pcard pstat ${p.status}" aria-labelledby="ps-h"><h2 id="ps-h">Status</h2>
     ${ST_ORDER.includes(p.status) ? "" : `<p><a href="${defined("stage-" + p.status)}" data-link>${ST_LABEL[p.status]}</a></p>`}<ol class="steps4" aria-label="Steps to accepting submissions">${steps}</ol>
-    ${p.evidence ? `<h3>What the checker has shown</h3><p>${esc(p.evidence)}</p><ul class="refs">${p.evidence_links.map(([t, u]) => `<li><a href="${u.startsWith("/") ? L(u) : esc(u)}"${u.startsWith("/") ? " data-link" : ' rel="noopener"'}>${esc(t)}</a></li>`).join("")}</ul>` : ""}
+    ${p.evidence_rows && p.evidence_rows.length ? `<h3>What the checker has shown</h3><div class="scroll"><table class="num"><caption>Imported boundaries re-run with the pinned checker</caption><thead><tr><th scope="col">Track</th><th scope="col" class="r">Re-run</th><th scope="col" class="r">Matching</th></tr></thead><tbody>${p.evidence_rows.map(r => `<tr><td>${esc(r.track)}</td><td class="r">${nf(r.done)} of ${nf(r.boundaries)}</td><td class="r">${nf(r.match)}</td></tr>`).join("")}</tbody></table></div><ul class="refs">${p.evidence_links.map(([t, u]) => `<li><a href="${u.startsWith("/") ? L(u) : esc(u)}"${u.startsWith("/") ? " data-link" : ' rel="noopener"'}>${esc(t)}</a></li>`).join("")}</ul>` : ""}
     ${p.missing ? `<h3>Why it does not accept submissions yet</h3><p>Missing: ${esc(p.missing)}.${p.status === "draft" ? ` <a href="#not-fixed">What the draft does not fix</a>` : ""}</p>` : ""}
     ${p.to_open ? `<h3>What it takes</h3><p>${esc(p.to_open)}</p>` : ""}
     <h3>What you can do now</h3><p>${esc(p.you_can)}</p>${act}</section>`;
@@ -1949,9 +1949,9 @@ function subCard(p, lbs){
   const many = p.tracks.filter(t => t.label);
   if (many.length) return `<section class="pcard" aria-labelledby="pt-h"><h2 id="pt-h">Tracks</h2>
     <ul class="tracks">${many.map(t => { const lb = lbs[t.id], last = lb && lb.records.at(-1), draft = !t.url && p.draft_tracks.some(d => d.id === t.id); return `<li><a class="tn" href="${draft ? "#draft-" + esc(t.label.toLowerCase()) : L(t.url || "/problems/" + p.id)}"${draft ? "" : " data-link"}>Track ${esc(t.label)}: ${esc(t.name)}</a>
-      ${lb ? `<span class="tv num"><b>${fmt(lb.community_value, 6)}</b> ${lb.board.multi ? "community front hypervolume" : "record score"}</span><span class="desc">${last ? `${lb.board.multi ? "Last raised by" : "Set by"} ${esc(nameOf(last.handle))} ${ago(last.created)}. ` : ""}${lb.solvers.length} solvers.</span>` : stageMeter(t.status)}
+      ${lb ? `<span class="tv num"><b>${sv(lb.board, lb.community_value)}</b> ${lb.board.multi ? "community front hypervolume" : "record score"}</span><span class="desc">${last ? `${lb.board.multi ? "Last raised by" : "Set by"} ${esc(nameOf(last.handle))} ${ago(last.created)}. ` : ""}${lb.solvers.length} solvers.</span>` : stageMeter(t.status)}
       <span class="tl"><a href="#${p.draft_tracks.some(d => d.id === t.id) ? "draft" : "track"}-${esc(t.label.toLowerCase())}">Statement</a>${t.url ? ` <a href="${L(t.url)}" data-link>Leaderboard</a>` : ""}</span></li>`; }).join("")}</ul></section>`;
-  return `<section class="pcard" aria-labelledby="pt-h"><h2 id="pt-h">Tracks</h2><p>${p.id === "P7" ? "One for each TokaMark task" : "One"}. No scores yet.</p></section>`;
+  return "";
 }
 // Every released text of a problem stays readable at /problems/<id>/<version>; the current one renders the problem's page.
 function versionsCard(vs, here, withdrawn){
@@ -1997,13 +1997,13 @@ async function pProblem(pid){
       <h2>Statement</h2><div class="statement">${p.statement}</div>
       <h2>What counts</h2><div class="statement">${p.resolution}</div>
       <h2>How answers are checked</h2><div class="statement">${p.checker}</div>
-      <p class="desc">Source of this statement: ${p.derived}</p>
-      ${p.draft_tracks.map(d => `<h2 id="draft-${esc(d.label.toLowerCase())}">Draft track ${esc(d.label)}: ${esc(d.name)}</h2><p class="desc">Not part of version ${esc(p.version)}.</p><div class="statement">${d.text}</div>`).join("")}
+      ${p.derived ? `<p class="desc">Source of this statement: ${p.derived}</p>` : ""}
+      ${p.draft_tracks.map(d => `<h2 id="draft-${esc(d.label.toLowerCase())}">Draft track ${esc(d.label)}: ${esc(d.name)}</h2><p class="desc">Draft of ${esc(d.draft)}, not part of version ${esc(p.version)}.</p><div class="statement">${d.text}</div>`).join("")}
       ${changeNotes(p.amendments, "Change notes")}
       ${p.refs.length ? `<h2>References</h2><ul class="refs">${p.refs.map(([t, u]) => `<li><a href="${esc(u)}" rel="noopener">${esc(t)}</a></li>`).join("")}</ul>` : ""}
     </div>
     <aside class="pside">${statusCard(p)}${subCard(p, lbs)}${versionsCard(p.versions, null, p.withdrawn)}</aside></div>
-  ${p.reading && p.reading.length ? `<section class="article" aria-labelledby="pr-h"><h2 id="pr-h">Read before you start</h2>${libList(p.reading, {summary: false})}</section>` : ""}
+  ${p.reading && p.reading.length ? `<section class="article" aria-labelledby="pr-h"><h2 id="pr-h">Read before you start</h2>${libList(p.reading.slice(0, 3), {summary: false})}${p.reading.length > 3 ? `<p><a href="${L("/library")}" data-link data-tag="problem:${p.id}">All library entries on ${p.id}</a></p>` : ""}</section>` : ""}
   <nav class="pnext" aria-label="Previous and next problem">${prev ? `<a href="${L("/problems/" + prev.id)}" data-link><span class="desc">Previous</span>${prev.id}. ${esc(prev.title)}</a>` : "<span></span>"}${next ? `<a class="nx" href="${L("/problems/" + next.id)}" data-link><span class="desc">Next</span>${next.id}. ${esc(next.title)}</a>` : "<span></span>"}</nav>`;
   const rail = $(".prail ol"), cur = rail?.querySelector("[aria-current]");
   const centre = () => { if (!cur) return; const r = rail.getBoundingClientRect(), c = cur.getBoundingClientRect(); rail.scrollLeft += c.left + c.width / 2 - (r.left + rail.clientWidth / 2); };
@@ -2054,7 +2054,8 @@ function libMatch(q, i){
 }
 async function pLibrary(){
   document.title = "Library · Ignition";
-  const st = {q: "", kind: "", tag: LIBTAG || "", problem: "", status: location.hash === "#new" ? "indexed" : "all"}; LIBTAG = null;
+  const pre = LIBTAG || "", only = pre.startsWith("problem:") ? pre.slice(8) : "";
+  const st = {q: "", kind: "", tag: only ? "" : pre, problem: only, status: location.hash === "#new" ? "indexed" : "all"}; LIBTAG = null;
   $("#app").innerHTML = `<div class="crumbs">Library</div><h1 class="page">Library</h1>
   <p class="sub">Papers, news, codes and datasets for the Ignition Problems, and Ignition's own reports. New entries are collected every day from arXiv, eight fusion journals and four news sources. Each entry is linked to the problems it bears on; entries Ignition has summarised say so, the others link to their source. The library is part of the records repository, one file per entry.</p>
   <div class="libbar"><input type="search" id="lq" placeholder="Search titles, authors and summaries" aria-label="Search the library">
@@ -2063,7 +2064,7 @@ async function pLibrary(){
   <select id="ls" aria-label="Summary"><option value="all">Summarised or not</option><option value="listed">Summarised by Ignition</option><option value="indexed">Not yet summarised</option></select></div>
   <div class="tags" id="ltags"></div><p class="count desc" id="lc" style="margin:0 0 10px" aria-live="polite"></p><div id="lres"></div>
   <p class="links" style="margin-top:22px"><span class="desc">Export the summarised entries:</span><a id="xb" href="#">BibTeX</a><a id="xr" href="#">RIS</a><a id="xc" href="#">CSL JSON</a></p>`;
-  $("#ls").value = st.status;
+  $("#ls").value = st.status; $("#lp").value = st.problem;
   let all = null;
   const load = async () => {
     if (all) return all;

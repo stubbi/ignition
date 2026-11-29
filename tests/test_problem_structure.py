@@ -150,7 +150,7 @@ def test_a_version_is_released_on_a_date_and_its_change_note_has_the_same_label(
             assert p["statement_label"] == labels[p["version"]], p["id"]
         for m in p["amendments"]:
             assert m["label"] == labels[m["version"]], (p["id"], m["version"])
-    assert problems.by_id("P11")["statement_label"] == "Version 1.1, released 2026-11-29"
+    assert problems.by_id("P11")["statement_label"] == "Version 1.2, released 2026-11-29"
     html = (Path(__file__).parents[1] / "web/index.html").read_text()
     from arena import content
 
@@ -358,7 +358,7 @@ def test_every_released_text_is_kept_and_readable():
         if e.get("form") == "edited":
             assert e["note"], f"{key} must say that it was edited in place"
     for pid, keys in {"P1": ["1.0", "1.1-first", "1.1", "1.2"], "P7": ["1.0-first", "1.0"],
-                      "P11": ["1.0-first", "1.0", "1.1"], "P12": ["1.0-first", "1.0", "1.1"]}.items():
+                      "P11": ["1.0-first", "1.0", "1.1", "1.2"], "P12": ["1.0-first", "1.0", "1.1"]}.items():
         assert [v["key"] for v in problems.by_id(pid)["versions"]] == keys, pid
     assert problems.version_public("P1", "1.1-first")["superseded_by"]["key"] == "1.1"
     assert problems.version_public("P7", "1.0")["superseded_by"] is None
@@ -561,11 +561,17 @@ def test_p1_states_what_the_checker_does_with_a_failed_or_slow_run():
     st = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", p1["statement"]))
     assert "infeasible" not in st, "a run that fails is rejected, not infeasible"
     rule = st[st.index("If VMEC++ does not converge"):]
-    assert "the submission is rejected" in rule and "on S3 the whole set is rejected" in rule
     limits = {b: BOARDS[b].timeout_s for b in ("s1-geometrical", "s2-simple-to-build", "s3-mhd-stable")}
     assert limits == {"s1-geometrical": 1800, "s2-simple-to-build": 3600, "s3-mhd-stable": 3600}
-    assert "1800 s on S1 and 3600 s on S2 and S3" in rule and "gives no verdict" in rule
-    assert "neither scored nor rejected" in rule
+    # The set rule of verifier.decide on fix/pipeline-followups (be4264c), which run_each and run_dir follow here.
+    for said in ("the boundary is rejected",
+                 "1800 s on S1 and 3600 s on S2 and S3, for submissions and for re-runs",
+                 "A run stopped at the limit, or one that crashes, gives no verdict",
+                 "A submission with a rejected boundary is rejected, whatever its other boundaries did, and the first "
+                 "rejected boundary names the reason",
+                 "Without a rejected boundary, a boundary without a verdict leaves the submission neither scored nor "
+                 "rejected"):
+        assert said in rule, said
     # The checker: an exception in the forward model is a rejection; a timeout is a fault, which is not a verdict.
     assert 'resp = {"ok": False' in inspect.getsource(eval_worker.main)
     run = inspect.getsource(verifier.run)
@@ -573,7 +579,10 @@ def test_p1_states_what_the_checker_does_with_a_failed_or_slow_run():
     assert "timeout_s=board.timeout_s" in inspect.getsource(verifier.run_each)
     assert "verifier.run_each(board, boundaries)" in inspect.getsource(engine.Engine.process)
     assert 'status = "ok" if bad is None else bad[1].status' in inspect.getsource(github_verify.run_dir)
-    assert "single-threaded, each boundary in its own process" in p1["checker"]
+    assert "single-threaded" in p1["checker"] and "each boundary runs in its own process" in st.lower()
+    note = next(m["text"] for m in p1["amendments"] if m["version"] == "1.2")
+    assert "as in constellaration and on the ConStellaration leaderboard" not in note
+    assert "The time limits are Ignition's" in note, "neither constellaration nor the leaderboard has one"
 
 
 def test_p1_states_the_exception_for_imported_records_once():
@@ -595,8 +604,8 @@ def test_p1_says_what_each_re_run_outcome_does_to_an_imported_record():
     outcomes = {"match", "differs", "fails", "unstable", "unfinished"}
     assert outcomes == {c for c in re.findall(r'"outcome": "(\w+)"', inspect.getsource(rerun.classify))} | {"differs"}
     res = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", problems.by_id("P1")["resolution"]))
-    assert "When the re-run gives a result, whether it matches or not, Ignition's result replaces the leaderboard's" in res
-    assert "When the re-run fails, gives two different results or does not finish, the leaderboard's score stays" in res
+    assert "A re-run with the pinned checker that gives a result, matching or not, replaces that score" in res
+    assert "A re-run that fails, gives two different results or does not finish leaves the leaderboard's score" in res
     assert "completes" not in res
 
 
@@ -620,13 +629,20 @@ def test_p1_status_claims_only_what_the_evidence_shows():
     runs = json.loads((Path(__file__).parents[1] / "analysis/out/record_threshold.json").read_text())
     assert sorted(runs) == ["s1-geometrical", "s2-simple-to-build"] and [len(v) for v in runs.values()] == [3, 3]
     assert all(r["reproduces"] and r["official_grid"] == r["recorded_score"] for v in runs.values() for r in v)
-    assert "6 of 6" in p1["evidence"] and "last three records of S1 and of S2" in p1["evidence"]
-    assert "It recomputed the score only." in p1["evidence"] and "re-runs of the records" not in p1["evidence"]
+    assert p1["evidence"] is None, "the evidence is computed from the landed re-run, never written by hand"
+    progress = {"s1-geometrical": {"boundaries": 58, "done": 58, "match": 58},
+                "s2-simple-to-build": {"boundaries": 42, "done": 42, "match": 40},
+                "s3-mhd-stable": {"boundaries": 4000, "done": 3986, "match": 3986}}
+    ev = problems.checker_evidence(problems.by_id_raw("P1"), progress)
+    assert ev["evidence"] == ("S1: 58 of 58 imported boundaries re-run, 58 matching. S2: 42 of 42 imported boundaries "
+                              "re-run, 40 matching. S3: 3,986 of 4,000 imported boundaries re-run, 3,986 matching.")
+    assert [r["track"] for r in ev["evidence_rows"]] == ["S1", "S2", "S3"]
+    assert problems.checker_evidence(problems.by_id_raw("P2"), progress) == {}, "only a problem that is live"
     pinned = next(t["text"] for t in problems.all_public()["terms"] if t["id"] == "pinned")
-    assert "a fresh run gave the recorded scores of known results" in pinned, "pinned means what the evidence shows"
-    assert "gave exactly the recorded score of each of the last three records" in p1["evidence"]
+    assert "reproduced the recorded results of known submissions" in pinned
+    assert "accepted known proofs and rejected known non-proofs" in pinned, "a proof checker can be pinned too"
     urls = [u for _, u in p1["evidence_links"]]
-    assert any(u.endswith("analysis/out/record_threshold.json") for u in urls) and "/rerun" in urls
+    assert urls == ["/rerun"]
     for p in problems.all_public()["problems"]:
         for k in ("status_text", "checker", "missing", "to_open", "you_can"):
             assert "reproduces known results" not in str(p[k] or ""), (p["id"], k)
@@ -654,7 +670,9 @@ def test_an_agent_reads_the_evidence_and_every_version_address_over_mcp():
 
     from arena import mcp_server
 
-    files = {f"/api/problems/{p['id']}.json": problems.public(p) for p in problems.PROBLEMS}
+    progress = {"s1-geometrical": {"boundaries": 58, "done": 58, "match": 58}}
+    files = {f"/api/problems/{p['id']}.json": {**problems.public(p), **problems.checker_evidence(p, progress)}
+             for p in problems.PROBLEMS}
 
     def handler(req: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json=files[req.url.path]) if req.url.path in files else httpx.Response(404, text="no")
@@ -663,7 +681,7 @@ def test_an_agent_reads_the_evidence_and_every_version_address_over_mcp():
                                                                        transport=httpx.MockTransport(handler)))
     res = asyncio.run(mcp_server.build(api).call_tool("get_problem", {"problem_id": "P1"}))
     p1 = json.loads(res.content[0].text)
-    assert "6 of 6" in p1["evidence"] and p1["version"] == "1.2"
+    assert "imported boundaries re-run" in p1["evidence"] and p1["version"] == "1.2"
     assert [v["url"] for v in p1["versions"]][-2:] == ["https://static.example/problems/P1/1.1",
                                                        "https://static.example/problems/P1/1.2"]
 
@@ -732,7 +750,7 @@ def test_index_rows_say_what_is_missing_and_drafts_link_to_their_list():
     from arena import content
 
     page = content.meta("/problems/P6", "https://x", None, None, "Ignition")[2]
-    assert "Missing: limits, a heating floor." in page and "href='#not-fixed'" in page
+    assert "Missing: limits, flat-top window, heating floor." in page and "href='#not-fixed'" in page
 
 
 def test_problem_pages_put_status_before_reading_and_show_no_library_summaries():
@@ -741,7 +759,7 @@ def test_problem_pages_put_status_before_reading_and_show_no_library_summaries()
     html = (Path(__file__).parents[1] / "web/index.html").read_text()
     page = html[html.index("async function pProblem("):html.index("async function pLeaderboards(")]
     assert page.index('<aside class="pside">') < page.index("Read before you start"), "status and tracks come first"
-    assert "libList(p.reading, {summary: false})" in page, "a summary's home is its library page"
+    assert "libList(p.reading.slice(0, 3), {summary: false})" in page, "a summary's home is its library page"
     assert "Not yet summarised by Ignition. Read it at the source." not in html, "an entry with no summary shows none"
 
 
@@ -786,4 +804,69 @@ def test_a_problem_off_the_scale_is_not_read_as_step_zero():
 def test_each_source_line_names_its_own_sources():
     seen = {}
     for p in problems.PROBLEMS:
-        assert seen.setdefault(p["derived"], p["id"]) == p["id"], f"{p['id']} repeats {seen[p['derived']]}'s source line"
+        if p["derived"]:
+            assert seen.setdefault(p["derived"], p["id"]) == p["id"], f"{p['id']} repeats {seen[p['derived']]}'s line"
+
+
+
+def test_the_evidence_is_computed_from_the_stored_re_run(tmp_path):
+    import json
+
+    from arena import content
+    from arena.store import Store
+
+    store = Store(tmp_path / "t.db")
+    for i, (bid, total, done, match) in enumerate([("s1-geometrical", 1, 1, 1), ("s1-geometrical", 1, 1, 0),
+                                                    ("s3-mhd-stable", 3, 2, 2)]):
+        store.insert_submission(id=f"hf-{i}", board=bid, handle="hf:x", source="hf", created=float(i), status="accepted",
+                                payload="[]", payload_hash=str(i), n_boundaries=total, reason="",
+                                rerun=json.dumps({"total": total, "done": done, "match": match}))
+    progress = content.rerun_progress(store)
+    assert progress["s1-geometrical"] == {"boundaries": 2, "done": 2, "match": 1}
+    ev = problems.checker_evidence(problems.by_id_raw("P1"), progress)
+    assert ev["evidence"] == ("S1: 2 of 2 imported boundaries re-run, 1 matching. S3: 2 of 3 imported boundaries "
+                              "re-run, 2 matching.")
+    page = content.meta("/problems/P1", "https://x", store, None, "Ignition")[2]
+    assert "2 of 2 imported boundaries re-run" in page
+
+
+def test_pinned_is_said_only_as_defined():
+    d = problems.all_public()
+    for p in d["problems"]:
+        text = " ".join(re.sub(r"<[^>]+>", "", str(p[k] or "")) for k in ("checker", "missing", "to_open", "you_can"))
+        assert not re.search(r"\bpin(s|ned|ning)?\b[^.;]*\bversions?\b", text, re.I), f"{p['id']}: a checker is pinned"
+        assert not re.search(r"\bPinning\b", text), f"{p['id']}: {text}"
+        assert "Pin SIMPLE and reproduce" not in text
+
+
+def test_the_product_is_not_the_subject_of_a_statement():
+    for p in map(problems.public, problems.PROBLEMS):
+        text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", " ".join(str(p[k] or "") for k in (
+            "statement", "resolution", "checker"))))
+        for s in re.split(r"(?<=[.;:])\s+", text):
+            assert not re.match(r"Ignition('s)?\b", s), f"{p['id']}: {s}"
+        assert "until Ignition" not in text and "no rule yet" not in text, p["id"]
+
+
+def test_superseded_notes_point_to_the_change_note_without_a_count():
+    note = problems.version_public("P1", "1.1")["note"]
+    assert "change note of version 1.2" in note and not re.search(r"\b(two|three|four) things\b", note)
+
+
+def test_the_low_findings_of_round_7_stay_fixed():
+    from pathlib import Path
+
+    from arena import content
+
+    p8 = problems.by_id("P8")["statement"]
+    nf = p8.split('<p id="not-fixed">')[1].split("</p>")[0]
+    assert "geometry" in nf and "materials" in nf and "FENDL release" in nf
+    assert "flat-top" in problems.by_id("P6")["missing"] and "GX version" in problems.by_id("P3")["missing"]
+    assert "held-out" not in problems.by_id("P7")["missing"]
+    assert problems.by_id("P11")["missing"] == problems.by_id("P12")["missing"] == "an audited Lean statement core"
+    p1 = problems.by_id("P1")
+    assert p1["draft_tracks"][0]["draft"] == "2026-11-29"
+    page = content.meta("/problems/P1", "https://x", None, None, "Ignition")[2]
+    assert "<h2>How answers are checked</h2>" in page and "<h2>Checker</h2>" not in page
+    html = (Path(__file__).parents[1] / "web/index.html").read_text()
+    assert "fmt(lb.community_value" not in html, "a record is rounded one way: sv(), as on its board"
