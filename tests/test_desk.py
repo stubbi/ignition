@@ -149,13 +149,26 @@ def _git(path, *a):
     return subprocess.run(["git", "-C", str(path), *a], capture_output=True, text=True, check=True).stdout.strip()
 
 
-def _publish(writer, sid: str, nfp: int, score: float, board: str = S2) -> None:
+def _publish(writer, sid: str, nfp: int, score: float, board: str = S2, created: float | None = None) -> None:
     """A verified submission merged into the records repository, as the GitHub land job would."""
     b = BOARDS[board]
     sub = {"id": sid, "board": board, "handle": "merged", "agent": "a", "model": "m", "source": "github",
-           "created": time.time() - 100, "status": "accepted", "reason": "verified", "score": score,
+           "created": created or time.time() - 100, "status": "accepted", "reason": "verified", "score": score,
            "objective": score, "feasibility": 0.0, "visibility": "public", "n_boundaries": 1,
-           "payload": [_b(nfp, score / 100)], "description": "merged"}
+           "payload": [_b(nfp, score / 100)], "description": "merged", "method": f"# {sid}\nchanged one coefficient"}
+    writer.write_submission(sub, b, [{"kind": "trace", "name": "results.tsv", "content": "step\tscore\n1\t0.5\n"}])
+    _git(writer.path, "push", "-q", "origin", "HEAD:main")
+
+
+def _publish_s3(writer, sid: str, points: list[tuple[float, float]]) -> None:
+    """A verified S3 set whose boundaries land at these (-L_gradB, aspect ratio) points."""
+    b = BOARDS["s3-mhd-stable"]
+    res = [{"feasible": True, "point": [x, y], "violations": [0.0], "score": None,
+            "metrics": {"aspect_ratio": y, "minimum_normalized_magnetic_gradient_scale_length": -x}} for x, y in points]
+    sub = {"id": sid, "board": b.id, "handle": "merged", "agent": "a", "model": "m", "source": "github",
+           "created": time.time() - 50, "status": "accepted", "reason": "verified", "score": 1.0, "feasibility": 0.0,
+           "visibility": "public", "n_boundaries": len(points), "results": res, "description": "set",
+           "payload": [_b(3, 0.001 * i) for i in range(len(points))]}
     writer.write_submission(sub, b, [])
     _git(writer.path, "push", "-q", "origin", "HEAD:main")
 
@@ -327,6 +340,79 @@ def test_desk_ignores_view_all(desk):
             assert "S-hid" not in body and "secretive" not in body, (path, q)
     assert "1 verified submissions from 1 solvers" in c.get("/").text
     assert "secretive" not in c.get("/sitemap.xml").text and "secretive" not in c.get("/api/search?q=secret").text
+
+
+def _temp_dirs():
+    import tempfile
+    from pathlib import Path
+
+    return {str(x) for pat in ("ignition-index-*", "ignition-mirror-*") for x in Path(tempfile.gettempdir()).glob(pat)}
+
+
+def test_a_bad_entry_leaves_the_mirror_at_the_last_good_commit_and_retries(desk):
+    srv, c, mirror, seed = desk
+    head, temps = _git(mirror, "rev-parse", "HEAD"), _temp_dirs()
+    bad = seed.path / "submissions" / "s9-nothing" / "2026" / "11" / "S-bad"
+    bad.mkdir(parents=True)
+    (bad / "meta.json").write_text(json.dumps({"id": "S-bad", "board": "s9-nothing", "handle": "x",
+                                               "created": time.time()}))
+    _git(seed.path, "add", "-A")
+    _git(seed.path, "commit", "-qm", "a bad entry")
+    _git(seed.path, "push", "-q", "origin", "HEAD:main")
+    _publish(seed, "S-good", 3, 70.0)
+    with pytest.raises(Exception):
+        srv.mirror.sync()
+    assert _git(mirror, "rev-parse", "HEAD") == head, "the tree moved although the index did not"
+    r = c.get("/api/ready").json()
+    assert r["ready"] and r["degraded"] and "s9-nothing" in r["mirror"]["last_error"] and r["mirror"]["behind"]
+    srv.mirror.interval = 30
+    assert srv.mirror.failures == 1 and srv.mirror.delay() == 60
+    # An edited entry needs a full rebuild; a broken one must leave everything as it was too.
+    rc = next(seed.path.glob("submissions/*/*/*/S-pub1/receipt.json"))
+    rc.write_text("{not json")
+    _git(seed.path, "commit", "-qam", "break a receipt")
+    _git(seed.path, "push", "-q", "origin", "HEAD:main")
+    with pytest.raises(Exception):
+        srv.mirror.sync()
+    assert _git(mirror, "rev-parse", "HEAD") == head and _temp_dirs() <= temps
+    assert srv.mirror.delay() == 120
+    assert _git(mirror, "worktree", "list").count("\n") == 0
+    _git(seed.path, "checkout", "-q", "HEAD~1", "--", str(rc.relative_to(seed.path)))
+    _git(seed.path, "rm", "-rq", "submissions/s9-nothing")
+    _git(seed.path, "commit", "-qm", "repair")
+    _git(seed.path, "push", "-q", "origin", "HEAD:main")
+    assert srv.mirror.sync() is True
+    assert _git(mirror, "rev-parse", "HEAD") == _git(seed.path, "rev-parse", "HEAD")
+    assert c.get("/api/ready").json()["degraded"] is False
+    assert c.get("/api/submissions/S-good").json()["score"] == 70.0
+
+
+def test_incremental_sync_matches_a_full_reindex(desk, tmp_path):
+    from arena.repo import reindex
+
+    srv, c, mirror, seed = desk
+    _publish(seed, "S-pub2", 3, 60.0)
+    _publish(seed, "S-pub3", 4, 55.0)
+    _publish_s3(seed, "S-set1", [(-8.0, 6.0), (-6.0, 5.0), (-9.0, 7.5)])
+    _publish_s3(seed, "S-set2", [(-8.5, 6.0), (-5.0, 5.0)])
+    assert srv.mirror.sync() is True
+    assert srv.mirror.last["mode"] == "incremental" and srv.mirror.last["entries"] == 4, srv.mirror.last
+    _publish(seed, "S-old", 2, 58.0, created=time.time() - 10_000)  # older than what is indexed: replay from the start
+    assert srv.mirror.sync() is True and srv.mirror.last["mode"] == "full"
+    _publish(seed, "S-pub4", 3, 61.0)
+    assert srv.mirror.sync() is True and srv.mirror.last["mode"] == "incremental"
+    full = Store(tmp_path / "full.db")
+    reindex(srv.repo, full)
+    cols = "id, board, status, score, record, credit, prev_record, commit_sha, verified, method, n_boundaries"
+
+    def rows(st):
+        return st.q(f"SELECT {cols} FROM submissions WHERE commit_sha IS NOT NULL ORDER BY id")
+
+    assert rows(srv.store) == rows(full) and len(rows(full)) == 7
+    pts = "SELECT board, submission, idx, x, y FROM front_points ORDER BY submission, idx"
+    assert srv.store.q(pts) == full.q(pts) and srv.store.q(pts)
+    att = "SELECT submission, kind, name, sha256 FROM attachments ORDER BY submission, kind"
+    assert srv.store.q(att) == full.q(att)
 
 
 def test_private_s3_points_stay_off_the_public_front(desk):

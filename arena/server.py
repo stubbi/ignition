@@ -37,6 +37,7 @@ import re
 import secrets
 import threading
 import time
+import traceback
 import uuid
 from pathlib import Path
 
@@ -85,7 +86,7 @@ MAX_CODE = 300_000
 store = Store(os.environ.get("ARENA_DB", str(ROOT / "arena.db")))
 repo = RecordsRepo(os.environ.get("ARENA_REPO", str(ROOT / "records")))
 engine = Engine(store, repo=None if DESK else repo)
-mirror = Mirror(repo, store) if DESK else None
+mirror = Mirror(repo, store, after_sync=lambda: _warm()) if DESK else None
 if DESK:
     repo.read_only = True
     store.public_only = True
@@ -103,9 +104,16 @@ async def _lifespan(_app):
 
         if not store.q("SELECT 1 FROM submissions LIMIT 1") and repo.entries():
             reindex(repo, store)
+            if mirror:
+                mirror.mark_indexed()
         if not DESK or (repo.path / "library").exists():
             content.startup(store, repo)
         _warm()
+        if mirror:
+            try:  # catch up with the records before the first agent; a failure shows in /api/ready
+                mirror.sync()
+            except Exception:
+                traceback.print_exc()
         READY.set()
         if mirror:
             mirror.start()
@@ -234,7 +242,11 @@ def _base(request: Request) -> str:
 
 @app.get("/api/ready")
 def ready():
-    return {"ready": READY.is_set(), "desk": DESK}
+    """ready: the desk answers. degraded: the records mirror could not index the newest commit; it serves the last
+    good one and retries with backoff (details under mirror)."""
+    m = mirror.status() if mirror else None
+    return {"ready": READY.is_set(), "desk": DESK, "degraded": bool(m and m["degraded"]),
+            **({"mirror": m} if m else {})}
 
 
 # ---------------------------------------------------------------------- static

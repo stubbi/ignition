@@ -67,6 +67,14 @@ class Store:
                 self._db.execute(f"ALTER TABLE {table} ADD COLUMN {col} {kind}")
         self._db.execute("CREATE TABLE IF NOT EXISTS desk_tokens (token_sha256 TEXT PRIMARY KEY, login TEXT, created REAL)")
         self._db.execute("CREATE TABLE IF NOT EXISTS device_logins (device_code TEXT PRIMARY KEY, created REAL)")
+        self._db.execute("CREATE TABLE IF NOT EXISTS desk_meta (key TEXT PRIMARY KEY, value TEXT)")
+
+    def meta(self, key: str) -> str | None:
+        r = self.q("SELECT value FROM desk_meta WHERE key=?", (key,))
+        return r[0]["value"] if r else None
+
+    def set_meta(self, key: str, value: str) -> None:
+        self.x("INSERT OR REPLACE INTO desk_meta VALUES (?,?)", (key, value))
 
     # ------------------------------------------------------------------ helpers
     def q(self, sql: str, args: tuple = ()) -> list[dict]:
