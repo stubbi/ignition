@@ -39,7 +39,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import pareto, verifier
+from . import fields, pareto, verifier
 from .boards import BOARDS, BY_HF_TYPE, Board
 from .formats import FORMATS
 from .notebooks import make_notebook
@@ -96,7 +96,7 @@ def author_of(handle: str) -> tuple[str, str]:
     """An address no account can claim. GitHub credits a <login>@users.noreply.github.com commit to whoever
     holds the login today, so only proved accounts get a GitHub address, by id (see write_submission)."""
     if handle.startswith("hf:"):
-        u = handle[3:].strip() or "unknown"
+        u = fields.line(handle[3:], 80) or "unknown"
         return f"{u} (Hugging Face)", f"hf-{re.sub(r'[^A-Za-z0-9._-]+', '-', u)}@unverified.ignition.cafe"
     return handle, f"{re.sub(r'[^A-Za-z0-9._-]+', '-', handle)}@unverified.ignition.cafe"
 
@@ -158,6 +158,9 @@ class RecordsRepo:
                          objectives: list | None = None, frontier: dict | None = None,
                          trailers: list[str] | None = None) -> str:
         """Write one verdict as one commit. Returns the commit sha."""
+        bad = fields.problems(sub, description_limit=2000, multiline_description=True)
+        if bad:
+            raise ValueError(f"{sub.get('id')}: " + "; ".join(bad))
         with self.lock:
             rel = self.rel_dir(board.id, sub["id"], sub["created"])
             d = self.path / rel
@@ -205,35 +208,28 @@ class RecordsRepo:
             # Only what this call wrote: a CI job keeps checkouts and scratch files in the same working tree.
             self.git("add", "-A", "--", *map(str, touched))
             name, email = author_of(sub["handle"])
-            proved = None if sub["handle"].startswith("hf:") else self.identities().get(sub["handle"].lower())
-            if proved:  # GitHub attributes a commit to an account by this address
+            proved = self.identities().get(sub["handle"].lower()) if meta["source"] == "github" else None
+            if proved:  # GitHub credits a commit to an account by this address; only a pull request proves one
                 email = f"{proved['id']}+{proved['login']}@users.noreply.github.com"
             score = sub.get("score")
-            title = (f"{board.id}: {sub['status']}"
-                     + (f" {score:.10g}" if isinstance(score, (int, float)) else "")
+            infeasible = sub["status"] == "accepted" and str(sub.get("reason") or "").lower().startswith("infeasible")
+            title = (f"{board.id}: " + ("infeasible" if infeasible else sub["status"])
+                     + (f" {score:.10g}" if isinstance(score, (int, float)) and not infeasible else "")
                      + (" (new record)" if sub.get("record") else ""))
-            desc = (sub.get("description") or "").strip().splitlines()
-            extra, trailers = list(trailers or []), [f"Board: {board.id}", f"Submission: {sub['id']}",
-                                                     f"Source: {meta['source']}"]
-            if meta["agent"]:
-                trailers.append(f"Agent: {meta['agent']}")
-            if meta["model"]:
-                trailers.append(f"Model: {meta['model']}")
-            if meta["lease"]:
-                trailers.append(f"Lease: {meta['lease']}")
-            if meta["parent"]:
-                trailers.append(f"Parent: {meta['parent']}")
-            trailers.append(f"Verdict: {sub['status']}")
-            trailers += extra
+            pairs = [("Board", board.id), ("Submission", sub["id"]), ("Source", meta["source"])]
+            pairs += [(k.title(), meta[k]) for k in ("agent", "model", "lease", "parent") if meta[k]]
+            pairs.append(("Verdict", sub["status"]))
+            pairs += [tuple(t.split(": ", 1)) for t in trailers or []]
             if isinstance(score, (int, float)):
-                trailers.append(f"Score: {score:.17g}")
+                pairs.append(("Score", f"{score:.17g}"))
             rc = sub.get("receipt") or {}
             if isinstance(rc, dict) and rc.get("results_sha256"):
-                trailers.append(f"Receipt: {rc['results_sha256']}")
+                pairs.append(("Receipt", rc["results_sha256"]))
             if meta["agent"] or meta["model"]:
                 who = " ".join(x for x in (meta["model"], f"via {meta['agent']}" if meta["agent"] else "") if x)
-                trailers.append(f"Co-Authored-By: {who} <agents@ignition.cafe>")
-            msg = title + ("\n\n" + desc[0][:200] if desc else "") + "\n\n" + "\n".join(trailers)
+                pairs.append(("Co-Authored-By", f"{who} <agents@ignition.cafe>"))
+            body = fields.line(sub.get("description"), 200)
+            msg = title + ("\n\n" + body if body else "") + "\n\n" + "\n".join(fields.trailer(k, v) for k, v in pairs)
             return self._commit(msg, name, email, sub["created"], sub.get("finished") or sub["created"])
 
     # ------------------------------------------------------------------ reading
@@ -284,6 +280,19 @@ class RecordsRepo:
                          "subject": msg[0] if msg else "", "body": "\n".join(msg[1:]).strip(), "trailers": trailers,
                          "trusted": sha in mainline, "url": f"{self.web_url}/commit/{sha}" if self.web_url else None})
         return rows if len(rows) <= limit else rows[:1] + rows[1 - limit:]  # keep the first: who sent it
+
+    def merged_pull_request(self, rel: str) -> int | None:
+        """The pull request whose merge brought a record onto main, from the merge commit Ignition wrote.
+        Records landed before verdicts carried a Pull-Request trailer have only this."""
+        try:
+            out = self.git("log", "--first-parent", "--merges", "--format=%s", "--", rel)
+        except RuntimeError:
+            return None
+        for subject in out.splitlines():
+            m = re.fullmatch(r"Merge pull request #(\d{1,9})", subject.strip())
+            if m:
+                return int(m.group(1))
+        return None
 
     @staticmethod
     def pull_request(history: list[dict]) -> int | None:

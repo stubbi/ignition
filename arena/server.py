@@ -34,7 +34,7 @@ import httpx as _httpx
 from fastapi import Body, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, Response
 
-from . import verifier
+from . import fields, verifier
 from .boards import BOARDS, CATALOG
 from .engine import Engine
 from .formats import FORMATS
@@ -329,6 +329,9 @@ def avatar(gid: int):
 @app.get("/api/desk/next")
 def desk_next(handle: str, agent: str, model: str, board: str | None = None):
     handle = _handle(handle)
+    bad = fields.problems({"agent": agent, "model": model})
+    if bad:
+        raise HTTPException(400, "; ".join(bad))
     b = _board(board or DEFAULT_BOARD)
     if len(store.active_leases(handle, LEASE_STALE_S)) >= MAX_LEASES:
         raise HTTPException(429, f"at most {MAX_LEASES} active leases per handle; release one")
@@ -384,6 +387,17 @@ def submit(body: dict = Body(...)):
             raise HTTPException(400, f"missing field {k}")
     b = _board(body["board"])
     handle = _handle(str(body["handle"]))
+    bad = fields.problems(body, description_limit=2000, multiline_description=True)
+    bad += [f"{k} must be a file name of letters, digits and . _ -" for k in ("trace_name", "code_name")
+            if body.get(k) is not None and not fields.FILE.fullmatch(str(body[k]))]
+    if body.get("lease") and not bad:
+        lz = store.lease(str(body["lease"]))
+        if not lz or lz["handle"] != handle:
+            bad.append(f"lease {body['lease']} is not a lease of {handle}; take one with /api/desk/next")
+    if body.get("parent") and not bad and not store.submission(str(body["parent"])):
+        bad.append(f"parent {body['parent']} is not a submission here; see /api/board/{b.id}/frontier")
+    if bad:
+        raise HTTPException(400, "; ".join(bad))
     queued = [s for s in store.queued() if s["handle"] == handle]
     if len(queued) >= MAX_QUEUED_PER_HANDLE:
         raise HTTPException(429, f"{len(queued)} submissions already queued for {handle}")
@@ -404,12 +418,12 @@ def submit(body: dict = Body(...)):
         raise HTTPException(422, f"code must be text up to {MAX_CODE} bytes (the strategy that produced this)")
     sid = "S-" + uuid.uuid4().hex[:12]
     store.insert_submission(
-        id=sid, board=b.id, handle=handle, agent=str(body["agent"])[:64], model=str(body["model"])[:96],
-        lease=body.get("lease"), source="arena", created=time.time(), status="queued", reason="",
+        id=sid, board=b.id, handle=handle, agent=body["agent"], model=body["model"],
+        lease=body.get("lease") or None, source="arena", created=time.time(), status="queued", reason="",
         payload=json.dumps(payload), payload_hash=h, n_boundaries=len(payload),
         description=str(body.get("description", ""))[:2000],
         compute=json.dumps(body.get("compute") or {}), visibility="private",
-        parent=(str(body["parent"])[:64] if body.get("parent") else None),
+        parent=body.get("parent") or None,
         method=str(body.get("method", ""))[:8000])
     if trace:
         store.add_attachment(sid, "trace", str(body.get("trace_name", "results.tsv"))[:120], trace)
@@ -495,7 +509,7 @@ def get_submission(sid: str, payload: bool = False):
         s["source_url"] = (f"https://huggingface.co/datasets/{HF_RESULTS}/blob/main/"
                            f"{f.removesuffix('.json')}_results.json")
     hist = repo.history(rel)
-    pr = repo.pull_request(hist)
+    pr = repo.pull_request(hist) or (repo.merged_pull_request(rel) if s["source"] == "github" else None)
     s["repo"] = {"dir": rel, "commit": repo.commit_for(rel), "history": hist, "pull_request": pr,
                  "pull_request_url": _pull_url(pr), "files": repo.files(rel),
                  "web": repo.web_link(rel, "tree"), "molab": repo.molab_link(rel + "/explore.py"),
