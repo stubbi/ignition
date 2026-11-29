@@ -262,6 +262,15 @@ def test_dry_run_on_the_three_most_recent_records(world):
     assert set(loaded) == set(ids) and all(n["ok"] for n in loaded.values())
 
 
+def test_a_note_repeats_no_sentence_of_another_note(world):
+    rn.write(world, "hf-000000000002", Fake("TennysonM raised the S2 record to 0.6956 on 27 June 2026 with a "
+                                            "three-period boundary. A longer gradient length is the track's proxy "
+                                            "for coils that are simpler to build."))
+    again = GOOD.replace("proxy for simpler coils", "proxy for coils that are simpler to build")
+    out = rn.write(world, "S-0000000000b1", Fake(again, again))
+    assert out["status"] == "refused" and any("repeats the note on hf-000000000002" in e for e in out["errors"])
+
+
 # ---------------------------------------------------------------------------------------------- the API client
 def test_the_request_follows_the_messages_api_and_never_shows_the_key():
     seen = {}
