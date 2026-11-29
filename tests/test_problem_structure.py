@@ -743,3 +743,14 @@ def test_problem_pages_put_status_before_reading_and_show_no_library_summaries()
     assert page.index('<aside class="pside">') < page.index("Read before you start"), "status and tracks come first"
     assert "libList(p.reading, {summary: false})" in page, "a summary's home is its library page"
     assert "Not yet summarised by Ignition. Read it at the source." not in html, "an entry with no summary shows none"
+
+
+def test_library_text_on_problem_pages_claims_bit_for_bit_only_for_one_machine():
+    """Problem pages show library titles and authors; the seed's summaries feed the library pages they link to."""
+    from arena import library
+
+    for it in library.SEED:
+        for field in ("title", "summary"):
+            text = str(it.get(field) or "")
+            if "bit for bit" in text or "bit-identical" in text:
+                assert "one machine" in text, f"{it['title']}: {text}"
