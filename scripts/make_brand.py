@@ -1,14 +1,13 @@
 """Generate the Ignition brand assets from one palette (scripts/brand_check.py).
 
-The mark is a cup of coffee, cut through its middle, and its steam is plasma. Each wisp is a cross-section
-of a stellarator: the median boundary of the S3 entries with three field periods (scripts/brand_plasma.json),
-drawn as nested flux surfaces from a cool edge to a hot core in the plasma colormap. A stellarator's
-cross-section changes shape as you go round the machine; a tokamak's does not. So each wisp is born in the
-coffee as the bean-shaped cut, bends through the banana as it rises, and flattens into the teardrop of the
-half-period plane as it fades. The three wisps are a third of a life apart, so the mark always shows the
-whole sequence. The signature element is the emission spectrum of a D-T plasma and its helium ash: four
-lines at their true positions between 400 and 700 nm. The four accent colours are named after those lines;
-their hues are chosen for contrast on our grounds, not measured from the lines.
+The mark is a cappuccino cup on its saucer, and its steam is a stellarator plasma. The plume is a flux
+surface of the median boundary of the S3 entries with three field periods (scripts/brand_plasma.json),
+straightened out: each slice across it is the plasma's cross-section at one angle round the machine, seen
+side-on. A stellarator's cross-section turns as you go round the machine and a tokamak's does not, so the
+plume narrows and widens as it rises, and the line between the surface's two halves winds across it. The
+signature element is the emission spectrum of a D-T plasma and its helium ash: four lines at their true
+positions between 400 and 700 nm. The four accent colours are named after those lines; their hues are chosen
+for contrast on our grounds, not measured from the lines. The plume uses two of them, Dalpha and Hgamma.
 
     python scripts/make_brand.py                    # favicon, marks, lockups, spectrum, palette files
     python scripts/make_brand.py --og               # also renders web/og.png and the touch icon
@@ -37,11 +36,6 @@ from brand_check import NEUTRAL, PLASMA, SPECTRUM  # noqa: E402
 
 L, D = NEUTRAL["light"], NEUTRAL["dark"]
 INK, PAPER = L["ink"], L["paper"]
-CUP = {"light": L["ink"], "dark": D["ink"]}
-# The steam's flux-surface bands from edge to core, from the plasma colormap: cooler on the light ground,
-# hotter on the dark one, so the edge band holds contrast on both.
-STEAM_BANDS = {"light": (PLASMA[2], PLASMA[4], PLASMA[5]), "dark": (PLASMA[3], PLASMA[5], PLASMA[6])}
-ICON_BANDS = (PLASMA[4], PLASMA[5], PLASMA[6])  # one step hotter, so the edge holds 3:1 on the icon's ink tile
 
 # ------------------------------------------------------------------ the plasma
 PLASMA_FILE = ROOT / "scripts" / "brand_plasma.json"
@@ -113,66 +107,117 @@ def section(frac: float, n: int = 32, rho: float = 1.0, ref: dict | None = None)
 
 
 # ------------------------------------------------------------------ the mark, on a 64-unit grid
-# Cup: a cappuccino bowl drawn as a cutaway, so its wall, a thin gap and the coffee show, with a ring handle.
-BOWL = {"x0": 9, "x1": 47, "top": 39, "bottom": 59, "foot": 0.5, "k": 0.55, "wall": 2.6, "gap": 1.1, "level": 42,
-        "hx": 49.5, "hy": 47.5, "ro": 6, "ri": 3}
-# Steam: three wisps in columns over the cup. Each lives LIFE_S seconds: it is born under the coffee's
-# surface as the bean-shaped cut (phi = 0), rises from RISE[0] to RISE[1] while drifting DRIFT sideways,
-# bends through the banana into the half-period teardrop, and fades over the last 1 - FADE of its life.
-# The columns are a third of a life apart, so every moment shows the whole sequence. REST is the moment
-# the still mark shows.
-COLS, OFFSETS = (16, 27.5, 39), (0.33, 0.65, 0.0)
-RISE, DRIFT, SIZE, FADE, LIFE_S, REST = (48.0, 10.5), -3.0, 11.0, 0.82, 7, 0.15
-RHOS = (1.0, 0.62, 0.3)
-# The 16 to 32 px icon: a solid bowl and bigger steam, still at REST, so the wisps survive the pixel grid.
-ICON_BOWL = {"x0": 5, "x1": 51, "top": 36, "bottom": 60, "foot": 0.5, "k": 0.55, "hx": 52, "hy": 46, "ro": 6.5, "ri": 3.4}
-ICON_COLS, ICON_OFFSETS, ICON_RISE, ICON_SIZE = (18, 31, 44), (0.42, 0.72, 0.18), (42.0, 8.0), 10.5
+# A cappuccino bowl on its saucer, with a ring handle, and one plume of steam rising from it. The plume is a
+# flux surface of the plasma above, straightened out: each slice across it is the plasma's cross-section at one
+# angle round the machine, seen side-on, so it narrows from the tall bean to the flat teardrop half a field
+# period on and widens again. Its two colours are the surface's two poloidal halves (0 to pi and pi to 2 pi);
+# the line where they meet winds across the plume as the cross-section turns. The cross-sections travel up the
+# plume, one field period every TWIST_S seconds, and the plume sways once in that time. Its bend and taper are
+# drawing, not physics: they make it rise and drift like steam.
+CUP = {"light": L["ink"], "dark": D["ink"]}
+PLUME = {"light": (SPECTRUM["d-alpha"]["light"], SPECTRUM["h-gamma"]["light"]),
+         "dark": (SPECTRUM["d-alpha"]["dark"], SPECTRUM["h-gamma"]["dark"])}
+# Large (64 px and up) and small (32 px and under: the nav, the footer, the icon). The small one has a thicker
+# plume with fewer twists and a heavier saucer, so every part is at least a pixel or two at 16 px.
+CUP_L = {"x0": 11, "x1": 45, "top": 43, "bottom": 56, "foot": 0.42, "k": 0.85,
+         "hx": 47, "hy": 47.5, "ro": 5, "ri": 2.6, "sx0": 3, "sx1": 61, "sy": 58.6, "sh": 2.8}
+CUP_S = {"x0": 8, "x1": 46, "top": 42, "bottom": 55, "foot": 0.46, "k": 0.8,
+         "hx": 48.5, "hy": 46.5, "ro": 6, "ri": 3.2, "sx0": 2, "sx1": 62, "sy": 58.5, "sh": 4}
+PLUME_L = {"x": 26.5, "y": 46, "height": 43, "size": 8.6, "periods": 2.0, "curl": 64, "bend": 0.36,
+           "base": 0.55, "peak": 0.3, "sway": 6, "rows": 44}
+PLUME_S = {"x": 27, "y": 45, "height": 39, "size": 11.5, "periods": 1.3, "curl": 46, "bend": 0.42,
+           "base": 0.62, "peak": 0.34, "sway": 5, "rows": 28, "nd": 1}
+TWIST_S, REST, N_PHI = 6, 0.0, 256
 
 
-def _f(v: float) -> str:
-    return f"{v:.2f}".rstrip("0").rstrip(".")
+def _silhouette(frac: float, n: int = 64) -> tuple[float, float, float]:
+    """The cross-section at frac of a field period, seen side-on with its height across the plume: its two
+    edges, and where its two poloidal halves meet on the visible side."""
+    pts = section(frac, n)
+    uv = [(z, -x) for x, z in pts]
+    us = [u for u, _ in uv]
+    il, ir = us.index(min(us)), us.index(max(us))
+
+    def walk(step: int) -> list[int]:
+        out, i = [il], il
+        while i != ir:
+            i = (i + step) % n
+            out.append(i)
+        return out
+
+    front = max((walk(1), walk(-1)), key=lambda idx: sum(uv[i][1] for i in idx) / len(idx))
+    half = [i * 2 // n for i in front]
+    cut = next((k for k in range(1, len(front)) if half[k] != half[k - 1]), None)
+    if cut is None:
+        raise SystemExit("make_brand: the plume needs both halves visible in every slice; this plasma does not give that")
+    return min(us), max(us), uv[front[cut]][0]
 
 
-def _spline(pts: list[tuple[float, float]]) -> str:
+
+
+def _lookup(frac: float) -> tuple[float, float, float]:
+    f = (frac % 1.0) * N_PHI
+    i = int(f)
+    w = f - i
+    a, b = TABLE[i % N_PHI], TABLE[(i + 1) % N_PHI]
+    return tuple(a[j] + w * (b[j] - a[j]) for j in range(3))
+
+
+def _profile(s: float, p: dict) -> float:
+    """Width along the plume: it leaves the cup narrow, swells, and ends in a round tip."""
+    if s < p["peak"]:
+        return p["base"] + (1 - p["base"]) * s / p["peak"]
+    u = (s - p["peak"]) / (1 - p["peak"])
+    return math.sqrt(max(0.0, 1 - u * u))
+
+
+def plume_rows(phase: float, p: dict = PLUME_L) -> list[tuple[tuple[float, float], ...]]:
+    """Left edge, the line between the halves, and right edge of each slice, from the cup to the tip, when the
+    clock reads `phase` (in twist periods)."""
+    k, n = p["size"] / EXTENT, p["rows"]
+    x, y, ds, rows = p["x"], p["y"], p["height"] / n, []
+    for r in range(n + 1):
+        s = r / n
+        lo, hi, mid = _lookup(phase + p["periods"] * s)
+        bend = max(0.0, (s - p["bend"]) / (1 - p["bend"])) ** 1.4
+        a = math.radians(90 - p["curl"] * bend + p["sway"] * s * math.sin(2 * math.pi * (phase - 0.6 * s)))
+        nx, ny, w = math.sin(a), math.cos(a), k * _profile(s, p)
+        rows.append(tuple((x + nx * w * v, y + ny * w * v) for v in (lo, mid, hi)))
+        x, y = x + ds * math.cos(a), y - ds * math.sin(a)
+    return rows
+
+
+def plume_paths(phase: float, p: dict = PLUME_L) -> tuple[str, str]:
+    """The whole plume, and the half drawn over it. Both always have the same commands, so they morph. The small
+    plume is written to one decimal place (a twentieth of a pixel at 32 px)."""
+    rows, nd = plume_rows(phase, p), p.get("nd", 2)
+    left, mid, right = ([r[j] for r in rows] for j in range(3))
+    return _spline(left + right[::-1], nd), _spline(mid + right[::-1], nd)
+
+
+def _f(v: float, nd: int = 2) -> str:
+    return f"{v:.{nd}f}".rstrip("0").rstrip(".")
+
+
+def _spline(pts: list[tuple[float, float]], nd: int = 2) -> str:
     """Closed Catmull-Rom spline through the points, as cubic Beziers."""
-    n, d = len(pts), [f"M{_f(pts[0][0])} {_f(pts[0][1])}"]
+    f = lambda v: _f(v, nd)  # noqa: E731
+    n, d = len(pts), [f"M{f(pts[0][0])} {f(pts[0][1])}"]
     for i in range(n):
         p0, p1, p2, p3 = pts[i - 1], pts[i], pts[(i + 1) % n], pts[(i + 2) % n]
-        d.append(f"C{_f(p1[0] + (p2[0] - p0[0]) / 6)} {_f(p1[1] + (p2[1] - p0[1]) / 6)} "
-                 f"{_f(p2[0] - (p3[0] - p1[0]) / 6)} {_f(p2[1] - (p3[1] - p1[1]) / 6)} {_f(p2[0])} {_f(p2[1])}")
+        d.append(f"C{f(p1[0] + (p2[0] - p0[0]) / 6)} {f(p1[1] + (p2[1] - p0[1]) / 6)} "
+                 f"{f(p2[0] - (p3[0] - p1[0]) / 6)} {f(p2[1] - (p3[1] - p1[1]) / 6)} {f(p2[0])} {f(p2[1])}")
     return "".join(d) + "Z"
 
 
 def _extent() -> float:
-    """Largest distance of the boundary from the section's centre over a field period, so every wisp at
-    every age has the same scale."""
+    """Largest distance of the boundary from the section's centre over a field period, so every slice has the
+    same scale."""
     return max(math.hypot(x, z) for k in range(60) for x, z in section(k / 60, 32))
 
 
 EXTENT = _extent() if REF else 1.0
-
-
-def wisp_state(i: int, phase: float, cols=COLS, offsets=OFFSETS, rise=RISE) -> tuple[float, float, float, float]:
-    """Toroidal angle (in field periods), position and opacity of wisp i when the clock reads `phase` lives."""
-    a = (phase + offsets[i]) % 1.0
-    opacity = 1.0 if a < FADE else max(0.0, (1 - a) / (1 - FADE))
-    return 0.5 * a, cols[i] + DRIFT * a, rise[0] + (rise[1] - rise[0]) * a, opacity
-
-
-def band_path(frac: float, rho: float, size: float = SIZE, n: int = 32) -> str:
-    """One flux surface of a wisp, centred on (0, 0)."""
-    k = size / EXTENT
-    return _spline([(k * x, -k * z) for x, z in section(frac, n, rho)])
-
-
-def wisp(i: int, phase: float, fills=None, n: int = 32, ids: bool = False, **layout) -> str:
-    """A wisp as a group of nested bands; with ids, the bands carry classes for CSS colours."""
-    size = layout.pop("size", SIZE)
-    frac, x, y, op = wisp_state(i, phase, **layout)
-    bands = "".join(f'<path class="ign-b{j}" d="{band_path(frac, rho, size, n)}"/>' if fills is None else
-                    f'<path d="{band_path(frac, rho, size, n)}" fill="{fills[j]}"/>' for j, rho in enumerate(RHOS))
-    gid = f' id="ign-w{i}"' if ids else ""
-    return f'<g{gid} transform="translate({_f(x)} {_f(y)})" opacity="{_f(op)}">{bands}</g>'
+TABLE = [_silhouette(q / N_PHI) for q in range(N_PHI)] if REF else []
 
 
 def _bowl(x0: float, x1: float, top: float, bottom: float, foot: float, k: float) -> str:
@@ -188,106 +233,94 @@ def _ring(cx: float, cy: float, ro: float, ri: float) -> str:
             f"M{_f(cx - ri)} {_f(cy)}a{_f(ri)} {_f(ri)} 0 1 1 {_f(2 * ri)} 0a{_f(ri)} {_f(ri)} 0 1 1 {_f(-2 * ri)} 0Z")
 
 
-def cup_paths(g: dict = BOWL) -> dict:
-    """The cup's parts: outer profile, wall (outer minus inner, even-odd), coffee (drawn below `level`),
-    and handle (a ring, drawn only outside the outer profile)."""
-    x0, x1, top, bottom, foot, k = g["x0"], g["x1"], g["top"], g["bottom"], g["foot"], g["k"]
-    out = {"outer": _bowl(x0, x1, top, bottom, foot, k), "handle": _ring(g["hx"], g["hy"], g["ro"], g["ri"])}
-    if "wall" in g:
-        w, gap = g["wall"], g["gap"]
-        out["wall"] = out["outer"] + _bowl(x0 + w, x1 - w, top, bottom - w, foot * 0.9, k)
-        out["coffee"] = _bowl(x0 + w + gap, x1 - w - gap, top, bottom - w - gap, foot * 0.82, k)
-    return out
+def _pill(x0: float, x1: float, y: float, h: float) -> str:
+    r = h / 2
+    return f"M{_f(x0 + r)} {_f(y - r)}H{_f(x1 - r)}a{_f(r)} {_f(r)} 0 0 1 0 {_f(h)}H{_f(x0 + r)}a{_f(r)} {_f(r)} 0 0 1 0 {_f(-h)}Z"
 
 
-def cup(fill: str, g: dict = BOWL, prefix: str = "ign") -> str:
+def cup_paths(g: dict = CUP_L) -> dict:
+    """The bowl, its handle (a ring, drawn only outside the bowl) and the saucer."""
+    return {"bowl": _bowl(g["x0"], g["x1"], g["top"], g["bottom"], g["foot"], g["k"]),
+            "handle": _ring(g["hx"], g["hy"], g["ro"], g["ri"]), "saucer": _pill(g["sx0"], g["sx1"], g["sy"], g["sh"])}
+
+
+def cup(fill: str, g: dict = CUP_L, prefix: str = "ign") -> str:
     """The cup in one fill. Clip ids are prefixed so several cups can share a page."""
     p = cup_paths(g)
-    clips = (f'<clipPath id="{prefix}-out"><path d="M0 0H64V64H0Z{p["outer"]}" clip-rule="evenodd"/></clipPath>')
-    handle = f'<path d="{p["handle"]}" fill-rule="evenodd" clip-path="url(#{prefix}-out)"/>'
-    if "wall" not in g:
-        return f'<g fill="{fill}">{clips}{handle}<path d="{p["outer"]}"/></g>'
-    lv = g["level"]
-    clips += f'<clipPath id="{prefix}-level"><path d="M0 {_f(lv)}H64V64H0Z"/></clipPath>'
-    return (f'<g fill="{fill}">{clips}{handle}<path d="{p["wall"]}" fill-rule="evenodd"/>'
-            f'<path d="{p["coffee"]}" clip-path="url(#{prefix}-level)"/></g>')
+    return (f'<g fill="{fill}"><clipPath id="{prefix}-out"><path d="M0 0H64V64H0Z{p["bowl"]}" clip-rule="evenodd"/>'
+            f'</clipPath><path d="{p["handle"]}" fill-rule="evenodd" clip-path="url(#{prefix}-out)"/>'
+            f'<path d="{p["bowl"]}"/><path d="{p["saucer"]}"/></g>')
 
 
-def steam(phase: float, fills=None, prefix: str = "ign", clip_y: float = BOWL["level"], n: int = 32, **layout) -> str:
-    """The three wisps, cut off below the coffee's surface (or below the rim, for a solid cup)."""
-    clip = f'<clipPath id="{prefix}-steam"><path d="M0 0H64V{_f(clip_y)}H0Z"/></clipPath>'
-    wisps = "".join(wisp(i, phase, fills, n, **layout) for i in range(3))
-    return f'{clip}<g clip-path="url(#{prefix}-steam)">{wisps}</g>'
+def plume(phase: float = REST, fills=None, prefix: str = "ign", p: dict = PLUME_L, g: dict = CUP_L,
+          ids: str = "", empty: bool = False) -> str:
+    """The plume, cut off at the rim; with ids, its paths carry ids (for the script) and CSS colour classes.
+    `empty` leaves the paths for the script to draw."""
+    a, b = ("", "") if empty else plume_paths(phase, p)
+    if fills is None:
+        pa, pb = f'id="{ids}a" class="ign-pa"', f'id="{ids}b" class="ign-pb"'
+    else:
+        pa, pb = f'fill="{fills[0]}"', f'fill="{fills[1]}"'
+    return (f'<clipPath id="{prefix}-rim"><path d="M0 0H64V{_f(g["top"])}H0Z"/></clipPath>'
+            f'<g clip-path="url(#{prefix}-rim)"><path {pa} d="{a}"/><path {pb} d="{b}"/></g>')
 
 
-def mark_body(mode: str = "light", phase: float = REST, prefix: str = "ign") -> str:
-    return steam(phase, STEAM_BANDS[mode], prefix) + cup(CUP[mode], prefix=prefix)
+def mark_body(mode: str = "light", phase: float = REST, prefix: str = "ign", small: bool = False) -> str:
+    p, g = (PLUME_S, CUP_S) if small else (PLUME_L, CUP_L)
+    return plume(phase, PLUME[mode], prefix, p, g) + cup(CUP[mode], g, prefix)
 
 
 def mark(size: int = 64, mode: str = "light") -> str:
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="{size}" height="{size}">'
-            f'<title>Ignition</title>{mark_body(mode)}</svg>')
+            f'<title>Ignition</title>{mark_body(mode, small=size <= 32)}</svg>')
 
 
-def mark_animated(mode: str = "light", frames: int = 12, points: int = 24) -> str:
-    """The moving mark as a standalone file. All three wisps share one set of keyframes, a third of a life
-    apart. Browsers that animate the d property (Chrome, Firefox) play it; others, and anyone who asks
-    for less motion, see the rest pose."""
-    keys = []
-    for j, rho in enumerate(RHOS):
-        steps = "".join(f'{100 * q / frames:.4g}%{{d:path("{band_path(0.5 * q / frames, rho, SIZE, points)}")}}'
-                        for q in range(frames + 1))
-        keys.append(f"@keyframes b{j}{{{steps}}}")
-    life = "".join(f'{100 * q / frames:.4g}%{{transform:translate({_f(DRIFT * q / frames)}px,'
-                   f'{_f(RISE[0] + (RISE[1] - RISE[0]) * q / frames)}px);'
-                   f'opacity:{_f(1.0 if q / frames < FADE else (1 - q / frames) / (1 - FADE))}}}' for q in range(frames + 1))
-    keys.append(f"@keyframes life{{{life}}}")
-    run = f"{LIFE_S}s linear infinite"
-    css = ("".join(keys) + f".w{{animation:life {run}}}"
-           + "".join(f".b{j}{{animation:b{j} {run}}}" for j in range(3))
-           + "".join(f".c{i} .w,.c{i} .w path{{animation-delay:{_f(-((OFFSETS[i] + REST) % 1) * LIFE_S)}s}}" for i in range(3))
-           + "@media (prefers-reduced-motion:reduce){.w,.w path{animation:none}}")
-    wisps = ""
-    for i in range(3):
-        frac, x, y, op = wisp_state(i, REST)
-        bands = "".join(f'<path class="b{j}" d="{band_path(frac, rho, SIZE, points)}" fill="{STEAM_BANDS[mode][j]}"/>'
-                        for j, rho in enumerate(RHOS))
-        wisps += (f'<g class="c{i}" transform="translate({_f(COLS[i])} 0)"><g class="w" '
-                  f'style="transform:translate({_f(x - COLS[i])}px,{_f(y)}px);opacity:{_f(op)}">{bands}</g></g>')
+def mark_animated(mode: str = "light", frames: int = 16) -> str:
+    """The moving mark as a standalone file: the two paths morph through `frames` keyframes over one twist
+    period. Browsers that animate the d property (Chrome, Firefox) play it; others, and anyone who asks for
+    less motion, see the still mark."""
+    p = dict(PLUME_L, rows=22, nd=1)
+    keys = [[], []]
+    for q in range(frames + 1):
+        for j, d in enumerate(plume_paths(REST + q / frames, p)):
+            keys[j].append(f'{100 * q / frames:.4g}%{{d:path("{d}")}}')
+    css = ("".join(f"@keyframes p{j}{{{''.join(keys[j])}}}" for j in range(2))
+           + "".join(f".p{j}{{animation:p{j} {TWIST_S}s linear infinite}}" for j in range(2))
+           + "@media (prefers-reduced-motion:reduce){.p0,.p1{animation:none}}")
+    a, b = plume_paths(REST, p)
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">'
             f'<title>Ignition</title><style>{css}</style>'
-            f'<clipPath id="s"><path d="M0 0H64V{_f(BOWL["level"])}H0Z"/></clipPath>'
-            f'<g clip-path="url(#s)">{wisps}</g>{cup(CUP[mode])}</svg>')
+            f'<clipPath id="s"><path d="M0 0H64V{_f(CUP_L["top"])}H0Z"/></clipPath><g clip-path="url(#s)">'
+            f'<path class="p0" d="{a}" fill="{PLUME[mode][0]}"/><path class="p1" d="{b}" fill="{PLUME[mode][1]}"/></g>'
+            f'{cup(CUP[mode])}</svg>')
 
 
 def favicon() -> str:
-    """16 to 32 px: the mark on an ink tile, so it reads on light and dark tab bars alike."""
-    layout = {"cols": ICON_COLS, "offsets": ICON_OFFSETS, "rise": ICON_RISE, "size": ICON_SIZE}
+    """16 to 32 px: the small mark on an ink tile, so it reads on light and dark tab bars alike."""
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="13" '
-            f'fill="{INK}"/>{steam(0.0, ICON_BANDS, "i", ICON_BOWL["top"], **layout)}'
-            f'{cup(D["ink"], ICON_BOWL, "i")}</svg>')
+            f'fill="{INK}"/>{plume(REST, PLUME["dark"], "i", PLUME_S, CUP_S)}{cup(D["ink"], CUP_S, "i")}</svg>')
 
 
 def inline_data() -> dict:
-    """What the interface needs to draw the moving steam: the same plasma, layout and timing."""
-    return {"src": REF["source"], "rc": REF["r_cos"], "zs": REF["z_sin"],
-            "nfp": REF["n_field_periods"], "k": round(SIZE / EXTENT, 6), "rhos": RHOS, "cols": COLS,
-            "offs": OFFSETS, "rise": RISE, "drift": DRIFT, "fade": FADE, "life": LIFE_S, "rest": REST}
+    """What the interface needs to draw the moving plume: the same plasma, both layouts and the timing."""
+    lay = lambda p: {**{k: v for k, v in p.items() if k != "size"}, "k": round(p["size"] / EXTENT, 6)}  # noqa: E731
+    return {"src": REF["source"], "rc": REF["r_cos"], "zs": REF["z_sin"], "nfp": REF["n_field_periods"],
+            "nphi": N_PHI, "twist": TWIST_S, "rest": REST, "l": lay(PLUME_L), "s": lay(PLUME_S)}
 
 
 def inline_defs() -> str:
-    """The shapes and data web/index.html draws the nav, footer and Brand page marks from."""
-    wisps = "".join(wisp(i, REST, None, ids=True) for i in range(3))
+    """The shapes and data web/index.html draws the nav, footer and Brand page marks from: a small mark
+    (32 px and under) drawn still in the page, and a large one, used only on the Brand page, that the script
+    draws when it appears."""
+    marks = "".join(f'<g id="ign-{v}">{plume(REST, None, "ign" + v, p, g, ids="ign-" + v, empty=v == "l")}'
+                    f'{cup("currentColor", g, "ign" + v)}</g>' for v, p, g in (("s", PLUME_S, CUP_S), ("l", PLUME_L, CUP_L)))
     data = json.dumps(inline_data(), separators=(",", ":"))
-    return (f'<defs><g id="ign-cup">{cup("currentColor", prefix="ign")}</g>'
-            f'<g id="ign-steam"><clipPath id="ign-steamclip"><path d="M0 0H64V{_f(BOWL["level"])}H0Z"/></clipPath>'
-            f'<g clip-path="url(#ign-steamclip)">{wisps}</g></g></defs>'
-            f'<script type="application/json" id="ign-plasma">{data}</script>')
+    return f'<defs>{marks}</defs><script type="application/json" id="ign-plasma">{data}</script>'
 
 
 def write_inline(index: Path) -> None:
     html = index.read_text()
-    new, n = re.subn(r'<defs><(?:path|g) id="ign-cup".*?</script>', lambda _: inline_defs(), html, count=1, flags=re.S)
+    new, n = re.subn(r'<defs><(?:path|g) id="ign-(?:cup|s)".*?</script>', lambda _: inline_defs(), html, count=1, flags=re.S)
     if n != 1:
         raise SystemExit(f"{index}: the nav mark's <defs> block is missing")
     index.write_text(new)
@@ -345,7 +378,7 @@ def palette_files(web: Path) -> None:
     (web / "brand").mkdir(exist_ok=True)
     (web / "brand" / "tokens.css").write_text("\n".join(css) + "\n")
     (web / "brand" / "palette.json").write_text(json.dumps(
-        {"spectrum": SPECTRUM, "neutral": NEUTRAL, "plasma": PLASMA, "mark": {"cup": CUP, "steam_bands": STEAM_BANDS}}, indent=1,
+        {"spectrum": SPECTRUM, "neutral": NEUTRAL, "plasma": PLASMA, "mark": {"cup": CUP, "plume": PLUME}}, indent=1,
         ensure_ascii=False))
 
 
@@ -384,9 +417,9 @@ def _shot(html: str, out: Path, width: int = 1200, height: int = 630) -> None:
 
 
 def big_mark(size: int = 520) -> str:
-    """The mark for the social cards: the cup in a quiet tone, so the steam and the headline lead."""
+    """The mark for the social cards: the cup in a quiet tone, so the plume and the headline lead."""
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="{size}" height="{size}">'
-            f'{steam(REST, STEAM_BANDS["dark"], "og", n=48)}{cup(D["rule"], prefix="og")}</svg>')
+            f'{plume(REST, PLUME["dark"], "og")}{cup(D["rule"], prefix="og")}</svg>')
 
 
 def og_home() -> str:
