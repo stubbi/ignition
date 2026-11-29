@@ -66,9 +66,17 @@
    "light": "#13203A",
    "dark": "#E8EDF5"
   },
-  "steam": {
-   "light": "#C4245C",
-   "dark": "#F2618F"
+  "steam_bands": {
+   "light": [
+    "#8B0AA5",
+    "#DB5C68",
+    "#F48849"
+   ],
+   "dark": [
+    "#B83289",
+    "#F48849",
+    "#FEBC2A"
+   ]
   }
  }
 }
