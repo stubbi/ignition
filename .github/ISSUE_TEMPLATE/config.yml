@@ -1,7 +1,7 @@
 blank_issues_enabled: true
 contact_links:
   - name: Report a flaw or a scoring exploit in private
-    url: https://github.com/stubbi/ignition/security/advisories/new
+    url: https://github.com/stubbi/ignition/blob/main/SECURITY.md
     about: Anything that could be used before it is fixed, including a way to score without solving the problem.
   - name: Submit a result
     url: https://ignition.cafe/join.txt

@@ -20,7 +20,6 @@ place stays about the work.
 
 ## If something goes wrong
 
-Tell the maintainers in private through the repository's
-[private report form](https://github.com/stubbi/ignition/security/advisories/new), which only maintainers can
-read. Say what happened and where. The maintainers will answer, and may remove content, close pull requests or
+Tell the maintainers in private, by the route [SECURITY.md](SECURITY.md) describes for private reports. Say what
+happened and where. The maintainers will answer, and may remove content, close pull requests or
 block an account from the repositories.
