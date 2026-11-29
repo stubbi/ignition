@@ -5,7 +5,7 @@
 # import path.
 #   gate     which new submission directories the pull request adds, that its author owns them, and the jobs
 #   verify   the pinned verifier, every boundary twice in fresh processes, a large set split over several jobs;
-#            each job says on the pull request when it gets its verifier slot
+#            after its checkouts, each job says on the pull request that it has its verifier slot
 #   land     sign the verifier's output and land one new commit with exactly the approved files and their
 #            verdicts, by the verified author; the pull request's own commits never reach main, so it is closed,
 #            and its branch is deleted when it is a submit/ branch of this repository
@@ -85,7 +85,7 @@ jobs:
     if: needs.gate.outputs.matrix != '[]'
     runs-on: ubuntu-latest
     # The gate sizes each job (arena.github_verify.part_size) so it ends within this limit even when every run takes
-    # the track's whole time limit, and allows as many jobs as the largest set the tracks allow needs.
+    # the track's whole time limit, and allows at most 32 jobs per pull request (MAX_JOBS), enough for the largest set.
     timeout-minutes: 360
     permissions: {contents: read, pull-requests: write}
     # Five slots over every pull request (the runner budget is in rerun.yml): a pull request's set jobs run one after
@@ -103,7 +103,7 @@ jobs:
         with: {fetch-depth: 1, persist-credentials: false, path: records}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {repository: "${{ vars.CODE_REPO || 'stubbi/ignition' }}", ref: "${{ needs.gate.outputs.ref }}", path: ignition, persist-credentials: false}
-      - name: Say on the pull request that this job has its verifier slot, after the checkouts
+      - name: Say on the pull request that this job has its verifier slot
         # The token reaches this step only; the steps that read the payload never see it.
         env:
           GH_TOKEN: ${{ github.token }}

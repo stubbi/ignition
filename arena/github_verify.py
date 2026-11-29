@@ -3,7 +3,7 @@
     gate    --repo R --base SHA --head SHA --author LOGIN   which new submissions a PR adds, and the verifier jobs
     run     --dir D --board B --part K --parts N --out F    one part of a submission, twice, in fresh processes
     land    --repo R --pr N --head SHA --receipts DIR ...   one new commit: the approved files and their verdicts
-    comment --pr N --stage queued|started|done|failed       keep one status comment on the pull request current
+    comment --pr N --stage queued|started|done|failed       keep this run's status comment on the pull request current
 
 The three run in different jobs. `gate` and `run` read the pull request as data and never execute anything from
 it. `land` runs in the trusted job: it uses the same engine as the server, so credit, records, receipts and
@@ -972,7 +972,7 @@ def _started(repo_full: str, run_id: str) -> int:
 
 
 def comment(repo_full: str, pr: int, stage: str, run_id: str = "", verify: str = "", land: str = "", **kw) -> None:
-    """queued and started update one status comment; the verdict, a refusal or a failure is a new comment. report
+    """queued and started update this run's status comment; the verdict, a refusal or a failure is a new comment. report
     ends the status comment of a run that did not post its verdict, from the results of its verify and land jobs
     (see _report)."""
     if stage == "queued" and run_id:
@@ -1028,7 +1028,7 @@ def main() -> None:
     g = sub.add_parser("gate"); g.add_argument("--repo", default="."); g.add_argument("--base", required=True)
     g.add_argument("--head", required=True); g.add_argument("--author", required=True)
     g.add_argument("--active", type=int, default=0, help="other pull requests by this author in verification")
-    g.add_argument("--pr", type=int, default=0, help="the pull request number, which spreads sets over the slots")
+    g.add_argument("--pr", type=int, default=0, help="the pull request number, which picks its verifier slots")
     r = sub.add_parser("run"); r.add_argument("--dir", required=True); r.add_argument("--board", required=True)
     r.add_argument("--out", required=True); r.add_argument("--part", type=int, default=0)
     r.add_argument("--parts", type=int, default=1); r.add_argument("--workers", type=int, default=4)

@@ -597,6 +597,8 @@ def test_a_pull_request_gets_at_most_max_jobs(tmp_path):
     assert gv.MAX_JOBS == 32, "64 boundaries at 20 modes: 2 per job, 1 worker"
     wf = yaml.safe_load((Path(gv.__file__).parent.parent / "records-workflows" / "verify.yml").read_text())
     assert wf["jobs"]["verify"]["strategy"]["max-parallel"] == 2 < gv.MAX_JOBS, "one long and one short job at a time"
+    assert f"at most {gv.MAX_JOBS} jobs per pull request (MAX_JOBS)" in (Path(gv.__file__).parent.parent /
+                                                                     "records-workflows" / "verify.yml").read_text()
 
 
 def test_gate_caps_bytes_per_submission_and_files_under_code(tmp_path, monkeypatch):

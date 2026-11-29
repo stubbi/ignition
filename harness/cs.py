@@ -91,7 +91,6 @@ def submit_github(payload, board: str, method: str, desc: str, trace: str | None
     """Open a pull request that adds one submission directory to the records repository."""
     import datetime as _dt
     import shutil
-    import subprocess
     import tempfile
     import uuid
 
