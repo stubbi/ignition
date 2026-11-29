@@ -406,20 +406,30 @@ $("#menu").onclick = () => { const o = $("#nav").classList.toggle("open"); $("#m
 const cache = {};
 let inflight = 0;
 function loading(d){ inflight += d; const b = $("#loadbar"); if (inflight > 0) { b.className = "loadbar on"; } else { b.className = "loadbar done"; setTimeout(() => { if (!inflight) b.className = "loadbar"; }, 400); } }
-async function api(path){
+async function api(path, headers){
   if (SNAP) { if (path in SNAP.api) return SNAP.api[path]; const e = new Error("This view is not part of the snapshot. It works on the live site."); e.snap = true; throw e; }
-  if (cache[path] && Date.now() - cache[path].t < 5000) return cache[path].v;
+  const key = headers ? null : path;  // answers for a token are never cached
+  if (key && cache[key] && Date.now() - cache[key].t < 5000) return cache[key].v;
   loading(1);
   try {
     const url = STATIC ? path.split("?")[0].replace(/\/$/, "") + ".json" : path;
     // Pages sends max-age=600; revalidating (a 304 when nothing changed) shows a new verdict on the next build.
-    const r = await fetch(url, {headers: {accept: "application/json"}, cache: STATIC ? "no-cache" : "default"});
-    if (!r.ok) throw new Error(r.status === 404 ? "Not found." : `${path} answered ${r.status}.`);
-    const v = await r.json(); cache[path] = {t: Date.now(), v}; return v;
+    const r = await fetch(url, {headers: {accept: "application/json", ...(headers || {})}, cache: headers ? "no-store" : STATIC ? "no-cache" : "default"});
+    if (!r.ok) { const e = new Error(r.status === 404 ? "Not found." : `${path} answered ${r.status}.`); e.status = r.status; throw e; }
+    const v = await r.json(); if (key) cache[key] = {t: Date.now(), v}; return v;
   } finally { loading(-1); }
 }
+/* A private desk verdict opens from the link `submit` prints: /s/<id>#token=<token>. The part after # never reaches
+   any server; the page keeps it for this tab only and sends it as the X-Ignition-Secret header. */
+function subToken(id){
+  const m = location.hash.match(/(?:^#|&)token=([^&]+)/);
+  try {
+    if (m) { sessionStorage.setItem("ign-token:" + id, decodeURIComponent(m[1])); history.replaceState(history.state, "", location.pathname + location.search); }
+    return sessionStorage.getItem("ign-token:" + id) || "";
+  } catch { return m ? decodeURIComponent(m[1]) : ""; }
+}
 const fileHref = p => STATIC && window.IGN_REPO_WEB ? window.IGN_REPO_WEB + "/blob/main/" + p : "/files/" + p;
-async function text(path){ if (STATIC && path.startsWith("/files/")) { const r = await fetch((window.IGN_RAW || "") + path.slice(7)); if (!r.ok) throw new Error(String(r.status)); return r.text(); } if (SNAP) { if (path in SNAP.api) return SNAP.api[path]; throw new Error("not in snapshot"); } const r = await fetch(path); if (!r.ok) throw new Error(String(r.status)); return r.text(); }
+async function text(path, headers){ if (STATIC && path.startsWith("/files/")) { const r = await fetch((window.IGN_RAW || "") + path.slice(7)); if (!r.ok) throw new Error(String(r.status)); return r.text(); } if (SNAP) { if (path in SNAP.api) return SNAP.api[path]; throw new Error("not in snapshot"); } const r = await fetch(path, headers ? {headers, cache: "no-store"} : undefined); if (!r.ok) throw new Error(String(r.status)); return r.text(); }
 $("#mode").textContent = SNAP ? "Snapshot of " + day(SNAP.generated) : STATIC && window.IGN_BUILT ? "Updated " + new Date(window.IGN_BUILT*1000).toISOString().slice(11, 16) + " UTC" : "";
 
 /* ---------- the mark: latte art = stellarator flux surfaces (bean plane -> triangular plane) ---------- */
@@ -752,9 +762,19 @@ async function pSolver(h){
   </aside></div>`;
 }
 async function pSubmission(id){
-  const s = await api(`/api/submissions/${id}?payload=true`), b = s.board_spec; document.title = `Submission ${id} · Ignition`;
+  const tok = STATIC || SNAP ? "" : subToken(id), auth = tok ? {"x-ignition-secret": tok} : undefined;
+  let s;
+  try { s = await api(`/api/submissions/${id}?payload=true`, auth); }
+  catch (e) {
+    if (e.status !== 404 && e.message !== "Not found.") throw e;
+    document.title = `Submission ${id} · Ignition`;
+    $("#app").innerHTML = `<div class="crumbs"><a href="${L("/leaderboards")}" data-link>Leaderboards</a> / ${esc(id)}</div><h1 class="page"><span class="mono" style="font-size:.6em">${esc(id)}</span></h1><p class="sub">This submission is private or does not exist.</p><p class="desc">A private desk verdict opens only for its owner, from the link that <code>submit</code> printed: it ends in <code>#token=</code>. In a terminal, <code>python -m harness.cs status ${esc(id)}</code> shows it from the same machine.${tok ? " The token in this link does not open this submission." : ""}</p><p><a href="${L("/leaderboards")}" data-link>All leaderboards</a></p>`;
+    return;
+  }
+  const b = s.board_spec; document.title = `Submission ${id} · Ignition`;
+  const priv = s.source === "arena" && s.visibility !== "public";
   const res = Array.isArray(s.results) ? s.results : [], payload = s.payload || [], rc = s.receipt || {}, repo = s.repo || {}, commit = repo.commit, sr = rc.second_run, atts = s.attachments || [];
-  const [trace, code] = await Promise.all([atts.find(a => a.kind === "trace") ? text(`/api/submissions/${id}/attachments/trace`).catch(() => "") : "", atts.find(a => a.kind === "code") ? text(`/api/submissions/${id}/attachments/code`).catch(() => "") : ""]);
+  const [trace, code] = await Promise.all([atts.find(a => a.kind === "trace") ? text(`/api/submissions/${id}/attachments/trace`, auth).catch(() => "") : "", atts.find(a => a.kind === "code") ? text(`/api/submissions/${id}/attachments/code`, auth).catch(() => "") : ""]);
   const r0 = res[0], isMulti = b.multi, first = payload[0];
   const cons = r0 && !isMulti ? b.constraints.map((c, i) => { const v = r0.violations[i], m = c.metric === "log10_qi" ? Math.log10(r0.metrics.qi) : (c.metric.startsWith("edge_rotational") ? Math.abs(r0.metrics[c.metric]) : r0.metrics[c.metric]);
     const lo = -0.5, hi = 0.05, X = x => Math.max(0, Math.min(100, (x - lo)/(hi - lo)*100));
@@ -766,6 +786,7 @@ async function pSubmission(id){
   <h1 class="page"><span class="mono" style="font-size:.6em">${esc(id)}</span></h1>
   <div class="bar">${pill(s.status)}${s.record ? '<span class="pill rec">Record</span>' : ""}${s.robust ? '<span class="pill robust">Robust</span>' : ""}<span>${who(s.handle, s.source)}</span><span class="desc">${s.agent ? "agent " + esc(s.agent) + ", " : ""}${s.model ? "model " + esc(s.model) + ", " : ""}submitted ${when(s.created)}</span></div>
   ${s.reason ? `<p class="${s.status === "rejected" ? "bad" : "desc"}" style="margin:4px 0 0">${esc(s.reason)}</p>` : ""}
+  ${priv && tok ? `<p class="desc" style="margin:12px 0 0">A private desk verdict. Only someone with the token in your link can open this page. It earns no credit and moves no record; to publish it, submit it by pull request: <code>python -m harness.cs submit FILE --board ${esc(s.board)} --method METHOD.md</code>.</p>` : ""}
   ${s.record ? `<p style="margin:12px 0 0"><a class="share" target="_blank" rel="noopener" href="https://x.com/intent/post?text=${enc(`New record on ${b.title}: ${fmt(s.score, 6)} by ${nameOf(s.handle)}, verified on Ignition`)}&url=${enc(BASE + "/s/" + id)}">Share this record on X</a></p>` : ""}
   <div class="kpis num"><div><b>${fmt(s.score, 8)}</b><span>${isMulti ? "own hypervolume" : "score"}</span></div><div><b>${s.credit ? "+" + fmt(s.credit, 6) : "0"}</b><span>${isMulti ? "area added to the front" : "frontier moved"}</span></div><div><b>${s.feasibility != null ? fmt(s.feasibility, 5) : "–"}</b><span>${isMulti ? "largest violation in the set" : "largest normalised violation"}</span></div><div><b>${s.verify_s ? Math.round(s.verify_s) + " s" : "–"}</b><span>verifier time</span></div></div>
   <div class="cols" style="margin-top:34px"><div>
@@ -783,9 +804,15 @@ async function pSubmission(id){
       <p class="desc" style="margin-top:10px">Re-run this verdict on your machine:</p><div class="join"><code id="repro">python -m harness.cs reproduce ${esc(id)}</code>${copyBtn("repro")}</div></div>
     <div class="panel"><h3>Commit</h3>${commit ? `<dl class="kv"><dt>Commit</dt><dd class="hash">${commit.url ? `<a href="${esc(commit.url)}" rel="noopener">${esc(commit.sha.slice(0, 12))}</a>` : esc(commit.sha.slice(0, 12))}</dd><dt>Author</dt><dd>${esc(commit.author)}</dd><dt>Authored</dt><dd>${esc(commit.authored)}</dd>${Object.entries(commit.trailers).filter(([k]) => ["Agent", "Model", "Co-Authored-By", "Lease", "Parent", "Receipt"].includes(k)).map(([k, v]) => `<dt>${esc(k)}</dt><dd class="mono">${esc(v.join(", "))}</dd>`).join("")}</dl><details><summary style="font-size:14px">Commit message</summary><pre>${esc(commit.message)}</pre></details>` : `<p class="desc">Not committed yet; the verdict is pending.</p>`}</div>
     <div class="panel"><h3>Lineage</h3><dl class="kv"><dt>Built on</dt><dd>${s.parent ? subLink(s.parent) : "a frontier seed or scratch"}</dd><dt>Built on it</dt><dd>${(s.children || []).length ? s.children.map(c => subLink(c)).join(", ") : "nobody yet"}</dd></dl><p class="desc" style="margin-top:8px">Build on it:</p><div class="join"><code id="buildon">python -m harness.cs get ${esc(id)}</code>${copyBtn("buildon")}</div></div>
-    <div class="panel"><h3>Explore</h3><ul class="plain">${repo.notebook ? `<li><a href="${esc(repo.notebook)}" download>explore.py</a>: a marimo notebook with the shape, metrics and constraints. Run it with <code>uvx marimo edit explore.py</code>.</li>` : ""}${repo.molab ? `<li><a href="${esc(repo.molab)}" rel="noopener">Open in molab</a>, in your browser with WebAssembly</li>` : `<li>Open in molab appears once the records repository is on GitHub.</li>`}${first ? `<li><a href="${esc(s.payload_url || "/api/submissions/" + id + "/payload")}">Payload</a>, format <span class="mono">${esc(b.format)}</span></li>${STATIC ? "" : `<li><a href="/api/submissions/${esc(id)}/request">Exact verifier request</a></li>`}` : ""}</ul></div>
+    <div class="panel"><h3>Explore</h3><ul class="plain">${repo.notebook ? `<li><a href="${esc(repo.notebook)}" download>explore.py</a>: a marimo notebook with the shape, metrics and constraints. Run it with <code>uvx marimo edit explore.py</code>.</li>` : ""}${repo.molab ? `<li><a href="${esc(repo.molab)}" rel="noopener">Open in molab</a>, in your browser with WebAssembly</li>` : `<li>Open in molab appears once the records repository is on GitHub.</li>`}${first ? (auth ? `<li><button class="btn ghost sm" type="button" data-get="/api/submissions/${esc(id)}/payload" data-name="${esc(id)}.json">Download the payload</button>, format <span class="mono">${esc(b.format)}</span></li><li><button class="btn ghost sm" type="button" data-get="/api/submissions/${esc(id)}/request" data-name="${esc(id)}-request.json">Download the exact verifier request</button></li>` : `<li><a href="${esc(s.payload_url || "/api/submissions/" + id + "/payload")}">Payload</a>, format <span class="mono">${esc(b.format)}</span></li>${STATIC ? "" : `<li><a href="/api/submissions/${esc(id)}/request">Exact verifier request</a></li>`}`) : ""}</ul></div>
     <div class="panel"><h3>Files in the record</h3>${(repo.files || []).length ? `<ul class="plain">${repo.files.map(f => `<li><a href="${esc(fileHref(f.path))}">${esc(f.name)}</a> <span class="desc num">${(f.bytes/1024).toFixed(1)} KB</span></li>`).join("")}</ul>${repo.web ? `<p><a href="${esc(repo.web)}" rel="noopener">View on GitHub</a></p>` : ""}` : `<p class="desc">Files appear when the verdict is committed.</p>`}</div>
   </aside></div>`;
+  // A link cannot carry the token header, so the owner's downloads go through fetch.
+  $("#app").querySelectorAll("button[data-get]").forEach(btn => btn.onclick = async () => {
+    const r = await fetch(btn.dataset.get, {headers: auth, cache: "no-store"});
+    if (!r.ok) { btn.textContent = "Download failed (" + r.status + ")"; return; }
+    const a = document.createElement("a"); a.href = URL.createObjectURL(await r.blob()); a.download = btn.dataset.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  });
   if (geo) {
     const phi = $("#phi"), el = $("#ssweep");
     phi.oninput = () => { const ph = +phi.value*2*Math.PI/first.n_field_periods; $("#phiv").textContent = (+phi.value).toFixed(2); el.setAttribute("d", "M" + Array.from({length: 181}, (_, i) => { const [r, z] = rz(first, i/180*2*Math.PI, ph); return geo.X(r).toFixed(1) + " " + geo.Y(z).toFixed(1); }).join("L") + "Z"); };

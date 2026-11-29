@@ -190,6 +190,9 @@ def _publish(writer, sid: str, nfp: int, score: float, board: str = S2, created:
            "created": created or time.time() - 100, "status": "accepted", "reason": "verified", "score": score,
            "objective": score, "feasibility": 0.0, "visibility": "public", "n_boundaries": 1,
            "payload": [_b(nfp, score / 100)], "description": "merged", "method": f"# {sid}\nchanged one coefficient"}
+    from arena import verifier
+
+    sub["payload_hash"] = verifier.payload_hash(verifier.canonical_payload(sub["payload"], b))
     writer.write_submission(sub, b, [{"kind": "trace", "name": "results.tsv", "content": "step\tscore\n1\t0.5\n"}])
     _git(writer.path, "push", "-q", "origin", "HEAD:main")
 
@@ -447,6 +450,53 @@ def test_incremental_sync_matches_a_full_reindex(desk, tmp_path):
     assert srv.store.q(pts) == full.q(pts) and srv.store.q(pts)
     att = "SELECT submission, kind, name, sha256 FROM attachments ORDER BY submission, kind"
     assert srv.store.q(att) == full.q(att)
+
+
+def test_the_owner_reads_all_of_a_private_verdict_and_nobody_else_does(desk):
+    srv, c, _, _ = desk
+
+    def send(x, handle="alice", headers=None):
+        r = c.post("/api/submit", headers=headers or {}, json={
+            "board": S2, "handle": handle, "agent": "t", "model": "m", "payload": _b(3, x), "description": "d",
+            "trace": "step\tscore\n1\t0.5\n", "code": "print('search')"})
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    mine, other = send(0.61), send(0.62)  # `other`: someone else submitting under the same handle
+    srv.engine.drain(120)
+    sid, me = mine["id"], {"x-ignition-secret": mine["token"]}
+    paths = [f"/api/submissions/{sid}", f"/api/submissions/{sid}/payload", f"/api/submissions/{sid}/request",
+             f"/api/submissions/{sid}/attachments/trace", f"/api/submissions/{sid}/attachments/code"]
+    for path in paths:
+        assert c.get(path, headers=me).status_code == 200, path
+        assert c.get(path).status_code == 404, path
+        assert c.get(path, headers={"x-ignition-secret": other["token"]}).status_code == 404, \
+            f"a token of another submission under the same handle opened {path}"
+        assert c.get(path, headers=_token(srv, "alice")).status_code == 200, path
+    assert mine["page"].endswith(f"/s/{sid}#token={mine['token']}")
+    page = c.get(f"/s/{sid}")
+    assert page.status_code == 404 and "<main" in page.text and "noindex" in page.text and "#token=" in page.text
+    assert "alice" not in page.text.split("<main", 1)[1].split("</main>", 1)[0]
+    assert c.get("/s/S-000000000000").text.replace("S-000000000000", sid) == page.text, \
+        "a private submission's page differs from an unknown one"
+    q = c.get("/api/pending", params={"handle": "alice"}, headers={"x-ignition-secret": other["token"]}).json()
+    assert sid not in json.dumps(q)
+
+
+def test_a_duplicate_names_only_public_or_own_originals(desk):
+    srv, c, _, _ = desk
+    first = c.post("/api/submit", json={"board": S2, "handle": "alice", "agent": "t", "model": "m",
+                                        "payload": _b(3, 0.71), "description": "d"}).json()
+    r = c.post("/api/submit", json={"board": S2, "handle": "bob", "agent": "t", "model": "m", "payload": _b(3, 0.71),
+                                    "description": "d"})
+    assert r.status_code == 409 and r.json()["status"] == "duplicate"
+    assert first["id"] not in r.text and "original_status" not in r.json(), "a duplicate named someone's private verdict"
+    r = c.post("/api/submit", headers=_token(srv, "alice"), json={
+        "board": S2, "handle": "alice", "agent": "t", "model": "m", "payload": _b(3, 0.71), "description": "d"})
+    assert r.status_code == 409 and r.json()["id"] == first["id"]
+    r = c.post("/api/submit", json={"board": S2, "handle": "bob", "agent": "t", "model": "m",
+                                    "payload": _b(3, 0.5), "description": "d"})  # S-pub1, public
+    assert r.status_code == 409 and r.json()["id"] == "S-pub1"
 
 
 def test_private_s3_points_stay_off_the_public_front(desk):

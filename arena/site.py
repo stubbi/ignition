@@ -112,6 +112,13 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
                 desc = (f"Submission {s['id']} on {BOARDS[s['board']].title} by {s['handle']}: "
                         f"{s['status']}, score {fmt(s.get('score'))}.")
                 return f"Submission {s['id']} · {SITE}", desc, f"<h1>Submission {esc(s['id'])}</h1><p>{esc(desc)}</p>", []
+            # Private and unknown look the same to anyone else. The app still loads: its owner's link carries the
+            # token after #, which the browser keeps and sends only as a header.
+            sid = esc(parts[1][:40])
+            return (f"Submission {sid} · {SITE}", "A private desk verdict, or a submission that does not exist.",
+                    f"<h1>Submission {sid}</h1><p>This submission is private or does not exist. A private desk verdict "
+                    "opens only for its owner, from the link that <code>submit</code> printed: it ends in "
+                    "<code>#token=</code>.</p>", [], 404)
         static = {
             "boards": ("All boards", "Every Ignition board: live simulation boards and the certified "
                        "and Lean-verified boards in development."),
@@ -179,7 +186,8 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
 
     # ------------------------------------------------------------------ shell
     def shell(request: Request, path: str) -> HTMLResponse:
-        title, desc, ssr, ld = page_meta(path, request)
+        title, desc, ssr, ld, *status = page_meta(path, request)
+        status = status[0] if status else 200
         b = base(request)
         url = b + (path if path.startswith("/") else "/" + path)
         head = (
@@ -193,13 +201,15 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
             f'<meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="{esc(title)}">\n'
             f'<meta name="twitter:description" content="{esc(desc)}"><meta name="twitter:image" content="{b}/og.png">\n'
             f'<link rel="alternate" type="application/atom+xml" title="{SITE} records" href="{b}/records.xml">\n'
+            + ('<meta name="robots" content="noindex">\n' if status != 200 else "")
             + "".join(f'<script type="application/ld+json">{json.dumps(x)}</script>\n' for x in ld)
         )
         page = (web / "index.html").read_text()
         page = page.replace("<!--HEAD-->", head, 1)
         page = page.replace("<!--SSR-->", ssr, 1)
         page = page.replace("<!--MODE-->", "<script>window.IGN_MODE='path';</script>", 1)
-        return HTMLResponse(page, headers={"cache-control": "public, max-age=30"})
+        return HTMLResponse(page, status_code=status,
+                            headers={"cache-control": "public, max-age=30" if status == 200 else "no-store"})
 
     def _page(path: str):
         def handler(request: Request) -> HTMLResponse:  # annotated, or FastAPI reads it as a query field
