@@ -69,7 +69,8 @@ class _Client(httpx.Client):
 
 
 def _payload(c: httpx.Client, sid: str):
-    """The canonical payload as the verifier saw it. The static site links to the record's submission.json."""
+    """A submission's payload: the canonical one from the server, or from the static site the record's
+    submission.json, which keeps the submitter's bytes."""
     r = c.get(f"/api/submissions/{sid}/payload")
     if r.status_code == 200:
         return r.json()
@@ -276,12 +277,18 @@ def reproduce(sid: str) -> int:
     """Fetch the exact verifier request, run it locally, compare with the receipt: first the results hash, then
     field by field. Returns SAME, NOISE or MISMATCH, or 1 if it could not run."""
     sys.path.insert(0, str(ROOT))
+    from arena import verifier
     from arena.boards import BOARDS
 
     with _client() as c:
         sub = c.get(f"/api/submissions/{sid}").raise_for_status().json()
         p = _payload(c, sid)
-    req = {"board": sub["board"], "boundaries": p if BOARDS[sub["board"]].multi else [p], "fidelity": "official"}
+    try:  # submission.json is kept as the submitter wrote it; the verifier scores its canonical form
+        p = verifier.canonical_payload(p, BOARDS[sub["board"]])
+    except verifier.SchemaError as e:
+        print(f"local schema check: {e}\nrecorded verdict: {sub['status']}: {sub.get('reason')}")
+        return 0 if sub["status"] == "rejected" else 1
+    req = {"board": sub["board"], "boundaries": p, "fidelity": "official"}
     want = (sub.get("receipt") or {}).get("results_sha256")
     n = len(req["boundaries"])
     print(f"re-running {sid} ({sub['board']}, {n} boundar{'y' if n == 1 else 'ies'}) with the pinned scorer...")

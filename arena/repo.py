@@ -149,6 +149,22 @@ def _check_entry(meta, rc, obj) -> None:
         raise BadRecord("objectives.json must be a list of [x, y, feasibility, index]")
 
 
+def record_meta(sub: dict, board: Board) -> dict:
+    """The meta.json of a record, from its submission row: every field, in the order every record uses."""
+    return {
+        "id": sub["id"], "board": board.id, "format": board.format, "source": sub.get("source", "arena"),
+        "handle": sub["handle"], "agent": sub.get("agent") or "", "model": sub.get("model") or "",
+        "lease": sub.get("lease"), "parent": sub.get("parent"), "created": sub["created"],
+        "created_iso": iso(sub["created"]), "description": sub.get("description") or "",
+        "compute": sub.get("compute") or {}, "visibility": sub.get("visibility", "private"),
+        "n_boundaries": sub.get("n_boundaries"),
+    }
+
+
+def meta_json(meta: dict) -> str:
+    return json.dumps(meta, indent=2) + "\n"
+
+
 def author_of(handle: str) -> tuple[str, str]:
     """An address no account can claim. GitHub credits a <login>@users.noreply.github.com commit to whoever
     holds the login today, so only proved accounts get a GitHub address, by id (see write_submission)."""
@@ -231,8 +247,9 @@ class RecordsRepo:
 
     def stage_submission(self, sub: dict, board: Board, attachments: list[dict], front=None,
                          objectives: list | None = None, frontier: dict | None = None,
-                         trailers: list[str] | None = None) -> str:
-        """Write and stage one verdict's files without committing. Returns its commit message."""
+                         trailers: list[str] | None = None, keep: frozenset[str] = frozenset()) -> str:
+        """Write and stage one verdict's files without committing. Returns its commit message. keep names files of
+        the record directory already in place, such as those of a pull request, which are staged as they are."""
         bad = fields.problems(sub, description_limit=2000, multiline_description=True)
         if bad:
             raise ValueError(f"{sub.get('id')}: " + "; ".join(bad))
@@ -241,16 +258,9 @@ class RecordsRepo:
             d = self.path / rel
             d.mkdir(parents=True, exist_ok=True)
             payload = sub.get("payload")
-            meta = {
-                "id": sub["id"], "board": board.id, "format": board.format, "source": sub.get("source", "arena"),
-                "handle": sub["handle"], "agent": sub.get("agent") or "", "model": sub.get("model") or "",
-                "lease": sub.get("lease"), "parent": sub.get("parent"), "created": sub["created"],
-                "created_iso": iso(sub["created"]), "description": sub.get("description") or "",
-                "compute": sub.get("compute") or {}, "visibility": sub.get("visibility", "private"),
-                "n_boundaries": sub.get("n_boundaries"),
-            }
-            (d / "meta.json").write_text(json.dumps(meta, indent=2) + "\n")
-            if payload is not None:
+            meta = record_meta(sub, board)
+            (d / "meta.json").write_text(meta_json(meta))
+            if payload is not None and "submission.json" not in keep:
                 body = payload if board.multi else payload[0]
                 txt = json.dumps(body, indent=1)
                 if len(txt) > 100_000:  # large sets: compact, same numbers
@@ -263,11 +273,12 @@ class RecordsRepo:
             receipt["payload_sha256"] = sub.get("payload_hash")
             (d / "receipt.json").write_text(json.dumps(receipt, indent=1, default=str) + "\n")
             method = (sub.get("method") or "").strip()
-            (d / "METHOD.md").write_text((method or sub.get("description") or "No method note.") + "\n")
+            if "METHOD.md" not in keep:
+                (d / "METHOD.md").write_text((method or sub.get("description") or "No method note.") + "\n")
             for a in attachments:
-                if a["kind"] == "trace":
+                if a["kind"] == "trace" and "trace.tsv" not in keep:
                     (d / "trace.tsv").write_text(a["content"])
-                elif a["kind"] == "code":
+                elif a["kind"] == "code" and f"code/{Path(a['name']).name}" not in keep:
                     (d / "code").mkdir(exist_ok=True)
                     (d / "code" / Path(a["name"]).name).write_text(a["content"])
             if objectives is not None:
@@ -552,7 +563,10 @@ def _index(repo: RecordsRepo, store, e: dict) -> None:
     b = BOARDS[m["board"]]
     payload = None
     if e["payload"] is not None:
-        payload = e["payload"] if b.multi else [e["payload"]]
+        try:  # a pull request's submission.json lands as sent; the index holds what the verifier scored
+            payload = verifier.canonical_payload(e["payload"], b)
+        except verifier.SchemaError:
+            payload = e["payload"] if b.multi else [e["payload"]]
     score, objective, feasibility = rc.get("score"), rc.get("objective"), rc.get("feasibility")
     ours = (e.get("rerun_overrides") or {}).get(0, False)
     if not b.multi and ours is not False:

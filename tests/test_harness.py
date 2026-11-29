@@ -182,3 +182,10 @@ def test_the_frontier_endpoint_honours_k(tmp_path, monkeypatch):
         for k in (0, -1, 51):
             assert c.get(f"/api/board/{S2.id}/frontier", params={"k": k}).status_code == 422, k
         assert c.get("/api/board/s3-mhd-stable/frontier", params={"k": 0}).status_code == 422
+
+
+def test_reproduce_runs_the_canonical_payload_when_submission_json_was_kept_as_sent(monkeypatch, capsys):
+    raw = {"r_cos": [[0, 0, 1, 0.05, 0], [0, 0.02, 0.15, 0.01, 0]], "z_sin": [[0, 0, 0, -0.05, 0], [0, 0.01, 0.15, 0.01, 0]],
+           "n_field_periods": 3}
+    code, out = _reproduce(monkeypatch, capsys, _verified(raw), raw=raw)
+    assert code == cs.SAME, out

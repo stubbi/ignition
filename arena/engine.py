@@ -280,10 +280,11 @@ class Engine:
             sha = self.repo.write_submission(*v, trailers=trailers)
             self.store.update_submission(sid, commit_sha=sha)
 
-    def stage(self, sid: str, trailers: list[str] | None = None) -> str | None:
-        """Write and stage a finished verdict without committing it; returns its commit message."""
+    def stage(self, sid: str, trailers: list[str] | None = None, keep: frozenset[str] = frozenset()) -> str | None:
+        """Write and stage a finished verdict without committing it; returns its commit message. keep: files of the
+        record directory already in place (see RecordsRepo.stage_submission)."""
         v = self._verdict(sid)
-        return None if v is None else self.repo.stage_submission(*v, trailers=trailers)
+        return None if v is None else self.repo.stage_submission(*v, trailers=trailers, keep=keep)
 
     def _verdict(self, sid: str):
         if self.repo is None:

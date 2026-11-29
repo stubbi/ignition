@@ -296,10 +296,39 @@ LOGIN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")  # a GitHub login
 LAND_WRITES = re.compile(r"^(receipt\.json|explore\.py|METHOD\.md|verification/(part-\d{3}|provenance)\.json)$")
 
 
-def check_landed(repo_path: str, before: str, files: list[dict], boards: set[str], login: str) -> list[str]:
+def _canonical(raw, board) -> list[dict] | None:
+    """The payload the verifier scores, or None when it fails the schema."""
+    from . import verifier
+
+    try:
+        return verifier.canonical_payload(raw, board)
+    except verifier.SchemaError:
+        return None
+
+
+def _row(meta: dict, n_boundaries: int, landed_at: float) -> dict:
+    """The fields of the submission row land makes from an approved meta.json. Credit is ordered by when the verdict
+    lands, never by the time the submitter wrote into meta.json."""
+    return {"id": meta["id"], "board": meta["board"], "handle": meta["handle"], "agent": meta.get("agent"),
+            "model": meta.get("model"), "lease": None, "source": "github", "created": landed_at,
+            "n_boundaries": n_boundaries, "description": meta.get("description", ""),
+            "compute": meta.get("compute") or {}, "visibility": "public", "parent": meta.get("parent")}
+
+
+def landed_meta(meta: dict, n_boundaries: int, landed_at: float) -> str:
+    """meta.json as land writes it for an approved one: the record meta of the row land makes from it."""
+    from .repo import meta_json, record_meta
+
+    return meta_json(record_meta(_row(meta, n_boundaries, landed_at), BOARDS[meta["board"]]))
+
+
+def check_landed(repo_path: str, before: str, files: list[dict], boards: set[str], login: str,
+                 landed_at: float) -> list[str]:
     """What is wrong with HEAD as the landing of a pull request on top of before. It must be one commit whose changes
     are only additions of the approved files, the verdict files land writes into their directories, and changes to
-    the author's identity record and the frontier of each track involved: plain files, nothing deleted or renamed."""
+    the author's identity record and the frontier of each track involved: plain files, nothing deleted or renamed.
+    Every approved file must be the blob the gate approved, except meta.json, which must be exactly landed_meta of
+    the approved one at landed_at."""
     problems = []
     if _git(repo_path, "rev-list", "--parents", "-n", "1", "HEAD").split()[1:] != [before]:
         problems.append(f"HEAD is not one commit on top of {before[:12]}")
@@ -318,8 +347,26 @@ def check_landed(repo_path: str, before: str, files: list[dict], boards: set[str
             problems.append(f"{path}: mode {new_mode}, not a plain file")
         elif path not in gated and path not in own and not written:
             problems.append(f"{path}: not approved by the gate")
-    present = set(_git(repo_path, "ls-tree", "-r", "--name-only", "HEAD", "--", *sorted(dirs)).split("\n")) if dirs else set()
-    problems += [f"{p}: approved but missing" for p in sorted(gated - present)]
+    tree = _git(repo_path, "ls-tree", "-r", "-z", "HEAD", "--", *sorted(dirs)).split("\0") if dirs else []
+    landed = {ln.split("\t", 1)[1]: ln.split()[2] for ln in tree if ln}
+    approved = {f["path"]: f["blob"] for f in files}
+    for path, blob in sorted(approved.items()):
+        if path not in landed:
+            problems.append(f"{path}: approved but missing")
+        elif path.split("/", 5)[-1] == "meta.json":
+            sub = approved.get(path.rsplit("/", 1)[0] + "/submission.json")
+            try:
+                meta = json.loads(_blob(repo_path, blob))
+                payload = _canonical(json.loads(_blob(repo_path, sub)), BOARDS[meta["board"]]) if sub else None
+                want = landed_meta(meta, len(payload or []), landed_at)
+            except (ValueError, KeyError, TypeError) as e:
+                problems.append(f"{path}: the approved meta.json cannot be read ({e})")
+                continue
+            if _blob(repo_path, landed[path]) != want.encode():
+                problems.append(f"{path}: differs from the approved meta.json with the fields land sets (format, "
+                                "source, lease, created, visibility, n_boundaries)")
+        elif landed[path] != blob:
+            problems.append(f"{path}: changed on landing (approved blob {blob[:12]}, landed blob {landed[path][:12]})")
     return problems
 
 
@@ -428,10 +475,14 @@ def land(repo_path: str, pr: int, head: str, receipts: str, author: str, author_
                                    "first_pull_request": old.get("first_pull_request", pr),
                                    "latest_pull_request": pr}, indent=2) + "\n")
         repo.git("add", "--", str(idf.relative_to(repo_path)))
-        out, msgs, landed_at = _verdicts(repo, store, engine_mod, verifier, groups, refs, trailers)
+        supplied: dict[str, set[str]] = {}
+        for f in g["files"]:
+            parts = f["path"].split("/", 5)
+            supplied.setdefault("/".join(parts[:5]), set()).add(parts[5])
+        out, msgs, landed_at = _verdicts(repo, store, engine_mod, verifier, groups, refs, trailers, supplied)
         repo._commit(_one_message(msgs, pr), author, f"{author_id}+{author}@users.noreply.github.com",
                      landed_at, time.time())
-        problems = check_landed(repo_path, before, g["files"], boards, author)
+        problems = check_landed(repo_path, before, g["files"], boards, author, landed_at)
         if problems:
             raise SystemExit("not landing: the landed commit would change more than the gate approved: "
                              + "; ".join(problems[:5]))
@@ -446,8 +497,9 @@ def land(repo_path: str, pr: int, head: str, receipts: str, author: str, author_
     return out
 
 
-def _verdicts(repo, store, engine_mod, verifier, groups, refs, trailers):
-    """Finalize and stage each verdict from the scoring jobs' receipts, the way the engine does on the server."""
+def _verdicts(repo, store, engine_mod, verifier, groups, refs, trailers, supplied):
+    """Finalize and stage each verdict from the scoring jobs' receipts, the way the engine does on the server.
+    supplied: the approved file names in each submission directory, which stay as approved, except meta.json."""
     from .rerun import write_provenance
 
     eng = engine_mod.Engine(store, workers=0, repo=repo)
@@ -463,18 +515,10 @@ def _verdicts(repo, store, engine_mod, verifier, groups, refs, trailers):
         meta = json.loads((d / "meta.json").read_text())
         rc = _merge(files)
         board = BOARDS[meta["board"]]
-        raw = json.loads((d / "submission.json").read_text())
-        try:
-            payload = verifier.canonical_payload(raw, board)
-        except verifier.SchemaError:
-            payload = None
-        # Credit is ordered by when the verdict lands, never by the time the submitter wrote into meta.json.
-        sub = {"id": meta["id"], "board": board.id, "handle": meta["handle"], "agent": meta.get("agent"),
-               "model": meta.get("model"), "lease": None, "source": "github", "created": landed_at,
+        payload = _canonical(json.loads((d / "submission.json").read_text()), board)
+        sub = {**_row(meta, len(payload or []), landed_at), "compute": json.dumps(meta.get("compute") or {}),
                "status": "queued", "payload": json.dumps(payload) if payload else None,
                "payload_hash": rc.get("payload_sha256") or ("pr:" + meta["id"]),
-               "n_boundaries": len(payload or []), "description": meta.get("description", ""),
-               "compute": json.dumps(meta.get("compute") or {}), "visibility": "public", "parent": meta.get("parent"),
                "method": (d / "METHOD.md").read_text() if (d / "METHOD.md").exists() else ""}
         store.insert_submission(**sub)
         if (d / "trace.tsv").exists():
@@ -499,7 +543,8 @@ def _verdicts(repo, store, engine_mod, verifier, groups, refs, trailers):
                                         finished=time.time(), versions=json.dumps(rc.get("versions") or {}))
             else:
                 eng.process(stored)
-            msgs.append(eng.stage(meta["id"], trailers=trailers))
+            keep = frozenset(supplied.get(rel, set()) - {"meta.json"})
+            msgs.append(eng.stage(meta["id"], trailers=trailers, keep=keep))
         finally:
             verifier.run = verifier_run
         s = store.submission(meta["id"])

@@ -591,7 +591,7 @@ def test_check_landed_finds_deletions_renames_and_extra_files(tmp_path):
     (repo.path / "stray.txt").write_text("x")
     sh(repo.path, "git", "add", "-A")
     sh(repo.path, "git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "bad")
-    problems = gv.check_landed(str(repo.path), before, [], set(), "alice")
+    problems = gv.check_landed(str(repo.path), before, [], set(), "alice", 0.0)
     joined = "; ".join(problems)
     assert "README.md: deleted" in joined and "formats.json: deleted" in joined
     assert "formats2.json: not approved by the gate" in joined and "stray.txt: not approved by the gate" in joined
@@ -628,3 +628,96 @@ def test_land_writes_one_commit_by_the_verified_author_without_the_pull_requests
     assert info["trailers"]["Agent"] == ["claude-code"] and info["trailers"]["Pull-Request"] == ["#7"]
     said = gv.comment_body("done", landed=out, repo_full="o/records")
     assert f"commit [`{new[0][:12]}`](https://github.com/o/records/commit/{new[0]})" in said and "is closed" in said
+
+
+# A pull request as a person might write it by hand: compact JSON with integers, a METHOD.md without a final line
+# break, Windows line endings in the trace and in a second code file.
+HAND_MADE = {"METHOD.md": "Moved one coefficient.  ", "trace.tsv": b"step\tscore\r\n1\t0.5\r\n",
+             "code/a.py": "print(1)\n", "code/b.py": b"print(2)\r\n"}
+HAND_MADE_BOUNDARY = {"r_cos": [[0, 0, 1, 0.05, 0], [0, 0.02, 0.15, 0.01, 0]], "z_sin": [[0, 0, 0, -0.05, 0], [0, 0.01, 0.15, 0.01, 0]],
+                      "n_field_periods": 3}
+
+
+def _hand_made(tmp_path):
+    repo, base, head, rels = make_pr_dirs(tmp_path, [("s2-simple-to-build", "S-0000000000b7", HAND_MADE_BOUNDARY)],
+                                          HAND_MADE)
+    approved = gv.gate(str(repo.path), base, head, "alice", author_id=4242)["files"]
+    return repo, base, head, rels[0], approved, _receipts(tmp_path, repo, head, rels[0])
+
+
+def test_land_keeps_every_approved_file_byte_for_byte_and_normalises_only_meta(tmp_path):
+    import time
+
+    repo, base, head, rel, approved, receipts = _hand_made(tmp_path)
+    t0 = time.time()
+    gv.land(str(repo.path), 7, head, str(receipts), "alice", 4242, approved=approved)
+    for f in approved:
+        if not f["path"].endswith("/meta.json"):
+            assert repo.git("rev-parse", f"HEAD:{f['path']}").strip() == f["blob"], f["path"]
+    sent = json.loads(repo.git("cat-file", "blob", next(f["blob"] for f in approved if f["path"].endswith("meta.json"))))
+    landed = json.loads(repo.git("show", f"HEAD:{rel}/meta.json"))
+    assert landed["created"] >= t0 and landed["format"] == "stellarator-boundary.v1"
+    assert {k: v for k, v in landed.items() if k in sent and k != "created"} == {k: v for k, v in sent.items()
+                                                                                 if k != "created"}
+    assert repo.git("show", f"HEAD:{rel}/meta.json") == gv.landed_meta(sent, 1, landed["created"])
+
+
+def _altering(monkeypatch, alter):
+    """Make the engine's staging step change one file after it wrote the verdict, as a bug in land could."""
+    stage = RecordsRepo.stage_submission
+
+    def altered(self, sub, *a, **kw):
+        msg = stage(self, sub, *a, **kw)
+        d = self.path / self.dir_for(sub["board"], sub["id"], sub["created"])
+        alter(d)
+        self.git("add", "-A", "--", str(d.relative_to(self.path)))
+        return msg
+
+    monkeypatch.setattr(RecordsRepo, "stage_submission", altered)
+
+
+@pytest.mark.parametrize("name", ["submission.json", "METHOD.md", "trace.tsv", "code/b.py"])
+def test_land_refuses_an_approved_file_that_changed_on_the_way(tmp_path, monkeypatch, name):
+    repo, base, head, rel, approved, receipts = _hand_made(tmp_path)
+    _altering(monkeypatch, lambda d: (d / name).write_bytes((d / name).read_bytes() + b"\n"))
+    with pytest.raises(SystemExit) as e:
+        gv.land(str(repo.path), 7, head, str(receipts), "alice", 4242, approved=approved)
+    assert f"{rel}/{name}: changed on landing" in str(e.value), str(e.value)
+    assert repo.git("rev-parse", "HEAD").strip() == base and not (repo.path / rel).exists()
+
+
+@pytest.mark.parametrize("change", [
+    lambda m: {**m, "description": m["description"] + "."},
+    lambda m: {**m, "score": 1.0},
+    lambda m: {**m, "created": m["created"] + 1},
+    lambda m: {**m, "handle": "Alice"},
+    None,  # the same fields, written without indentation
+])
+def test_land_refuses_a_meta_json_beyond_its_normalisation(tmp_path, monkeypatch, change):
+    repo, base, head, rel, approved, receipts = _hand_made(tmp_path)
+
+    def alter(d):
+        meta = json.loads((d / "meta.json").read_text())
+        (d / "meta.json").write_text(json.dumps(change(meta) if change else meta) + "\n")
+
+    _altering(monkeypatch, alter)
+    with pytest.raises(SystemExit) as e:
+        gv.land(str(repo.path), 7, head, str(receipts), "alice", 4242, approved=approved)
+    assert f"{rel}/meta.json: differs from the approved meta.json" in str(e.value), str(e.value)
+    assert repo.git("rev-parse", "HEAD").strip() == base
+
+
+def test_the_index_holds_the_payload_the_verifier_scored_for_a_file_kept_as_sent(tmp_path):
+    from arena import verifier
+    from arena.boards import BOARDS
+    from arena.repo import reindex
+    from arena.store import Store
+
+    repo, base, head, rel, approved, receipts = _hand_made(tmp_path)
+    gv.land(str(repo.path), 7, head, str(receipts), "alice", 4242, approved=approved)
+    store = Store(tmp_path / "index.db")
+    reindex(repo, store)
+    s = store.submission(rel.name)
+    board = BOARDS["s2-simple-to-build"]
+    assert s["payload"] == verifier.canonical_payload(HAND_MADE_BOUNDARY, board)
+    assert verifier.payload_hash(s["payload"]) == json.loads((repo.path / rel / "receipt.json").read_text())["payload_sha256"]
