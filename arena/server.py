@@ -449,7 +449,7 @@ def get_submission(sid: str, payload: bool = False):
     if b.multi:
         s["own_front"] = [[r["x"], r["y"]] for r in store.q(
             "SELECT x, y FROM front_points WHERE board=? AND submission=? ORDER BY x", (b.id, sid))]
-    rel = repo.rel_dir(b.id, sid, s["created"])
+    rel = repo.dir_for(b.id, sid, s["created"])
     if s["source"] == "hf" and (s.get("description") or "").startswith("Hugging Face submission "):
         f = s["description"].removeprefix("Hugging Face submission ").strip()
         s["source_url"] = (f"https://huggingface.co/datasets/{HF_RESULTS}/blob/main/"
@@ -457,6 +457,13 @@ def get_submission(sid: str, payload: bool = False):
     s["repo"] = {"dir": rel, "commit": repo.commit_for(rel), "history": repo.history(rel), "files": repo.files(rel),
                  "web": repo.web_link(rel, "tree"), "molab": repo.molab_link(rel + "/explore.py"),
                  "notebook": f"/files/{rel}/explore.py" if (repo.path / rel / "explore.py").exists() else None}
+    from . import rerun as _rerun
+
+    ver = _rerun.read_provenance(repo.path / rel / "verification")
+    s["verification"] = {**ver[-1], "dir": f"{rel}/verification"} if ver else None
+    if s["source"] == "hf":
+        s["reverify"] = _rerun.reverify_field(s.get("rerun"), rel, repo.web_url,
+                                              _rerun.read_provenance(repo.path / rel / "rerun"))
     return s
 
 

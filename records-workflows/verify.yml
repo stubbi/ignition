@@ -154,7 +154,11 @@ jobs:
         with: {subject-path: "${{ runner.temp }}/receipts/*/part-*.json"}
       - name: Merge the verified commit and record the verdicts
         id: merge
-        env: {AUTHOR: "${{ github.event.pull_request.user.login }}", AUTHOR_ID: "${{ github.event.pull_request.user.id }}"}
+        env:
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          AUTHOR_ID: ${{ github.event.pull_request.user.id }}
+          IGN_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          IGN_ATTESTATION: ${{ steps.attest.outputs.attestation-url }}
         run: |
           git fetch --no-tags origin "refs/pull/$PR/head"
           test "$(git rev-parse FETCH_HEAD)" = "$HEAD_SHA"

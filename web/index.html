@@ -991,6 +991,8 @@ claude mcp add ignition -- python -m arena.mcp_server --api ${esc(BASE)}</pre>
   meta.json         who, agent, model, lease, parent, time
   submission.json   the payload, in the board's format
   receipt.json      verdict, metrics, hashes, second run
+  verification/     the verifier's signed output, byte for byte, and where it was signed
+  rerun/            for imported entries: our verifier's signed re-run
   METHOD.md         what was tried and why
   trace.tsv         the experiment log (optional)
   code/             the strategy that produced it (optional)
@@ -1194,6 +1196,18 @@ async function rerunStatus(seg, parts){
   let html = "", after = null;
   if (seg === "s") {
     const s = await api(`/api/submissions/${parts[2]}`);
+    const v = s.verification, tree = s.repo && s.repo.web;
+    if (s.source === "github" && v && tree) {
+      const blob = tree.replace("/tree/main/", "/blob/main/") + "/verification/";
+      const names = Object.keys(v.files || {});
+      html = `Signed output of the verifier: ${names.map(n => `<a href="${esc(blob + n)}" rel="noopener" class="mono">${esc(n)}</a>`).join(", ")}.`
+        + (v.run_url ? ` <a href="${esc(v.run_url)}" rel="noopener">Workflow run</a>.` : "")
+        + (v.attestation_url ? ` <a href="${esc(v.attestation_url)}" rel="noopener">Attestation</a>.` : "")
+        + ` Check it yourself: <span class="mono">gh attestation verify ${esc(v.dir)}/${esc(names[0] || "part-000.json")} -R ${esc(tree.split("github.com/")[1].split("/tree/")[0])}</span>`;
+      after = $(".bar") || $("h1.page");
+      if (after && !$("#rerunline")) { after.insertAdjacentHTML("afterend", `<p class="note" id="rerunline">${html}</p>`); fixLinks($("#rerunline")); }
+      return;
+    }
     if (s.source !== "hf") return;
     const files = s.rerun && s.rerun.files && s.rerun.files.length && s.repo && s.repo.web ? ` <a href="${esc(s.repo.web)}/rerun" rel="noopener">Signed output</a>.` : "";
     html = esc(rerunText(s.rerun)) + files + link;

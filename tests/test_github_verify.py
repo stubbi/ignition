@@ -82,6 +82,11 @@ def test_run_and_land_write_the_verdict(tmp_path):
     receipt = json.loads((repo.path / rel / "receipt.json").read_text())
     signed = repo.path / rel / "verification" / "part-000.json"
     assert signed.read_bytes() == (rcdir / "part-000.json").read_bytes(), "the attested bytes are kept unchanged"
+    import hashlib
+    prov = json.loads((repo.path / rel / "verification" / "provenance.json").read_text())
+    attested = hashlib.sha256((rcdir / "part-000.json").read_bytes()).hexdigest()
+    assert prov["files"] == {"part-000.json": attested} == {"part-000.json": hashlib.sha256(signed.read_bytes()).hexdigest()}
+    assert "verification/provenance.json" in repo.git("ls-files", str(rel)), "committed with the verdict"
     assert receipt["status"] == out[0]["status"]
     log = repo.git("log", "--format=%s", "-3")
     assert "Merge pull request #7" in log
@@ -291,3 +296,24 @@ def test_a_photo_that_cannot_be_fetched_falls_back_to_initials(tmp_path, monkeyp
     out = build_static.local_avatars(d, tmp_path)
     assert out["github"]["a"]["avatar"] == "/avatars/1.png" and (tmp_path / "avatars" / "1.png").read_bytes() == b"\x89PNG"
     assert out["github"]["b"]["avatar"] is None
+
+
+def test_a_pull_request_landing_in_another_month_keeps_its_folder(tmp_path):
+    """Land records the landing time; the verdict still goes into the folder the pull request named."""
+    repo = RecordsRepo(tmp_path / "records")
+    sh(repo.path, "git", "checkout", "-q", "-b", "pr")
+    rel = Path("submissions/s2-simple-to-build/2025/01/S-00000000beef")
+    d = repo.path / rel
+    d.mkdir(parents=True)
+    (d / "meta.json").write_text(json.dumps({"id": "S-00000000beef", "board": "s2-simple-to-build", "handle": "alice",
+                                             "agent": "claude-code", "model": "m", "created": 1736000000.0,
+                                             "description": "old folder"}))
+    (d / "submission.json").write_text(json.dumps(BOUNDARY))
+    (d / "METHOD.md").write_text("Old folder.\n")
+    sh(repo.path, "git", "add", "-A")
+    sh(repo.path, "git", "-c", "user.name=alice", "-c", "user.email=a@x", "commit", "-q", "-m", "submit")
+    head = repo.git("rev-parse", "HEAD").strip()
+    sh(repo.path, "git", "checkout", "-q", "main")
+    _land_one(tmp_path, repo, head, rel, pr=9)
+    metas = [p for p in repo.git("ls-files").split() if p.endswith("S-00000000beef/meta.json")]
+    assert metas == [f"{rel}/meta.json"] and (d / "receipt.json").exists()

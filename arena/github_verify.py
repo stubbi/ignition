@@ -321,6 +321,9 @@ def land(repo_path: str, pr: int, head: str, receipts: str, author: str | None =
         (d / "verification").mkdir(exist_ok=True)
         for f in files:
             (d / "verification" / f.name).write_bytes(f.read_bytes())
+        from .rerun import write_provenance
+
+        write_provenance(d / "verification", [f.name for f in files])
         meta = json.loads((d / "meta.json").read_text())
         rc = _merge(files)
         board = BOARDS[meta["board"]]

@@ -197,3 +197,24 @@ def test_a_boundary_that_keeps_crashing_is_unfinished_not_failing(tmp_path):
     s = rerun.summary(e)
     assert s["unfinished"] == 1 and s["fails"] == 0
     assert rerun.plan(str(repo.path))["remaining"] == 8, "it is not planned again"
+
+
+def test_rerun_files_have_provenance_and_a_reverify_field(tmp_path, monkeypatch):
+    import hashlib
+
+    monkeypatch.setenv("IGN_RUN_URL", "https://github.com/o/r/actions/runs/1")
+    monkeypatch.setenv("IGN_ATTESTATION", "https://github.com/o/r/attestations/2")
+    repo = _repo(tmp_path)
+    while rerun.plan(str(repo.path))["remaining"]:
+        _cycle(repo, tmp_path)
+    e = next(x for x in repo.entries() if x["meta"]["id"] == "hf-s3a")
+    prov = rerun.read_provenance(e["dir"] / "rerun")
+    assert prov and all(x["attestation_url"].endswith("/2") for x in prov)
+    signed = {n: h for x in prov for n, h in x["files"].items()}
+    for n, h in signed.items():
+        assert hashlib.sha256((e["dir"] / "rerun" / n).read_bytes()).hexdigest() == h
+    f = rerun.reverify_field(e["rerun"], e["rel"], "https://github.com/o/records", prov)
+    assert f["status"] == "matched" and f["done"] == f["total"] == 7 and f["delta"] == 0.0
+    assert f["runs"] == ["https://github.com/o/r/actions/runs/1"] and f["receipt"][0].startswith(e["rel"] + "/rerun/")
+    pending = rerun.reverify_field(rerun.summary({**e, "dir": tmp_path / "nowhere"}, {}), e["rel"], None, [])
+    assert pending["status"] == "pending"

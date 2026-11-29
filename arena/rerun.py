@@ -148,6 +148,49 @@ def overrides(e: dict, done: dict) -> dict[int, tuple[float, ...] | None]:
     return out
 
 
+
+PROVENANCE = "ignition-provenance/1"
+
+
+def write_provenance(folder: Path, names: list[str], name: str = "provenance.json") -> Path:
+    """Where the signed files in folder came from: the workflow run, the attestation and each file's sha256."""
+    doc = {"kind": PROVENANCE, "run_url": os.environ.get("IGN_RUN_URL") or None,
+           "attestation_url": os.environ.get("IGN_ATTESTATION") or None,
+           "files": {n: hashlib.sha256((folder / n).read_bytes()).hexdigest() for n in sorted(names)}}
+    f = folder / name
+    f.write_text(json.dumps(doc, indent=1) + "\n")
+    return f
+
+
+def read_provenance(folder: Path) -> list[dict]:
+    out = []
+    for f in sorted(folder.glob("*.json")) if folder.exists() else []:
+        try:
+            doc = json.loads(f.read_text())
+        except json.JSONDecodeError:
+            continue
+        if isinstance(doc, dict) and doc.get("kind") == PROVENANCE:
+            out.append(doc)
+    return out
+
+
+def reverify_field(summary_doc: dict | None, rel: str, web: str | None, prov: list[dict]) -> dict | None:
+    """The re-run outcome as one field on a submission: status, progress, largest difference, signed files."""
+    if not summary_doc:
+        return None
+    st = summary_doc["state"]
+    if st == "issues":
+        st = ("differs" if summary_doc["differs"] else "failed" if summary_doc["fails"] else
+              "unstable" if summary_doc["unstable"] else "unfinished")
+    elif st == "match":
+        st = "matched"
+    files = [f"{rel}/rerun/{f}" for f in summary_doc.get("files", [])]
+    return {"status": st, "done": summary_doc["done"], "total": summary_doc["total"],
+            "matched": summary_doc["match"], "exact": summary_doc["exact"], "delta": summary_doc["max_diff"],
+            "receipt": files, "receipt_urls": [f"{web}/blob/main/{x}" for x in files] if web else [],
+            "runs": sorted({x["run_url"] for x in prov if x.get("run_url")}),
+            "attestations": sorted({x["attestation_url"] for x in prov if x.get("attestation_url")})}
+
 # ---------------------------------------------------------------------- plan
 def plan(repo_path: str, shards: int = 40, budget: int = 300, audit: bool = False) -> dict:
     from .repo import RecordsRepo, replay
@@ -315,6 +358,13 @@ def land(repo_path: str, inbox: str, audit_ref: str | None = None) -> dict:
         touched.append(str(dest.relative_to(repo.path)))
         counts["files"] += 1
         counts["boundaries"] += len(doc["results"])
+    by_dir: dict[Path, list[str]] = {}
+    for t in touched:
+        f = repo.path / t
+        by_dir.setdefault(f.parent, []).append(f.name)
+    tag = os.environ.get("GITHUB_RUN_ID") or str(int(time.time()))
+    for folder, names in by_dir.items():
+        touched.append(str(write_provenance(folder, names, f"provenance-{tag}.json").relative_to(repo.path)))
     if touched:
         repo.git("add", "--", *touched)
         env = {"GIT_AUTHOR_NAME": BOT_NAME, "GIT_AUTHOR_EMAIL": BOT_EMAIL,

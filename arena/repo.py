@@ -143,6 +143,12 @@ class RecordsRepo:
         d = datetime.fromtimestamp(created, timezone.utc)
         return f"submissions/{board_id}/{d:%Y}/{d:%m}/{sid}"
 
+    def dir_for(self, board_id: str, sid: str, created: float) -> str:
+        """The folder a submission already has, else the one its time gives. A pull request names its folder
+        before it lands, and land then records the landing time, which can fall in another month."""
+        found = sorted(glob.glob(str(self.path / "submissions" / board_id / "*" / "*" / sid)))
+        return str(Path(found[0]).relative_to(self.path)) if found else self.rel_dir(board_id, sid, created)
+
     def web_link(self, rel: str, kind: str = "blob") -> str | None:
         return f"{self.web_url}/{kind}/main/{rel}" if self.web_url else None
 
@@ -157,7 +163,7 @@ class RecordsRepo:
                          trailers: list[str] | None = None) -> str:
         """Write one verdict as one commit. Returns the commit sha."""
         with self.lock:
-            rel = self.rel_dir(board.id, sub["id"], sub["created"])
+            rel = self.dir_for(board.id, sub["id"], sub["created"])
             d = self.path / rel
             d.mkdir(parents=True, exist_ok=True)
             payload = sub.get("payload")
