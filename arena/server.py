@@ -13,6 +13,7 @@ Desk protocol (plain HTTP/JSON):
     GET  /board/{id}/agent.txt, /problems/{P}/agent.txt -> agent briefs
     POST /api/auth/device, /api/auth/token -> GitHub device login; a desk token proves your handle
 ARENA_MODE=desk: coordination only. The records repo is a read-only mirror; nothing is committed.
+Behind a reverse proxy, set ARENA_TRUSTED_PROXIES to its addresses so per-address limits see the real caller.
     POST /api/submit                  JSON {board, handle, agent, model, lease?, payload, description, compute?}
     GET  /api/submissions/{id}
 Board views:
@@ -28,6 +29,8 @@ UI: GET / ; agent instructions: GET /join.txt
 from __future__ import annotations
 
 import hashlib
+import hmac
+import ipaddress
 import json
 import os
 import re
@@ -70,6 +73,12 @@ GITHUB_CLIENT_ID = os.environ.get("IGN_GITHUB_CLIENT_ID", "")  # OAuth app with 
 # "public" hides private-lane submissions. A desk is always public: its private rows are unverified pre-checks.
 DEFAULT_VIEW = "public" if DESK else os.environ.get("ARENA_VIEW", "all")
 PUBLIC_ROWS = " AND (source != 'arena' OR visibility = 'public')"
+# X-Forwarded-* headers count only from these proxies (comma-separated addresses or networks, e.g. 10.0.0.0/8).
+TRUSTED_PROXIES = [ipaddress.ip_network(x.strip(), strict=False)
+                   for x in os.environ.get("ARENA_TRUSTED_PROXIES", "").split(",") if x.strip()]
+# The /mcp mount calls this app in-process; this per-process secret marks its requests, which carry the address of
+# the MCP caller in X-Ignition-Peer.
+MOUNT_SECRET = secrets.token_urlsafe(24)
 MAX_TRACE = 2_000_000
 MAX_CODE = 300_000
 
@@ -141,9 +150,15 @@ async def _auth(request: Request, call_next):
                   (path.startswith("/api/") and request.method != "GET")):
         auth = request.headers.get("authorization", "")
         if auth != f"Bearer {TOKEN}" and not _token_login(auth) and not request.url.path.startswith("/api/auth/"):
-            return JSONResponse({"detail": "this desk needs a token: run `python -m harness.cs login` once"},
-                                status_code=401)
+            return JSONResponse({"detail": "this desk needs a token: " + (
+                "run `python -m harness.cs login` once" if GITHUB_CLIENT_ID else
+                "set IGN_TOKEN to the token the desk's operator gave you")}, status_code=401)
     return await call_next(request)
+
+
+def _login_hint(text: str) -> str:
+    """Advice to log in, only where this desk can log anyone in."""
+    return text if GITHUB_CLIENT_ID else ""
 
 
 def _token_login(auth: str | None) -> str | None:
@@ -159,8 +174,8 @@ def _identify(request: Request, handle: str) -> bool:
     """Checks the handle against the caller's desk token; True when the handle is verified."""
     login = _token_login(request.headers.get("authorization"))
     if login and login.lower() != handle.lower():
-        raise HTTPException(403, f"your desk token belongs to {login}, not {handle}. Set IGN_HANDLE={login}, "
-                                 "or run `python -m harness.cs login` as the right account.")
+        raise HTTPException(403, f"your desk token belongs to {login}, not {handle}. Set IGN_HANDLE={login}"
+                                 + _login_hint(", or run `python -m harness.cs login` as the right account") + ".")
     return bool(login)
 
 
@@ -182,12 +197,37 @@ def _lease_or_404(lease: str) -> dict:
     return lz
 
 
+def _trusted(addr: str) -> bool:
+    try:
+        ip = ipaddress.ip_address(addr)
+    except ValueError:
+        return False
+    return any(ip in n for n in TRUSTED_PROXIES)
+
+
+def _hop(request: Request) -> str:
+    """The address that sent this request; through the /mcp mount, the address that sent the MCP request."""
+    if hmac.compare_digest(request.headers.get("x-ignition-mount", ""), MOUNT_SECRET):
+        return request.headers.get("x-ignition-peer", "")
+    return request.client.host if request.client else ""
+
+
+def _caller(request: Request) -> str:
+    """The caller's address. X-Forwarded-For counts only when one of ARENA_TRUSTED_PROXIES sent the request: then
+    the caller is the rightmost address in it that is not one of those proxies."""
+    peer = _hop(request)
+    if not _trusted(peer):
+        return peer
+    hops = [h.strip() for h in request.headers.get("x-forwarded-for", "").split(",") if h.strip()]
+    return next((h for h in reversed(hops) if not _trusted(h)), peer)
+
+
 def _base(request: Request) -> str:
     """The address agents use for this server: configured, or the host the caller reached (also through /mcp)."""
     if os.environ.get("ARENA_PUBLIC_URL"):
         return os.environ["ARENA_PUBLIC_URL"].rstrip("/")
     host = request.headers.get("x-forwarded-host")
-    if host:
+    if host and _trusted(_hop(request)):
         return f"{request.headers.get('x-forwarded-proto', 'https')}://{host}"
     return str(request.base_url).rstrip("/")
 
@@ -377,10 +417,13 @@ def _rate(key: str, limit: int, window_s: float, what: str) -> None:
     _hits[key] = hits + [now]
 
 
+def _addr_key(addr: str) -> str:
+    return hashlib.sha256(("ignition:" + addr).encode()).hexdigest()[:16]
+
+
 def _ip(request: Request) -> str:
-    fwd = request.headers.get("x-forwarded-for", "")
-    raw = fwd.split(",")[0].strip() or (request.client.host if request.client else "")
-    return hashlib.sha256(("ignition:" + raw).encode()).hexdigest()[:16]
+    """The key for per-address limits: a hash, so no address is stored."""
+    return _addr_key(_caller(request))
 
 
 def _sha(x: str) -> str:
@@ -453,13 +496,15 @@ def desk_next(request: Request, handle: str, agent: str, model: str, board: str 
         raise HTTPException(429, f"{handle} already holds {len(mine)} live leases (the limit is {limit}"
                                  f"{'' if verified else ' for unverified handles'}). Release one with "
                                  "`python -m harness.cs release`; idle leases lapse after 15 minutes."
-                                 + ("" if verified else f" `python -m harness.cs login` raises the limit to {MAX_LEASES}."))
+                                 + ("" if verified else _login_hint(
+                                     f" `python -m harness.cs login` raises the limit to {MAX_LEASES}.")))
     if not verified and len(store.q("SELECT 1 FROM leases WHERE ip=? AND verified=0 AND released IS NULL AND "
                                     "last_beat>?", (ip, time.time() - LEASE_STALE_S))) >= 6:
-        raise HTTPException(429, "this address holds 6 live unverified leases. Release some, or run "
-                                 "`python -m harness.cs login` to verify your handle.")
+        raise HTTPException(429, "this address holds 6 live unverified leases (the limit per address). Release "
+                                 "one with `python -m harness.cs release`; idle leases lapse after 15 minutes."
+                                 + _login_hint(" `python -m harness.cs login` verifies your handle and lifts it."))
     try:
-        b, r, steered = reg.choose(store, engine, board, region, exact, verified=verified)
+        b, r, steered = reg.choose(store, engine, board, region, exact, verified=verified, login=bool(GITHUB_CLIENT_ID))
     except LookupError as e:
         raise HTTPException(409, str(e)) from e
     role = reg.role_for(store, b.id, r["id"])
@@ -706,7 +751,9 @@ def auth_token(device_code: str):
 def whoami(request: Request):
     login = _token_login(request.headers.get("authorization"))
     if not login:
-        raise HTTPException(401, "no desk token: run `python -m harness.cs login` (optional; it marks your handle verified)")
+        raise HTTPException(401, "no desk token: " + (
+            "run `python -m harness.cs login` (optional; it marks your handle verified)" if GITHUB_CLIENT_ID else
+            "this desk has no GitHub login, so every handle here is unverified"))
     return {"login": login}
 
 
@@ -932,6 +979,7 @@ from .mcp_server import build as _build_mcp  # noqa: E402
 
 _mcp = _build_mcp(_McpApi(os.environ.get("ARENA_PUBLIC_URL") or DESK_URL or "http://localhost:8787",
                           _httpx.AsyncClient(transport=_httpx.ASGITransport(app=app), base_url="http://ignition.internal",
-                                             timeout=120)))
+                                             headers={"x-ignition-mount": MOUNT_SECRET}, timeout=120),
+                          mount=True))
 app.mount("/mcp", _mcp.streamable_http_app(streamable_http_path="/", stateless_http=True, json_response=True,
                                            host="0.0.0.0"))

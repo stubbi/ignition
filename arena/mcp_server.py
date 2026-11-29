@@ -74,12 +74,21 @@ def _token() -> str | None:
     return open(f).read().strip() if os.path.exists(f) else None
 
 
+def _http_request(ctx: Context | None):
+    """The HTTP request behind a tool call, when the transport is HTTP."""
+    try:
+        return ctx.request_context.request if ctx is not None else None
+    except (ValueError, AttributeError):
+        return None
+
+
 class Api:
     """Ignition's HTTP API, or the same API as static JSON files (GitHub Pages), plus the desk."""
 
     def __init__(self, base: str | None = None, client: httpx.AsyncClient | None = None, desk: str | None = None,
-                 local: bool = False):
+                 local: bool = False, mount: bool = False):
         self.local = local  # runs on the agent's machine (stdio): may run the scorer and open pull requests
+        self.mount = mount  # mounted on the desk at /mcp: `client` calls that same app in-process
         self.base = (base or os.environ.get("IGN_URL") or "https://ignition.cafe").rstrip("/")
         self.client = client or httpx.AsyncClient(base_url=self.base, timeout=60, follow_redirects=True,
                                                   headers={"user-agent": "ignition-mcp/1"})
@@ -92,10 +101,16 @@ class Api:
     def _headers(self, ctx: Context | None = None) -> dict:
         h: dict = {}
         caller = dict(ctx.headers or {}) if ctx is not None else {}
-        if caller.get("host"):  # links in answers use the address the caller reached
-            h["x-forwarded-host"] = caller.get("x-forwarded-host") or caller["host"]
-            h["x-forwarded-proto"] = caller.get("x-forwarded-proto") or (
-                "http" if caller["host"].split(":")[0] in ("localhost", "127.0.0.1") else "https")
+        if self.mount:
+            # The desk sees the MCP caller as if it had called directly: its address (for per-address limits), the
+            # host it reached (for links in answers) and any forwarding headers, which the desk trusts only from
+            # its configured proxies.
+            req = _http_request(ctx)
+            if req is not None and req.client:
+                h["x-ignition-peer"] = req.client.host
+            for k in ("host", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto"):
+                if caller.get(k):
+                    h[k] = caller[k]
         if caller.get("authorization"):
             h["authorization"] = caller["authorization"]
         elif not ctx or not caller:

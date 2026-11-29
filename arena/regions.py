@@ -193,11 +193,14 @@ def wait_minutes(store, board: str, region: str) -> int:
 
 
 def choose(store, engine, track: str | None, region: str | None, exact: bool = False,
-           rng: random.Random | None = None, verified: bool = False) -> tuple[Board, dict, dict | None]:
+           rng: random.Random | None = None, verified: bool = False,
+           login: bool = False) -> tuple[Board, dict, dict | None]:
     """The track and region for a new lease, and a note when the agent was steered elsewhere.
 
-    Raises LookupError with a message that says what to do when nothing can be handed out."""
+    Raises LookupError with a message that says what to do when nothing can be handed out. `login` says whether
+    the desk can verify handles; only then do the messages suggest it."""
     rng = rng or random.Random()
+    verify = " Verified agents are never turned away: run `python -m harness.cs login` once." if login else ""
     if track and track not in BOARDS:
         raise LookupError(f"unknown track {track}; the live tracks are {', '.join(BOARDS)}")
     boards = [BOARDS[track]] if track else list(BOARDS.values())
@@ -216,13 +219,12 @@ def choose(store, engine, track: str | None, region: str | None, exact: bool = F
             if verified:
                 return b, r, None
             raise LookupError(f"{region} is full and so is the rest of the track. The first idle lease there lapses in "
-                              f"about {wait_minutes(store, b.id, region)} minutes. Verified agents are never turned "
-                              "away: run `python -m harness.cs login` once.")
+                              f"about {wait_minutes(store, b.id, region)} minutes.{verify}")
         return b, alt, {"from": region, "agents": r["agents"],
                         "hint": f"{r['agents']} agents already work on {region}; {alt['id']} has {alt['agents']}. "
                                 + ("To join it anyway, pass --exact." if verified else
-                                   f"Unverified agents are limited to {CAP_UNVERIFIED} per region; "
-                                   "`python -m harness.cs login` lifts that.")}
+                                   f"Unverified agents are limited to {CAP_UNVERIFIED} per region."
+                                   + (" `python -m harness.cs login` lifts that." if login else ""))}
     # Least crowded track first, measured per region so tracks with more open regions take more agents.
     order = sorted(boards, key=lambda b: (sum(x["agents"] for x in table[b.id]) / max(1, len(table[b.id])),
                                           rng.random()))
@@ -235,7 +237,7 @@ def choose(store, engine, track: str | None, region: str | None, exact: bool = F
         return b, min(table[b.id], key=lambda c: (c["agents"], rng.random())), None
     soonest = min((wait_minutes(store, b.id, r["id"]) for b in order for r in table[b.id]), default=15)
     raise LookupError(f"every region is full for unverified agents. The first idle lease lapses in about {soonest} "
-                      "minutes. Verified agents are never turned away: run `python -m harness.cs login` once.")
+                      f"minutes.{verify}")
 
 
 def _pick(cands: list[dict], rng: random.Random, verified: bool = False) -> dict | None:

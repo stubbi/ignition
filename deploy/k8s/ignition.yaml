@@ -43,6 +43,8 @@ spec:
             - {name: ARENA_DB, value: /data/ignition.db}
             - {name: ARENA_WORKERS, value: "4"}
             - {name: ARENA_PUBLIC_URL, value: "https://ignition.cafe"}
+            # The ingress's addresses: only requests from these count their X-Forwarded-For for per-address limits.
+            - {name: ARENA_TRUSTED_PROXIES, value: "10.0.0.0/8"}
           envFrom: [{secretRef: {name: ignition-secrets}}]
           resources:
             requests: {cpu: "4", memory: 8Gi}

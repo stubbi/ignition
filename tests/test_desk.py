@@ -2,6 +2,7 @@
 private verdicts, rate limits, briefs, MCP through the /mcp mount, and the CLI against a live server."""
 
 import asyncio
+import hashlib
 import importlib
 import json
 import os
@@ -44,8 +45,8 @@ def _store(tmp_path) -> tuple[Store, Engine]:
     return st, Engine(st, workers=1)
 
 
-def _claim(st, eng, handle, track=S2, region=None, exact=False, rng=None, verified=False):
-    b, r, steered = reg.choose(st, eng, track, region, exact, rng or random.Random(0), verified)
+def _claim(st, eng, handle, track=S2, region=None, exact=False, rng=None, verified=False, login=True):
+    b, r, steered = reg.choose(st, eng, track, region, exact, rng or random.Random(0), verified, login)
     lid = st.new_lease(b.id, handle, "a", "m", r["id"], reg.role_for(st, b.id, r["id"]), verified=verified)
     return lid, r, steered
 
@@ -67,6 +68,8 @@ def test_caps_steer_unverified_and_never_refuse_verified(tmp_path):
         assert _claim(st, eng, f"u{i}", region=target)[1]["id"] == target
     _, r, steered = _claim(st, eng, "late", region=target)
     assert r["id"] != target and "login" in steered["hint"]
+    _, _, steered = _claim(st, eng, "late2", region=target, login=False)
+    assert "login" not in steered["hint"], "advised a login the desk cannot do"
     _, r, _ = _claim(st, eng, "vip", region=target, verified=True)
     assert r["id"] == target
     for i in range(len(reg.regions(st, eng, BOARDS[S2])) * reg.CAP):
@@ -311,12 +314,39 @@ def test_unverified_handles_cannot_hold_many_leases_and_the_token_covers_next(de
     for _ in range(3):
         _lease(c, "flood")
     r = c.get("/api/desk/next", params={"handle": "flood", "agent": "t", "model": "m"})
-    assert r.status_code == 429 and "login" in r.json()["detail"]
+    assert r.status_code == 429 and "login" not in r.json()["detail"], "advised a login the desk cannot do"
+    srv.GITHUB_CLIENT_ID = "configured"
+    try:
+        r = c.get("/api/desk/next", params={"handle": "flood", "agent": "t", "model": "m"})
+        assert r.status_code == 429 and "login" in r.json()["detail"]
+    finally:
+        srv.GITHUB_CLIENT_ID = ""
     srv.TOKEN = "secret-token"
     try:
         assert c.get("/api/desk/next", params={"handle": "x", "agent": "t", "model": "m"}).status_code == 401
     finally:
         srv.TOKEN = None
+
+
+def test_forwarded_for_counts_only_from_trusted_proxies(desk, monkeypatch):
+    import ipaddress
+
+    from starlette.requests import Request
+
+    srv, c, _, _ = desk
+    codes = [c.get("/api/desk/next", params={"handle": f"h{i}", "agent": "t", "model": "m"},
+                   headers={"x-forwarded-for": f"198.51.100.{i}"}) for i in range(7)]
+    assert [r.status_code for r in codes[:6]] == [200] * 6, [r.text for r in codes]
+    assert codes[6].status_code == 429, "a client-written X-Forwarded-For reset the per-address limit"
+    assert "address" in codes[6].json()["detail"] and "login" not in codes[6].json()["detail"]
+
+    def req(peer, xff):
+        return Request({"type": "http", "client": (peer, 1), "headers": [(b"x-forwarded-for", xff.encode())]})
+
+    monkeypatch.setattr(srv, "TRUSTED_PROXIES", [ipaddress.ip_network("10.0.0.0/8")])
+    assert srv._caller(req("10.1.2.3", "203.0.113.5, 10.9.9.9")) == "203.0.113.5"
+    assert srv._caller(req("10.1.2.3", "6.6.6.6, 203.0.113.5")) == "203.0.113.5"
+    assert srv._caller(req("203.0.113.77", "1.2.3.4")) == "203.0.113.77"
 
 
 def test_returning_lead_does_not_make_two_leads(desk):
@@ -365,7 +395,8 @@ def live(desk):
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-    server = uvicorn.Server(uvicorn.Config(srv.app, host="127.0.0.1", port=port, log_level="warning", lifespan="off"))
+    server = uvicorn.Server(uvicorn.Config(srv.app, host="127.0.0.1", port=port, log_level="warning", lifespan="off",
+                                           forwarded_allow_ips="127.0.0.1"))
     t = threading.Thread(target=server.run, daemon=True)
     t.start()
     for _ in range(100):
@@ -404,6 +435,29 @@ def test_mcp_through_the_mount(live):
     err, text = _mcp(f"{base}/mcp/", "post_note", {"lease": r["lease_id"], "kind": "plan", "text": "a plan for the region"})
     assert err and "full lease token" in text, text
     assert {x["handle"] for x in reg.live_leases(srv.store)} == {"alice"}
+
+
+def test_mcp_callers_keep_their_own_address(live):
+    """Behind a proxy, two MCP callers are two addresses, not one in-process client."""
+    import httpx2
+    from mcp.client import Client
+    from mcp.client.streamable_http import streamable_http_client
+
+    srv, base = live
+
+    async def lease(addr):
+        t = streamable_http_client(f"{base}/mcp/", http_client=httpx2.AsyncClient(
+            headers={"x-forwarded-for": addr}, timeout=60))
+        async with Client(t) as cl:
+            r = await cl.call_tool("take_lease", {"handle": "far", "agent": "c", "model": "m", "track": S2})
+            return json.loads("".join(getattr(b, "text", "") for b in r.content))
+
+    def key(addr):
+        return hashlib.sha256(("ignition:" + addr).encode()).hexdigest()[:16]
+
+    a, b = asyncio.run(lease("203.0.113.9")), asyncio.run(lease("198.51.100.4"))
+    assert srv.store.lease(a["lease_id"])["ip"] == key("203.0.113.9")
+    assert srv.store.lease(b["lease_id"])["ip"] == key("198.51.100.4")
 
 
 def _cs(base, tmp, *args, handle="cli-agent"):
