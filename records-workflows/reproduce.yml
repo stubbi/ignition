@@ -12,6 +12,7 @@ on:
         description: "Submission id, for example S-2e741a5aca27 or hf-ce3dcfd9032e"
         required: true
 permissions: {contents: read, attestations: read}
+concurrency: {group: reproduce, cancel-in-progress: false, queue: max}  # one at a time: the budget is in rerun.yml
 env:
   RECORDS: ${{ github.workspace }}/records
   CODE: ${{ github.workspace }}/ignition
@@ -66,7 +67,7 @@ jobs:
     timeout-minutes: 360
     strategy:
       fail-fast: false
-      max-parallel: 4
+      max-parallel: 2
       matrix:
         part: ${{ fromJSON(needs.plan.outputs.parts) }}
     steps:

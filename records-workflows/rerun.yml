@@ -2,9 +2,11 @@
 # verdict. Each run plans from what main already holds, so a run that stops halfway loses nothing and no
 # boundary is done twice. Records and the S3 community front go first and run twice; the rest runs once.
 #   plan    list what is still missing and pack it into shards of about 300 boundary runs
-#   verify  one job per shard, up to 4 workers as memory allows, at most 12 jobs at a time: the account has 20 jobs, and
-#           site builds, pull request verification and the audit must never wait behind this backfill
+#   verify  one job per shard, up to 4 workers as memory allows, at most 11 jobs at a time
 #   land    the only writer: sign the output files, copy them into submissions/.../rerun/, commit once
+# Runner budget. The account runs 20 jobs at once. Long jobs may hold at most 18: this backfill or the audit (one
+# group, 11), pull request verification (5 slots, verify.yml) and one reproduce run (2, reproduce.yml). The other 2
+# are for the jobs that must not wait: gate, land and report of pull requests, site builds, CI.
 name: Re-run imported history
 on:
   schedule:
@@ -12,10 +14,10 @@ on:
   workflow_dispatch:
     inputs:
       shards:
-        description: "Shards in this run (each about 2.5 hours; 12 run at once)"
+        description: "Shards in this run (each about 2.5 hours; 11 run at once)"
         default: "24"
 permissions: {}
-# The re-run and the audit take turns, so together they never hold more than 12 of the 20 runners.
+# The re-run and the audit take turns: one backfill group in the budget above.
 concurrency:
   group: backfill
   cancel-in-progress: false
@@ -59,7 +61,7 @@ jobs:
     permissions: {contents: read}
     strategy:
       fail-fast: false
-      max-parallel: 12
+      max-parallel: 11
       matrix:
         shard: ${{ fromJSON(needs.plan.outputs.shards) }}
     steps:

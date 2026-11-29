@@ -266,18 +266,24 @@ def test_the_delete_step_removes_the_branch_only_at_the_verified_commit(tmp_path
 
 
 def test_long_jobs_leave_runners_for_site_builds_and_short_jobs():
-    """The account runs 20 jobs at once. The backfill (re-run and audit share one group) and the four verifier slots
-    together leave at least 4: site builds, CI, and the gate, land and report jobs of pull requests."""
+    """The account runs 20 jobs at once. The backfill (re-run and audit share one group), the verifier slots and one
+    reproduce run hold at most 18, as rerun.yml says: site builds, CI, and the gate, land and report jobs of pull
+    requests always have 2."""
     import yaml
 
     from arena import github_verify as gv
 
-    wf = {n: yaml.safe_load((ROOT / "records-workflows" / f"{n}.yml").read_text()) for n in ("rerun", "audit", "verify")}
+    names = ("rerun", "audit", "verify", "reproduce")
+    wf = {n: yaml.safe_load((ROOT / "records-workflows" / f"{n}.yml").read_text()) for n in names}
     assert wf["rerun"]["concurrency"]["group"] == wf["audit"]["concurrency"]["group"], "one backfill at a time"
+    assert wf["reproduce"]["concurrency"]["group"] == "reproduce", "one reproduce run at a time"
     backfill = max(wf[n]["jobs"]["verify"]["strategy"]["max-parallel"] for n in ("rerun", "audit"))
+    reproduce = wf["reproduce"]["jobs"]["run"]["strategy"]["max-parallel"]
     verify = wf["verify"]["jobs"]["verify"]
     assert verify["concurrency"]["group"] == "verify-slot-${{ matrix.sub.slot }}" and verify["concurrency"]["queue"] == "max"
-    assert verify["strategy"]["max-parallel"] <= gv.SLOTS and backfill + gv.SLOTS <= 20 - 4
+    assert backfill + gv.SLOTS + reproduce <= 18, (backfill, gv.SLOTS, reproduce)
+    assert f"hold at most 18: this backfill or the audit (one\n# group, {backfill})" in (ROOT / "records-workflows" /
+                                                                                       "rerun.yml").read_text()
 
 
 def test_a_job_says_it_started_only_once_it_has_its_slot_and_keeps_the_token_to_that_step():
