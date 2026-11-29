@@ -463,7 +463,7 @@ canvas.torus:active{cursor:grabbing}
 .stages li{padding:16px 0 4px}
 .stages .sh{display:flex;align-items:center;gap:8px}
 .stages p{margin:8px 0 0;font-size:14.5px;color:var(--body-ink)}
-.parea h3{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;font-size:20px;margin:0;padding:26px 0 8px;border-bottom:1px solid var(--rule)}
+.parea h3{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 16px;font-size:20px;margin:0 0 8px;padding:24px 0 8px;border-bottom:1px solid var(--rule)}
 .parea h3 span{font:400 15px/1.4 var(--body);color:var(--muted)}
 .phead-row,.prow{display:grid;grid-template-columns:64px minmax(0,1fr) 140px 220px 200px;gap:20px}
 .phead-row{font-size:13px;color:var(--muted);padding:0 0 6px;border-bottom:1.5px solid var(--ink)}
@@ -479,8 +479,9 @@ canvas.torus:active{cursor:grabbing}
 .prow .cl{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .prow .ans{display:block;font-weight:600;color:var(--ink)}
 .prow .pr .desc{display:block}
-.trk{list-style:none;margin:0;padding:0}
-.trk li{display:flex;justify-content:space-between;gap:10px}
+.trk{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+.trk li{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.trk a{display:inline-flex;align-items:center;min-height:24px}
 .trk b{font-weight:600;color:var(--ink)}
 .kind{font-size:13px;color:var(--muted)}
 .st.released{color:var(--body-ink)} .st.draft{color:var(--muted)}
@@ -1867,9 +1868,9 @@ function problemRow(p, lbs){
     <div class="pt"><a href="${L("/problems/" + p.id)}" data-link><span class="sr-only">${p.id}. </span><b>${esc(p.title)}</b></a><span class="q">${esc(p.question)}</span></div>
     <div class="pk"><span class="cl">Kind</span>${p.kind === "decisive" ? "Decisive" : "Record"}</div>
     <div class="ps"><span class="cl">Status</span><span class="psv">${stageMeter(p.status)}${p.missing ? `<span class="desc pcs">Missing: ${esc(p.missing)}</span>` : ""}</span></div>
-    <div class="pr"><span class="cl">${p.kind === "decisive" ? "Answer" : "Record"}</span>${problemResult(p, lbs)}</div></li>`;
+    <div class="pr"><span class="cl">Result</span><div class="prv">${problemResult(p, lbs)}</div></div></li>`;
 }
-const plistHead = `<div class="phead-row" aria-hidden="true"><span></span><span>Problem</span><span>Kind</span><span>Status</span><span>Current result</span></div>`;
+const plistHead = `<div class="phead-row" aria-hidden="true"><span></span><span>Problem</span><span>Kind</span><span>Status</span><span>Result</span></div>`;
 function stageLegend(d){
   return `<ol class="stages">${d.stages.map(st => `<li class="${st.id}" id="stage-${st.id}"><div class="sh">${stageMeter(st.id)}</div><p>${esc(st.text)}</p></li>`).join("")}</ol>`;
 }
