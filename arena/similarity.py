@@ -50,11 +50,12 @@ def minor_radius(sec: np.ndarray) -> float:
 
 def _to_polyline(p: np.ndarray, q: np.ndarray) -> np.ndarray:
     """For each plane, the largest distance from a point of p (planes, n, 2) to the closed polyline q (planes, m, 2)."""
-    d2 = ((p[:, :, None, :] - q[:, None, :, :]) ** 2).sum(-1)
+    # nearest vertex by matrix product, then exact distances from differences, so a copy stays at zero
+    d2 = (p * p).sum(-1)[:, :, None] + (q * q).sum(-1)[:, None, :] - 2 * (p @ q.transpose(0, 2, 1))
     j = d2.argmin(-1)
     mq = q.shape[1]
     planes = np.arange(p.shape[0])[:, None]
-    best = np.sqrt(d2.min(-1))
+    best = np.sqrt(((p - q[planes, j]) ** 2).sum(-1))
     for k in (j - 1, j + 1):
         a, c = q[planes, j], q[planes, k % mq]
         seg = c - a
@@ -88,17 +89,17 @@ def distance(a: dict, b: dict, sa: np.ndarray | None = None, sb: np.ndarray | No
             q = rolled * np.array([1.0, flip])
             if limit is not None:
                 # A maximum over fewer points or planes bounds the distance from below at a fraction of the cost:
-                # every sixteenth point of one plane, then of every plane. Nearly every design stops here.
+                # every sixteenth point of one plane here, of every plane below. Nearly every design stops at one.
                 if _to_polyline(sa[:1, ::SUBSAMPLE], q[:1]).max() > limit * scale:
-                    continue
-                low = max(_to_polyline(sa[:, ::SUBSAMPLE], q).max(), _to_polyline(q[:, ::SUBSAMPLE], sa).max())
-                if low > limit * scale:
                     continue
                 # A copy keeps the angle convention up to its direction and origin, so pairing points by index gives
                 # an upper bound that settles it without the full comparison.
                 high = _paired(sa, q)
                 if high <= limit * scale:
                     return high / scale
+                low = max(_to_polyline(sa[:, ::SUBSAMPLE], q).max(), _to_polyline(q[:, ::SUBSAMPLE], sa).max())
+                if low > limit * scale:
+                    continue
             d = max(_to_polyline(sa, q).max(), _to_polyline(q, sa).max()) / scale
             best = min(best, float(d))
             if limit is not None and best <= limit:
@@ -113,13 +114,12 @@ def distance(a: dict, b: dict, sa: np.ndarray | None = None, sb: np.ndarray | No
 NEAR = 1e-4
 
 
-def _features(sec: np.ndarray) -> tuple[float, float, float]:
-    """Mean cross-section area, longest cross-section perimeter and minor radius: unchanged by the half-period
-    rotation and the mirror image."""
+def _features(sec: np.ndarray) -> tuple[np.ndarray, float, float]:
+    """Area of each cross-section, the longest cross-section perimeter, and the minor radius."""
     x, y = sec[..., 0], sec[..., 1]
     area = 0.5 * np.abs((x * np.roll(y, -1, axis=-1) - np.roll(x, -1, axis=-1) * y).sum(-1))
     perimeter = np.sqrt((np.diff(sec, axis=1, append=sec[:, :1]) ** 2).sum(-1)).sum(-1)
-    return float(area.mean()), float(perimeter.max()), float(np.sqrt(area.mean() / np.pi))
+    return area, float(perimeter.max()), float(np.sqrt(area.mean() / np.pi))
 
 
 class Index:
@@ -129,8 +129,8 @@ class Index:
         self.keys: list[str] = []
         self.boundaries: list[dict] = []
         self.secs: list[np.ndarray] = []
-        self._feat: list[tuple[int, float, float]] = []
-        self._farr: np.ndarray | None = None
+        self._rows: list[tuple[int, float, np.ndarray]] = []  # field periods, longest perimeter, plane areas
+        self._arrays: tuple[np.ndarray, np.ndarray, np.ndarray] | None = None
 
     def __len__(self) -> int:
         return len(self.keys)
@@ -145,8 +145,8 @@ class Index:
         self.keys.append(key)
         self.boundaries.append(b)
         self.secs.append(sec)
-        self._feat.append((nfp, area, perimeter))
-        self._farr = None
+        self._rows.append((nfp, perimeter, area))
+        self._arrays = None
 
     def nearest(self, b: dict, limit: float = NEAR) -> tuple[str, float] | None:
         """(key, distance) of the earliest indexed boundary within limit, or None. The distance may be an upper
@@ -159,15 +159,21 @@ class Index:
             nfp = int(b["n_field_periods"])
         except (ValueError, KeyError, TypeError):
             return None
-        if self._farr is None:
-            self._farr = np.array(self._feat)
-        f = self._farr
-        # Each cross-section of a surface within d of another lies in a band of width 2d around the other's, so
-        # their areas differ by at most 2 d P + pi d^2 for the longer perimeter P. Twice that keeps every candidate.
+        if self._arrays is None:
+            self._arrays = (np.array([r[0] for r in self._rows]), np.array([r[1] for r in self._rows]),
+                            np.stack([r[2] for r in self._rows]))
+        nfps, perims, areas = self._arrays
+        # A cross-section within d of another lies in a band of width 2d around it, so their areas differ by at
+        # most 2 d P + pi d^2 for the longer perimeter P. Twice that keeps every candidate; it is checked plane by
+        # plane for both alignments that distance() tries (the mirror image keeps each plane's area).
         d = limit * a
-        ok = (f[:, 0] == nfp) & (np.abs(f[:, 1] - area) <= 2 * (2 * d * np.maximum(f[:, 2], perimeter) + np.pi * d * d))
+        tol = 2 * (2 * d * np.maximum(perims, perimeter) + np.pi * d * d)
+        ok = np.zeros(len(self.keys), dtype=bool)
+        for shift in (0, PLANES // 2):
+            ok |= (np.abs(np.roll(areas, -shift, axis=1) - area) <= tol[:, None]).all(axis=1)
+        ok &= nfps == nfp
         for k in np.flatnonzero(ok):
-            d = distance(b, self.boundaries[k], sec, self.secs[k], limit=limit)
-            if d <= limit:
-                return self.keys[k], d
+            dist = distance(b, self.boundaries[k], sec, self.secs[k], limit=limit)
+            if dist <= limit:
+                return self.keys[k], dist
         return None
