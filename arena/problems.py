@@ -841,8 +841,13 @@ def lock_entries() -> dict[str, str]:
 
 
 def update_lock(lock: dict[str, str]) -> dict[str, str]:
-    """Add the versions released since the lock was written. A recorded hash is never replaced."""
-    return {**lock_entries(), **lock}
+    """Add the versions released since the lock was written. A recorded hash is never replaced, and a locked text
+    must stay published: superseded texts go into statement_history.json before their version moves on."""
+    now = lock_entries()
+    lost = sorted(set(lock) - set(now))
+    if lost:
+        raise ValueError(f"{', '.join(lost)} locked but no longer published: add the text to statement_history.json")
+    return {**now, **lock}
 
 
 def _version_label(key: str, date: str) -> str:
@@ -896,7 +901,10 @@ if __name__ == "__main__":
     # python -m arena.problems lock: record the hash of each newly released version in statements.lock.json
     if sys.argv[1:] == ["lock"]:
         old = json.loads(STATEMENT_LOCK.read_text()) if STATEMENT_LOCK.exists() else {}
-        new = update_lock(old)
+        try:
+            new = update_lock(old)
+        except ValueError as e:
+            sys.exit(str(e))
         STATEMENT_LOCK.write_text(json.dumps(dict(sorted(new.items())), indent=1) + "\n")
         print("\n".join(f"added {k}" for k in new if k not in old) or "nothing new")
     else:

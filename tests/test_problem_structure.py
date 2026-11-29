@@ -109,7 +109,12 @@ def test_released_text_never_changes_without_a_new_version():
     for key, h in now.items():
         assert key in lock, f"{key} is released but not locked: run python -m arena.problems lock"
         assert lock[key] == h, f"{key} changed after release: give it a new version and a dated amendment"
+    assert set(lock) == set(now), f"locked but no longer published: {sorted(set(lock) - set(now))}"
     assert problems.update_lock({**lock, "P1@1.1": "old"})["P1@1.1"] == "old", "a recorded hash is never replaced"
+    import pytest
+
+    with pytest.raises(ValueError, match="P1@0.9"):
+        problems.update_lock({**lock, "P1@0.9": "a text that statement_history.json does not keep"})
     for p in problems.PROBLEMS:
         if problems.released(p) and p["version"] != "1.0":
             assert p.get("amendments") and p["amendments"][-1]["version"] == p["version"], p["id"]
