@@ -120,6 +120,21 @@ def test_released_text_never_changes_without_a_new_version():
             assert p.get("amendments") and p["amendments"][-1]["version"] == p["version"], p["id"]
 
 
+def test_the_lock_covers_the_checker_and_the_references():
+    import json
+
+    lock = json.loads(problems.STATEMENT_LOCK.read_text())
+    for p in problems.PROBLEMS:
+        if problems.released(p):
+            key = f"{p['id']}@{p['version']}#checker"
+            assert lock[key] == problems.checker_hash(p), key
+            changed = {**p, "checker": p["checker"].replace("single-threaded", "multi-threaded").replace("<p>", "<p> ")}
+            assert problems.checker_hash(changed) != lock[key]
+            assert problems.checker_hash({**p, "refs": p["refs"][:-1]}) != lock[key]
+    for e in problems.HISTORY:
+        assert lock[f"{e['problem']}@{e['key']}#checker"] == problems.checker_hash(e), e["key"]
+
+
 def test_p11_records_the_n2_constructions_honestly():
     p11 = problems.by_id("P11")
     for part in p11["parts"]:

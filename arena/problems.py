@@ -858,8 +858,9 @@ def plant_links() -> dict:
             "building": sum(by_id_raw(link["id"])["checker_state"] == "building" for link in PLANT_CHAIN)}
 
 
-# A released version's text never changes. Every released text, superseded ones included, has its hash in
-# statements.lock.json, and tests/test_problem_structure.py fails when any of them reads differently. Superseded texts
+# A released version's text never changes. Every released text, superseded ones included, has its hashes in
+# statements.lock.json (the question, and the checker with the references), and tests/test_problem_structure.py
+# fails when any of them reads differently. Superseded texts
 # are kept word for word in statement_history.json, as published at the commit each entry names.
 STATEMENT_LOCK = Path(__file__).with_name("statements.lock.json")
 HISTORY: list[dict] = json.loads(Path(__file__).with_name("statement_history.json").read_text())
@@ -897,10 +898,24 @@ def statement_hash(p: dict) -> str:
     return text_hash(current_text(p))
 
 
+def checker_hash(t: dict) -> str:
+    """How answers are checked and what the text cites. A separate hash, so the hashes recorded before the checker
+    was locked keep their values."""
+    fields = {"checker": t["checker"], "refs": [list(r) for r in t["refs"]]}
+    return hashlib.sha256(json.dumps(fields, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+
+
 def lock_entries() -> dict[str, str]:
-    """The hash of every released text, superseded or current, keyed P<n>@<version key>."""
-    out = {f"{e['problem']}@{e['key']}": text_hash(e) for e in HISTORY}
-    out.update({f"{p['id']}@{p['version']}": statement_hash(p) for p in PROBLEMS if released(p)})
+    """The hashes of every released text, superseded or current: P<n>@<version key> for the question and
+    P<n>@<version key>#checker for the checker paragraph and the references."""
+    out = {}
+    for e in HISTORY:
+        out[f"{e['problem']}@{e['key']}"] = text_hash(e)
+        out[f"{e['problem']}@{e['key']}#checker"] = checker_hash(e)
+    for p in PROBLEMS:
+        if released(p):
+            out[f"{p['id']}@{p['version']}"] = statement_hash(p)
+            out[f"{p['id']}@{p['version']}#checker"] = checker_hash(p)
     return out
 
 
