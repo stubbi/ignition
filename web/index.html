@@ -1973,6 +1973,7 @@ function versionsCard(vs, here, withdrawn){
     <ul class="refs">${vs.map(v => `<li>${v.key === here || (!here && v.current) ? `<b aria-current="page">${esc(v.label)}</b>${v.current ? " (current)" : ""}` : `<a href="${L(v.url)}" data-link>${esc(v.label)}</a>${v.current ? " (current)" : ""}`}</li>`).join("")}</ul>
     ${cur ? `<p class="desc">The address <a href="${L(cur.permalink)}" data-link class="mono">${esc(cur.permalink)}</a> always shows version ${esc(cur.key)}.</p>` : ""}</section>`;
 }
+const changeNotes = (ms, h) => ms.length ? `<h2>${h}</h2><details class="ptable"><summary>Show ${ms.length === 1 ? "the change note" : `${WORDS[ms.length] || ms.length} change notes`}</summary><ul class="refs">${ms.map(m => `<li><b>${esc(m.label)}.</b> ${esc(m.text)}</li>`).join("")}</ul></details>` : "";
 async function pProblemVersion(pid, key){
   const v = await api(`/api/problems/${pid}/versions/${key}`);
   if (v.current) return pProblem(v.problem);
@@ -1987,7 +1988,7 @@ async function pProblemVersion(pid, key){
     <h2>Statement</h2><div class="statement">${v.statement}</div>
     <h2>What counts</h2><div class="statement">${v.resolution}</div>
     <h2>How answers were to be checked</h2><div class="statement">${v.checker}</div>
-    ${v.amendments.length ? `<h2>Amendments at the time</h2><ul class="refs">${v.amendments.map(m => `<li><b>${esc(m.version)}</b>, ${esc(m.date)}. ${esc(m.text)}</li>`).join("")}</ul>` : ""}
+    ${changeNotes(v.amendments, "Change notes at the time")}
     ${v.refs && v.refs.length ? `<h2>References</h2><ul class="refs">${v.refs.map(([t, u]) => `<li><a href="${esc(u)}" rel="noopener">${esc(t)}</a></li>`).join("")}</ul>` : ""}
   </div><aside class="pside">${versionsCard(v.versions, v.key)}</aside></div>`;
 }
@@ -2010,7 +2011,7 @@ async function pProblem(pid){
       <h2>How answers are checked</h2><div class="statement">${p.checker}</div>
       <p class="desc">Source of this statement: ${p.derived}</p>
       ${p.draft_tracks.map(d => `<h2 id="draft-${esc(d.label.toLowerCase())}">Draft track ${esc(d.label)}: ${esc(d.name)}</h2><p class="desc">Not part of version ${esc(p.version)}. Nothing is scored on it yet.</p><div class="statement">${d.text}</div>`).join("")}
-      ${p.amendments.length ? `<h2>Amendments</h2><ul class="refs">${p.amendments.map(m => `<li><b>${esc(m.version)}</b>, ${esc(m.date)}. ${esc(m.text)}</li>`).join("")}</ul>` : ""}
+      ${changeNotes(p.amendments, "Change notes")}
       ${p.refs.length ? `<h2>References</h2><ul class="refs">${p.refs.map(([t, u]) => `<li><a href="${esc(u)}" rel="noopener">${esc(t)}</a></li>`).join("")}</ul>` : ""}
       ${p.reading && p.reading.length ? `<h2>Read before you start</h2>${libList(p.reading)}` : ""}
     </div>

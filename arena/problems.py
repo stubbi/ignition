@@ -8,8 +8,8 @@ two facts kept per problem: whether the statement is released (it has a `version
 has only a `draft` date) and the state of its checker (CHECKER_STATES). Whether a question is answered is separate: records for tracks, solved or
 unsolved for parts.
 
-Statements are versioned. A change of meaning is an amendment with a new version and a dated entry
-in `amendments`. Since the lock (LOCKED_SINCE), the text of a released version is never edited in place; version_rule()
+Statements are versioned. A change of meaning is a new version, released on a date with a change note in
+`amendments`. Since the lock (LOCKED_SINCE), the text of a released version is never edited in place; version_rule()
 names the texts edited before it. Superseded texts are kept in
 statement_history.json and every released text is hashed in statements.lock.json. The numbers in the live
 statement are rendered from arena/boards.py, and tests/test_problems.py checks those against the
@@ -247,11 +247,16 @@ def status(p: dict) -> str:
     return "released" if released(p) else "draft"
 
 
+def released_on(p: dict) -> str:
+    """The date the current version was released: its change note's date, or the first release's."""
+    am = p.get("amendments") or []
+    return am[-1]["date"] if am else p.get("released_on", RELEASED)
+
+
 def statement_label(p: dict) -> str:
     v = p.get("version")
     if v:
-        am = p.get("amendments") or []
-        return f"Version {v}, amended {am[-1]['date']}" if am else f"Version {v}, released {p.get('released_on', RELEASED)}"
+        return _version_label(v, released_on(p))
     if p.get("draft"):
         return f"Draft of {p['draft']}, open for review"
     return "Not stated yet"
@@ -832,8 +837,7 @@ def public(p: dict) -> dict:
     out["tracks"] = tracks(p)
     out["parts"] = _P11_PARTS if p["id"] == "P11" else []
     out["released"] = RELEASED
-    out["amendments"] = p.get("amendments", [])
-    out["amended"] = out["amendments"][-1]["date"] if out["amendments"] else None
+    out["amendments"] = change_notes(p.get("amendments", []))
     out["draft"] = p.get("draft")
     out["withdrawn"] = p.get("withdrawn")
     out["versions"] = versions(p)
@@ -949,15 +953,19 @@ def _version_label(key: str, date: str) -> str:
     return f"Version {key}, released {date}"
 
 
+def change_notes(notes: list[dict]) -> list[dict]:
+    """Each change note with the label of the version it describes."""
+    return [{**m, "label": _version_label(m["version"].replace(", edited", "-edited"), m["date"])} for m in notes]
+
+
 def versions(p: dict) -> list[dict]:
     """Every released text of a problem, oldest first; the last is the current one when the statement is released."""
     old = [e for e in HISTORY if e["problem"] == p["id"]]
     out = [{"key": e["key"], "label": _version_label(e["key"], e["published"]), "published": e["published"],
             "commit": e["commit"], "url": f"/problems/{p['id']}/{e['key']}", "current": False} for e in old]
     if released(p):
-        am = p.get("amendments") or []
-        date = am[-1]["date"] if am else p.get("released_on", RELEASED)
-        out.append({"key": p["version"], "label": f"Version {p['version']}, released {date}", "published": date,
+        date = released_on(p)
+        out.append({"key": p["version"], "label": _version_label(p["version"], date), "published": date,
                     "commit": None, "url": f"/problems/{p['id']}", "current": True})
     return [{**v, "permalink": f"/problems/{p['id']}/{v['key']}"} for v in out]
 
@@ -979,7 +987,8 @@ def version_public(pid: str, key: str) -> dict | None:
     else:
         e = next(e for e in HISTORY if e["problem"] == pid and e["key"] == key)
     later = vs[i + 1] if i + 1 < len(vs) else None
-    return {**e, "label": vs[i]["label"], "current": vs[i]["current"], "superseded_by": later,
+    return {**e, "amendments": change_notes(e["amendments"]), "label": vs[i]["label"], "current": vs[i]["current"],
+            "superseded_by": later,
             "canonical": f"/problems/{pid}" if vs[i]["current"] else vs[i]["url"], "permalink": vs[i]["permalink"],
             "current_title": p["title"], "current_status": STAGE_LABEL[status(p)],
             "current_statement_label": statement_label(p), "versions": vs,

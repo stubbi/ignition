@@ -135,6 +135,25 @@ def test_the_lock_covers_the_checker_and_the_references():
         assert lock[f"{e['problem']}@{e['key']}#checker"] == problems.checker_hash(e), e["key"]
 
 
+def test_a_version_is_released_on_a_date_and_its_change_note_has_the_same_label():
+    from pathlib import Path
+
+    for p in map(problems.public, problems.PROBLEMS):
+        assert "amended" not in p["statement_label"] and "amended" not in p, p["id"]
+        labels = {v["key"]: v["label"] for v in p["versions"]}
+        if p["statement_released"]:
+            assert p["statement_label"] == labels[p["version"]], p["id"]
+        for m in p["amendments"]:
+            assert m["label"] == labels[m["version"].replace(", edited", "-edited")], (p["id"], m["version"])
+    assert problems.by_id("P11")["statement_label"] == "Version 1.1, released 2026-11-29"
+    html = (Path(__file__).parents[1] / "web/index.html").read_text()
+    from arena import content
+
+    page = content.meta("/problems/P1", "https://x", None, None, "Ignition")[2]
+    for text in (html, page):
+        assert "Amendments" not in text and "Change notes" in text
+
+
 def test_p11_records_the_n2_constructions_honestly():
     p11 = problems.by_id("P11")
     for part in p11["parts"]:

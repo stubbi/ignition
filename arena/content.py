@@ -243,10 +243,10 @@ def meta(path: str, b: str, store, repo, site: str):
                 + f"<a href='/problems/{pid}'>Read the current page of {pid}</a>.</p>"
                 + (f"<p>{esc(v['note'])}</p>" if v["note"] else ""))
         lst = "".join(f"<li><a href='{x['url']}'>{esc(x['label'])}</a></li>" for x in v["versions"])
-        amend = "".join(f"<li>{esc(m['version'])}, {esc(m['date'])}. {esc(m['text'])}</li>" for m in v["amendments"])
+        amend = "".join(f"<li>{esc(m['label'])}. {esc(m['text'])}</li>" for m in v["amendments"])
         ssr = (f"<h1>{pid}. {esc(v['title'])}, {esc(v['label'].removeprefix('Version ').split(',')[0])}</h1>{head}"
                f"<p>{esc(v['question'])}</p><h2>Statement</h2>{v['statement']}<h2>What counts</h2>{v['resolution']}"
-               f"<h2>Checker</h2>{v['checker']}" + (f"<h2>Amendments at the time</h2><ul>{amend}</ul>" if amend else "")
+               f"<h2>Checker</h2>{v['checker']}" + (f"<h2>Change notes at the time</h2><ul>{amend}</ul>" if amend else "")
                + f"<h2>All versions of {pid}</h2><ul>{lst}</ul>")
         return (f"{pid} {v['key']} (superseded). {v['title']} · The Ignition Problems",
                 _clip(f"{pid}, {v['label']}: a superseded text of the statement, kept as it was published."), ssr, [])
@@ -271,7 +271,7 @@ def meta(path: str, b: str, store, repo, site: str):
         here = " aria-current='page'"
         rail = "".join(f"<li><a href='/problems/{q['id']}'{here if q['id'] == p['id'] else ''}>{q['id']}</a></li>"
                        for q in allp)
-        amend = "".join(f"<li>{esc(m['version'])}, {esc(m['date'])}. {esc(m['text'])}</li>" for m in p["amendments"])
+        amend = "".join(f"<li>{esc(m['label'])}. {esc(m['text'])}</li>" for m in p["amendments"])
         refs = "".join(f"<li><a href='{esc(u)}' rel='noopener'>{esc(t)}</a></li>" for t, u in p["refs"])
         versions = "".join(f"<li>{esc(x['label'])} (current). The address <a href='{x['permalink']}'>{x['permalink']}</a> "
                            f"always shows this version.</li>" if x["current"] else
@@ -288,7 +288,8 @@ def meta(path: str, b: str, store, repo, site: str):
                + (f"<h2>{'Tracks' if p['tracks'] else 'Parts'}</h2><ul>{subs}</ul>" if subs else "")
                + "".join(f"<h2 id=\"draft-{esc(d['label'].lower())}\">Draft track {esc(d['label'])}: {esc(d['name'])}</h2><p>Not part of version "
                          f"{esc(p['version'])}.</p>{d['text']}" for d in p["draft_tracks"])
-               + (f"<h2>Amendments</h2><ul>{amend}</ul>" if amend else "")
+               + (f"<h2>Change notes</h2><details><summary>Show the change notes</summary><ul>{amend}</ul></details>"
+                  if amend else "")
                + ("<h2>Versions</h2>" + (f"<p>Version {esc(p['withdrawn']['version'])} was withdrawn on "
                                           f"{esc(p['withdrawn']['date'])}. {esc(p['withdrawn']['text'])}</p>"
                                           if p["withdrawn"] else "") + f"<ul>{versions}</ul>"
