@@ -221,14 +221,18 @@ def _(DATA, plt):
 @app.cell(hide_code=True)
 def _(DATA, mo):
     _rc = DATA["submission"].get("receipt") or {}
+    _second = (_rc.get("second_run") or {}).get("match")
+    _lines = (f"""
+        - payload sha256: `{_rc.get('payload_sha256')}`
+        - results sha256: `{_rc.get('results_sha256')}`
+        - verifier: `{_rc.get('verifier')}`
+        - second run: {'not sampled' if _second is None else 'identical' if _second else 'mismatch'}
+        """ if _rc else "No receipt yet.")
     mo.md(
         f"""
         ### Verification receipt
 
-        - payload sha256: `{_rc.get('payload_sha256', 'n/a')}`
-        - results sha256: `{_rc.get('results_sha256', 'n/a')}`
-        - verifier: `{_rc.get('verifier', 'n/a')}`
-        - second run: `{_rc.get('second_run')}`
+        {_lines}
 
         Re-run the verifier on your machine, from a checkout of the Ignition code:
         `python -m harness.cs reproduce {DATA['submission']['id']}`
