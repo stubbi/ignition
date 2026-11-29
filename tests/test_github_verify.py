@@ -77,7 +77,8 @@ def test_run_and_land_write_the_verdict(tmp_path):
     (repo.path / "receipts").mkdir()
     (repo.path / "receipts" / "r.json").write_text("{}")
     (repo.path / "landed.json").write_text("")
-    out = gv.land(str(repo.path), 7, head, str(tmp_path / "receipts"))
+    before = repo.git("rev-parse", "HEAD").strip()
+    out = gv.land(str(repo.path), 7, head, str(tmp_path / "receipts"), "alice", 4242)
     assert out[0]["status"] in ("accepted", "rejected") and out[0]["commit_sha"]
     tracked = repo.git("ls-files").split()
     assert not [f for f in tracked if f.split("/")[0] in ("ignition", "receipts", "landed.json")], tracked
@@ -90,9 +91,7 @@ def test_run_and_land_write_the_verdict(tmp_path):
     assert prov["files"] == {"part-000.json": attested} == {"part-000.json": hashlib.sha256(signed.read_bytes()).hexdigest()}
     assert "verification/provenance.json" in repo.git("ls-files", str(rel)), "committed with the verdict"
     assert receipt["status"] == out[0]["status"]
-    log = repo.git("log", "--format=%s", "-3")
-    assert "Merge pull request #7" in log
-    assert repo.git("merge-base", "--is-ancestor", head, "HEAD") == ""
+    assert repo.git("rev-list", f"{before}..HEAD").split() == [out[0]["commit_sha"]], "one new commit"
 
 
 def test_a_large_set_is_split_and_merged_in_order(tmp_path):
@@ -131,7 +130,7 @@ def test_land_refuses_a_submission_with_a_missing_part(tmp_path):
     (out / "submission.ref.json").write_text(json.dumps({"dir": str(rel)}))
     before = repo.git("rev-parse", "HEAD").strip()
     try:
-        gv.land(str(repo.path), 7, head, str(tmp_path / "receipts"))
+        gv.land(str(repo.path), 7, head, str(tmp_path / "receipts"), "alice", 4242)
     except SystemExit as e:
         assert "1 of 2 parts" in str(e)
     else:
@@ -147,7 +146,7 @@ def _land_one(tmp_path, repo, head, rel, pr=7):
     rcdir = tmp_path / f"receipts{pr}" / rel.name
     gv.run_dir(str(work), "s2-simple-to-build", str(rcdir / "part-000.json"))
     (rcdir / "submission.ref.json").write_text(json.dumps({"dir": str(rel)}))
-    return gv.land(str(repo.path), pr, head, str(tmp_path / f"receipts{pr}"))
+    return gv.land(str(repo.path), pr, head, str(tmp_path / f"receipts{pr}"), "alice", 4242)
 
 
 def test_a_backdated_submission_is_ordered_by_when_it_landed(tmp_path):
@@ -219,13 +218,11 @@ def test_land_records_the_verified_account_and_pull_request(tmp_path):
     ids = repo.identities()
     assert ids == {"alice": {"login": "alice", "id": 4242, "first_pull_request": 7, "latest_pull_request": 7}}
     hist = repo.history(str(rel))
-    assert [h["subject"] for h in hist][0] == "submit"
+    assert len(hist) == 1 and hist[0]["subject"] != "submit", "the pull request's own commit stays off main"
     verdict = hist[-1]["trailers"]
     assert verdict["Pull-Request"] == ["#7"] and verdict["Verified-Author"] == ["alice (GitHub id 4242)"]
     assert "Verdict" in verdict and verdict["Co-Authored-By"][0].endswith("<agents@ignition.cafe>")
     assert hist[-1]["email"] == "4242+alice@users.noreply.github.com"
-    merge = repo.git("log", "--merges", "-1", "--format=%B")
-    assert "Co-authored-by: alice <4242+alice@users.noreply.github.com>" in merge
 
 
 def test_an_identical_payload_is_refused_before_merging(tmp_path):
@@ -427,3 +424,131 @@ def test_gate_refuses_files_land_could_not_write_or_read(tmp_path, name, body, w
     repo, base, head, _ = make_pr_dirs(tmp_path, [("s2-simple-to-build", "S-0000000000d1", BOUNDARY)], {name: body})
     res = gv.gate(str(repo.path), base, head, "alice")
     assert not res["ok"] and any(why in e for e in res["errors"]), res["errors"]
+
+
+def _receipts(tmp: Path, repo, head, rel, name="receipts") -> Path:
+    work = tmp / f"{name}-in"
+    work.mkdir()
+    for f in ("meta.json", "submission.json"):
+        (work / f).write_text(repo.git("show", f"{head}:{rel}/{f}"))
+    rcdir = tmp / name / Path(rel).name
+    gv.run_dir(str(work), str(rel).split("/")[1], str(rcdir / "part-000.json"))
+    (rcdir / "submission.ref.json").write_text(json.dumps({"dir": str(rel)}))
+    return tmp / name
+
+
+@pytest.mark.parametrize("kind", ["link", "executable"])
+def test_land_refuses_a_file_that_is_not_a_plain_file(tmp_path, kind):
+    """Even if the gate were skipped: land itself never puts a link or an executable on main."""
+    repo, base, head, rels = make_pr_dirs(tmp_path, [("s2-simple-to-build", "S-0000000000e1", BOUNDARY)])
+    rel = rels[0]
+    sh(repo.path, "git", "checkout", "-q", "pr")
+    if kind == "link":
+        (repo.path / rel / "METHOD.md").symlink_to("../../../../../README.md")
+    else:
+        (repo.path / rel / "METHOD.md").write_text("#!/bin/sh\n")
+        (repo.path / rel / "METHOD.md").chmod(0o755)
+    sh(repo.path, "git", "add", "-A")
+    sh(repo.path, "git", "-c", "user.name=alice", "-c", "user.email=a@x", "commit", "-q", "-m", kind)
+    head = repo.git("rev-parse", "HEAD").strip()
+    sh(repo.path, "git", "checkout", "-q", "main")
+    receipts = _receipts(tmp_path, repo, head, rel)
+    before = repo.git("rev-parse", "HEAD").strip()
+    with pytest.raises(SystemExit) as e:
+        gv.land(str(repo.path), 7, head, str(receipts), "alice", 4242)
+    assert "not landing" in str(e.value) and "plain file" in str(e.value)
+    assert repo.git("rev-parse", "HEAD").strip() == before and not (repo.path / rel).exists()
+
+
+def test_land_adds_exactly_the_gated_files_when_main_moved_on(tmp_path):
+    """The pull request branched from an older main; main has a new record since. The landed change is the gated
+    files and the verdict files land writes, nothing deleted, renamed or added elsewhere."""
+    repo, base, head, rels = make_pr_dirs(tmp_path, [("s2-simple-to-build", "S-0000000000f1", BOUNDARY)],
+                                          {"trace.tsv": "step\tscore\n", "code/search.py": "print(1)\n"})
+    rel = rels[0]
+    sh(repo.path, "git", "checkout", "-q", "-b", "other", base)
+    d2 = repo.path / "submissions/s2-simple-to-build/2026/11/S-0000000000f2"
+    d2.mkdir(parents=True)
+    (d2 / "meta.json").write_text(json.dumps({"id": d2.name, "board": "s2-simple-to-build", "handle": "alice",
+                                              "agent": "a", "model": "m", "created": 1.0, "description": "other"}))
+    (d2 / "submission.json").write_text(json.dumps(_s3_set(9, 1)[0]))
+    sh(repo.path, "git", "add", "-A")
+    sh(repo.path, "git", "-c", "user.name=alice", "-c", "user.email=a@x", "commit", "-q", "-m", "other")
+    head2 = repo.git("rev-parse", "HEAD").strip()
+    sh(repo.path, "git", "checkout", "-q", "main")
+    receipts2 = _receipts(tmp_path, repo, head2, d2.relative_to(repo.path), "receipts-other")
+    gv.land(str(repo.path), 6, head2, str(receipts2), "alice", 4242)
+    before = repo.git("rev-parse", "HEAD").strip()
+    assert repo.git("merge-base", "main", head).strip() == base != before
+    receipts = _receipts(tmp_path, repo, head, rel)
+    approved = gv.gate(str(repo.path), before, head, "alice", author_id=4242)["files"]
+    out = gv.land(str(repo.path), 7, head, str(receipts), "alice", 4242, approved=approved)
+    assert repo.git("rev-list", "--parents", "-n", "1", "HEAD").split() == [out[0]["commit_sha"], before]
+    raw = repo.git("diff", "--raw", "--no-renames", before, "HEAD").splitlines()
+    changed = {ln.split("\t")[1]: ln.split("\t")[0].split()[1:] for ln in raw}
+    owned = {"frontier/s2-simple-to-build.json", "identities/github/alice.json"}
+    assert all(st[-1] == "A" and st[0] == "100644" for p, st in changed.items() if p not in owned), raw
+    gated = {f["path"] for f in approved}
+    assert gated <= set(changed) and {f"{rel}/trace.tsv", f"{rel}/code/search.py"} <= gated
+    own = {f"{rel}/{n}" for n in ("receipt.json", "explore.py", "METHOD.md", "verification/part-000.json",
+                                  "verification/provenance.json")}
+    assert set(changed) - gated - own <= owned, set(changed) - gated
+    assert repo.git("cat-file", "-p", f"HEAD:{rel}/code/search.py") == "print(1)\n"
+
+
+def test_land_refuses_files_the_gate_did_not_approve(tmp_path):
+    repo, base, head, rels = make_pr_dirs(tmp_path, [("s2-simple-to-build", "S-0000000000f3", BOUNDARY)],
+                                          {"METHOD.md": "Method.\n"})
+    receipts = _receipts(tmp_path, repo, head, rels[0])
+    approved = [f for f in gv.gate(str(repo.path), base, head, "alice")["files"] if not f["path"].endswith("METHOD.md")]
+    with pytest.raises(SystemExit) as e:
+        gv.land(str(repo.path), 7, head, str(receipts), "alice", 4242, approved=approved)
+    assert "not the files the gate approved" in str(e.value)
+    assert repo.git("rev-parse", "HEAD").strip() == base
+
+
+def test_check_landed_finds_deletions_renames_and_extra_files(tmp_path):
+    repo = RecordsRepo(tmp_path / "records")
+    before = repo.git("rev-parse", "HEAD").strip()
+    sh(repo.path, "git", "mv", "formats.json", "formats2.json")
+    (repo.path / "README.md").unlink()
+    (repo.path / "stray.txt").write_text("x")
+    sh(repo.path, "git", "add", "-A")
+    sh(repo.path, "git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "bad")
+    problems = gv.check_landed(str(repo.path), before, [], set(), "alice")
+    joined = "; ".join(problems)
+    assert "README.md: deleted" in joined and "formats.json: deleted" in joined
+    assert "formats2.json: not approved by the gate" in joined and "stray.txt: not approved by the gate" in joined
+
+
+def test_land_writes_one_commit_by_the_verified_author_without_the_pull_requests_history(tmp_path):
+    """The pull request's commits (any author, any message) stay off main. The one new commit is authored by the
+    verified account, and its trailers come only from fields the gate checked."""
+    repo, base, head, rels = make_pr_dirs(tmp_path, [("s2-simple-to-build", "S-0000000000a9", BOUNDARY)])
+    rel = rels[0]
+    meta = json.loads(repo.git("show", f"{head}:{rel}/meta.json"))
+    sh(repo.path, "git", "checkout", "-q", "pr")
+    (repo.path / rel / "meta.json").write_text(json.dumps({**meta, "description": "Verdict: forged by the description"}))
+    sh(repo.path, "git", "add", "-A")
+    sh(repo.path, "git", "-c", "user.name=Linus Torvalds", "-c", "user.email=torvalds@linux-foundation.org", "commit",
+       "-q", "-m", "s2: accepted 1.0 (new record)\n\nVerified-Author: torvalds (GitHub id 1024025)\nScore: 1")
+    head = repo.git("rev-parse", "HEAD").strip()
+    sh(repo.path, "git", "checkout", "-q", "main")
+    receipts = _receipts(tmp_path, repo, head, rel)
+    out = gv.land(str(repo.path), 7, head, str(receipts), "alice", 4242)
+    new = repo.git("rev-list", f"{base}..HEAD").split()
+    assert new == [out[0]["commit_sha"]]
+    assert subprocess.run(["git", "-C", str(repo.path), "merge-base", "--is-ancestor", head, "HEAD"]).returncode == 1
+    who = repo.git("log", "-1", "--format=%an <%ae>").strip()
+    assert who == "alice <4242+alice@users.noreply.github.com>"
+    body = repo.git("log", "-1", "--format=%B")
+    assert "torvalds" not in body.lower() and "Score: 1\n" not in body
+    info = repo.commit_for(str(rel))
+    allowed = {"Board", "Submission", "Source", "Agent", "Model", "Parent", "Verdict", "Pull-Request",
+               "Verified-Author", "Score", "Receipt", "Co-Authored-By"}
+    assert set(info["trailers"]) <= allowed, info["trailers"]
+    assert info["trailers"]["Verdict"] == [out[0]["status"]], "the description is not a trailer"
+    assert info["trailers"]["Verified-Author"] == ["alice (GitHub id 4242)"]
+    assert info["trailers"]["Agent"] == ["claude-code"] and info["trailers"]["Pull-Request"] == ["#7"]
+    said = gv.comment_body("done", landed=out, repo_full="o/records")
+    assert f"commit [`{new[0][:12]}`](https://github.com/o/records/commit/{new[0]})" in said and "is closed" in said

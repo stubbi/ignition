@@ -208,11 +208,22 @@ class Engine:
 
     def commit(self, sid: str, trailers: list[str] | None = None) -> None:
         """Write a finished verdict to the records repo (accepted and rejected alike)."""
+        v = self._verdict(sid)
+        if v is not None:
+            sha = self.repo.write_submission(*v, trailers=trailers)
+            self.store.update_submission(sid, commit_sha=sha)
+
+    def stage(self, sid: str, trailers: list[str] | None = None) -> str | None:
+        """Write and stage a finished verdict without committing it; returns its commit message."""
+        v = self._verdict(sid)
+        return None if v is None else self.repo.stage_submission(*v, trailers=trailers)
+
+    def _verdict(self, sid: str):
         if self.repo is None:
-            return
+            return None
         s = self.store.submission(sid)
         if not s or s["status"] not in ("accepted", "rejected"):
-            return
+            return None
         board = BOARDS[s["board"]]
         atts = self.store.attachments(sid)
         front, frontier = None, None
@@ -225,8 +236,7 @@ class Engine:
         elif s.get("record"):
             frontier = {"board": board.id, "record": s["score"], "submission": sid, "handle": s["handle"],
                         "boundary": s["payload"][0] if s.get("payload") else None}
-        sha = self.repo.write_submission(s, board, atts, front=front, frontier=frontier, trailers=trailers)
-        self.store.update_submission(sid, commit_sha=sha)
+        return s, board, atts, front, None, frontier
 
     # ------------------------------------------------------------------ views
     def community_value(self, board: Board) -> float:
