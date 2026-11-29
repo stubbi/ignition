@@ -669,7 +669,7 @@ NEW_ROUTE = " § a new route"
 def word_counts(pages: dict) -> dict:
     """The words a reader is shown on each route, outside the site's chrome: a budget per route, and per page
     type the largest route as the budget of a new route of that type. Per section for the report. Data, records
-    content and text behind a disclosure are not counted."""
+    content, text behind a disclosure and released statement versions (copies, frozen) are not counted."""
     out: dict[str, dict] = {}
 
     def keep(key: str, n: int, route: str) -> None:
@@ -677,6 +677,8 @@ def word_counts(pages: dict) -> dict:
             out[key] = {"words": n, "route": route}
 
     for route, page in sorted(pages.items()):
+        if archived(route):
+            continue
         t, per = template(route), Counter()
         for b in words_of(page):
             if not b["hidden"] and b["region"] in ("main", "page"):

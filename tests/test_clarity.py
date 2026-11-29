@@ -168,6 +168,8 @@ def test_the_word_budget_is_per_route_and_a_new_route_gets_its_page_types_larges
     counts = clarity.word_counts({"/s/S-cccc3333cccc/": page(40)})
     over, _ = clarity.budget_check(counts, budget)
     assert any(x.startswith("/s/S-cccc3333cccc/ § whole page: 45 words, budget 35") for x in over)
+    counts = clarity.word_counts({"/problems/P1/": page(40), "/problems/P1/1.0/": page(50)})
+    assert not any(k.startswith("/problems/*/*/") or "1.0" in k for k in counts), "a released version is a copy"
 
 
 def view(faults=(), styles=None):
