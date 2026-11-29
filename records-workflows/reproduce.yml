@@ -1,5 +1,6 @@
-# Reproduces one verdict the way anyone can on their own machine: python -m harness.cs reproduce <id> against the
-# public site, with the verifier pinned in verifier.lock.json. The result is in the run summary.
+# Reproduces one verdict the way anyone can on their own machine: checks the signature on the verifier's output
+# with gh attestation verify, then runs python -m harness.cs reproduce <id> against the public site with the
+# verifier pinned in verifier.lock.json. The result is in the run summary.
 name: Reproduce a verdict
 on:
   workflow_dispatch:
@@ -7,7 +8,7 @@ on:
       id:
         description: "Submission id, for example S-2e741a5aca27 or hf-ce3dcfd9032e"
         required: true
-permissions: {contents: read}
+permissions: {contents: read, attestations: read}
 jobs:
   reproduce:
     runs-on: ubuntu-latest
@@ -19,6 +20,20 @@ jobs:
         run: echo "ref=$(jq -r .ref verifier.lock.json)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {repository: "${{ vars.CODE_REPO || 'stubbi/ignition' }}", ref: "${{ steps.pin.outputs.ref }}", path: ignition, persist-credentials: false}
+      - name: Check the signature on the verifier's output
+        env: {ID: "${{ inputs.id }}", GH_TOKEN: "${{ github.token }}"}
+        run: |
+          [[ "$ID" =~ ^(S|hf)-[0-9a-f]{12}$ ]] || { echo "not a submission id: $ID"; exit 1; }
+          dir=$(find submissions -mindepth 4 -maxdepth 4 -type d -name "$ID" | head -1)
+          [ -n "$dir" ] || { echo "no submission $ID in the records"; exit 1; }
+          shopt -s nullglob
+          files=("$dir"/verification/part-*.json "$dir"/rerun/[0-9]*.json)
+          { echo "### Signatures for $ID"; echo; } >> "$GITHUB_STEP_SUMMARY"
+          [ ${#files[@]} -gt 0 ] || echo "No signed verifier output yet." >> "$GITHUB_STEP_SUMMARY"
+          for f in "${files[@]}"; do
+            gh attestation verify "$f" -R "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/$( [[ $f == */rerun/* ]] && echo rerun || echo verify).yml"
+            echo "- \`$f\`: signature verified" >> "$GITHUB_STEP_SUMMARY"
+          done
       - run: sudo apt-get update && sudo apt-get install -y libnetcdf-dev
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with: {python-version: "3.10", cache: pip, cache-dependency-path: ignition/requirements.txt}
@@ -27,7 +42,6 @@ jobs:
           ID: ${{ inputs.id }}
           IGN_URL: ${{ vars.SITE_URL || 'https://ignition.cafe' }}
         run: |
-          [[ "$ID" =~ ^(S|hf)-[0-9a-f]{12}$ ]] || { echo "not a submission id: $ID"; exit 1; }
           status=0
           (cd ignition && python -m harness.cs reproduce "$ID") > "$RUNNER_TEMP/out.txt" 2>&1 || status=$?
           cat "$RUNNER_TEMP/out.txt"
