@@ -174,7 +174,7 @@ the Jacobian's m = n = 0 coefficient on the VMEC++ half grid, extrapolated linea
 <p>The sample grid for e<sub>max</sub>, Δ and L<sub>∇B</sub> is the one <code>constellaration</code> 0.2.6 uses: <var>n</var><sub>θ</sub> = 2<var>M</var><sub>eq</sub> + 6 and
 <var>n</var><sub>φ</sub> = 2<var>N</var><sub>eq</sub> + 4, with <var>M</var><sub>eq</sub> and <var>N</var><sub>eq</sub> as above. The grid is part of the definition. On a finer grid the same
 equilibrium gives slightly different values (for recent S1 records, scores that differ by up to about 0.008), but every
-submission is measured on its own official grid, which is why scores match the ConStellaration leaderboard bit for bit.</p>
+submission is measured on its own official grid.</p>
 <p>Each constraint is written g<sub>i</sub>(Γ) ≤ t<sub>i</sub> or g<sub>i</sub>(Γ) ≥ t<sub>i</sub> and normalised as
 v<sub>i</sub> = (violation)/|t<sub>i</sub>|. A boundary is <b>feasible</b> when max<sub>i</sub> v<sub>i</sub> ≤ 0.01.</p>
 <p>If VMEC++ does not converge for a boundary, or the forward model stops with an error, the boundary gets no score and
@@ -209,8 +209,9 @@ the statement once they are fixed; until then it keeps no scores.</p>"""
 
 
 _TIES = ("<p>Ties: a score within 10<sup>−12</sup> of the standing record (on S3, a hypervolume gain of at most "
-         "10<sup>−9</sup>) counts as equal, and the earlier submission keeps the record. Official scores reproduce bit "
-         "for bit, so these tolerances only absorb floating-point rounding.</p>")
+         "10<sup>−9</sup>) counts as equal, and the earlier submission keeps the record. Two runs on the checker's platform "
+         "give the same numbers bit for bit; on another CPU the numbers agree within 10<sup>−6</sup> relative, with the "
+         "same feasibility and record decision.</p>")
 
 
 def _p1_tracks() -> str:
@@ -277,7 +278,7 @@ PROBLEMS: list[dict] = [
     dict(id="P1", slug="quasi-isodynamic-boundary", area="confinement", kind="record",
          title="A quasi-isodynamic plasma boundary",
          question="Which plasma boundary gives a confining field that is quasi-isodynamic, stable and buildable?",
-         boards=["s1-geometrical", "s2-simple-to-build", "s3-mhd-stable", "s4-reactor-beta"], version="1.4",
+         boards=["s1-geometrical", "s2-simple-to-build", "s3-mhd-stable", "s4-reactor-beta"], version="1.5",
          checker_state="pinned", draft_tracks={"s4-reactor-beta": S4_DRAFT},
          amendments=[dict(version="1.1", date="2026-11-29",
                           text="States how e_max and L∇B are sampled on the verifier's grid and how ties are decided, and adds track S4 (stable at reactor pressure) as a draft. Scoring is unchanged: every score and record is the same as under version 1.0."),
@@ -314,7 +315,12 @@ PROBLEMS: list[dict] = [
                                "States the time limit of a boundary and that a stopped run gives no verdict. Moves the "
                                "rule for imported records from the checker paragraph to What counts. Says that the "
                                "2000 points of Q include both ends and that B̂ is interpolated linearly. Scores are "
-                               "unchanged.")],
+                               "unchanged."),
+                     dict(version="1.5", date="2026-11-29",
+                          text="1.4 said that scores match the ConStellaration leaderboard bit for bit. That holds for "
+                               "two runs on the checker's platform. On another CPU, rounding moved the QI residual of "
+                               "submission S-d4bb65522d70 by 9.4 × 10⁻⁸ relative, with the same library versions. 1.5 "
+                               "states both cases. Scores are unchanged.")],
          why="The boundary fixes the confining field of a stellarator. Quasi-isodynamic fields confine fusion-born "
              "alpha particles, carry little bootstrap current and need no plasma current, so they can run in steady "
              "state without the current-driven disruptions of tokamaks. W7-X showed the approach works; a power plant "

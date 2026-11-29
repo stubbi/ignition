@@ -349,10 +349,10 @@ def test_every_released_text_is_kept_and_readable():
         key = f"{e['problem']}@{e['key']}"
         assert lock[key] == problems.text_hash(e), key
         v = problems.version_public(e["problem"], e["key"])
-        assert v["statement"] == e["statement"] and v["commit"] in ("5109f5a", "a07301f", "742b05e", "fcc5b34", "3752d05")
+        assert v["statement"] == e["statement"] and v["commit"] in ("5109f5a", "a07301f", "742b05e", "fcc5b34", "3752d05", "32aad92")
         if e["key"].endswith("-edited"):
             assert e["note"], f"{key} must say that it was edited in place"
-    for pid, keys in {"P1": ["1.0", "1.1", "1.1-edited", "1.2", "1.3", "1.4"], "P7": ["1.0", "1.0-edited"],
+    for pid, keys in {"P1": ["1.0", "1.1", "1.1-edited", "1.2", "1.3", "1.4", "1.5"], "P7": ["1.0", "1.0-edited"],
                       "P11": ["1.0", "1.0-edited", "1.1"], "P12": ["1.0", "1.0-edited", "1.1"]}.items():
         assert [v["key"] for v in problems.by_id(pid)["versions"]] == keys, pid
     assert problems.version_public("P1", "1.1")["superseded_by"]["key"] == "1.1-edited"
@@ -368,11 +368,11 @@ def test_version_pages_and_api(monkeypatch, tmp_path):
     canonical = content.meta("/problems/P1", "https://x", None, None, "Ignition")
     _, _, page, _ = canonical
     assert "/problems/P1/1.1-edited" in page and "Draft track S4" in page and 'id="draft-s4"' in page
-    assert content.meta("/problems/P1/1.4", "https://x", None, None, "Ignition") == canonical, "the current version"
-    cur = problems.version_public("P1", "1.4")
+    assert content.meta("/problems/P1/1.5", "https://x", None, None, "Ignition") == canonical, "the current version"
+    cur = problems.version_public("P1", "1.5")
     assert cur["current"] and cur["superseded_by"] is None and cur["statement"] == problems.by_id("P1")["statement"]
-    assert cur["canonical"] == "/problems/P1" and cur["permalink"] == "/problems/P1/1.4"
-    assert not problems.version_public("P1", "1.3")["current"]
+    assert cur["canonical"] == "/problems/P1" and cur["permalink"] == "/problems/P1/1.5"
+    assert not problems.version_public("P1", "1.4")["current"]
     for p in problems.PROBLEMS:
         for v in problems.versions(p):
             assert v["permalink"] == f"/problems/{p['id']}/{v['key']}"
@@ -389,12 +389,12 @@ def test_version_pages_and_api(monkeypatch, tmp_path):
         assert c.get("/api/problems/P11/versions/1.0").json()["key"] == "1.0"
         assert c.get("/api/problems/P11/versions/7.0").status_code == 404
         assert c.get("/problems/P1/1.1", headers={"accept": "text/html"}).status_code == 200
-        assert c.get("/api/problems/P1/versions/1.4").json()["current"] is True
-        assert c.get("/api/problems/P1/versions/1.4.json").json()["key"] == "1.4"
-        cur = c.get("/problems/P1/1.4", headers={"accept": "text/html"})
+        assert c.get("/api/problems/P1/versions/1.5").json()["current"] is True
+        assert c.get("/api/problems/P1/versions/1.5.json").json()["key"] == "1.5"
+        cur = c.get("/problems/P1/1.5", headers={"accept": "text/html"})
         assert cur.status_code == 200 and re.search(r'<link rel="canonical" href="[^"]*/problems/P1">', cur.text)
-        old = c.get("/problems/P1/1.3", headers={"accept": "text/html"}).text
-        assert re.search(r'<link rel="canonical" href="[^"]*/problems/P1/1\.3">', old)
+        old = c.get("/problems/P1/1.4", headers={"accept": "text/html"}).text
+        assert re.search(r'<link rel="canonical" href="[^"]*/problems/P1/1\.4">', old)
 
 
 def test_single_track_problems_have_one_name_everywhere():
@@ -614,9 +614,9 @@ def test_an_agent_reads_the_evidence_and_every_version_address_over_mcp():
                                                                        transport=httpx.MockTransport(handler)))
     res = asyncio.run(mcp_server.build(api).call_tool("get_problem", {"problem_id": "P1"}))
     p1 = json.loads(res.content[0].text)
-    assert "6 of 6" in p1["evidence"] and p1["version"] == "1.4"
-    assert [v["url"] for v in p1["versions"]][-2:] == ["https://static.example/problems/P1/1.3",
-                                                       "https://static.example/problems/P1/1.4"]
+    assert "6 of 6" in p1["evidence"] and p1["version"] == "1.5"
+    assert [v["url"] for v in p1["versions"]][-2:] == ["https://static.example/problems/P1/1.4",
+                                                       "https://static.example/problems/P1/1.5"]
 
 
 def test_client_navigation_keeps_the_canonical_address_and_the_server_title():
@@ -629,3 +629,18 @@ def test_client_navigation_keeps_the_canonical_address_and_the_server_title():
     board = html[html.index("async function pBoard("):html.index("const geo = seed")]
     assert "${b.title} leaderboard" not in board, "the board title names its track once"
     assert 'leaderboard · Ignition`' in board and '", " + prob.id' in board
+
+
+def test_reproducibility_is_stated_per_platform():
+    """Two runs on the checker's platform agree bit for bit; on another CPU, rounding moves numbers by up to 1e-6
+    relative (S-d4bb65522d70: the QI residual by 9.4e-8), with the same feasibility and record decision."""
+    for p in map(problems.public, problems.PROBLEMS):
+        text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", " ".join(str(p[k] or "") for k in (
+            "statement", "resolution", "checker", "evidence", "why_not", "to_open", "you_can"))))
+        for s in re.split(r"(?<=[.;])\s+", text):
+            if "bit for bit" in s:
+                assert "platform" in s, f"{p['id']}: bit for bit holds on one platform only: {s}"
+    st = re.sub(r"\s+", " ", problems.by_id("P1")["statement"])
+    assert "match the ConStellaration leaderboard bit for bit" not in st
+    assert "on another CPU the numbers agree within 10<sup>−6</sup> relative" in st
+    assert "with the same feasibility and record decision" in st
