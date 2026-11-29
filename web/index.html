@@ -450,7 +450,7 @@ dl.fields dt .mono{display:block;overflow-wrap:anywhere}dl.fields .ft{display:bl
 @media (max-width:640px){dl.fields{grid-template-columns:1fr}dl.fields dt{border-bottom:0;padding-bottom:0}}
 .dsec{margin-top:34px}.dsec h3{margin:28px 0 12px}
 .dsec details{margin-top:12px}
-dl.kv details{margin:0}table.dfiles tbody th{border-bottom:1px solid var(--rule);font-weight:400;color:var(--ink);font-size:14.5px;white-space:nowrap}dl.kv details summary{font:inherit;min-height:24px}
+dl.kv details{margin:0;padding:0;border:0}dl.kv.dmeta{margin-top:18px}table.dfiles tbody th{border-bottom:1px solid var(--rule);font-weight:400;color:var(--ink);font-size:14.5px;white-space:nowrap}dl.kv details summary{font:inherit;min-height:24px}
 @media (max-width:640px){.lvq li{grid-template-columns:1fr}}
 @media (max-width:980px){
   nav.main{display:none}
@@ -1953,7 +1953,7 @@ async function pData(){
   <p class="sub">Every submission and every logged evaluation, per track. ${esc(d.license)}. Built from <a href="${esc(web)}" rel="noopener">the records repository</a> at <span class="mono">${esc((d.records_commit || "").slice(0, 10))}</span>.</p>
   <section aria-labelledby="d-files"><h2 id="d-files">Files</h2>
   <div class="scroll"><table class="num dfiles"><thead><tr><th scope="col">Table</th><th scope="col" class="r">Rows</th><th scope="col">CSV</th><th scope="col">Parquet</th></tr></thead><tbody>${files}</tbody></table></div>
-  <dl class="kv dsec"><dt>Traces</dt><dd>${d.traces.length ? `<details><summary>${nf(d.traces.length)} as CSV</summary><ul class="plain">${d.traces.map(t => `<li>${subLink(t.submission)}: <a href="${esc(t.path)}">CSV</a> <span class="desc">${nf(t.rows)} rows</span></li>`).join("")}</ul></details>` : "None yet"}</dd>
+  <dl class="kv dmeta"><dt>Traces</dt><dd>${d.traces.length ? `<details><summary>${nf(d.traces.length)} as CSV</summary><ul class="plain">${d.traces.map(t => `<li>${subLink(t.submission)}: <a href="${esc(t.path)}">CSV</a> <span class="desc">${nf(t.rows)} rows</span></li>`).join("")}</ul></details>` : "None yet"}</dd>
   <dt>Manifest</dt><dd><a href="/api/data.json">data.json</a>: rows, bytes and SHA-256 of every file</dd><dt>Dataset card</dt><dd><a href="/data/README.md">README.md</a>, in the Hugging Face format</dd></dl>
   <pre id="dpy" class="dsec">${esc(py)}</pre><p>${copyBtn("dpy")}</p></section>
   <section class="dsec" aria-labelledby="d-format"><h2 id="d-format">Submission format</h2>
