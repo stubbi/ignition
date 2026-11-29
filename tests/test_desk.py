@@ -1811,3 +1811,23 @@ def test_mcp_over_http_never_takes_identity_from_the_desks_environment(live, mon
             return cl.instructions
 
     assert "IGN_HANDLE" not in asyncio.run(instructions())
+
+
+# ---------------------------------------------------------------------- what the CLI says
+def test_the_cli_names_the_track_the_original_and_never_a_private_parent(live, tmp_path):
+    srv, base = live
+    srv.engine._stop.set()
+    time.sleep(0.7)
+    rc, _, err = _cs(base, tmp_path, "next", "--board", S2)
+    assert rc == 0 and f"track {S2}, region " in err.splitlines()[0], err
+    rc, _, err = _cs(base, tmp_path, "next", "--board", "s9")
+    assert rc != 0 and "python -m harness.cs boards" in err and S2 in err, err
+    (tmp_path / "M.md").write_text("# test\nchanged one coefficient")
+    (tmp_path / "cand.json").write_text(json.dumps(_b(3, 0.0611)))
+    args = ("submit", "cand.json", "--board", S2, "--method", "M.md", "--no-check", "--via", "desk")
+    rc, out, err = _cs(base, tmp_path, *args)
+    sid = json.loads(out)["id"]
+    rc, out, err = _cs(base, tmp_path, *args)
+    assert rc != 0 and sid in err and '{"status"' not in err, err
+    rc, out, err = _cs(base, tmp_path, "get", sid, "--out", "mine.json")
+    assert rc == 0 and "--parent" not in out + err, out + err

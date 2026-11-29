@@ -679,7 +679,8 @@ def _rest(a, st: dict, c: httpx.Client, d: httpx.Client) -> None:
             (seeds / f"seed{i}.json").write_text(json.dumps([s["boundary"]] if multi else s["boundary"]))
         r["seeds"] = [{k: v for k, v in s.items() if k != "boundary"} | {"file": str(seeds / f"seed{i}.json")}
                       for i, s in enumerate(r["seeds"])]
-        print(f"region {r['region']['id']} as {r['role']}: {r['suggest']}\nbrief: {r.get('brief')}"
+        print(f"track {r['board']['id']}, region {r['region']['id']} as {r['role']}: {r['suggest']}\n"
+              f"brief: {r.get('brief')}"
               + (f"\nseeds saved: {', '.join(s['file'] for s in r['seeds'])}" if r["seeds"] else ""), file=sys.stderr)
         if r.get("steered"):
             print("steered: " + r["steered"]["hint"], file=sys.stderr)
@@ -755,7 +756,8 @@ def _rest(a, st: dict, c: httpx.Client, d: httpx.Client) -> None:
             r = [r[a.index]]
         out = Path(a.out or f"{a.id}.json")
         out.write_text(json.dumps(r))
-        print(f"wrote {out}. Build on it and pass --parent {a.id} when you submit.")
+        # A private desk verdict never reaches the records, so a pull request cannot name it as its parent.
+        print(f"wrote {out}." + ("" if _proof(st, a.id) else f" Build on it and pass --parent {a.id} when you submit."))
     elif a.cmd == "submit":
         payload = json.loads(Path(a.file).read_text())
         if not a.method and not a.desc:
@@ -783,9 +785,9 @@ def _rest(a, st: dict, c: httpx.Client, d: httpx.Client) -> None:
             body.update(trace=Path(a.trace).read_text(), trace_name=Path(a.trace).name)
         if a.code:
             body.update(code=Path(a.code).read_text(), code_name=Path(a.code).name)
-        r = _desk(d, "POST", "/api/submit", json=body)
+        r = _desk(d, "POST", "/api/submit", json=body, headers=_proofs(st))
         if r.status_code >= 400:
-            _die(f"{r.status_code}: {r.text}")
+            _die(_detail(r))
         r = r.json()
         st.setdefault("submissions", []).append(r["id"])
         st.setdefault("tokens", {})[r["id"]] = r.get("token")

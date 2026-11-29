@@ -219,7 +219,8 @@ def _view(view: str) -> str:
 
 def _board(bid: str):
     if bid not in BOARDS:
-        raise HTTPException(404, f"unknown board {bid}; see /api/boards")
+        raise HTTPException(404, f"unknown track {bid[:40]}: the tracks are {', '.join(BOARDS)} "
+                                 "(`python -m harness.cs boards`)")
     return BOARDS[bid]
 
 
