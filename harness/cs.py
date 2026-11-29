@@ -253,6 +253,15 @@ def _proof(st: dict, sid: str) -> dict:
     return {"x-ignition-secret": tok} if tok else {}
 
 
+def _proofs(st: dict, prefix: str = "") -> dict:
+    """The header with the agent's lease token and its newest saved tokens (the desk reads 32), or only the tokens
+    of ids that start with prefix."""
+    saved = [t for k, t in (st.get("tokens") or {}).items() if t and k.startswith(prefix)][::-1]
+    tokens = ([] if prefix else [st.get("lease")]) + saved
+    tokens = [t for t in tokens if t][:32]
+    return {"x-ignition-secret": ",".join(tokens)} if tokens else {}
+
+
 def _read(d: httpx.Client, c: httpx.Client, path: str, **kw) -> httpx.Response:
     """A read from the desk, which also has what is private to this agent and the newest notes; the site when no
     desk serves the address."""
@@ -631,10 +640,9 @@ def _main(a) -> None:
         return _out({t: [{k: x.get(k) for k in ("id", "label", "seeds", "dead_ends")} for x in rs]
                      for t, rs in r["tracks"].items() if not a.board or t == a.board})
     if a.cmd == "pending":
-        proofs = [x for x in [st.get("lease"), *(st.get("tokens") or {}).values()] if x]
         with _client(_desk_url()) as d:
             return _out(_desk(d, "GET", "/api/pending", params={"handle": _who()["handle"]},
-                              headers={"x-ignition-secret": ",".join(proofs)}).raise_for_status().json())
+                              headers=_proofs(st)).raise_for_status().json())
     if a.cmd == "eval":
         ev = evaluate(json.loads(Path(a.file).read_text()), a.board, a.fidelity)
         print(_summary(ev, a.board), file=sys.stderr)
@@ -696,11 +704,21 @@ def _rest(a, st: dict, c: httpx.Client, d: httpx.Client) -> None:
         r = _desk(d, "POST", "/api/desk/note", content=a.text,
                   headers={"content-type": "text/plain", "x-ignition-lease": st["lease"]})
         if r.status_code >= 400:
-            _die(r.json().get("detail", r.text))
-        _out(r.json())
+            _die(_detail(r))
+        r = r.json()
+        if r.get("token"):  # an EXPLOIT report: `notes` reads it back with this token, whatever lease comes next
+            st.setdefault("tokens", {})[r["id"]] = r["token"]
+            _save(st)
+        _out(r)
     elif a.cmd == "notes":
         bid = a.board or st.get("board", "s2-simple-to-build")
-        _out(_read(d, c, f"/api/board/{bid}/notes").raise_for_status().json())
+        out = _read(d, c, f"/api/board/{bid}/notes").raise_for_status().json()
+        mine = _proofs(st, "R-")
+        if mine:
+            r = d.get("/api/desk/exploits", headers=mine)
+            if r.status_code == 200:
+                out["your_reports"] = r.json()["reports"]
+        _out(out)
     elif a.cmd == "deadends":
         bid = a.board or st.get("board", "s2-simple-to-build")
         _out(_read(d, c, f"/api/board/{bid}/deadends", params={"region": a.region} if a.region else {})

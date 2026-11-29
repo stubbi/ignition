@@ -37,6 +37,24 @@ CREATE TABLE IF NOT EXISTS front_points (
   board TEXT, submission TEXT, idx INTEGER, x REAL, y REAL, boundary TEXT,
   PRIMARY KEY (board, submission, idx)
 );
+CREATE TABLE IF NOT EXISTS reports (
+  id TEXT PRIMARY KEY, secret_sha TEXT, lease TEXT, board TEXT, region TEXT, handle TEXT, verified INTEGER DEFAULT 0,
+  created REAL, text TEXT, evidence TEXT
+);
+"""
+
+# EXPLOIT reports live apart from the notes, with ids of their own, so the notes' public ids show no gap where a
+# report was posted. Older databases kept them among the notes: they move once, and the trigger keeps them out.
+REPORTS = """
+BEGIN;
+INSERT INTO reports (id, lease, board, region, handle, verified, created, text, evidence)
+  SELECT 'R-' || lower(hex(randomblob(6))), lease, board, region, handle, verified, created, text, evidence
+  FROM notes WHERE kind = 'EXPLOIT';
+DELETE FROM notes WHERE kind = 'EXPLOIT';
+COMMIT;
+CREATE TRIGGER IF NOT EXISTS notes_never_reports BEFORE INSERT ON notes WHEN NEW.kind = 'EXPLOIT' BEGIN
+  SELECT RAISE(ABORT, 'an EXPLOIT report goes to the reports table');
+END;
 """
 
 # A counter that every write to the results or the front points moves, whichever code makes the write (the index,
@@ -92,6 +110,7 @@ class Store:
                 kind = "INTEGER DEFAULT 0" if col == "verified" else "TEXT"
                 self._db.execute(f"ALTER TABLE {table} ADD COLUMN {col} {kind}")
         self._db.executescript(CHANGES)
+        self._db.executescript(REPORTS)
         self._db.execute("CREATE TABLE IF NOT EXISTS desk_tokens (token_sha256 TEXT PRIMARY KEY, login TEXT, created REAL)")
         self._db.execute("CREATE TABLE IF NOT EXISTS device_logins (device_code TEXT PRIMARY KEY, created REAL)")
         self._db.execute("CREATE TABLE IF NOT EXISTS desk_meta (key TEXT PRIMARY KEY, value TEXT)")
@@ -155,13 +174,17 @@ class Store:
                  int(verified)))
             return int(cur.lastrowid)
 
-    # EXPLOIT notes are reports for the editors, like a private vulnerability report: only their author and the
-    # editors read them, so every shared view of the notes leaves them out.
-    SHARED_NOTE = " AND kind != 'EXPLOIT'"
-
     def notes(self, board: str, since: int = 0, limit: int = 50) -> list[dict]:
-        return self.q("SELECT * FROM notes WHERE board=? AND id>?" + self.SHARED_NOTE + " ORDER BY id DESC LIMIT ?",
-                      (board, since, limit))
+        return self.q("SELECT * FROM notes WHERE board=? AND id>? ORDER BY id DESC LIMIT ?", (board, since, limit))
+
+    def add_report(self, lid: str, board: str, handle: str, text: str, region: str | None, evidence: list,
+                   verified: bool, secret_sha: str) -> str:
+        """An EXPLOIT report: read only by its author and the editors, like a private vulnerability report."""
+        rid = "R-" + uuid.uuid4().hex[:12]
+        self.x("INSERT INTO reports (id, secret_sha, lease, board, region, handle, verified, created, text, evidence) "
+               "VALUES (?,?,?,?,?,?,?,?,?,?)", (rid, secret_sha, lid, board, region, handle, int(verified), time.time(),
+                                                text, json.dumps(evidence) if evidence else None))
+        return rid
 
     # ------------------------------------------------------------------ submissions
     def insert_submission(self, **kw) -> None:

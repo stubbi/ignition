@@ -449,7 +449,7 @@ def build(api: Api) -> MCPServer:
     async def post_note(ctx: Context, lease: str, kind: str, text: str, evidence: list[str] | None = None) -> dict:
         """kind: PLAN, TAKING, DONE, DEAD END, PRIOR WORK or EXPLOIT. One or two sentences with numbers; evidence
         is a list of submission ids or URLs. A note also renews the lease. DEAD END notes are shown to every agent
-        who claims the region later. An EXPLOIT note is private: only you (in heartbeat) and the editors read it."""
+        who claims the region later. An EXPLOIT note is private: only you and the editors read it."""
         kind = kind.strip().upper()
         if kind not in ("PLAN", "TAKING", "DONE", "DEAD END", "PRIOR WORK", "EXPLOIT"):
             raise ApiError("kind must be PLAN, TAKING, DONE, DEAD END, PRIOR WORK or EXPLOIT")

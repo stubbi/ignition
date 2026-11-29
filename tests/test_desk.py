@@ -1277,8 +1277,8 @@ def test_exploit_reports_reach_only_their_author_and_the_editors(desk, monkeypat
     for name, body in public.items():
         assert "NaN in r_cos" not in body and "\"EXPLOIT\"" not in body, name
     assert "a public plan next to" in public[f"/api/board/{S2}/notes"]
-    mine = c.post("/api/desk/beat", headers={"x-ignition-lease": author["lease"]}).json()
-    assert any("NaN in r_cos" in n["text"] for n in mine["notes"]), "the author cannot read their own report"
+    mine = c.get("/api/desk/exploits", headers={"x-ignition-secret": r.json()["token"]}).json()["reports"]
+    assert [x["text"] for x in mine] == [f"EXPLOIT: {text}"], "the author cannot read their own report"
     assert c.get("/api/desk/exploits").status_code == 401
     for headers in ({"authorization": "Bearer admin-secret"}, _token(srv, "ed-itor")):
         got = c.get("/api/desk/exploits", headers=headers).json()["reports"]
@@ -1615,3 +1615,49 @@ def test_the_change_counter_moves_on_every_public_change_and_no_private_one(tmp_
     assert st.changes() == g + 4
     st.public_only = False
     assert st.changes() > g + 4, "the full view missed the private changes"
+
+
+# ---------------------------------------------------------------------- reports are not notes
+def test_public_note_ids_say_nothing_about_private_reports(desk, tmp_path):
+    import sqlite3
+
+    _, c, _, _ = desk
+    x = _lease(c, "finder", board=S2)
+
+    def post(kind, text):
+        return c.post("/api/desk/note", headers={"x-ignition-lease": x["lease"]}, json={"kind": kind, "text": text}).json()
+
+    a = post("PLAN", "a public plan before the report")["id"]
+    report = post("EXPLOIT", "the scorer accepts NaN coefficients and returns 1.0")
+    b = post("PLAN", "a public plan after the report")["id"]
+    assert b == a + 1 and report["id"].startswith("R-") and report["token"].startswith(report["id"] + "."), report
+    assert [n["id"] for n in c.get(f"/api/board/{S2}/notes").json()["notes"]] == [b, a]
+    old = tmp_path / "old.db"  # a database from before: its EXPLOIT notes move to the reports
+    con = sqlite3.connect(old)
+    con.executescript("CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT, lease TEXT, board TEXT, handle TEXT, "
+                      "created REAL, kind TEXT, text TEXT); INSERT INTO notes (lease, board, handle, created, kind, text) "
+                      "VALUES ('L-1', 'b', 'finder', 1.0, 'EXPLOIT', 'EXPLOIT: an old report'), "
+                      "('L-1', 'b', 'finder', 2.0, 'PLAN', 'PLAN: kept as it was');")
+    con.commit()
+    con.close()
+    st = Store(old)
+    assert [n["kind"] for n in st.q("SELECT kind FROM notes")] == ["PLAN"]
+    assert st.q("SELECT lease, handle, text FROM reports") == [{"lease": "L-1", "handle": "finder",
+                                                                "text": "EXPLOIT: an old report"}]
+    with pytest.raises(sqlite3.IntegrityError):
+        st.add_note("L-1", "b", "finder", "EXPLOIT", "EXPLOIT: never among the notes")
+
+
+def test_an_author_reads_their_reports_after_a_new_lease(live, tmp_path):
+    srv, base = live
+    assert _cs(base, tmp_path, "next", "--board", S2)[0] == 0
+    rc, out, err = _cs(base, tmp_path, "note", "EXPLOIT: the scorer accepts NaN in r_cos and returns 1.0")
+    assert rc == 0 and json.loads(out)["id"].startswith("R-"), err
+    assert _cs(base, tmp_path, "next", "--board", S2)[0] == 0
+    rc, out, err = _cs(base, tmp_path, "notes", "--board", S2)
+    assert rc == 0 and [r["text"] for r in json.loads(out)["your_reports"]] == [
+        "EXPLOIT: the scorer accepts NaN in r_cos and returns 1.0"], out
+    stranger = tmp_path / "stranger"
+    stranger.mkdir()
+    rc, out, _ = _cs(base, stranger, "notes", "--board", S2)
+    assert rc == 0 and "NaN" not in out
