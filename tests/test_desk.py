@@ -2294,3 +2294,55 @@ def test_no_mcp_tool_tells_its_caller_to_run_a_cli_command_or_send_a_header(live
             pass
         assert "harness.cs" not in text and "X-Ignition-" not in text, (name, re.findall(
             r"[^.]*(?:harness\.cs|X-Ignition-)[^.]*", text)[:3])
+
+
+# ---------------------------------------------------------------------- files of a private entry
+def test_no_file_of_a_private_entry_reaches_anyone_but_its_owner(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    for k, v in {"ARENA_DB": str(tmp_path / "pub.db"), "ARENA_REPO": str(tmp_path / "records"),
+                 "ARENA_VIEW": "public", "ARENA_WORKERS": "1"}.items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.delenv("ARENA_MODE", raising=False)
+    import arena.server as srv
+
+    importlib.reload(srv)
+    try:
+        with TestClient(srv.app) as c:
+            def send(handle, x):
+                r = c.post("/api/submit", json={"board": S2, "handle": handle, "agent": "t", "model": "m",
+                                                "payload": _b(3, x), "description": "d", "trace": "step\tscore\n1\t0.5\n",
+                                                "code": "print('search')", "method": "# method"})
+                assert r.status_code == 200, r.text
+                return r.json()
+
+            mine, theirs = send("alice", 0.31), send("bob", 0.32)
+            srv.engine.drain(120)
+            srv.store.update_submission(theirs["id"], visibility="public")  # a published entry, for contrast
+            rel = srv.repo.dir_for(S2, mine["id"], srv.store.submission(mine["id"])["created"])
+            files = [str(f.relative_to(srv.repo.path)) for f in (srv.repo.path / rel).rglob("*") if f.is_file()]
+            assert len(files) >= 3, files  # the verdict, its payload, trace and code are in the records folder
+            missing = c.get(f"/files/{rel}/no-such-file.json")
+            stranger = {"x-ignition-secret": theirs["token"]}
+            for f in files:
+                for who in ({}, stranger, _token(srv, "mallory")):
+                    r = c.get(f"/files/{f}", headers=who)
+                    assert (r.status_code, r.text) == (missing.status_code, missing.text), (f, who, r.status_code)
+                assert c.get(f"/files/{f}", headers={"x-ignition-secret": mine["token"]}).status_code == 200, f
+            rel2 = srv.repo.dir_for(S2, theirs["id"], srv.store.submission(theirs["id"])["created"])
+            assert c.get(f"/files/{rel2}/meta.json").status_code == 200
+    finally:
+        monkeypatch.setenv("ARENA_VIEW", "all")
+        importlib.reload(srv)
+
+
+def test_a_desks_private_verdict_has_no_files(desk):
+    srv, c, mirror, _ = desk
+    r = c.post("/api/submit", json={"board": S2, "handle": "alice", "agent": "t", "model": "m", "payload": _b(3, 0.33),
+                                    "description": "d", "trace": "step\tscore\n1\t0.5\n"})
+    srv.engine.drain(120)
+    sid = r.json()["id"]
+    assert not list(mirror.rglob(f"*{sid}*")), "a private desk verdict reached the records folder"
+    rel = srv.repo.dir_for(S2, sid, srv.store.submission(sid)["created"])
+    for name in ("meta.json", "submission.json", "receipt.json", "trace.tsv"):
+        assert c.get(f"/files/{rel}/{name}").status_code == 404

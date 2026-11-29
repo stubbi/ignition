@@ -1416,14 +1416,15 @@ def get_attachment(request: Request, sid: str, kind: str):
 
 
 @app.get("/files/{path:path}", include_in_schema=False)
-def repo_file(path: str):
-    """Raw files from the records repo (read-only)."""
+def repo_file(request: Request, path: str):
+    """Raw files from the records repo (read-only). A private entry's files (submissions/<track>/<yyyy>/<mm>/<id>/...)
+    answer like a missing file to everyone but the entry's owner, as the entry itself does."""
     if not path.startswith(("submissions/", "frontier/", "boards/")) and path not in ("formats.json", "README.md"):
         raise HTTPException(404, "not found")
     parts = path.split("/")
-    if path.startswith("submissions/") and len(parts) > 5 and DEFAULT_VIEW == "public":
-        sub = store.submission(parts[5])
-        if sub and sub["source"] == "arena" and sub["visibility"] != "public":
+    if parts[0] == "submissions" and len(parts) > 4:
+        sub = store.submission(parts[4])
+        if sub and _hidden(sub) and not Owner(request).owns(sub):
             raise HTTPException(404, "not found")
     try:
         data = repo.read(path)
