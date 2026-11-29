@@ -781,3 +781,9 @@ def test_a_problem_off_the_scale_is_not_read_as_step_zero():
                                                                "[stageMeter('waiting'), stageMeter('draft')]));")
     waiting, draft = json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=60).stdout)
     assert "step 0" not in waiting and "Waiting for data" in waiting and "step 1 of 3" in draft
+
+
+def test_each_source_line_names_its_own_sources():
+    seen = {}
+    for p in problems.PROBLEMS:
+        assert seen.setdefault(p["derived"], p["id"]) == p["id"], f"{p['id']} repeats {seen[p['derived']]}'s source line"
