@@ -13,6 +13,7 @@ Credit
 from __future__ import annotations
 
 import hashlib
+import heapq
 import json
 import os
 import random
@@ -22,13 +23,79 @@ import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor
 
-from . import pareto, verifier
+from . import aliases, pareto, verifier
 from .boards import BOARDS, Board
 from .store import Store
 
-EPS = 1e-12
+EPS = 1e-12  # a score within this of the standing record ties it, and a tie stays with the earlier entry
+GAIN_EPS = 1e-9  # hypervolume an S3 set must add to the community front to count
+
+
+def single_record(score: float, standing: float, feasible: bool = True) -> tuple[bool, float]:
+    """The record rule for one boundary, used by land, the replay of the records and the re-run: any official score
+    above the standing record. Returns whether it is a record and the credit it earns."""
+    record = bool(feasible) and score > standing + EPS
+    return record, (score - standing) if record else 0.0
+
+
+def multi_record(gain: float) -> tuple[bool, float]:
+    """The record rule for a set: any hypervolume it adds to the community front."""
+    record = gain > GAIN_EPS
+    return record, gain if record else 0.0
+
+
+def _draw_front(front: list[tuple[float, float]], keep: int = 100) -> list[list[float]]:
+    """A front for drawing: at most `keep` [aspect ratio, L_gradB] pairs, sorted by aspect ratio. Points are dropped
+    smallest share of the area first, so the drawn staircase loses as little hypervolume as it can."""
+    p = sorted((y, -x) for x, y in front)
+    n = len(p)
+    if n <= keep:
+        return [[round(a, 4), round(lg, 4)] for a, lg in p]
+    prev, nxt, alive = list(range(-1, n - 1)), list(range(1, n + 1)), [True] * n
+
+    def own(i: int) -> float:
+        a_next = p[nxt[i]][0] if nxt[i] < n else pareto.REFERENCE_POINT[1]
+        l_prev = p[prev[i]][1] if prev[i] >= 0 else -pareto.REFERENCE_POINT[0]
+        return (a_next - p[i][0]) * (p[i][1] - l_prev)
+
+    heap = [(own(i), i) for i in range(n)]
+    heapq.heapify(heap)
+    left = n
+    while left > keep:
+        v, i = heapq.heappop(heap)
+        if not alive[i] or abs(v - own(i)) > 1e-12:
+            continue
+        alive[i], left = False, left - 1
+        a, b = prev[i], nxt[i]
+        if a >= 0:
+            nxt[a] = b
+        if b < n:
+            prev[b] = a
+        for k in (a, b):
+            if 0 <= k < n and alive[k]:
+                heapq.heappush(heap, (own(k), k))
+    return [[round(p[i][0], 4), round(p[i][1], 4)] for i in range(n) if alive[i]]
+
+
 RESCORE_RECORDS = os.environ.get("ARENA_RESCORE_RECORDS", "1") == "1"
 AUDIT_RATE = float(os.environ.get("ARENA_AUDIT_RATE", "0.1"))  # share of non-record verdicts re-run
+
+
+# The statuses a re-run of an imported result can report (see the verification workstream's `reverify` field).
+RERUN_STATUSES = ("pending", "partial", "matched", "differs", "failed", "unstable", "unfinished", "none")
+
+
+def _check(r: dict) -> tuple[str, dict | None]:
+    """Whether a result was run here: 'here' (verified on submission), the status of a re-run of an imported
+    result (one of RERUN_STATUSES), or 'pending'. An unknown status counts as 'pending', never as checked."""
+    rv = r.get("reverify")
+    if isinstance(rv, str):
+        rv = json.loads(rv) if rv else None
+    if rv and rv.get("status"):
+        return (rv["status"] if rv["status"] in RERUN_STATUSES else "pending"), rv
+    if r.get("source") != "hf" and r.get("receipt"):
+        return "here", None
+    return "pending", None
 
 
 def _results_hash(results: list[dict]) -> str:
@@ -159,9 +226,9 @@ class Engine:
             reason = (f"infeasible: '{board.constraints[worst].name}' normalized violation "
                       f"{viol[worst]:.4g} > tolerance {board.tolerance}")
         with self._finalize_lock:
-            best = self.store.best(board.id)
-            prev = best["score"] if best else 0.0
-            is_record = r["feasible"] and score > prev + EPS
+            standing = self.store.standing(board.id)
+            prev = standing["score"] if standing else 0.0
+            is_record, credit = single_record(score, prev, r["feasible"])
             again, why = self._second_run(sub, board, is_record)
             rc = receipt(sub, res, again, why)
             if again is not None and not rc["second_run"]["match"]:
@@ -173,7 +240,7 @@ class Engine:
             self.store.update_submission(
                 sub["id"], status="accepted", receipt=json.dumps(rc), reason=("NEW RECORD - " if is_record else "") + reason,
                 attempts=attempts, score=score, objective=r["objective"], feasibility=r["feasibility"],
-                credit=(score - prev) if is_record else 0.0, record=int(is_record), robust=int(robust),
+                credit=credit, record=int(is_record), robust=int(robust),
                 prev_record=prev, results=json.dumps(res.results), verify_s=res.elapsed_s,
                 versions=json.dumps(res.versions), finished=time.time())
 
@@ -186,7 +253,7 @@ class Engine:
             base = [(p["x"], p["y"]) for p in self.store.front_points(board.id)]
             base_hv = pareto.hypervolume(base)
             gain = pareto.marginal_hypervolume(base, new_pts)
-            is_record = gain > 1e-9
+            is_record, credit = multi_record(gain)
             again, why = self._second_run(sub, board, is_record)
             rc = receipt(sub, res, again, why)
             if again is not None and not rc["second_run"]["match"]:
@@ -208,17 +275,28 @@ class Engine:
                 sub["id"], status="accepted", receipt=json.dumps(rc), reason=reason, attempts=attempts,
                 score=own_hv,
                 objective=None, feasibility=max([r["feasibility"] for r in res.results] or [0.0]),
-                credit=gain, record=int(is_record), robust=int(robust), prev_record=base_hv,
+                credit=credit, record=int(is_record), robust=int(robust), prev_record=base_hv,
                 results=json.dumps(res.results), verify_s=res.elapsed_s,
                 versions=json.dumps(res.versions), finished=time.time())
 
-    def commit(self, sid: str) -> None:
+    def commit(self, sid: str, trailers: list[str] | None = None) -> None:
         """Write a finished verdict to the records repo (accepted and rejected alike)."""
+        v = self._verdict(sid)
+        if v is not None:
+            sha = self.repo.write_submission(*v, trailers=trailers)
+            self.store.update_submission(sid, commit_sha=sha)
+
+    def stage(self, sid: str, trailers: list[str] | None = None) -> str | None:
+        """Write and stage a finished verdict without committing it; returns its commit message."""
+        v = self._verdict(sid)
+        return None if v is None else self.repo.stage_submission(*v, trailers=trailers)
+
+    def _verdict(self, sid: str):
         if self.repo is None:
-            return
+            return None
         s = self.store.submission(sid)
         if not s or s["status"] not in ("accepted", "rejected"):
-            return
+            return None
         board = BOARDS[s["board"]]
         atts = self.store.attachments(sid)
         front, frontier = None, None
@@ -231,8 +309,7 @@ class Engine:
         elif s.get("record"):
             frontier = {"board": board.id, "record": s["score"], "submission": sid, "handle": s["handle"],
                         "boundary": s["payload"][0] if s.get("payload") else None}
-        sha = self.repo.write_submission(s, board, atts, front=front, frontier=frontier)
-        self.store.update_submission(sid, commit_sha=sha)
+        return s, board, atts, front, None, frontier
 
     # ------------------------------------------------------------------ views
     def community_value(self, board: Board) -> float:
@@ -244,15 +321,86 @@ class Engine:
     def records(self, board: Board, view: str = "all") -> list[dict]:
         rows = self.store.q(
             "SELECT id, handle, model, agent, source, created, score, credit, prev_record, robust, "
-            "description, visibility FROM submissions WHERE board=? AND record=1 ORDER BY created",
-            (board.id,))
+            f"description, visibility, receipt IS NOT NULL AS receipt{self._reverify_col()} FROM submissions "
+            "WHERE board=? AND record=1 ORDER BY created", (board.id,))
         out = []
         for r in rows:
             if view == "public" and r["source"] == "arena" and r["visibility"] != "public":
                 continue
             value = (r["prev_record"] or 0.0) + (r["credit"] or 0.0) if board.multi else r["score"]
-            out.append({**r, "value": value})
+            check, rv = _check(r)
+            r.pop("reverify", None)
+            out.append({**r, "value": value, "check": check, "reverify": rv})
         return out
+
+    def _reverify_col(self) -> str:
+        """Re-runs of imported results are stored in a 'reverify' column once that work lands."""
+        if not hasattr(self, "_has_reverify"):
+            self._has_reverify = any(c["name"] == "reverify" for c in self.store.q("PRAGMA table_info(submissions)"))
+        return ", reverify" if self._has_reverify else ""
+
+    def progress(self, board: Board, view: str = "all") -> dict:
+        """The record as a step series, every accepted result, and who moved the record since the first one.
+        Steps are the submissions the engine flagged as records, with the credit it gave them. Contributors
+        are grouped by the reviewed alias list (aliases.json)."""
+
+        def shown(r: dict) -> bool:
+            return not (view == "public" and r["source"] == "arena" and r["visibility"] != "public")
+
+        steps = [{"id": r["id"], "t": r["created"], "v": r["value"], "handle": r["handle"], "source": r["source"],
+                  "gain": 0.0 if k == 0 else (r["credit"] or 0.0), "check": r["check"], "reverify": r["reverify"]}
+                 for k, r in enumerate(self.records(board, view))]
+        gains: dict[str, dict] = {}
+        for st in steps[1:]:
+            k = aliases.key(st["handle"])
+            g = gains.setdefault(k, {"solver": k, "label": aliases.label(st["handle"]), "source": st["source"],
+                                     "handles": [], "group_size": len((aliases.group(k) or {}).get("handles", [k])),
+                                     "gain": 0.0, "records": 0})
+            g["gain"] += st["gain"]
+            g["records"] += 1
+            if st["handle"] not in g["handles"]:
+                g["handles"].append(st["handle"])
+        rows = self.store.q("SELECT id, handle, source, created, score, visibility, receipt IS NOT NULL AS receipt"
+                            f"{self._reverify_col()} FROM submissions WHERE board=? AND status='accepted' "
+                            "AND score IS NOT NULL ORDER BY created", (board.id,))
+        points = []
+        for r in rows:
+            if shown(r):
+                check, _ = _check(r)
+                points.append({"id": r["id"], "t": r["created"], "v": r["score"], "handle": r["handle"],
+                               "source": r["source"], "check": check})
+        return {"board": board.id, "multi": board.multi, "records": steps, "points": points,
+                "solvers": len({aliases.key(s["handle"]) for s in steps[1:]}),
+                "contributors": sorted(gains.values(), key=lambda g: -g["gain"])}
+
+    def front_history(self, board: Board, view: str = "all") -> dict:
+        """The community front right after each record-setting submission, thinned for drawing."""
+        fp = [r for r in self.store.q("SELECT f.x, f.y, s.created, s.source, s.visibility FROM front_points f "
+                                      "JOIN submissions s ON s.id = f.submission WHERE f.board=? "
+                                      "ORDER BY s.created", (board.id,))
+              if not (view == "public" and r["source"] == "arena" and r["visibility"] != "public")]
+        return {"board": board.id, "reference_point": list(pareto.REFERENCE_POINT), "axes": ["aspect_ratio", "L_gradB"],
+                "fronts": self._fronts(board, view, fp)}
+
+    def _fronts(self, board: Board, view: str, fp: list[dict]) -> list[dict]:
+        """One front per record, and a last one for 'now' when results after the last record raised it."""
+        records = self.records(board, view)
+        out = [self._front_at(fp, r) for r in records]
+        now = pareto.hypervolume(pareto.front([(q["x"], q["y"]) for q in fp]))
+        if out and now > out[-1]["hypervolume"] + 1e-9:
+            raised = [r for r in self.store.q(
+                "SELECT id, handle, source, created, visibility FROM submissions WHERE board=? AND status='accepted' "
+                "AND credit > 0 AND created > ? ORDER BY created DESC", (board.id, records[-1]["created"]))
+                if not (view == "public" and r["source"] == "arena" and r["visibility"] != "public")]
+            if raised:
+                out.append({**self._front_at(fp, {**raised[0], "value": now}), "record": False})
+        return out
+
+    @staticmethod
+    def _front_at(fp: list[dict], r: dict) -> dict:
+        front = pareto.front([(q["x"], q["y"]) for q in fp if q["created"] <= r["created"]])
+        return {"t": r["created"], "submission": r["id"], "handle": r["handle"], "hypervolume": r["value"],
+                "size": len(front), "points": _draw_front(front)}
 
     def solvers(self, board: Board, view: str = "all") -> list[dict]:
         rows = self.store.q(
@@ -267,6 +415,8 @@ class Engine:
                                               "records": 0, "submissions": 0, "last": 0.0,
                                               "baseline": False})
             a["submissions"] += 1
+            if r["source"] == "arena":
+                a["source"] = "arena"  # any desk entry, whose name nobody checked, means no photo for the row
             if r["record"] and not r["prev_record"]:
                 a["baseline"] = True  # the first record on a board is the baseline, not progress
             else:

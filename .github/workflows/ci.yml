@@ -27,4 +27,5 @@ jobs:
       - name: Lint the workflows, including the ones the records repository runs
         run: |
           pip install actionlint-py==1.7.12.24 shellcheck-py==0.11.0.1
-          actionlint .github/workflows/*.yml records-workflows/*.yml
+          # actionlint 1.7.12 predates concurrency `queue: max` (GitHub changelog, 2026-05-07).
+          actionlint -ignore 'unexpected key "queue" for "concurrency" section' .github/workflows/*.yml records-workflows/*.yml

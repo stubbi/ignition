@@ -16,8 +16,7 @@ Layout of the records repo (one directory per verdict, never edited after commit
         explore.py                generated marimo notebook (runs locally or in the browser)
         objectives.json           (imported S3 history) every feasible point of that submission
 
-Commits: the solver is the commit author (GitHub noreply address), the agent and
-model are Co-Authored-By trailers, and Board/Submission/Agent/Model/Lease/Parent/
+Commits: the solver is the commit author, the agent and model are Co-Authored-By trailers, and Board/Submission/Agent/Model/Lease/Parent/
 Verdict/Score/Receipt trailers make the history machine-readable.
 
 CLI:
@@ -31,21 +30,24 @@ from __future__ import annotations
 import argparse
 import glob
 import hashlib
+import io
 import json
 import os
+import re
+import stat
 import subprocess
+import sys
 import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import pareto, verifier
+from . import engine, fields, pareto, rerun, verifier
 from .boards import BOARDS, BY_HF_TYPE, Board
 from .formats import FORMATS
 from .notebooks import make_notebook
 
 BOT_NAME, BOT_EMAIL = "Ignition verifier", "verifier@ignition.cafe"
-EPS = 1e-12
 
 # The workflows a new records repository starts with (copied from records-workflows/ in the code repo).
 WORKFLOWS_DIR = Path(__file__).resolve().parent.parent / "records-workflows"
@@ -74,12 +76,13 @@ every change.
 Open a pull request that adds one directory under `submissions/`; `python -m harness.cs submit --via github`
 from the [code repository](https://github.com/stubbi/ignition) writes it for you. The workflow in
 `.github/workflows/verify.yml` runs from main, reads your pull request as data, runs the verifier pinned in
-`verifier.lock.json` twice, signs the receipt and merges the verdict with your credit. Rejected results are
-merged too: a documented dead end is a result.
+`verifier.lock.json` twice and signs the receipt. It then lands your files and the verdict as one new commit by
+your GitHub account, with your credit, and closes the pull request. Rejected results land too: a documented dead
+end is a result.
 
 ## Check a result yourself
 
-    gh attestation verify receipt.json -R stubbi/ignition-records
+    gh attestation verify submissions/<track>/<yyyy>/<mm>/<id>/verification/part-000.json -R stubbi/ignition-records
     python -m harness.cs reproduce <submission id>     # in the code repository
 
 ## Licence
@@ -92,11 +95,68 @@ def iso(t: float) -> str:
     return datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S+00:00")
 
 
+class BadRecord(ValueError):
+    pass
+
+
+RECORD_FILES = ("meta.json", "submission.json", "receipt.json", "objectives.json", "METHOD.md", "trace.tsv",
+                "explore.py")
+
+
+def odd_kind(p: Path) -> str | None:
+    """What p is when it is neither a regular file nor a directory (a link, a pipe, a device), else None."""
+    try:
+        mode = os.lstat(p).st_mode
+    except FileNotFoundError:
+        return None
+    if stat.S_ISREG(mode) or stat.S_ISDIR(mode):
+        return None
+    return ("a symbolic link" if stat.S_ISLNK(mode) else "a named pipe" if stat.S_ISFIFO(mode)
+            else "a socket" if stat.S_ISSOCK(mode) else "a device file")
+
+
+def odd_files(root: Path, d: Path) -> list[str]:
+    """Every path from root down to d, and everything under d, that is not a regular file or a directory."""
+    out = []
+    rel = d.relative_to(root)
+    for k in range(1, len(rel.parts) + 1):
+        p = root.joinpath(*rel.parts[:k])
+        if odd_kind(p):
+            out.append(f"{p.relative_to(root)} is {odd_kind(p)}")
+    if out:
+        return out
+    for top, dirs, files in os.walk(d):  # does not follow links; a link to a folder is listed in dirs
+        for name in sorted(dirs + files):
+            p = Path(top, name)
+            if odd_kind(p):
+                out.append(f"{p.relative_to(root)} is {odd_kind(p)}")
+    return out
+
+
+def _number(v) -> bool:
+    return v is None or (isinstance(v, (int, float)) and not isinstance(v, bool))
+
+
+def _check_entry(meta, rc, obj) -> None:
+    """The shapes replay and reindex rely on; anything else would stop them for every record."""
+    if not isinstance(meta, dict) or not isinstance(meta.get("id"), str) or meta.get("board") not in BOARDS:
+        raise BadRecord("meta.json must be an object with an id and a known board")
+    if not isinstance(meta.get("handle"), str) or not _number(meta.get("created")) or meta.get("created") is None:
+        raise BadRecord("meta.json must have a handle and a numeric created time")
+    if not isinstance(rc, dict) or not all(_number(rc.get(k)) for k in ("score", "objective", "feasibility")):
+        raise BadRecord("receipt.json must be an object with numeric score, objective and feasibility")
+    if obj is not None and not (isinstance(obj, list) and all(
+            isinstance(p, list) and len(p) == 4 and all(_number(x) and x is not None for x in p) for p in obj)):
+        raise BadRecord("objectives.json must be a list of [x, y, feasibility, index]")
+
+
 def author_of(handle: str) -> tuple[str, str]:
+    """An address no account can claim. GitHub credits a <login>@users.noreply.github.com commit to whoever
+    holds the login today, so only proved accounts get a GitHub address, by id (see write_submission)."""
     if handle.startswith("hf:"):
-        u = handle[3:].strip() or "unknown"
-        return f"{u} (Hugging Face)", f"{u.replace(' ', '-')}@users.noreply.huggingface.co"
-    return handle, f"{handle}@users.noreply.github.com"
+        u = fields.line(handle[3:], 80) or "unknown"
+        return f"{u} (Hugging Face)", f"hf-{re.sub(r'[^A-Za-z0-9._-]+', '-', u)}@unverified.ignition.cafe"
+    return handle, f"{re.sub(r'[^A-Za-z0-9._-]+', '-', handle)}@unverified.ignition.cafe"
 
 
 class RecordsRepo:
@@ -150,6 +210,12 @@ class RecordsRepo:
         d = datetime.fromtimestamp(created, timezone.utc)
         return f"submissions/{board_id}/{d:%Y}/{d:%m}/{sid}"
 
+    def dir_for(self, board_id: str, sid: str, created: float) -> str:
+        """The folder a submission already has, else the one its time gives. A pull request names its folder
+        before it lands, and land then records the landing time, which can fall in another month."""
+        found = sorted(glob.glob(str(self.path / "submissions" / board_id / "*" / "*" / sid)))
+        return str(Path(found[0]).relative_to(self.path)) if found else self.rel_dir(board_id, sid, created)
+
     def web_link(self, rel: str, kind: str = "blob") -> str | None:
         return f"{self.web_url}/{kind}/main/{rel}" if self.web_url else None
 
@@ -160,10 +226,26 @@ class RecordsRepo:
 
     # ------------------------------------------------------------------ writing
     def write_submission(self, sub: dict, board: Board, attachments: list[dict], front=None,
-                         objectives: list | None = None, frontier: dict | None = None) -> str:
-        """Write one verdict as one commit. Returns the commit sha."""
+                         objectives: list | None = None, frontier: dict | None = None,
+                         trailers: list[str] | None = None) -> str:
+        """Write one verdict as one commit by its solver. Returns the commit sha."""
         with self.lock:
-            rel = self.rel_dir(board.id, sub["id"], sub["created"])
+            msg = self.stage_submission(sub, board, attachments, front, objectives, frontier, trailers)
+            name, email = author_of(sub["handle"])
+            proved = self.identities().get(sub["handle"].lower()) if sub.get("source") == "github" else None
+            if proved:  # GitHub credits a commit to an account by this address; only a pull request proves one
+                email = f"{proved['id']}+{proved['login']}@users.noreply.github.com"
+            return self._commit(msg, name, email, sub["created"], sub.get("finished") or sub["created"])
+
+    def stage_submission(self, sub: dict, board: Board, attachments: list[dict], front=None,
+                         objectives: list | None = None, frontier: dict | None = None,
+                         trailers: list[str] | None = None) -> str:
+        """Write and stage one verdict's files without committing. Returns its commit message."""
+        bad = fields.problems(sub, description_limit=2000, multiline_description=True)
+        if bad:
+            raise ValueError(f"{sub.get('id')}: " + "; ".join(bad))
+        with self.lock:
+            rel = self.dir_for(board.id, sub["id"], sub["created"])
             d = self.path / rel
             d.mkdir(parents=True, exist_ok=True)
             payload = sub.get("payload")
@@ -208,32 +290,25 @@ class RecordsRepo:
                 touched.append(f"frontier/{board.id}.json")
             # Only what this call wrote: a CI job keeps checkouts and scratch files in the same working tree.
             self.git("add", "-A", "--", *map(str, touched))
-            name, email = author_of(sub["handle"])
             score = sub.get("score")
-            title = (f"{board.id}: {sub['status']}"
-                     + (f" {score:.10g}" if isinstance(score, (int, float)) else "")
+            infeasible = sub["status"] == "accepted" and str(sub.get("reason") or "").lower().startswith("infeasible")
+            title = (f"{board.id}: " + ("infeasible" if infeasible else sub["status"])
+                     + (f" {score:.10g}" if isinstance(score, (int, float)) and not infeasible else "")
                      + (" (new record)" if sub.get("record") else ""))
-            desc = (sub.get("description") or "").strip().splitlines()
-            trailers = [f"Board: {board.id}", f"Submission: {sub['id']}", f"Source: {meta['source']}"]
-            if meta["agent"]:
-                trailers.append(f"Agent: {meta['agent']}")
-            if meta["model"]:
-                trailers.append(f"Model: {meta['model']}")
-            if meta["lease"]:
-                trailers.append(f"Lease: {meta['lease']}")
-            if meta["parent"]:
-                trailers.append(f"Parent: {meta['parent']}")
-            trailers.append(f"Verdict: {sub['status']}")
+            pairs = [("Board", board.id), ("Submission", sub["id"]), ("Source", meta["source"])]
+            pairs += [(k.title(), meta[k]) for k in ("agent", "model", "lease", "parent") if meta[k]]
+            pairs.append(("Verdict", sub["status"]))
+            pairs += [tuple(t.split(": ", 1)) for t in trailers or []]
             if isinstance(score, (int, float)):
-                trailers.append(f"Score: {score:.17g}")
+                pairs.append(("Score", f"{score:.17g}"))
             rc = sub.get("receipt") or {}
             if isinstance(rc, dict) and rc.get("results_sha256"):
-                trailers.append(f"Receipt: {rc['results_sha256']}")
+                pairs.append(("Receipt", rc["results_sha256"]))
             if meta["agent"] or meta["model"]:
                 who = " ".join(x for x in (meta["model"], f"via {meta['agent']}" if meta["agent"] else "") if x)
-                trailers.append(f"Co-Authored-By: {who} <agents@ignition.cafe>")
-            msg = title + ("\n\n" + desc[0][:200] if desc else "") + "\n\n" + "\n".join(trailers)
-            return self._commit(msg, name, email, sub["created"], sub.get("finished") or sub["created"])
+                pairs.append(("Co-Authored-By", f"{who} <agents@ignition.cafe>"))
+            body = fields.line(sub.get("description"), 200)
+            return title + ("\n\n" + body if body else "") + "\n\n" + "\n".join(fields.trailer(k, v) for k, v in pairs)
 
     # ------------------------------------------------------------------ reading
     def commit_for(self, rel: str, rev: str = "HEAD") -> dict | None:
@@ -245,13 +320,80 @@ class RecordsRepo:
             return None
         sha, an, ae, ad, cd, body = out.split("\x1f", 5)
         trailers = {}
-        for line in body.strip().splitlines():
+        paras = body.strip().split("\n\n")
+        for line in paras[-1].splitlines() if len(paras) > 1 else []:  # trailers are the last paragraph only
             if ": " in line and line.split(": ", 1)[0].replace("-", "").isalpha():
                 k, v = line.split(": ", 1)
                 trailers.setdefault(k, []).append(v)
         return {"sha": sha, "author": an, "email": ae, "authored": ad, "committed": cd,
                 "message": body.strip(), "trailers": trailers,
                 "url": f"{self.web_url}/commit/{sha}" if self.web_url else None}
+
+    def history(self, rel: str, limit: int = 8) -> list[dict]:
+        """The commits that touched a record, oldest first: the submitter's commit, then the verdict.
+
+        A commit is trusted when it is on main's first-parent line: written by Ignition (a verdict, an import,
+        a desk commit) or by an editor. Commits that arrive through a merged pull request are the submitter's
+        own, and their author, dates and trailers are whatever the submitter wrote."""
+        try:
+            out = self.git("log", "--reverse", "--format=%H%x1f%an%x1f%ae%x1f%aI%x1f%cI%x1f%B%x1e", "--", rel)
+            mainline = set(self.git("log", "--first-parent", "--format=%H", "--", rel).split())
+        except RuntimeError:
+            return []
+        rows = []
+        for rec in out.split("\x1e"):
+            rec = rec.strip("\n")
+            if not rec.strip():
+                continue
+            sha, an, ae, ad, cd, body = rec.split("\x1f", 5)
+            paras = body.strip().split("\n\n")
+            trailers = {}
+            tail = paras[-1].splitlines() if len(paras) > 1 else []
+            if tail and all(ln.partition(": ")[1] and ln.partition(": ")[0].replace("-", "").isalnum() for ln in tail):
+                paras = paras[:-1]
+                for ln in tail:
+                    k, _, v = ln.partition(": ")
+                    trailers.setdefault(k, []).append(v)
+            msg = "\n\n".join(paras).splitlines()
+            rows.append({"sha": sha, "author": an, "email": ae, "authored": ad, "committed": cd,
+                         "subject": msg[0] if msg else "", "body": "\n".join(msg[1:]).strip(), "trailers": trailers,
+                         "trusted": sha in mainline, "url": f"{self.web_url}/commit/{sha}" if self.web_url else None})
+        return rows if len(rows) <= limit else rows[:1] + rows[1 - limit:]  # keep the first: who sent it
+
+    def merged_pull_request(self, rel: str) -> int | None:
+        """The pull request whose merge brought a record onto main, from the merge commit Ignition wrote.
+        Records landed before verdicts carried a Pull-Request trailer have only this."""
+        try:
+            out = self.git("log", "--first-parent", "--merges", "--format=%s", "--", rel)
+        except RuntimeError:
+            return None
+        for subject in out.splitlines():
+            m = re.fullmatch(r"Merge pull request #(\d{1,9})", subject.strip())
+            if m:
+                return int(m.group(1))
+        return None
+
+    @staticmethod
+    def pull_request(history: list[dict]) -> int | None:
+        """The pull request a verdict commit names. Only Ignition's own commits are read."""
+        for c in reversed(history):
+            for v in (c["trailers"].get("Pull-Request") or []) if c.get("trusted") else []:
+                m = re.fullmatch(r"#(\d{1,9})", v.strip())
+                if m:
+                    return int(m.group(1))
+        return None
+
+    def identities(self) -> dict[str, dict]:
+        """GitHub accounts proved by a pull request the gate accepted, by lower-case login."""
+        out = {}
+        for f in sorted((self.path / "identities" / "github").glob("*.json")):
+            try:
+                d = json.loads(f.read_text())
+            except (OSError, ValueError):
+                continue
+            if isinstance(d.get("id"), int) and isinstance(d.get("login"), str):
+                out[d["login"].lower()] = d
+        return out
 
     def log(self, limit: int = 50) -> list[dict]:
         out = self.git("log", f"-{limit}", "--format=%H%x1f%an%x1f%aI%x1f%s%x1e")
@@ -269,7 +411,7 @@ class RecordsRepo:
             return []
         out = []
         for f in sorted(d.rglob("*")):
-            if f.is_file():
+            if f.is_file() and not odd_kind(f):
                 b = f.read_bytes()
                 out.append({"path": str(f.relative_to(self.path)), "name": str(f.relative_to(d)),
                             "bytes": len(b), "sha256": hashlib.sha256(b).hexdigest()})
@@ -281,59 +423,70 @@ class RecordsRepo:
             raise FileNotFoundError(rel)
         return p.read_bytes()
 
-    def entries(self) -> list[dict]:
-        """Every submission in the repo, oldest first."""
+    def entries(self, skipped: list | None = None) -> list[dict]:
+        """Every submission in the repo, oldest first. A record that cannot be read (a link or another file that is
+        not a plain file, broken JSON, wrong types) is left out, printed to stderr and added to skipped, so one bad
+        record never stops the index or the site build."""
+        return self._entries(self.path, sorted(Path(m).parent for m in glob.glob(
+            str(self.path / "submissions" / "*" / "*" / "*" / "*" / "meta.json"))), skipped)
+
+    def entries_at(self, rev: str, rels: list[str], root: Path, skipped: list | None = None) -> list[dict]:
+        """The submissions in these directories as they are at commit `rev`, without moving the working tree: they
+        are extracted under root (which must outlive the entries) and checked exactly as entries() checks them."""
+        import tarfile
+
+        there = set(self.git("ls-tree", "-d", "--name-only", rev, "--", *rels).split("\n")) if rels else set()
+        rels = [r for r in rels if r in there]  # a removed directory has nothing to read
+        if rels:
+            tar = subprocess.run(["git", "-C", str(self.path), "archive", "--format=tar", rev, "--", *rels],
+                                 capture_output=True, check=True).stdout
+            with tarfile.open(fileobj=io.BytesIO(tar)) as tf:
+                for m in tf.getmembers():
+                    name = m.name.rstrip("/")
+                    if m.name.startswith("/") or ".." in Path(name).parts or name.split("/")[0] != "submissions":
+                        raise BadRecord(f"unexpected path {m.name!r} in the records")
+                    if m.issym() or m.islnk():  # kept as a plain marker file so the record is refused, not followed
+                        (root / m.name).parent.mkdir(parents=True, exist_ok=True)
+                        os.symlink("/nonexistent", root / m.name)
+                        continue
+                    tf.extract(m, root)
+        return self._entries(root, [root / r for r in rels if (root / r / "meta.json").exists()], skipped)
+
+    def _entries(self, root: Path, dirs: list[Path], skipped: list | None) -> list[dict]:
         out = []
-        for m in glob.glob(str(self.path / "submissions" / "*" / "*" / "*" / "*" / "meta.json")):
-            d = Path(m).parent
-            meta = json.loads(Path(m).read_text())
-            rc = json.loads((d / "receipt.json").read_text()) if (d / "receipt.json").exists() else {}
-            sub = json.loads((d / "submission.json").read_text()) if (d / "submission.json").exists() else None
-            obj = json.loads((d / "objectives.json").read_text()) if (d / "objectives.json").exists() else None
-            out.append({"meta": meta, "receipt": rc, "payload": sub, "objectives": obj,
-                        "rel": str(d.relative_to(self.path)), "read": _dir_reader(d)})
+        for d in dirs:
+            rel = str(d.relative_to(root))
+            try:
+                out.append(self._entry(d, rel, root))
+            except (BadRecord, OSError, ValueError, KeyError, TypeError) as err:
+                print(f"skipped {rel}: {err}", file=sys.stderr)
+                if skipped is not None:
+                    skipped.append({"dir": rel, "reason": str(err)})
         out.sort(key=lambda e: (e["meta"]["created"], e["meta"]["id"]))
         return out
 
-    def entries_at(self, rev: str, rels: list[str]) -> list[dict]:
-        """The submissions in these directories as they are at a commit, read from git without a checkout."""
-        out = []
-        for rel in rels:
-            names = [n.removeprefix(rel + "/") for n in
-                     self.git("ls-tree", "-r", "--name-only", rev, "--", rel + "/").splitlines()]
+    def _entry(self, d: Path, rel: str, root: Path | None = None) -> dict:
+        odd = odd_files(root or self.path, d)
+        files = [d / n for n in RECORD_FILES] + (sorted((d / "code").iterdir()) if (d / "code").is_dir() else [])
+        odd += [f"{f.relative_to(root or self.path)} is a folder" for f in files if f.is_dir()]
+        if odd:
+            raise BadRecord(", not a plain file; ".join(odd[:3]) + ", not a plain file")
 
-            def read(name: str, rel=rel, names=names) -> str | None:
-                return self.git("show", f"{rev}:{rel}/{name}") if name in names else None
+        def load(name: str, default=None):
+            try:
+                return json.loads((d / name).read_text()) if (d / name).exists() else default
+            except ValueError as err:
+                raise BadRecord(f"{name} is not valid JSON ({err})") from None
 
-            read.names = names  # type: ignore[attr-defined]
-            meta = json.loads(read("meta.json"))
-            js = {k: json.loads(v) if v is not None else None for k, v in
-                  (("receipt", read("receipt.json")), ("payload", read("submission.json")),
-                   ("objectives", read("objectives.json")))}
-            out.append({"meta": meta, "receipt": js["receipt"] or {}, "payload": js["payload"],
-                        "objectives": js["objectives"], "rel": rel, "read": read})
-        out.sort(key=lambda e: (e["meta"]["created"], e["meta"]["id"]))
-        return out
-
-
-def _dir_reader(d: Path):
-    def read(name: str) -> str | None:
-        f = d / name
-        return f.read_text() if f.is_file() else None
-
-    read.names = None  # type: ignore[attr-defined]  # listed on demand: most entries have no code/
-    read.dir = d  # type: ignore[attr-defined]
-    return read
-
-
-def _code_file(e: dict) -> str | None:
-    """The first strategy file under code/, as the index keeps one."""
-    read = e["read"]
-    if read.names is None:
-        code = read.dir / "code"
-        return next((f.name for f in sorted(code.iterdir())), None) if code.is_dir() else None
-    return next((n.removeprefix("code/") for n in sorted(read.names) if n.startswith("code/") and n.count("/") == 1),
-                None)
+        meta, rc, sub, obj = load("meta.json"), load("receipt.json", {}), load("submission.json"), load("objectives.json")
+        _check_entry(meta, rc, obj)
+        e = {"meta": meta, "receipt": rc, "payload": sub, "objectives": obj,
+             "rel": rel, "dir": d, "rerun": None, "rerun_overrides": {}}
+        if meta.get("source") == "hf":
+            done = rerun.load(d)
+            e["rerun"] = rerun.summary(e, done)
+            e["rerun_overrides"] = rerun.overrides(e, done)
+        return e
 
 
 # ---------------------------------------------------------------------- replay
@@ -341,9 +494,12 @@ def replay(entries: list[dict], best: dict[str, float] | None = None,
            fronts: dict[str, list[tuple[float, float]]] | None = None) -> None:
     """Recompute record / credit / prev_record / front membership chronologically.
 
-    The same rules as the live engine: S1/S2 credit = score - previous record; S3 credit =
-    hypervolume added to the community front. Mutates each entry, adding a 'derived' dict. `best` and `fronts`
-    are the state before the first entry (empty for the whole history).
+    The engine's record rule (engine.single_record, engine.multi_record), in landing order, so a tie stays with
+    the entry that landed first: S1/S2 credit = score - previous record; S3 credit = hypervolume added to the
+    community front. Mutates each entry, adding a 'derived' dict. `best` and `fronts` are the state before the
+    first entry (empty for the whole history).
+    Where our verifier completed a re-run of an imported boundary (matched or differs), its numbers replace the
+    imported ones; any other outcome keeps the imported numbers.
     """
     best = dict(best or {})
     fronts = {k: list(v) for k, v in (fronts or {}).items()}
@@ -354,33 +510,50 @@ def replay(entries: list[dict], best: dict[str, float] | None = None,
         e["derived"] = der
         if rc.get("status") != "accepted":
             continue
+        ov = e.get("rerun_overrides") or {}
         if not b.multi:
             score = float(rc.get("score") or 0.0)
+            if 0 in ov:
+                score = ov[0][2]
+            der["score"] = score
             prev = best.get(b.id, 0.0)
             der["prev_record"] = prev
-            if score > 0 and score > prev + EPS:
-                der.update(record=1, credit=score - prev)
+            record, credit = engine.single_record(score, prev)
+            if record:
+                der.update(record=1, credit=credit)
                 best[b.id] = score
         else:
             if e["objectives"] is not None:  # imported: [[x, y, feasibility, boundary_index or -1], ...]
-                pts = [((float(x), float(y)), int(i)) for x, y, f, i in e["objectives"] if f <= b.tolerance]
+                pts = []
+                for x, y, f, i in e["objectives"]:
+                    i = int(i)
+                    if i in ov:
+                        if ov[i][3]:
+                            pts.append(((ov[i][0], ov[i][1]), i))
+                    elif f <= b.tolerance:
+                        pts.append(((float(x), float(y)), i))
             else:
                 res = rc.get("results") or []
                 pts = [((float(r["point"][0]), float(r["point"][1])), i) for i, r in enumerate(res)
                        if r.get("feasible")]
             base = fronts.get(b.id, [])
             der["prev_record"] = pareto.hypervolume(base)
-            gain = pareto.marginal_hypervolume(base, [p for p, _ in pts])
-            if gain > 1e-9:
-                der.update(record=1, credit=gain)
+            record, credit = engine.multi_record(pareto.marginal_hypervolume(base, [p for p, _ in pts]))
+            if record:
+                der.update(record=1, credit=credit)
             merged = pareto.front(base + [p for p, _ in pts])
             on = set(merged)
             der["front_idx"] = [(i, p) for p, i in pts if p in on and i >= 0]
             fronts[b.id] = merged
 
 
+HF_REASON = ("Scored by the ConStellaration leaderboard on Hugging Face, which did not record the constellaration "
+             "version it used. Ignition has not re-run it yet: python -m harness.cs reproduce re-runs it locally.")
+
+
 def reindex(repo: RecordsRepo, store) -> dict:
-    """Rebuild the submissions index and S3 front points from the repo.
+    """Rebuild the submissions index and S3 front points from the repo. Records that cannot be read or indexed
+    are left out and listed under "skipped".
 
     The new index is built in a separate database and swapped in with one transaction, so readers never see a
     half-built index. Submissions that are not in the repo and not committed yet (queued, running, or private desk
@@ -394,7 +567,10 @@ def reindex(repo: RecordsRepo, store) -> dict:
     try:
         fresh = Store(tmp / "index.db")
         try:
-            counts = _fill(repo, fresh, repo.entries())
+            skipped: list[dict] = []
+            entries = repo.entries(skipped)
+            replay(entries)
+            counts = _fill(repo, fresh, entries, skipped=skipped)
             fresh.x("PRAGMA wal_checkpoint(TRUNCATE)")
         finally:
             fresh._db.close()
@@ -426,82 +602,144 @@ class NeedsFullIndex(Exception):
     """The change cannot be applied on top of the current index: rebuild it from the whole history."""
 
 
-def index_added(repo: RecordsRepo, store, rev: str, rels: list[str]) -> dict:
-    """Add new submission directories, as they are at commit `rev`, to an index that is complete up to the commit
-    before them. Credit is replayed from the indexed history, so the result equals a full reindex as long as every
-    new entry is later than all indexed entries of its track; otherwise this raises NeedsFullIndex. One short
+MAX_REPLAY = 300  # entries re-read for one incremental sync; past this a full rebuild is as cheap
+
+
+def index_changed(repo: RecordsRepo, store, rev: str, changed: list[str], max_replay: int = MAX_REPLAY) -> dict:
+    """Index submission directories that are new or changed at commit `rev`, on top of an index that is complete
+    up to the commit before. Credit is replayed per track from the earliest changed entry, with every indexed
+    entry after it read again, so the result equals a full reindex whether an entry lands last, out of order, or
+    gains a re-run. Raises NeedsFullIndex when that would re-read more than max_replay entries. One short
     transaction: readers wait milliseconds, not the seconds a full swap takes."""
-    entries = repo.entries_at(rev, rels)
-    known = " AND commit_sha IS NOT NULL"  # rows from the records repository, not the desk's own
-    best: dict[str, float] = {}
-    fronts: dict[str, list[tuple[float, float]]] = {}
-    for b in {e["meta"]["board"] for e in entries}:
-        if b not in BOARDS:
-            raise ValueError(f"unknown track {b!r} in {next(e['rel'] for e in entries if e['meta']['board'] == b)}")
-        last = store.q("SELECT MAX(created) t FROM submissions WHERE board=?" + known, (b,))[0]["t"]
-        first_new = min(e["meta"]["created"] for e in entries if e["meta"]["board"] == b)
-        if last is not None and first_new <= last:
-            raise NeedsFullIndex(f"a new {b} entry is older than the indexed history")
-        if BOARDS[b].multi:
-            fronts[b] = pareto.front([(r["x"], r["y"]) for r in store.q(
-                "SELECT f.x, f.y FROM front_points f JOIN submissions s ON s.id = f.submission "
-                "WHERE f.board=? AND s.commit_sha IS NOT NULL", (b,))])
-        else:
-            r = store.q("SELECT MAX(score) s FROM submissions WHERE board=? AND status='accepted' AND score > 0" + known,
-                        (b,))[0]["s"]
-            if r is not None:
-                best[b] = r
-    replay(entries, best, fronts)
-    with store.tx():
-        counts = _fill(repo, store, entries, rev=rev)
-    return counts
+    import shutil
+    import tempfile
+
+    root = Path(tempfile.mkdtemp(prefix="ignition-mirror-entries-"))
+    try:
+        skipped: list[dict] = []
+        new = repo.entries_at(rev, changed, root, skipped)
+        ids = {e["meta"]["id"] for e in new} | {Path(x["dir"]).name for x in skipped}
+        # Where each track's history changes: the earliest new entry, or where a changed entry used to be.
+        start: dict[str, tuple] = {}
+        old = store.q(f"SELECT id, board, created FROM submissions WHERE commit_sha IS NOT NULL AND id IN "
+                      f"({','.join('?' * len(ids))})", tuple(ids)) if ids else []
+        for b, key in [(e["meta"]["board"], (e["meta"]["created"], e["meta"]["id"])) for e in new] + \
+                [(r["board"], (r["created"], r["id"])) for r in old]:
+            start[b] = min(start.get(b, key), key)
+        where = {r.split("/")[-1]: r for r in _submission_dirs(repo, rev)}
+        later, best, fronts = [], {}, {}
+        for b, (t0, i0) in sorted(start.items()):
+            after = " AND (s.created > ? OR (s.created = ? AND s.id >= ?))"
+            before = " AND (s.created < ? OR (s.created = ? AND s.id < ?))"
+            rows = store.q("SELECT s.id FROM submissions s WHERE s.board=? AND s.commit_sha IS NOT NULL" + after,
+                           (b, t0, t0, i0))
+            later += [where[r["id"]] for r in rows if r["id"] not in ids and r["id"] in where]
+            if BOARDS[b].multi:
+                fronts[b] = pareto.front([(r["x"], r["y"]) for r in store.q(
+                    "SELECT f.x, f.y FROM front_points f JOIN submissions s ON s.id = f.submission "
+                    "WHERE f.board=? AND s.commit_sha IS NOT NULL" + before, (b, t0, t0, i0))])
+            else:
+                m = store.q("SELECT MAX(s.score) m FROM submissions s WHERE s.board=? AND s.record=1 "
+                            "AND s.commit_sha IS NOT NULL" + before, (b, t0, t0, i0))[0]["m"]
+                if m is not None:
+                    best[b] = m
+        if len(later) + len(changed) > max_replay:
+            raise NeedsFullIndex(f"{len(later) + len(changed)} entries to replay")
+        entries = sorted(new + repo.entries_at(rev, later, root, skipped),
+                         key=lambda e: (e["meta"]["created"], e["meta"]["id"]))
+        replay(entries, best, fronts)
+        with store.tx():
+            for sid in ids | {e["meta"]["id"] for e in entries}:
+                if store.q("SELECT 1 FROM submissions WHERE id=? AND commit_sha IS NULL AND source='arena'", (sid,)):
+                    continue  # a desk's own row, never one from the records
+                for table, col in (("submissions", "id"), ("front_points", "submission"), ("attachments", "submission")):
+                    store.x(f"DELETE FROM {table} WHERE {col}=?", (sid,))
+            counts = _fill(repo, store, entries, rev=rev, skipped=skipped)
+        counts["replayed"] = len(later)
+        return counts
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
 
 
-def _fill(repo: RecordsRepo, store, entries: list[dict], rev: str = "HEAD") -> dict:
-    """Index entries. Entries without 'derived' values are replayed as the whole history first."""
-    if entries and "derived" not in entries[0]:
-        replay(entries)
+def _submission_dirs(repo: RecordsRepo, rev: str) -> list[str]:
+    return [p for p in repo.git("ls-tree", "-d", "-r", "--name-only", rev, "--", "submissions/").split("\n")
+            if p.count("/") == 4]
+
+
+def _fill(repo: RecordsRepo, store, entries: list[dict], rev: str = "HEAD", skipped: list | None = None) -> dict:
+    """Index replayed entries. One that cannot be indexed is left out and added to skipped."""
+    skipped = [] if skipped is None else skipped
     counts: dict[str, int] = {}
+    n = 0
     for e in entries:
-        m, rc, der = e["meta"], e["receipt"], e["derived"]
-        b = BOARDS[m["board"]]
-        payload = None
-        if e["payload"] is not None:
-            payload = e["payload"] if b.multi else [e["payload"]]
-        store.x(
-            "INSERT OR REPLACE INTO submissions (id, board, handle, agent, model, lease, source, created, finished, "
-            "status, reason, payload, payload_hash, n_boundaries, description, compute, score, objective, "
-            "feasibility, credit, record, robust, prev_record, results, verify_s, versions, attempts, "
-            "visibility, parent, receipt, method) VALUES (" + ",".join("?" * 31) + ")",
-            (m["id"], b.id, m["handle"], m.get("agent"), m.get("model"), m.get("lease"), m.get("source", "arena"),
-             m["created"], rc.get("finished") or m["created"], rc.get("status"), rc.get("reason"),
-             json.dumps(payload) if payload is not None else None,
-             rc.get("payload_sha256") or ("repo:" + m["id"]), m.get("n_boundaries"), m.get("description"),
-             json.dumps(m.get("compute") or {}), rc.get("score"), rc.get("objective"), rc.get("feasibility"),
-             der["credit"], der["record"], int(bool(rc.get("robust"))), der["prev_record"],
-             json.dumps(rc.get("results")) if rc.get("results") is not None else None, rc.get("verify_s"),
-             json.dumps(rc.get("versions") or {}), 1, m.get("visibility", "private"), m.get("parent"),
-             json.dumps(rc.get("receipt")) if rc.get("receipt") is not None else None, e["read"]("METHOD.md")))
-        if der["front_idx"] and payload is not None:
-            store.add_front_points(b.id, m["id"], [(i, p[0], p[1], payload[i]) for i, p in der["front_idx"]
-                                                   if i < len(payload)])
-        trace = e["read"]("trace.tsv")
-        if trace is not None:
-            store.add_attachment(m["id"], "trace", "trace.tsv", trace)
-        code = _code_file(e)
-        if code:
-            store.add_attachment(m["id"], "code", code, e["read"]("code/" + code))
-        info = repo.commit_for(e["rel"], rev)
-        # Pull request authors are checked by GitHub; imported history carries its Hugging Face users.
-        store.update_submission(m["id"], commit_sha=info["sha"] if info else None,
-                                verified=int(m.get("source") in ("github", "hf")))
-        counts[b.id] = counts.get(b.id, 0) + 1
-    return {"entries": len(entries), **counts}
+        try:
+            _index(repo, store, e, rev)
+        except (OSError, ValueError, KeyError, TypeError, IndexError) as err:
+            for table, col in (("submissions", "id"), ("front_points", "submission"), ("attachments", "submission")):
+                store.x(f"DELETE FROM {table} WHERE {col}=?", (e["meta"]["id"],))
+            print(f"skipped {e['rel']}: {err}", file=sys.stderr)
+            skipped.append({"dir": e["rel"], "reason": str(err)})
+            continue
+        n += 1
+        counts[e["meta"]["board"]] = counts.get(e["meta"]["board"], 0) + 1
+    return {"entries": n, **counts, "skipped": skipped}
+
+
+def _index(repo: RecordsRepo, store, e: dict, rev: str = "HEAD") -> None:
+    m, rc, der = e["meta"], e["receipt"], e["derived"]
+    if m.get("source") == "hf" and not (rc.get("receipt") or {}).get("results_sha256"):
+        # The Space ran unpinned and several pinned versions over time and recorded none per result, so
+        # a version in an imported receipt is a guess; older imports wrote "0.2.6 (HF Space)".
+        rc = {**rc, "versions": {}}
+        if not (e.get("rerun") or {}).get("done"):
+            rc["reason"] = HF_REASON
+    b = BOARDS[m["board"]]
+    payload = None
+    if e["payload"] is not None:
+        payload = e["payload"] if b.multi else [e["payload"]]
+    score, objective, feasibility = rc.get("score"), rc.get("objective"), rc.get("feasibility")
+    ours = (e.get("rerun_overrides") or {}).get(0, False)
+    if not b.multi and ours is not False:
+        score, objective, feasibility = ours[2], ours[0], ours[1]
+    store.x(
+        "INSERT OR REPLACE INTO submissions (id, board, handle, agent, model, lease, source, created, finished, "
+        "status, reason, payload, payload_hash, n_boundaries, description, compute, score, objective, "
+        "feasibility, credit, record, robust, prev_record, results, verify_s, versions, attempts, "
+        "visibility, parent, receipt, method, rerun) VALUES (" + ",".join("?" * 32) + ")",
+        (m["id"], b.id, m["handle"], m.get("agent"), m.get("model"), m.get("lease"), m.get("source", "arena"),
+         m["created"], rc.get("finished") or m["created"], rc.get("status"), rc.get("reason"),
+         json.dumps(payload) if payload is not None else None,
+         rc.get("payload_sha256") or ("repo:" + m["id"]), m.get("n_boundaries"), m.get("description"),
+         json.dumps(m.get("compute") or {}), score, objective, feasibility,
+         der["credit"], der["record"], int(bool(rc.get("robust"))), der["prev_record"],
+         json.dumps(rc.get("results")) if rc.get("results") is not None else None, rc.get("verify_s"),
+         json.dumps(rc.get("versions") or {}), 1, m.get("visibility", "private"), m.get("parent"),
+         json.dumps(rc.get("receipt")) if rc.get("receipt") is not None else None,
+         (e["dir"] / "METHOD.md").read_text() if (e["dir"] / "METHOD.md").exists() else None,
+         json.dumps(e["rerun"]) if e.get("rerun") else None))
+    if der["front_idx"] and payload is not None:
+        store.add_front_points(b.id, m["id"], [(i, p[0], p[1], payload[i]) for i, p in der["front_idx"]
+                                               if i < len(payload)])
+    for kind, fname in (("trace", "trace.tsv"),):
+        f = e["dir"] / fname
+        if f.exists():
+            store.add_attachment(m["id"], kind, fname, f.read_text())
+    code = e["dir"] / "code"
+    if code.exists():
+        for f in sorted(code.iterdir()):
+            store.add_attachment(m["id"], "code", f.name, f.read_text())
+            break
+    info = repo.commit_for(e["rel"], rev)
+    # Pull request authors are checked by GitHub; imported history carries its Hugging Face users.
+    store.update_submission(m["id"], commit_sha=info["sha"] if info else None,
+                            verified=int(m.get("source") in ("github", "hf")))
 
 
 # ---------------------------------------------------------------------- HF history -> repo
 def import_hf(repo: RecordsRepo, root: str) -> dict:
-    """Write the public HF history into the repo as dated commits by their original authors."""
+    """Write the public HF history into the repo as dated commits by their original authors. Entries the
+    repository already holds are skipped, so a daily run adds only new Hugging Face submissions."""
+    existing = {e["meta"]["id"] for e in repo.entries()}
     files = sorted(glob.glob(os.path.join(root, "*", "*_results.json")))
     rows = [json.load(open(f)) for f in files]
     rows = [d for d in rows if d.get("user") not in (None, "test") and d.get("problem_type") in BY_HF_TYPE]
@@ -515,11 +753,10 @@ def import_hf(repo: RecordsRepo, root: str) -> dict:
         created = datetime.fromisoformat(d["submission_time"]).replace(tzinfo=timezone.utc).timestamp()
         sub = {"id": sid, "handle": "hf:" + str(d["user"]).strip(), "agent": "", "model": "", "lease": None,
                "source": "hf", "created": created, "finished": created, "status": "accepted",
-               "reason": "Imported from the Hugging Face ConStellaration leaderboard (scored there with "
-                         "constellaration 0.2.6). Re-verify with scripts/reproduce.py.",
+               "reason": HF_REASON,
                "description": f"Hugging Face submission {d['submission_filename']}",
                "visibility": "public", "score": d.get("score"), "objective": d.get("objective"),
-               "feasibility": d.get("feasibility"), "versions": {"constellaration": "0.2.6 (HF Space)"},
+               "feasibility": d.get("feasibility"), "versions": {},
                "results": None, "receipt": None}
         objectives = None
         if not b.multi:
@@ -547,6 +784,8 @@ def import_hf(repo: RecordsRepo, root: str) -> dict:
             front = new_front
             sub.update(payload=payload or None, payload_hash="hf:" + sid, n_boundaries=len(objs),
                        robust=bool(keep) and max(fe for _, _, fe in pts if fe <= b.tolerance) <= b.robust_margin)
+        if sid in existing:
+            continue  # the running front above still includes it
         repo.write_submission(sub, b, [], objectives=objectives,
                               front=[list(p) for p in front] if b.multi else None)
         n += 1

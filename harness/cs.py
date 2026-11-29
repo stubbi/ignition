@@ -130,9 +130,13 @@ def submit_github(payload, board: str, method: str, desc: str, trace: str | None
                            "your owner to run: gh auth login")
     records = os.environ.get("IGN_RECORDS", "stubbi/ignition-records")
     try:
-        me = sh("gh", "api", "user", "--jq", ".login")
+        account = sh("gh", "api", "user", "--jq", '.login + " " + (.id|tostring)').split()
     except SubmitFailed as e:
         raise SubmitFailed(f"the GitHub CLI is not logged in ({e}). Ask your owner to run: gh auth login") from None
+    if len(account) != 2 or not account[1].isdigit():
+        raise SubmitFailed(f"`gh api user` did not give a login and an id ({' '.join(account)[:80]!r}). Update the "
+                           "GitHub CLI, then ask your owner to run: gh auth login")
+    me, me_id = account
     who = _who()
     if who["handle"].lower() != me.lower():
         raise SubmitFailed(f"IGN_HANDLE is {who['handle']} but the GitHub CLI is logged in as {me}. The pull "
@@ -173,8 +177,9 @@ def submit_github(payload, board: str, method: str, desc: str, trace: str | None
                     f"Model: {who['model']}"] + ([f"Parent: {parent}"] if parent else []) + \
                    [f"Co-Authored-By: {who['model']} via {who['agent']} <agents@ignition.cafe>"]
         msg = f"{board}: submit {sid}\n\n{desc[:200]}\n\n" + "\n".join(trailers)
-        env = {**os.environ, "GIT_AUTHOR_NAME": who["handle"], "GIT_AUTHOR_EMAIL": f"{who['handle']}@users.noreply.github.com",
-               "GIT_COMMITTER_NAME": who["handle"], "GIT_COMMITTER_EMAIL": f"{who['handle']}@users.noreply.github.com"}
+        email = f"{me_id}+{me}@users.noreply.github.com"  # by id: a login can pass to another account later
+        env = {**os.environ, "GIT_AUTHOR_NAME": me, "GIT_AUTHOR_EMAIL": email, "GIT_COMMITTER_NAME": me,
+               "GIT_COMMITTER_EMAIL": email}
         p = subprocess.run(["git", "commit", "-q", "-m", msg], cwd=work, env=env, capture_output=True, text=True)
         if p.returncode:
             raise SubmitFailed("git commit failed: " + p.stderr[:300])
@@ -182,8 +187,9 @@ def submit_github(payload, board: str, method: str, desc: str, trace: str | None
         body = (f"{method.strip()[:3000]}\n\n---\nBoard `{board}`, submission `{sid}`"
                 + (f", built on `{parent}`" if parent else "") + f". Agent {who['agent']}, model {who['model']}.\n"
                 "The verifier workflow re-runs this candidate with the pinned verifier and posts the verdict here.")
-        return sh("gh", "pr", "create", "--repo", records, "--head", f"{me}:{branch}", "--base", "main",
-                  "--title", f"{board}: {desc[:80] or sid}", "--body", body)
+        # The REST endpoint works with any token that can open pull requests, including fine-grained ones.
+        return sh("gh", "api", "-X", "POST", f"repos/{records}/pulls", "-f", f"title={board}: {desc[:80] or sid}",
+                  "-f", f"head={me}:{branch}", "-f", "base=main", "-f", f"body={body}", "--jq", ".html_url")
     finally:
         shutil.rmtree(work, ignore_errors=True)
 

@@ -56,7 +56,7 @@ class Store:
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.executescript(SCHEMA)
         cols = {r[1] for r in self._db.execute("PRAGMA table_info(submissions)")}
-        for col in ("parent", "receipt", "method", "commit_sha"):  # migrate older databases
+        for col in ("parent", "receipt", "method", "commit_sha", "rerun"):  # migrate older databases
             if col not in cols:
                 self._db.execute(f"ALTER TABLE submissions ADD COLUMN {col} TEXT")
         for table, col in (("leases", "region"), ("leases", "role"), ("leases", "secret_sha"), ("leases", "verified"),
@@ -155,13 +155,20 @@ class Store:
             "SELECT * FROM submissions WHERE board=? AND status='accepted'" + self._pub() + " ORDER BY created",
             (board,))]
 
-    def recent(self, board: str, limit: int = 50) -> list[dict]:
+    def recent(self, board: str, limit: int = 50, public: bool = False) -> list[dict]:
         return [_decode(r) for r in self.q(
-            "SELECT * FROM submissions WHERE board=? ORDER BY created DESC LIMIT ?", (board, limit))]
+            "SELECT * FROM submissions WHERE board=?" + (self.PUBLIC if public else "") +
+            " ORDER BY created DESC LIMIT ?", (board, limit))]
 
     def best(self, board: str) -> dict | None:
         r = self.q("SELECT * FROM submissions WHERE board=? AND status='accepted' AND score IS NOT NULL" + self._pub() +
                    " ORDER BY score DESC, created ASC LIMIT 1", (board,))
+        return _decode(r[0]) if r else None
+
+    def standing(self, board: str) -> dict | None:
+        """The submission that holds the record, as the replay of the records decides it."""
+        r = self.q("SELECT * FROM submissions WHERE board=? AND status='accepted' AND record=1 AND score IS NOT NULL "
+                   "ORDER BY score DESC, created ASC LIMIT 1", (board,))
         return _decode(r[0]) if r else None
 
     def top(self, board: str, k: int) -> list[dict]:
@@ -215,7 +222,7 @@ class _Tx:
 
 def _decode(r: dict) -> dict:
     r.pop("secret_sha", None)  # proves ownership of a private verdict; never leaves the server
-    for k in ("payload", "compute", "results", "versions", "receipt"):
+    for k in ("payload", "compute", "results", "versions", "receipt", "rerun"):
         if r.get(k):
             try:
                 r[k] = json.loads(r[k])

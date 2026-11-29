@@ -432,7 +432,7 @@ def test_desk_ignores_view_all(desk):
         for q in ("", "?view=all"):
             body = c.get(path + q).text
             assert "S-hid" not in body and "secretive" not in body, (path, q)
-    assert "1 verified submissions from 1 solvers" in c.get("/").text
+    assert "1 accepted results from 1 solvers" in c.get("/").text
     assert "secretive" not in c.get("/sitemap.xml").text and "secretive" not in c.get("/api/search?q=secret").text
 
 
@@ -443,42 +443,109 @@ def _temp_dirs():
     return {str(x) for pat in ("ignition-index-*", "ignition-mirror-*") for x in Path(tempfile.gettempdir()).glob(pat)}
 
 
-def test_a_bad_entry_leaves_the_mirror_at_the_last_good_commit_and_retries(desk):
+def _push(seed, message):
+    _git(seed.path, "add", "-A")
+    _git(seed.path, "commit", "-qm", message)
+    _git(seed.path, "push", "-q", "origin", "HEAD:main")
+
+
+def test_unreadable_records_are_left_out_and_reported(desk):
     srv, c, mirror, seed = desk
-    head, temps = _git(mirror, "rev-parse", "HEAD"), _temp_dirs()
+    temps = _temp_dirs()
     bad = seed.path / "submissions" / "s9-nothing" / "2026" / "11" / "S-bad"
     bad.mkdir(parents=True)
     (bad / "meta.json").write_text(json.dumps({"id": "S-bad", "board": "s9-nothing", "handle": "x",
                                                "created": time.time()}))
-    _git(seed.path, "add", "-A")
-    _git(seed.path, "commit", "-qm", "a bad entry")
-    _git(seed.path, "push", "-q", "origin", "HEAD:main")
+    _push(seed, "a bad entry")
     _publish(seed, "S-good", 3, 70.0)
-    with pytest.raises(ValueError):
-        srv.mirror.sync()
-    assert _git(mirror, "rev-parse", "HEAD") == head, "the tree moved although the index did not"
-    r = c.get("/api/ready").json()
-    assert r["ready"] and r["degraded"] and "s9-nothing" in r["mirror"]["last_error"] and r["mirror"]["behind"]
-    srv.mirror.interval = 30
-    assert srv.mirror.failures == 1 and srv.mirror.delay() == 60
-    # An edited entry needs a full rebuild; a broken one must leave everything as it was too.
-    rc = next(seed.path.glob("submissions/*/*/*/S-pub1/receipt.json"))
-    rc.write_text("{not json")
-    _git(seed.path, "commit", "-qam", "break a receipt")
-    _git(seed.path, "push", "-q", "origin", "HEAD:main")
-    with pytest.raises(ValueError):
-        srv.mirror.sync()
-    assert _git(mirror, "rev-parse", "HEAD") == head and _temp_dirs() <= temps
-    assert srv.mirror.delay() == 120
-    assert _git(mirror, "worktree", "list").count("\n") == 0
-    _git(seed.path, "checkout", "-q", "HEAD~1", "--", str(rc.relative_to(seed.path)))
-    _git(seed.path, "rm", "-rq", "submissions/s9-nothing")
-    _git(seed.path, "commit", "-qm", "repair")
-    _git(seed.path, "push", "-q", "origin", "HEAD:main")
     assert srv.mirror.sync() is True
     assert _git(mirror, "rev-parse", "HEAD") == _git(seed.path, "rev-parse", "HEAD")
-    assert c.get("/api/ready").json()["degraded"] is False
+    r = c.get("/api/ready").json()
+    assert r["degraded"] and [x["dir"] for x in r["mirror"]["skipped"]] == ["submissions/s9-nothing/2026/11/S-bad"]
+    assert "could not be read" in c.get(f"/api/board/{S2}/leaderboard").headers["x-ignition-stale"]
     assert c.get("/api/submissions/S-good").json()["score"] == 70.0
+    rc = next(seed.path.glob("submissions/*/*/*/S-pub1/receipt.json"))  # an edited record that breaks
+    rc.write_text("{not json")
+    _push(seed, "break a receipt")
+    assert srv.mirror.sync() is True and srv.mirror.last["mode"] == "incremental"
+    assert c.get("/api/submissions/S-pub1").status_code == 404 and len(c.get("/api/ready").json()["mirror"]["skipped"]) == 2
+    _git(seed.path, "checkout", "-q", "HEAD~1", "--", str(rc.relative_to(seed.path)))
+    _git(seed.path, "rm", "-rq", "submissions/s9-nothing")
+    _push(seed, "repair")
+    assert srv.mirror.sync() is True
+    r = c.get("/api/ready").json()
+    assert not r["degraded"] and not r["mirror"]["skipped"] and "x-ignition-stale" not in c.get("/api/boards").headers
+    assert c.get("/api/submissions/S-pub1").json()["score"] == 50.0 and _temp_dirs() <= temps
+
+
+def test_a_failed_sync_leaves_the_mirror_at_the_last_good_commit_and_says_so(desk, monkeypatch):
+    import arena.repo
+
+    srv, c, mirror, seed = desk
+    head, temps = _git(mirror, "rev-parse", "HEAD"), _temp_dirs()
+    _publish(seed, "S-later", 3, 70.0)
+
+    def broken(*a, **k):
+        raise RuntimeError("disk full")
+
+    real = arena.repo.index_changed
+    monkeypatch.setattr(arena.repo, "index_changed", broken)
+    with pytest.raises(RuntimeError):
+        srv.mirror.sync()
+    assert _git(mirror, "rev-parse", "HEAD") == head, "the tree moved although the index did not"
+    srv.mirror.interval = 30
+    assert srv.mirror.failures == 1 and srv.mirror.delay() == 60
+    r = c.get("/api/ready").json()
+    assert r["degraded"] and "disk full" in r["mirror"]["last_error"] and r["mirror"]["behind"] is True
+    nxt = _lease(c, board=S2)
+    assert "disk full" in nxt["stale"] and "disk full" in c.get(f"/board/{S2}/agent.txt").text.split("\n\n")[0]
+    monkeypatch.setattr(arena.repo, "index_changed", real)
+    _git(mirror, "remote", "set-url", "origin", str(seed.path.parent / "gone.git"))  # the origin goes away
+    with pytest.raises(RuntimeError):
+        srv.mirror.sync()
+    r = c.get("/api/ready").json()
+    assert r["mirror"]["behind"] is None and r["mirror"]["fetch_error"] and srv.mirror.delay() == 120
+    assert "cannot fetch" in c.get("/api/boards").headers["x-ignition-stale"]
+    _git(mirror, "remote", "set-url", "origin", str(seed.path.parent / "origin.git"))
+    assert srv.mirror.sync() is True and c.get("/api/submissions/S-later").json()["score"] == 70.0
+    assert not c.get("/api/ready").json()["degraded"] and "stale" not in _lease(c, board=S2)
+    assert _git(mirror, "worktree", "list").count("\n") == 0 and _temp_dirs() <= temps
+
+
+def test_a_backdated_pull_request_cannot_reorder_the_desks_history(desk, tmp_path):
+    """The submitter writes meta.created; land replaces it with the landing time, and the desk replays in that
+    order, so a backdated entry cannot take an earlier record's place or its credit."""
+    from arena import github_verify as gv
+
+    srv, c, mirror, seed = desk
+    before = c.get("/api/submissions/S-pub1").json()
+    _git(seed.path, "checkout", "-q", "-b", "pr")
+    rel = "submissions/s2-simple-to-build/2026/11/S-0123456789ab"
+    d = seed.path / rel
+    d.mkdir(parents=True)
+    (d / "meta.json").write_text(json.dumps({"id": "S-0123456789ab", "board": S2, "handle": "alice",
+                                             "agent": "claude-code", "model": "m", "created": 1.0,
+                                             "description": "claims to predate everything"}))
+    (d / "submission.json").write_text(json.dumps(_b(3, 0.004)))
+    (d / "METHOD.md").write_text("Perturbed the seed.\n")
+    _git(seed.path, "add", "-A")
+    _git(seed.path, "-c", "user.name=alice", "-c", "user.email=a@x", "commit", "-qm", "submit")
+    head = _git(seed.path, "rev-parse", "HEAD")
+    _git(seed.path, "checkout", "-q", "main")
+    work, receipts = tmp_path / "work", tmp_path / "receipts"
+    work.mkdir()
+    for name in ("meta.json", "submission.json", "METHOD.md"):
+        (work / name).write_text(_git(seed.path, "show", f"{head}:{rel}/{name}") + "\n")
+    gv.run_dir(str(work), S2, str(receipts / "S-0123456789ab" / "part-000.json"))
+    (receipts / "S-0123456789ab" / "submission.ref.json").write_text(json.dumps({"dir": rel}))
+    t0 = time.time()
+    gv.land(str(seed.path), 7, head, str(receipts), "alice", 4242)
+    _git(seed.path, "push", "-q", "origin", "HEAD:main")
+    assert srv.mirror.sync() is True and srv.mirror.last["mode"] == "incremental"
+    new = c.get("/api/submissions/S-0123456789ab").json()
+    assert new["created"] >= t0 and new["prev_record"] == 50.0, "the backdated entry replayed before the record"
+    after = c.get("/api/submissions/S-pub1").json()
+    assert (after["record"], after["credit"]) == (before["record"], before["credit"]) == (1, 50.0)
 
 
 def test_incremental_sync_matches_a_full_reindex(desk, tmp_path):
@@ -491,8 +558,10 @@ def test_incremental_sync_matches_a_full_reindex(desk, tmp_path):
     _publish_s3(seed, "S-set2", [(-8.5, 6.0), (-5.0, 5.0)])
     assert srv.mirror.sync() is True
     assert srv.mirror.last["mode"] == "incremental" and srv.mirror.last["entries"] == 4, srv.mirror.last
-    _publish(seed, "S-old", 2, 58.0, created=time.time() - 10_000)  # older than what is indexed: replay from the start
-    assert srv.mirror.sync() is True and srv.mirror.last["mode"] == "full"
+    _publish(seed, "S-old", 2, 58.0, created=time.time() - 10_000)  # lands out of order: replay from there
+    t0 = time.time()
+    assert srv.mirror.sync() is True and srv.mirror.last["mode"] == "incremental"
+    assert srv.mirror.last["replayed"] >= 3 and time.time() - t0 < 10, srv.mirror.last
     _publish(seed, "S-pub4", 3, 61.0)
     assert srv.mirror.sync() is True and srv.mirror.last["mode"] == "incremental"
     full = Store(tmp_path / "full.db")
@@ -886,7 +955,7 @@ def test_mcp_submit_says_why_the_pull_request_failed(live, tmp_path, monkeypatch
     srv, base = live
     gh = tmp_path / "bin" / "gh"
     gh.parent.mkdir()
-    gh.write_text('#!/bin/sh\nif [ "$1" = api ] && [ "$2" = user ]; then echo someone-else; exit 0; fi\n'
+    gh.write_text('#!/bin/sh\nif [ "$1" = api ] && [ "$2" = user ]; then echo someone-else 4242; exit 0; fi\n'
                   'echo "unexpected: gh $*" >&2; exit 1\n')
     gh.chmod(0o755)
     monkeypatch.setenv("PATH", f"{gh.parent}{os.pathsep}{os.environ['PATH']}")

@@ -1,0 +1,86 @@
+{
+ "s1-geometrical": [
+  {
+   "id": "hf-ace439211aa4",
+   "created": 1795126847.642241,
+   "recorded_score": 0.9807808821691355,
+   "official_grid": 0.9807808821691355,
+   "reproduces": true,
+   "grid_4x": 0.9881236674479716,
+   "grid_8x": 0.9886358780772624,
+   "discretisation_error": 0.007854995908126883,
+   "fidelity": "high_fidelity",
+   "seconds": 463.0,
+   "official_step": 1.9373857237381387e-06,
+   "fine_step": 0.0031124208386515972
+  },
+  {
+   "id": "hf-73a7c1cfb78c",
+   "created": 1794371342.715344,
+   "recorded_score": 0.9807789447834118,
+   "official_grid": 0.9807789447834118,
+   "reproduces": true,
+   "grid_4x": 0.9852997488614093,
+   "grid_8x": 0.9855234572386108,
+   "discretisation_error": 0.004744512455199024,
+   "fidelity": "high_fidelity",
+   "seconds": 276.3,
+   "official_step": 0.00029547466276080847,
+   "fine_step": 0.00040903556921034756
+  },
+  {
+   "id": "hf-b21651f09df4",
+   "created": 1788988250.069479,
+   "recorded_score": 0.980483470120651,
+   "official_grid": 0.980483470120651,
+   "reproduces": true,
+   "grid_4x": 0.9849210605049084,
+   "grid_8x": 0.9851144216694004,
+   "discretisation_error": 0.0046309515487494846,
+   "fidelity": "high_fidelity",
+   "seconds": 259.2
+  }
+ ],
+ "s2-simple-to-build": [
+  {
+   "id": "hf-ce3dcfd9032e",
+   "created": 1794605932.918698,
+   "recorded_score": 0.6955790210928834,
+   "official_grid": 0.6955790210928834,
+   "reproduces": true,
+   "grid_4x": 0.6880945614167844,
+   "grid_8x": 0.688163961389769,
+   "discretisation_error": 0.007415059703114402,
+   "fidelity": "high_fidelity",
+   "seconds": 223.6,
+   "official_step": 0.012655310329680147,
+   "fine_step": 0.029880989720205253
+  },
+  {
+   "id": "hf-9d1cb2b95bdd",
+   "created": 1794583433.328193,
+   "recorded_score": 0.6829237107632032,
+   "official_grid": 0.6829237107632032,
+   "reproduces": true,
+   "grid_4x": 0.658964825778898,
+   "grid_8x": 0.6582829716695637,
+   "discretisation_error": 0.024640739093639508,
+   "fidelity": "high_fidelity",
+   "seconds": 115.4,
+   "official_step": 0.0016772996626278625,
+   "fine_step": -0.022073142433927884
+  },
+  {
+   "id": "hf-7876e71867c7",
+   "created": 1793378121.215245,
+   "recorded_score": 0.6812464111005754,
+   "official_grid": 0.6812464111005754,
+   "reproduces": true,
+   "grid_4x": 0.6803651528206439,
+   "grid_8x": 0.6803561141034916,
+   "discretisation_error": 0.0008902969970837615,
+   "fidelity": "high_fidelity",
+   "seconds": 158.9
+  }
+ ]
+}
