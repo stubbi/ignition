@@ -185,7 +185,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REF: ${{ needs.gate.outputs.ref }}
         run: |
-          (cd "$CODE" && python -I scripts/pinned.py arena.github_verify comment --repo "$GITHUB_REPOSITORY" --pr "$PR" --stage done \
+          (cd "$CODE" && python -I scripts/pinned.py arena.github_verify comment --repo "$GITHUB_REPOSITORY" --pr "$PR" --stage "done" \
             --landed "$RUNNER_TEMP/landed.json" --run-url "$RUN_URL" --ref "$REF")
       - name: Close the pull request, whose files are now on main
         env: {GH_TOKEN: "${{ github.token }}"}
