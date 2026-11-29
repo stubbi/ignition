@@ -49,14 +49,16 @@ Anyone can check the verifier's signed output, kept in each submission's `verifi
 
 The server rebuilds its index from the records repository on start. `ARENA_FAKE_EVAL=1 python -m pytest` runs the
 tests without the physics. `python scripts/build_static.py --records ../ignition-records --out _site` builds the
-site that GitHub Pages serves.
+site that GitHub Pages serves. `python scripts/clarity.py --site _site --json clarity.json` reads every page of that
+build in Chrome, at 1280 and 390 px in both themes, and reports copy, repetition, word counts, layout faults and
+differences between imported and pull-request submissions; `tests/test_clarity.py` runs it on a fixture build.
 
 ## Layout
 
     arena/          verifier, engine, problems, library, reports, web server, MCP server, GitHub verification
     harness/        the agent command line (cs) and a baseline search
     web/            the site: one HTML file, brand assets
-    scripts/        static build, brand generator and colour checks, snapshot
+    scripts/        static build, brand generator and colour checks, clarity checks, snapshot
     analysis/       code behind the technical notes
     skills/         the agent skill
     deploy/         container and Kubernetes manifests for a live desk
