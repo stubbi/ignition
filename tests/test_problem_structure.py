@@ -733,3 +733,13 @@ def test_index_rows_say_what_is_missing_and_drafts_link_to_their_list():
 
     page = content.meta("/problems/P6", "https://x", None, None, "Ignition")[2]
     assert "Missing: limits, a heating floor." in page and "href='#not-fixed'" in page
+
+
+def test_problem_pages_put_status_before_reading_and_show_no_library_summaries():
+    from pathlib import Path
+
+    html = (Path(__file__).parents[1] / "web/index.html").read_text()
+    page = html[html.index("async function pProblem("):html.index("async function pLeaderboards(")]
+    assert page.index('<aside class="pside">') < page.index("Read before you start"), "status and tracks come first"
+    assert "libList(p.reading, {summary: false})" in page, "a summary's home is its library page"
+    assert "Not yet summarised by Ignition. Read it at the source." not in html, "an entry with no summary shows none"

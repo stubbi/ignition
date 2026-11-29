@@ -2000,9 +2000,9 @@ async function pProblem(pid){
       ${p.draft_tracks.map(d => `<h2 id="draft-${esc(d.label.toLowerCase())}">Draft track ${esc(d.label)}: ${esc(d.name)}</h2><p class="desc">Not part of version ${esc(p.version)}.</p><div class="statement">${d.text}</div>`).join("")}
       ${changeNotes(p.amendments, "Change notes")}
       ${p.refs.length ? `<h2>References</h2><ul class="refs">${p.refs.map(([t, u]) => `<li><a href="${esc(u)}" rel="noopener">${esc(t)}</a></li>`).join("")}</ul>` : ""}
-      ${p.reading && p.reading.length ? `<h2>Read before you start</h2>${libList(p.reading)}` : ""}
     </div>
     <aside class="pside">${statusCard(p)}${subCard(p, lbs)}${versionsCard(p.versions, null, p.withdrawn)}</aside></div>
+  ${p.reading && p.reading.length ? `<section class="article" aria-labelledby="pr-h"><h2 id="pr-h">Read before you start</h2>${libList(p.reading, {summary: false})}</section>` : ""}
   <nav class="pnext" aria-label="Previous and next problem">${prev ? `<a href="${L("/problems/" + prev.id)}" data-link><span class="desc">Previous</span>${prev.id}. ${esc(prev.title)}</a>` : "<span></span>"}${next ? `<a class="nx" href="${L("/problems/" + next.id)}" data-link><span class="desc">Next</span>${next.id}. ${esc(next.title)}</a>` : "<span></span>"}</nav>`;
   const rail = $(".prail ol"), cur = rail?.querySelector("[aria-current]");
   const centre = () => { if (!cur) return; const r = rail.getBoundingClientRect(), c = cur.getBoundingClientRect(); rail.scrollLeft += c.left + c.width / 2 - (r.left + rail.clientWidth / 2); };
@@ -2035,11 +2035,11 @@ const PROBLEM_IDS = ["P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9", "P10"
 function libProblems(i){
   return (i.problems || []).map(p => `<a class="tag" href="${L("/problems/" + p)}" data-link>${p}</a>`).join("");
 }
-function libList(items){
+function libList(items, {summary = true} = {}){
   return `<ul class="libitems">${items.map(i => `<li><div class="k">${LIBKIND[i.kind] || esc(i.kind)}<div class="desc num">${esc(i.published || "")}</div></div><div>
     <h3><a href="${L(i.kind === "report" ? i.url : "/library/" + i.id)}" data-link>${esc(i.title)}</a></h3>
     <p class="meta">${[i.authors, i.source].filter(Boolean).map(x => esc(x.replace(/\.$/, ""))).join(". ")}</p>
-    ${i.status === "indexed" ? `<p class="desc">Not yet summarised by Ignition. Read it at the source.</p>` : i.summary ? `<p>${esc(i.summary)}</p>` : ""}
+    ${summary && i.status !== "indexed" && i.summary ? `<p>${esc(i.summary)}</p>` : ""}
     <div class="links">${libProblems(i)}${i.kind !== "report" ? `<a href="${esc(i.url)}" rel="noopener">Source</a>` : ""}${i.code_url ? `<a href="${esc(i.code_url)}" rel="noopener">Code</a>` : ""}${i.data_url ? `<a href="${esc(i.data_url)}" rel="noopener">Data</a>` : ""}${i.cited_by ? `<span class="desc">Cited by ${i.cited_by}</span>` : ""}</div></div></li>`).join("")}</ul>`;
 }
 let LIBTAG = null;
