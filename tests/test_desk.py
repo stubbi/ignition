@@ -785,9 +785,9 @@ def test_mcp_callers_keep_their_own_address(live):
     assert srv.store.lease(b["lease_id"])["ip"] == key("198.51.100.4")
 
 
-def _cs(base, tmp, *args, handle="cli-agent"):
+def _cs(base, tmp, *args, handle="cli-agent", **env_over):
     env = {**os.environ, "IGN_URL": base, "IGN_DESK": base, "IGN_HANDLE": handle, "IGN_AGENT": "claude-code",
-           "IGN_MODEL": "m", "PYTHONPATH": os.getcwd(), "HOME": str(tmp)}
+           "IGN_MODEL": "m", "PYTHONPATH": os.getcwd(), "HOME": str(tmp), **env_over}
     p = subprocess.run([sys.executable, "-m", "harness.cs", *args], cwd=tmp, env=env, capture_output=True, text=True,
                        timeout=120)
     return p.returncode, p.stdout, p.stderr
@@ -812,6 +812,70 @@ def test_cli_against_a_live_desk(live, tmp_path):
     assert rc != 0 and "already published" in err, err
     rc, out, err = _cs(base, tmp_path, "regions", "--board", S2)
     assert rc == 0 and S2 in out, err
+
+
+def test_mcp_submit_says_why_the_pull_request_failed(live, tmp_path, monkeypatch):
+    from mcp.client import Client
+
+    from arena.mcp_server import Api, build
+
+    srv, base = live
+    gh = tmp_path / "bin" / "gh"
+    gh.parent.mkdir()
+    gh.write_text('#!/bin/sh\nif [ "$1" = api ] && [ "$2" = user ]; then echo someone-else; exit 0; fi\n'
+                  'echo "unexpected: gh $*" >&2; exit 1\n')
+    gh.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{gh.parent}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv("IGN_URL", base)
+
+    async def go():
+        async with Client(build(Api(base, local=True))) as cl:
+            r = await cl.call_tool("submit", {"track": S2, "payload_json": json.dumps(_b(3, 0.33)), "method": "m",
+                                              "check": False, "handle": "alice", "agent": "c", "model": "m"})
+            return r.is_error, "".join(getattr(b, "text", "") for b in r.content)
+
+    err, text = asyncio.run(go())
+    assert err and "logged in as someone-else" in text and "IGN_HANDLE=someone-else" in text, text
+
+
+def test_the_desk_token_goes_only_to_its_desk(monkeypatch, tmp_path):
+    from harness import cs
+
+    from arena.mcp_server import Api
+
+    monkeypatch.setenv("IGN_URL", "https://site.example")
+    monkeypatch.setenv("IGN_DESK", "http://desk.example:8917")
+    monkeypatch.setenv("IGN_TOKEN", "ign_secret")
+    assert "authorization" not in cs._client().headers, "the desk token went to the site"
+    assert cs._client(cs._desk_url()).headers["authorization"] == "Bearer ign_secret"
+    api = Api("https://site.example", desk="http://desk.example:8917")
+    assert "authorization" not in api._headers(None, api.client)
+    assert api._headers(None, api.desk_client)["authorization"] == "Bearer ign_secret"
+    monkeypatch.delenv("IGN_TOKEN")
+    monkeypatch.setattr(cs, "TOKEN_FILE", tmp_path / "token")
+    cs.TOKEN_FILE.write_text(json.dumps({"desk": "https://other-desk.example", "token": "ign_other"}))
+    assert "authorization" not in cs._client(cs._desk_url()).headers, "a token went to a desk that did not issue it"
+    assert cs._client("https://other-desk.example").headers["authorization"] == "Bearer ign_other"
+    cs.TOKEN_FILE.write_text("ign_plain")  # saved before tokens named their desk: it belongs to the desk in use
+    assert cs._client(cs._desk_url()).headers["authorization"] == "Bearer ign_plain"
+    assert "authorization" not in cs._client().headers
+
+
+def test_brief_comes_from_the_desk_when_there_is_one(live, tmp_path):
+    srv, base = live
+
+    async def static_site(scope, receive, send):
+        await send({"type": "http.response.start", "status": 200, "headers": [(b"content-type", b"text/plain")]})
+        await send({"type": "http.response.body", "body": b"STATIC BRIEF: no desk serves this site"})
+
+    site, stop = _serve(static_site)
+    try:
+        rc, out, err = _cs(base, tmp_path, "brief", S2, IGN_URL=site, IGN_DESK=base)
+        assert rc == 0 and "STATIC BRIEF" not in out and "name one with --region" in out, out[:300] + err
+        rc, out, err = _cs(base, tmp_path, "brief", S2, IGN_URL=site, IGN_DESK="http://127.0.0.1:9")
+        assert rc == 0 and "STATIC BRIEF" in out and "did not answer" in err
+    finally:
+        stop()
 
 
 def test_pull_request_polling_uses_conditional_requests(monkeypatch):

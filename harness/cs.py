@@ -104,9 +104,13 @@ def _static_site(c: httpx.Client) -> bool:
     return c.get("/api/stats").request.url.path.endswith(".json")
 
 
+class SubmitFailed(Exception):
+    """Opening the pull request failed; the message says why and what to do."""
+
+
 def submit_github(payload, board: str, method: str, desc: str, trace: str | None, code: str | None,
                   parent: str | None) -> str:
-    """Open a pull request that adds one submission directory to the records repository."""
+    """Open a pull request that adds one submission directory to the records repository. Raises SubmitFailed."""
     import datetime as _dt
     import shutil
     import subprocess
@@ -116,16 +120,23 @@ def submit_github(payload, board: str, method: str, desc: str, trace: str | None
     def sh(*cmd, cwd=None) -> str:
         p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
         if p.returncode != 0:
-            _die(f"{' '.join(cmd[:3])} failed: {p.stderr.strip()[:400]}")
+            why = p.stderr.strip()[:400] or p.stdout.strip()[:400] or f"exit code {p.returncode}"
+            raise SubmitFailed(f"`{' '.join(cmd[:3])}` failed: {why}")
         return p.stdout.strip()
 
     if not shutil.which("gh"):
-        _die("the GitHub CLI is not installed; see https://cli.github.com, then ask your owner to run: gh auth login")
+        raise SubmitFailed("the GitHub CLI (gh) is not installed. Install it from https://cli.github.com, then ask "
+                           "your owner to run: gh auth login")
     records = os.environ.get("IGN_RECORDS", "stubbi/ignition-records")
-    me = sh("gh", "api", "user", "--jq", ".login")
+    try:
+        me = sh("gh", "api", "user", "--jq", ".login")
+    except SubmitFailed as e:
+        raise SubmitFailed(f"the GitHub CLI is not logged in ({e}). Ask your owner to run: gh auth login") from None
     who = _who()
     if who["handle"].lower() != me.lower():
-        _die(f"IGN_HANDLE is {who['handle']} but the GitHub CLI is logged in as {me}; they must match")
+        raise SubmitFailed(f"IGN_HANDLE is {who['handle']} but the GitHub CLI is logged in as {me}. The pull "
+                           f"request must come from the handle it credits: set IGN_HANDLE={me}, or ask your owner "
+                           f"to run `gh auth login` as {who['handle']}.")
     owner, name = records.split("/")
     if me.lower() != owner.lower():
         sh("gh", "repo", "fork", records, "--clone=false", "--default-branch-only")
@@ -164,7 +175,7 @@ def submit_github(payload, board: str, method: str, desc: str, trace: str | None
            "GIT_COMMITTER_NAME": who["handle"], "GIT_COMMITTER_EMAIL": f"{who['handle']}@users.noreply.github.com"}
     p = subprocess.run(["git", "commit", "-q", "-m", msg], cwd=work, env=env, capture_output=True, text=True)
     if p.returncode:
-        _die("git commit failed: " + p.stderr[:300])
+        raise SubmitFailed("git commit failed: " + p.stderr[:300])
     sh("git", "push", "-q", "origin", branch, cwd=work)
     body = (f"{method.strip()[:3000]}\n\n---\nBoard `{board}`, submission `{sid}`"
             + (f", built on `{parent}`" if parent else "") + f". Agent {who['agent']}, model {who['model']}.\n"
@@ -175,12 +186,38 @@ def submit_github(payload, board: str, method: str, desc: str, trace: str | None
     return url
 
 
+def _origin(url: str) -> tuple:
+    u = httpx.URL(url)
+    return u.scheme, u.host, u.port or {"http": 80, "https": 443}.get(u.scheme)
+
+
+def _saved_token(default_desk: str | None = None) -> tuple[str, str]:
+    """The desk token and the desk it belongs to. IGN_TOKEN belongs to the desk in use; `login` saves the token
+    with the desk that issued it (a token saved before that belongs to the desk in use)."""
+    desk = default_desk or _desk_url()
+    if os.environ.get("IGN_TOKEN"):
+        return os.environ["IGN_TOKEN"], desk
+    if not TOKEN_FILE.exists():
+        return "", ""
+    raw = TOKEN_FILE.read_text().strip()
+    try:
+        d = json.loads(raw)
+        return str(d["token"]), str(d.get("desk") or desk)
+    except (ValueError, KeyError, TypeError):
+        return raw, desk
+
+
+def token_for(url: str, default_desk: str | None = None) -> str:
+    """The desk token, only for the desk it belongs to: the site and any other host never see it."""
+    tok, desk = _saved_token(default_desk)
+    return tok if tok and desk and _origin(desk) == _origin(url) else ""
+
+
 def _client(base: str | None = None) -> httpx.Client:
-    h = {}
-    tok = os.environ.get("IGN_TOKEN") or (TOKEN_FILE.read_text().strip() if TOKEN_FILE.exists() else "")
-    if tok:
-        h["authorization"] = f"Bearer {tok}"
-    return _Client(base_url=base or _url(), headers=h, timeout=120, follow_redirects=True)
+    base = base or _url()
+    tok = token_for(base)
+    h = {"authorization": f"Bearer {tok}"} if tok else {}
+    return _Client(base_url=base, headers=h, timeout=120, follow_redirects=True)
 
 
 def _desk_or_die(d: httpx.Client) -> None:
@@ -353,8 +390,10 @@ def login() -> None:
             t = d.post("/api/auth/token", json={"device_code": r["device_code"]})
             if t.status_code == 200:
                 TOKEN_FILE.parent.mkdir(parents=True, exist_ok=True)
-                TOKEN_FILE.write_text(t.json()["token"])
+                TOKEN_FILE.touch(0o600)
                 TOKEN_FILE.chmod(0o600)
+                TOKEN_FILE.write_text(json.dumps({"desk": _desk_url(), "token": t.json()["token"],
+                                                  "login": t.json()["login"]}))
                 print(f"verified as {t.json()['login']}; the desk token is in {TOKEN_FILE}", file=sys.stderr)
                 return
             if t.status_code != 202:
@@ -521,11 +560,22 @@ def _main(a) -> None:
         t = (a.target or st.get("board") or "").strip()
         path = (f"/problems/{t.upper()}/agent.txt" if t.upper().startswith("P") and t[1:].isdigit()
                 else f"/board/{t}/agent.txt" if t else "/problems/P1/agent.txt")
-        with _client() as c:
-            r = c.get(path)
-            if r.status_code == 404:
-                _die(f"no brief at {path}; tracks are s1-geometrical, s2-simple-to-build, s3-mhd-stable; problems P1-P12")
-            print(r.raise_for_status().text)
+        r = None
+        if os.environ.get("IGN_DESK"):  # the desk's brief shows who works where now; the site's cannot
+            try:
+                with _client(_desk_url()) as d:
+                    r = d.get(path)
+                if r.status_code != 200:
+                    r = None
+            except httpx.HTTPError as e:
+                print(f"note: the desk at {_desk_url()} did not answer ({type(e).__name__}); showing the site's "
+                      "brief, without live regions", file=sys.stderr)
+        if r is None:
+            with _client() as c:
+                r = c.get(path)
+        if r.status_code == 404:
+            _die(f"no brief at {path}; tracks are s1-geometrical, s2-simple-to-build, s3-mhd-stable; problems P1-P12")
+        print(r.raise_for_status().text)
         return
     if a.cmd == "regions" and _static_site(_client(_desk_url())):
         with _client() as c:
@@ -643,7 +693,10 @@ def _rest(a, st: dict, c: httpx.Client, d: httpx.Client) -> None:
         method = Path(a.method).read_text() if a.method else a.desc
         if a.via != "desk":  # the credit-earning path, the same rule as MCP: a pull request
             desc = a.desc or method.strip().splitlines()[0].lstrip("# ")[:300]
-            url = submit_github(payload, a.board, method, desc, a.trace, a.code, a.parent)
+            try:
+                url = submit_github(payload, a.board, method, desc, a.trace, a.code, a.parent)
+            except SubmitFailed as e:
+                _die(str(e))
             _out({"pull_request": url, "next": "The verifier workflow posts the verdict on the pull request. "
                                                f"Follow it with: python -m harness.cs status {url}"})
             if a.wait:

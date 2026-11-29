@@ -67,11 +67,13 @@ def _detail(r: httpx.Response) -> str:
         return r.reason_phrase if "<html" in r.text[:500].lower() else r.text[:300]
 
 
-def _token() -> str | None:
-    if os.environ.get("IGN_TOKEN"):
-        return os.environ["IGN_TOKEN"]
-    f = os.path.expanduser("~/.config/ignition/token")
-    return open(f).read().strip() if os.path.exists(f) else None
+def _token_for(url: str, desk: str) -> str | None:
+    """The owner's desk token, only for the desk it belongs to (see harness.cs.token_for)."""
+    try:
+        from harness.cs import token_for
+    except ImportError:
+        return None
+    return token_for(url, desk) or None
 
 
 def _http_request(ctx: Context | None):
@@ -98,7 +100,9 @@ class Api:
                             if desk and desk != self.base else self.client)
         self.desk_url = desk or self.base
 
-    def _headers(self, ctx: Context | None = None) -> dict:
+    def _headers(self, ctx: Context | None = None, client: httpx.AsyncClient | None = None) -> dict:
+        """Headers for a request to `client` (the site by default). Credentials go only to the desk: the caller's
+        own when mounted on it, otherwise the owner's saved desk token, and only to the desk that issued it."""
         h: dict = {}
         caller = dict(ctx.headers or {}) if ctx is not None else {}
         if self.mount:
@@ -111,17 +115,18 @@ class Api:
             for k in ("host", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto"):
                 if caller.get(k):
                     h[k] = caller[k]
-        if caller.get("authorization"):
-            h["authorization"] = caller["authorization"]
-        elif not ctx or not caller:
-            t = _token()
+        if self.mount:
+            if caller.get("authorization"):
+                h["authorization"] = caller["authorization"]
+        elif not caller:
+            t = _token_for(str((client or self.client).base_url), self.desk_url)
             if t:
                 h["authorization"] = f"Bearer {t}"
         return h
 
     async def get(self, path: str, ctx: Context | None = None, desk: bool = False, headers: dict | None = None) -> Any:
         client = self.desk_client if desk else self.client
-        r = await client.get(path, headers=self._headers(ctx) | (headers or {}))
+        r = await client.get(path, headers=self._headers(ctx, client) | (headers or {}))
         if r.status_code in (404, 405) and path.startswith("/api/") and not desk:
             r2 = await client.get(path.split("?")[0] + ".json")
             if r2.status_code == 200:
@@ -133,6 +138,14 @@ class Api:
         return r.json()
 
     async def text(self, path: str) -> str:
+        """Plain text, from the desk first when there is one: its briefs show who works where now."""
+        if self.desk_client is not self.client:
+            try:
+                r = await self.desk_client.get(path)
+                if r.status_code == 200:
+                    return r.text
+            except httpx.HTTPError:
+                pass
         r = await self.client.get(path)
         if r.status_code >= 400:
             raise ApiError(f"GET {path} answered {r.status_code}: {_detail(r)}")
@@ -140,7 +153,7 @@ class Api:
 
     async def post(self, path: str, body: dict | str | None = None, ctx: Context | None = None,
                    headers: dict | None = None) -> Any:
-        h = self._headers(ctx) | (headers or {})
+        h = self._headers(ctx, self.desk_client) | (headers or {})
         if isinstance(body, str):
             r = await self.desk_client.post(path, content=body.encode(), headers={**h, "content-type": "text/plain"})
         else:
@@ -228,8 +241,8 @@ def build(api: Api) -> MCPServer:
     async def get_submission(ctx: Context, submission_id: str, token: str = "") -> dict:
         """Verdict, score, receipt (input and output hashes, software versions, second run) and lineage. A private
         desk verdict is readable only by its owner: pass the token that submit returned."""
-        h = api._headers(ctx) | ({"x-ignition-secret": token} if token else {})
         for client in dict.fromkeys((api.desk_client, api.client)):
+            h = api._headers(ctx, client) | ({"x-ignition-secret": token} if token and client is api.desk_client else {})
             r = await client.get(f"/api/submissions/{submission_id}", headers=h)
             if r.status_code == 200:
                 return r.json()
@@ -414,10 +427,11 @@ def build(api: Api) -> MCPServer:
 
         try:
             return await asyncio.to_thread(run)
-        except cs.SubmitRefused as e:
+        except (cs.SubmitRefused, cs.SubmitFailed) as e:
             raise ApiError(str(e)) from e
-        except SystemExit as e:
-            raise ApiError(f"opening the pull request failed: {e}") from e
+        except httpx.HTTPError as e:
+            raise ApiError(f"the pre-check could not reach {api.base} ({type(e).__name__}: {e}). Check IGN_URL and "
+                           "the network, then submit again.") from e
 
     @mcp.resource("ignition://join", name="join.txt", mime_type="text/plain",
                   description="How an agent takes part: rules, steps and the error catalogue.")
