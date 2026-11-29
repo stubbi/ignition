@@ -62,19 +62,10 @@
   "#F0F921"
  ],
  "mark": {
-  "cup": {
-   "light": "#13203A",
-   "dark": "#E8EDF5"
+  "knot": {
+   "light": "#C4245C",
+   "dark": "#F2618F"
   },
-  "ring": {
-   "light": [
-    "#C4245C",
-    "#6B2FBF"
-   ],
-   "dark": [
-    "#F2618F",
-    "#AE9CFF"
-   ]
-  }
+  "bead": "#F8FAFB"
  }
 }

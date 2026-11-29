@@ -27,13 +27,13 @@ import sys
 from pathlib import Path
 
 import numpy as np
-from shapely.geometry import LineString, Point
+from shapely.geometry import LineString, Polygon
 from shapely.ops import unary_union
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 import brand_concepts as bc  # noqa: E402
-from brand_check import NEUTRAL, SPECTRUM  # noqa: E402
+from brand_check import NEUTRAL  # noqa: E402
 
 OUT_JSON = ROOT / "scripts" / "brand_knot.json"
 CONCEPTS = ROOT / "web" / "brand" / "concepts"
@@ -118,18 +118,38 @@ def lobes(dr: dict) -> list[float]:
     return sorted(round(math.degrees(math.atan2(-c[i, 1], c[i, 0])) % 360, 1) for i in tips)
 
 
+def path_d(g, tol: float, nd: int) -> str:
+    """Compact path data: simplified to tol, rounded to nd decimals, relative after each ring's first point.
+    Rounding is done on the absolute points, so errors do not add up along a ring."""
+    g = g.simplify(tol, preserve_topology=True)
+    q = 10 ** nd
+    out = []
+    for poly in [g] if isinstance(g, Polygon) else list(g.geoms):
+        for ring in (poly.exterior, *poly.interiors):
+            c = np.round(np.asarray(ring.coords)[:-1] * q).astype(int)
+            steps = " ".join(f"{dx / q:g} {dy / q:g}" for dx, dy in np.diff(c, axis=0)).replace(" -", "-")
+            out.append(f"M{c[0, 0] / q:g} {c[0, 1] / q:g}l{steps}z")
+    return "".join(out)
+
+
+PRECISION = {"large": (0.03, 2), "small": (0.1, 1)}
+# The bead's positions per lap. It holds each one, so the page changes 12 (small) or 24 (large) times a second:
+# a step of about 1 px at 32 px and 3 px on the Brand page's large tiles.
+STEPS = {"large": 192, "small": 96}
+
+
 def svg(dr: dict, theme: str, title: str = "Ignition") -> str:
     return bc.svg([(dr["shape"], "accent")], theme, title)
 
 
 def site_json(v: str) -> dict:
     out = {"variant": v, "about": "trefoil; a field line closing after 2 turns round the machine and 3 round the plasma",
-           "box": BOX, "lap_s": 8, "keyframes": 96}
+           "box": BOX, "lap_s": 8}
     for name, size in (("large", LARGE), ("small", SMALL)):
         dr = drawing(VARIANTS[v], size)
-        n = out["keyframes"]
+        n = STEPS[name]
         idx = (np.arange(n) * len(dr["centre"]) // n)
-        out[name] = {"d": bc.path_d(dr["shape"]), "under_view": bc.path_d(dr["under_view"]),
+        out[name] = {"d": path_d(dr["shape"], *PRECISION[name]), "under_view": path_d(dr["under_view"], *PRECISION[name]),
                      "width": dr["width"], "gap": dr["gap"], "bead": dr["bead"], "length": round(dr["length"], 2),
                      "path": [[round(float(x), 2), round(float(y), 2)] for x, y in dr["centre"][idx]],
                      "under": [[round(c["window"][0], 4), round(c["window"][1], 4)] for c in dr["crossings"]],
