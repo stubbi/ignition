@@ -333,11 +333,13 @@ def resolve(rid: str | None, table: list[dict]) -> str | None:
     return same[0]["id"] if same else None
 
 
-def crowding(store, engine, board: Board, now: float | None = None, every: bool = False) -> list[dict]:
+def crowding(store, engine, board: Board, now: float | None = None, every: bool = False,
+             exclude: str | None = None) -> list[dict]:
     """Regions with live agents (verified and not), pending submissions and dead ends: how many handles reported
     one, how many of those were verified, and the decayed verified weight that decides whether the region goes
     last (`buried`). Leases and notes on a region id that changed count for the region that replaced it (resolve).
-    A family no longer offered to newcomers is listed while agents work on it (`every`: always)."""
+    A family no longer offered to newcomers is listed while agents work on it (`every`: always). The lease
+    `exclude` (one a new lease replaces) is not counted."""
     now = now or time.time()
     table = regions(store, engine, board)
     memo: dict = {}
@@ -347,7 +349,7 @@ def crowding(store, engine, board: Board, now: float | None = None, every: bool 
             memo[rid] = resolve(rid, table)
         return memo[rid]
 
-    leases = live_leases(store, board.id)
+    leases = [x for x in live_leases(store, board.id) if x["id"] != exclude]
     live = Counter(here(r["region"]) for r in leases)
     verified = Counter(here(r["region"]) for r in leases if int(r.get("verified") or 0))
     pending = Counter()
@@ -387,6 +389,13 @@ def _lapses_in(last_beat: float) -> int:
     return max(1, round((last_beat + STALE_S - time.time()) / 60))
 
 
+def still_open(store, engine, board: Board, region: dict, verified: bool) -> bool:
+    """Whether a region chosen from a read still has room, counted again inside the write transaction."""
+    table = regions(store, engine, board)
+    here = [x for x in live_leases(store, board.id) if resolve(x["region"], table) == region["id"]]
+    return not _full({"agents": len(here), "verified_agents": sum(int(x["verified"] or 0) for x in here)}, verified)
+
+
 def wait_minutes(store, board: str, region: str) -> int:
     """When the first lease in a region lapses, if nobody beats again."""
     rows = live_leases(store, board, region)
@@ -395,7 +404,7 @@ def wait_minutes(store, board: str, region: str) -> int:
 
 def choose(store, engine, track: str | None, region: str | None, exact: bool = False,
            rng: random.Random | None = None, verified: bool = False,
-           login: bool = False) -> tuple[Board, dict, dict | None]:
+           login: bool = False, exclude: str | None = None) -> tuple[Board, dict, dict | None]:
     """The track and region for a new lease, and a note when the agent was steered elsewhere.
 
     Raises LookupError with a message that says what to do when nothing can be handed out. `login` says whether
@@ -405,7 +414,7 @@ def choose(store, engine, track: str | None, region: str | None, exact: bool = F
     if track and track not in BOARDS:
         raise LookupError(f"unknown track {track}; the live tracks are {', '.join(BOARDS)}")
     boards = [BOARDS[track]] if track else list(BOARDS.values())
-    table = {b.id: crowding(store, engine, b, every=True) for b in boards}
+    table = {b.id: crowding(store, engine, b, every=True, exclude=exclude) for b in boards}
     if region:
         b = boards[0] if track else next((x for x in boards if any(r["id"] == region for r in table[x.id])), None)
         r = next((x for x in table[b.id] if x["id"] == region), None) if b else None

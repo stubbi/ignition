@@ -1655,10 +1655,10 @@ def test_lease_limits_hold_under_concurrent_requests(live, monkeypatch):
                                                            **params},
                          headers={"x-forwarded-for": addr} if addr else {}, timeout=180).status_code
 
-    codes = _burst(30, lambda i: take("racer"))
+    codes = _burst(30, lambda i: take("racer", "192.0.2.1"))
     assert len(_unverified_live(srv, handle="racer")) == srv.lim.LEASES_UNVERIFIED == codes.count(200), codes
     _release_all(srv)
-    codes = _burst(40, lambda i: take(f"h{i}"))
+    codes = _burst(40, lambda i: take(f"h{i}", "192.0.2.2"))
     assert len(_unverified_live(srv)) == srv.lim.LEASES_UNVERIFIED_PER_ADDRESS == codes.count(200), codes
     _release_all(srv)
     family = next(r["id"] for r in reg.regions(srv.store, srv.engine, BOARDS[S2]) if r["kind"] == "family")
@@ -1979,3 +1979,23 @@ def test_a_full_reindex_writes_only_what_changed_in_one_short_transaction(desk, 
                 "SELECT board, submission, idx, x, y FROM front_points ORDER BY submission, idx",
                 "SELECT submission, kind, name, sha256 FROM attachments ORDER BY submission, kind"):
         assert srv.store.q(sql) == full.q(sql), sql
+
+
+def test_refused_leases_count_against_the_rate_and_never_take_the_write_lock(desk, monkeypatch):
+    srv, c, _, _ = desk
+
+    def take(h):
+        return c.get("/api/desk/next", params={"handle": h, "agent": "t", "model": "m", "board": S2})
+
+    monkeypatch.setattr(srv.reg, "CAP_UNVERIFIED", 0)  # every region is full for unverified agents
+    writes = srv.store.tx_count
+    assert take("full0").status_code == 409 and srv.store.tx_count == writes, "a full track took the write lock"
+    monkeypatch.setattr(srv.reg, "CAP_UNVERIFIED", 3)
+    for i in range(srv.lim.LEASES_UNVERIFIED_PER_ADDRESS):  # the address is full now
+        assert take(f"cap{i}").status_code == 200
+    writes = srv.store.tx_count
+    codes = [take(f"x{i}").status_code for i in range(40)]
+    assert set(codes) == {429} and srv.store.tx_count == writes, "a refused lease took the write lock"
+    spent = srv.store.hits("next:u:" + srv._addr_key("testclient"))
+    assert len(spent) == srv.lim.NEXT_PER_ADDRESS[0], "refusals did not count, or counted past the budget"
+    assert "too many lease requests from this address" in take("y").json()["detail"]

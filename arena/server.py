@@ -506,10 +506,9 @@ def _claim(request: Request, handle: str) -> bool:
 
 
 class _Limit:
-    """At most `limit` successful calls per key in a sliding window (window_s None: ever). check() refuses with
-    429 and the wait; the call counts only once hit() records that it succeeded, so failed calls cost nobody.
-    The count is in the database, and check() and hit() run in the store.tx() that makes the call's write, so every
-    request thread and server process sees one count."""
+    """At most `limit` counted calls per key in a sliding window (window_s None: ever). check() is a read that
+    refuses with 429 and the wait; a call counts once hit() records it: a call that worked, or for lease requests
+    one that was refused. The count is in the database, so every request thread and server process sees one."""
 
     def __init__(self, key: str, limit: int, window_s: float | None, what: str):
         self.key, self.limit, self.window, self.what = key, limit, window_s, what
@@ -678,14 +677,18 @@ def avatar(gid: int):
     return Response(hit.read_bytes(), media_type=kind, headers={"cache-control": "public, max-age=86400"})
 
 
-def _lease_caps(request: Request, handle: str, verified: bool, ip: str) -> list["_Limit"]:
-    """The limits on taking a lease, also when a lapsed one comes back: the rate per caller, live leases per
-    handle, and live unverified leases per address. Raises 429; returns the budget to spend once it worked. Call it
-    in the store.tx() that writes the lease."""
-    budget = _limits(_Limit("next:" + _caller_key(request, verified, handle), *lim.NEXT_PER_ADDRESS,
-                            "leases taken" + (f" by {handle}" if verified else " from this address")))
+def _next_rate(request: Request, handle: str, verified: bool) -> "_Limit":
+    """Lease requests per caller, refused ones too: a refusal costs a read, and past the budget nothing at all."""
+    return _Limit("next:" + _caller_key(request, verified, handle), *lim.NEXT_PER_ADDRESS,
+                  "lease requests" + (f" by {handle}" if verified else " from this address"))
+
+
+def _lease_caps(handle: str, verified: bool, ip: str, exclude: str | None = None) -> None:
+    """Live leases per handle and live unverified leases per address, not counting the lease `exclude` (the one a
+    new lease replaces). Raises 429. Checked from a read first, then again in the transaction that writes."""
     # A stranger's unverified leases under a handle never count against its owner's, nor the other way round.
-    mine = [x for x in store.active_leases(handle, LEASE_STALE_S) if bool(int(x.get("verified") or 0)) == verified]
+    mine = [x for x in store.active_leases(handle, LEASE_STALE_S)
+            if bool(int(x.get("verified") or 0)) == verified and x["id"] != exclude]
     limit = MAX_LEASES if verified else lim.LEASES_UNVERIFIED
     if len(mine) >= limit:
         raise HTTPException(429, f"{handle} already holds {len(mine)} live leases (the limit is {limit}"
@@ -694,7 +697,8 @@ def _lease_caps(request: Request, handle: str, verified: bool, ip: str) -> list[
                                  + ("" if verified else _login_hint(
                                      f" `python -m harness.cs login` raises the limit to {MAX_LEASES}.")))
     if not verified and len(store.q("SELECT 1 FROM leases WHERE ip=? AND verified=0 AND released IS NULL AND "
-                                    "last_beat>?", (ip, time.time() - LEASE_STALE_S))) >= lim.LEASES_UNVERIFIED_PER_ADDRESS:
+                                    "last_beat>? AND id IS NOT ?", (ip, time.time() - LEASE_STALE_S, exclude))) \
+            >= lim.LEASES_UNVERIFIED_PER_ADDRESS:
         raise HTTPException(429, f"this address holds {lim.LEASES_UNVERIFIED_PER_ADDRESS} live unverified leases "
                                  "(the limit per address, for all handles together). Release "
                                  "one with `python -m harness.cs release`; idle leases lapse after 15 minutes. " + (
@@ -704,7 +708,6 @@ def _lease_caps(request: Request, handle: str, verified: bool, ip: str) -> list[
                                      "This desk has no GitHub login, so nothing raises this limit here. More agents "
                                      "can work without a lease: read the brief, check with `eval` and submit by pull "
                                      "request."))
-    return budget
 
 
 def _replaced(request: Request) -> dict | None:
@@ -736,21 +739,34 @@ def desk_next(request: Request, handle: str, agent: str, model: str, board: str 
     if board:
         _board(board)
     old = _replaced(request)
+    keep = old["id"] if old else None
+    rate = _next_rate(request, handle, verified).check()
     _warm_regions(board)
-    secret = secrets.token_urlsafe(18)
-    with store.tx():  # the old lease goes only if the new one is granted: any refusal rolls back the release
-        if old:
-            store.release(old["id"], "replaced")
-        budget = _lease_caps(request, handle, verified, ip)
+
+    def pick(exclude: str | None = None):
         try:
-            b, r, steered = reg.choose(store, engine, board, region, exact, verified=verified,
-                                       login=bool(GITHUB_CLIENT_ID))
+            return reg.choose(store, engine, board, region, exact, verified=verified, login=bool(GITHUB_CLIENT_ID),
+                              exclude=exclude)
         except LookupError as e:
             raise HTTPException(409, str(e)) from e
-        role = reg.role_for(store, b.id, r["id"], has_designs=bool(r.get("seeds") or r.get("points")))
-        lid = store.new_lease(b.id, handle, agent, model, r["id"], role, _sha(secret), verified, ip)
-        for x in budget:
-            x.hit()
+
+    secret = secrets.token_urlsafe(18)
+    try:  # from reads first: a refusal never takes the write lock
+        _lease_caps(handle, verified, ip, exclude=keep)
+        b, r, steered = pick(exclude=keep)
+        with store.tx():  # the old lease goes only if the new one is granted: any refusal rolls back the release
+            if old:
+                store.release(old["id"], "replaced")
+            rate.check()
+            _lease_caps(handle, verified, ip)
+            if not reg.still_open(store, engine, b, r, verified):  # taken meanwhile: choose again, counts held
+                b, r, steered = pick()
+            role = reg.role_for(store, b.id, r["id"], has_designs=bool(r.get("seeds") or r.get("points")))
+            lid = store.new_lease(b.id, handle, agent, model, r["id"], role, _sha(secret), verified, ip)
+            rate.hit()
+    except HTTPException:
+        rate.hit()
+        raise
     lz = store.lease(lid)
     base = _base(request)
     seeds = _region_seeds(request, b, r)
@@ -804,7 +820,8 @@ def desk_beat(request: Request, response: Response, lease: str | None = Query(No
             verified, why = bool(int(lz.get("verified") or 0)), "your lease had lapsed (no heartbeat for 15 minutes), " \
                                                                  "so the desk takes it again like a new one: "
             try:
-                budget = _lease_caps(request, lz["handle"], verified, ip)
+                budget = [_next_rate(request, lz["handle"], verified).check()]
+                _lease_caps(lz["handle"], verified, ip)
                 _, r2, steered = reg.choose(store, engine, b.id, now, verified=verified, login=bool(GITHUB_CLIENT_ID))
             except HTTPException as e:
                 raise HTTPException(e.status_code, why + e.detail, headers=e.headers) from e

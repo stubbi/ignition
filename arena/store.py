@@ -186,14 +186,17 @@ class Store:
 
     # ------------------------------------------------------------------ rate limits
     def hits(self, key: str) -> list[float]:
-        """When the calls counted under key happened, oldest first, among those still inside their window."""
-        now = time.time()
-        self.x("DELETE FROM limit_hits WHERE expires < ?", (now,))
-        return [r["t"] for r in self.q("SELECT t FROM limit_hits WHERE key=? ORDER BY t", (key,))]
+        """When the calls counted under key happened, oldest first, among those still inside their window. A
+        read only: a refusal that checks it writes nothing."""
+        return [r["t"] for r in self.q("SELECT t FROM limit_hits WHERE key=? AND (expires IS NULL OR expires>=?) "
+                                       "ORDER BY t", (key, time.time()))]
 
     def hit(self, key: str, window_s: float | None) -> None:
         now = time.time()
-        self.x("INSERT INTO limit_hits VALUES (?,?,?)", (key, now, None if window_s is None else now + window_s))
+        with self._held():
+            self._db.execute("DELETE FROM limit_hits WHERE expires < ?", (now,))
+            self._db.execute("INSERT INTO limit_hits VALUES (?,?,?)",
+                             (key, now, None if window_s is None else now + window_s))
 
     # ------------------------------------------------------------------ leases
     def new_lease(self, board: str, handle: str, agent: str, model: str, region: str | None = None,
