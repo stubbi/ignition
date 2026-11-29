@@ -1944,3 +1944,38 @@ def test_a_deep_queue_keeps_submit_and_pending_fast(desk):
     t0 = time.time()
     assert len(c.get("/api/pending").json()["queued"]) == 122
     assert time.time() - t0 < 1.0, f"/api/pending took {time.time() - t0:.2f} s"
+
+
+def test_a_full_reindex_writes_only_what_changed_in_one_short_transaction(desk, tmp_path):
+    from arena.repo import reindex
+
+    srv, c, mirror, seed = desk
+    for i in range(12):
+        _publish_s3(seed, f"S-set{i:02d}", [(-8.0 - i - 0.01 * j, 6.0 + 0.05 * j) for j in range(40)])
+    _publish(seed, "S-pub2", 3, 60.0)
+    assert srv.mirror.sync() is True
+    srv.store.insert_submission(id="S-desk1", board=S2, handle="alice", source="arena", visibility="private",
+                                created=time.time(), status="accepted", payload_hash="desk1", n_boundaries=1)
+    _git(seed.path, "rm", "-rq", str(next(seed.path.glob("submissions/s3-mhd-stable/*/*/S-set03")).relative_to(seed.path)))
+    _git(seed.path, "commit", "-q", "--amend", "-m", "history rewritten")  # S-pub2 gets a new commit, S-set03 goes
+    _git(seed.path, "push", "-qf", "origin", "HEAD:main")
+    def snapshot():
+        return {r["id"]: r for r in srv.store.q("SELECT * FROM submissions WHERE commit_sha IS NOT NULL")}
+
+    old, before = snapshot(), srv.store.q("SELECT n FROM changes WHERE public=0")[0]["n"]
+    srv.store.tx_longest_s = 0.0
+    assert srv.mirror.sync() is True and srv.mirror.last["mode"] == "full"
+    written = srv.store.q("SELECT n FROM changes WHERE public=0")[0]["n"] - before
+    new = snapshot()
+    differ = [k for k in new if new[k] != old.get(k)]  # S-pub2's commit, and credit replayed without S-set03
+    assert "S-pub2" in differ and len(differ) < len(new) / 2, differ
+    assert written == 2 * len(differ) + 1 + 40, f"{written} rows written for {len(differ)} changed and one removed"
+    assert srv.store.tx_longest_s < 0.1, f"the swap held the write lock {srv.store.tx_longest_s:.2f} s"
+    assert srv.store.submission("S-desk1") and not srv.store.submission("S-set03")
+    assert not srv.store.q("SELECT 1 FROM front_points WHERE submission='S-set03'")
+    full = Store(tmp_path / "full.db")
+    reindex(srv.repo, full)
+    for sql in ("SELECT * FROM submissions WHERE commit_sha IS NOT NULL ORDER BY id",
+                "SELECT board, submission, idx, x, y FROM front_points ORDER BY submission, idx",
+                "SELECT submission, kind, name, sha256 FROM attachments ORDER BY submission, kind"):
+        assert srv.store.q(sql) == full.q(sql), sql

@@ -555,9 +555,10 @@ def reindex(repo: RecordsRepo, store) -> dict:
     """Rebuild the submissions index and S3 front points from the repo. Records that cannot be read or indexed
     are left out and listed under "skipped".
 
-    The new index is built in a separate database and swapped in with one transaction, so readers never see a
-    half-built index. Submissions that are not in the repo and not committed yet (queued, running, or private desk
-    verdicts) are kept."""
+    The new index is built in a separate database and compared with the current one there; one short transaction
+    then writes only the rows that differ, so readers never see a half-built index and writers wait milliseconds,
+    not the seconds a copy of the whole index takes. Submissions that are not in the repo and not committed yet
+    (queued, running, or private desk verdicts) are kept."""
     import shutil
 
     from .store import Store
@@ -573,28 +574,71 @@ def reindex(repo: RecordsRepo, store) -> dict:
             fresh.x("PRAGMA wal_checkpoint(TRUNCATE)")
         finally:
             fresh._db.close()
-        keep = ("(source = 'arena' AND commit_sha IS NULL AND id NOT IN (SELECT id FROM fresh.submissions))")
-        with store._lock:
-            db = store._db
-            db.execute("ATTACH DATABASE ? AS fresh", (str(tmp / "index.db"),))
-            try:
-                db.execute("BEGIN IMMEDIATE")
-                try:
-                    db.execute(f"DELETE FROM front_points WHERE submission NOT IN (SELECT id FROM submissions WHERE {keep})")
-                    db.execute(f"DELETE FROM attachments WHERE submission NOT IN (SELECT id FROM submissions WHERE {keep})")
-                    db.execute(f"DELETE FROM submissions WHERE NOT {keep}")
-                    for table in ("submissions", "front_points", "attachments"):
-                        cols = ",".join(r[1] for r in db.execute(f"PRAGMA fresh.table_info({table})"))
-                        db.execute(f"INSERT OR REPLACE INTO {table} ({cols}) SELECT {cols} FROM fresh.{table}")
-                    db.execute("COMMIT")
-                except Exception:
-                    db.execute("ROLLBACK")
-                    raise
-            finally:
-                db.execute("DETACH DATABASE fresh")
+        rows, parts, gone = _differences(store, tmp / "index.db")
+        _swap_in(store, tmp / "index.db", rows, parts, gone)
+        counts["rewritten"] = len(rows | parts | gone)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     return counts
+
+
+DESK_ROW = "(source = 'arena' AND commit_sha IS NULL)"  # a desk's own submission: never one from the records
+INDEXED = {"submissions": "id", "front_points": "submission", "attachments": "submission"}
+
+
+def _differences(store, built: Path) -> tuple[set[str], set[str], set[str]]:
+    """What the index built at `built` changes in the store: ids whose submission row is new or differs, ids whose
+    front points or attachments differ, and ids of records the build no longer has. Read on a connection of its
+    own: the store answers meanwhile."""
+    import sqlite3
+
+    from .store import BUSY_S
+
+    con = sqlite3.connect(store.path, timeout=BUSY_S)
+    try:
+        con.execute("ATTACH DATABASE ? AS fresh", (str(built),))
+        cols = [r[1] for r in con.execute("PRAGMA fresh.table_info(submissions)")]
+        both = ", ".join(f"f.{c}" for c in cols), ", ".join(f"m.{c}" for c in cols)
+        rows = {r[0] for r in con.execute(
+            f"SELECT f.id FROM fresh.submissions f LEFT JOIN main.submissions m ON m.id = f.id "
+            f"WHERE m.id IS NULL OR ({both[0]}) IS NOT ({both[1]})")}
+        parts: set[str] = set()
+        ours = f"SELECT id FROM main.submissions WHERE NOT {DESK_ROW} UNION SELECT id FROM fresh.submissions"
+        for table, keys in (("front_points", "board, submission, idx, x, y"),
+                            ("attachments", "submission, kind, name, sha256")):
+            for a, b in (("fresh", "main"), ("main", "fresh")):
+                parts |= {r[0] for r in con.execute(
+                    f"SELECT submission FROM (SELECT {keys} FROM {a}.{table} WHERE submission IN ({ours}) EXCEPT "
+                    f"SELECT {keys} FROM {b}.{table} WHERE submission IN ({ours}))")}
+        gone = {r[0] for r in con.execute(f"SELECT id FROM main.submissions WHERE NOT {DESK_ROW} AND id NOT IN "
+                                          "(SELECT id FROM fresh.submissions)")}
+    finally:
+        con.close()
+    return rows, parts - gone, gone
+
+
+def _swap_in(store, built: Path, rows: set[str], parts: set[str], gone: set[str]) -> None:
+    """In one transaction that touches nothing else: the submission rows of `rows` and the front points and
+    attachments of `parts` copied from the index built at `built`; everything of `gone` deleted."""
+    if not rows and not parts and not gone:
+        return
+    with store._held():  # ATTACH cannot run inside a transaction; the lock keeps other threads off the connection
+        db = store._db
+        db.execute("ATTACH DATABASE ? AS fresh", (str(built),))
+        try:
+            for name, ids in (("swap_rows", rows | gone), ("swap_parts", parts | gone)):
+                db.execute(f"CREATE TEMP TABLE IF NOT EXISTS {name} (id TEXT PRIMARY KEY)")
+                db.execute(f"DELETE FROM temp.{name}")
+                db.executemany(f"INSERT INTO temp.{name} VALUES (?)", [(i,) for i in ids])
+            with store.tx():
+                for table, col in INDEXED.items():
+                    ids = "temp.swap_rows" if table == "submissions" else "temp.swap_parts"
+                    cols = ",".join(r[1] for r in db.execute(f"PRAGMA fresh.table_info({table})"))
+                    db.execute(f"DELETE FROM main.{table} WHERE {col} IN (SELECT id FROM {ids})")
+                    db.execute(f"INSERT INTO main.{table} ({cols}) SELECT {cols} FROM fresh.{table} "
+                               f"WHERE {col} IN (SELECT id FROM {ids})")
+        finally:
+            db.execute("DETACH DATABASE fresh")
 
 
 class NeedsFullIndex(Exception):
@@ -646,13 +690,18 @@ def index_changed(repo: RecordsRepo, store, rev: str, changed: list[str], max_re
         entries = sorted(new + repo.entries_at(rev, later, root, skipped),
                          key=lambda e: (e["meta"]["created"], e["meta"]["id"]))
         replay(entries, best, fronts)
-        with store.tx():
-            for sid in ids | {e["meta"]["id"] for e in entries}:
-                if store.q("SELECT 1 FROM submissions WHERE id=? AND commit_sha IS NULL AND source='arena'", (sid,)):
-                    continue  # a desk's own row, never one from the records
-                for table, col in (("submissions", "id"), ("front_points", "submission"), ("attachments", "submission")):
-                    store.x(f"DELETE FROM {table} WHERE {col}=?", (sid,))
-            counts = _fill(repo, store, entries, rev=rev, skipped=skipped)
+        from .store import Store
+
+        fresh = Store(root / "index.db")  # built outside the store: reading files and git needs no lock
+        try:
+            counts = _fill(repo, fresh, entries, rev=rev, skipped=skipped)
+            built = {r["id"] for r in fresh.q("SELECT id FROM submissions")}
+        finally:
+            fresh._db.close()
+        touched = ids | {e["meta"]["id"] for e in entries}
+        desk = {r["id"] for r in store.q(f"SELECT id FROM submissions WHERE {DESK_ROW} AND id IN "
+                                         f"({','.join('?' * len(touched))})", tuple(touched))} if touched else set()
+        _swap_in(store, root / "index.db", built, built, touched - built - desk)
         counts["replayed"] = len(later)
         return counts
     finally:
