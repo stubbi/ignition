@@ -31,7 +31,11 @@ jobs:
           { echo "### Signatures for $ID"; echo; } >> "$GITHUB_STEP_SUMMARY"
           [ ${#files[@]} -gt 0 ] || echo "No signed verifier output yet." >> "$GITHUB_STEP_SUMMARY"
           for f in "${files[@]}"; do
-            gh attestation verify "$f" -R "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/$( [[ $f == */rerun/* ]] && echo rerun || echo verify).yml"
+            echo "checking $f (sha256 $(sha256sum "$f" | cut -c1-64))"
+            gh attestation verify "$f" -R "$GITHUB_REPOSITORY" --format json \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/$( [[ $f == */rerun/* ]] && echo rerun || echo verify).yml" \
+              | jq -r '.[] | .verificationResult | "verified: \(.statement.subject[0].name) sha256 \(.statement.subject[0].digest.sha256), signed by \(.signature.certificate.buildSignerURI), run \(.signature.certificate.runInvocationURI)"' \
+              | tee -a "$RUNNER_TEMP/sig.txt"
             echo "- \`$f\`: signature verified" >> "$GITHUB_STEP_SUMMARY"
           done
       - run: sudo apt-get update && sudo apt-get install -y libnetcdf-dev
