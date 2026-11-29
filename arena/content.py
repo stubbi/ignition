@@ -231,6 +231,8 @@ def meta(path: str, b: str, store, repo, site: str):
         v = prob.version_public(parts[1].upper(), parts[2])
         if not v:
             return None
+        if v["current"]:
+            return meta(v["canonical"], b, store, repo, site)
         pid = v["problem"]
         later = v["superseded_by"]
         head = (f"<p><strong>This is a superseded text.</strong> {esc(v['label'])}, published at commit "
@@ -266,8 +268,9 @@ def meta(path: str, b: str, store, repo, site: str):
                        for q in allp)
         amend = "".join(f"<li>{esc(m['version'])}, {esc(m['date'])}. {esc(m['text'])}</li>" for m in p["amendments"])
         refs = "".join(f"<li><a href='{esc(u)}' rel='noopener'>{esc(t)}</a></li>" for t, u in p["refs"])
-        versions = "".join(f"<li><a href='{x['url']}'>{esc(x['label'])}</a>{' (this page)' if x['current'] else ''}</li>"
-                           for x in p["versions"])
+        versions = "".join(f"<li>{esc(x['label'])} (current). The address <a href='{x['permalink']}'>{x['permalink']}</a> "
+                           f"always shows this version.</li>" if x["current"] else
+                           f"<li><a href='{x['url']}'>{esc(x['label'])}</a></li>" for x in p["versions"])
         near = "".join(f"<a href='/problems/{q}' rel='{r}'>{lab}: {q}</a> " for q, r, lab in
                        ((p["prev"], "prev", "Previous"), (p["next"], "next", "Next")) if q)
         ssr = (f"<nav aria-label='All problems'><ol>{rail}</ol></nav>"
@@ -278,13 +281,13 @@ def meta(path: str, b: str, store, repo, site: str):
                f"<h2>Statement</h2>{p['statement']}<h2>What counts</h2>{p['resolution']}<h2>Checker</h2>{p['checker']}"
                f"<p>{esc(p['kind_text'])}</p>{status}"
                + (f"<h2>{'Tracks' if p['tracks'] else 'Parts'}</h2><ul>{subs}</ul>" if subs else "")
-               + "".join(f"<h2>Draft track {esc(d['label'])}: {esc(d['name'])}</h2><p>Not part of version "
+               + "".join(f"<h2 id=\"draft-{esc(d['label'].lower())}\">Draft track {esc(d['label'])}: {esc(d['name'])}</h2><p>Not part of version "
                          f"{esc(p['version'])}.</p>{d['text']}" for d in p["draft_tracks"])
                + (f"<h2>Amendments</h2><ul>{amend}</ul>" if amend else "")
                + ("<h2>Versions</h2>" + (f"<p>Version {esc(p['withdrawn']['version'])} was withdrawn on "
                                           f"{esc(p['withdrawn']['date'])}. {esc(p['withdrawn']['text'])}</p>"
                                           if p["withdrawn"] else "") + f"<ul>{versions}</ul>"
-                  if len(p["versions"]) > 1 or p["withdrawn"] else "")
+                  if p["versions"] or p["withdrawn"] else "")
                + (f"<h2>References</h2><ul>{refs}</ul>" if refs else "")
                + (f"<nav aria-label='Previous and next problem'>{near}</nav>" if near else ""))
         return (f"{p['id']}. {p['title']} · The Ignition Problems", desc, ssr,

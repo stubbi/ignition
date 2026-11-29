@@ -105,8 +105,8 @@ def main() -> None:
             api(f"/api/reports/{r['slug']}")
         for pb in problems.PROBLEMS:
             api(f"/api/problems/{pb['id']}")
-        for e in problems.HISTORY:
-            api(f"/api/problems/{e['problem']}/versions/{e['key']}")
+            for v in problems.versions(pb):
+                api(f"/api/problems/{pb['id']}/versions/{v['key']}")
         handles, sids = set(), []
         for b in BOARDS:
             lb = api(f"/api/board/{b}/leaderboard")
@@ -172,8 +172,8 @@ def main() -> None:
             page(p)
         for pb in problems.PROBLEMS:
             page(f"/problems/{pb['id']}")
-        for e in problems.HISTORY:
-            page(f"/problems/{e['problem']}/{e['key']}")
+            for v in problems.versions(pb):
+                page(v["permalink"])
         for b in BOARDS:
             page(f"/board/{b}")
         for it in lib["items"] + new["items"]:

@@ -331,8 +331,18 @@ def test_version_pages_and_api(monkeypatch, tmp_path):
     t, _, html, _ = content.meta("/problems/P1/1.0", "https://x", None, None, "Ignition")
     assert "superseded" in t and "5109f5a" in html and "Read the current page of P1" in html
     assert content.meta("/problems/P1/9.9", "https://x", None, None, "Ignition") is None
-    _, _, page, _ = content.meta("/problems/P1", "https://x", None, None, "Ignition")
-    assert "/problems/P1/1.1-edited" in page and "Draft track S4" in page
+    canonical = content.meta("/problems/P1", "https://x", None, None, "Ignition")
+    _, _, page, _ = canonical
+    assert "/problems/P1/1.1-edited" in page and "Draft track S4" in page and 'id="draft-s4"' in page
+    assert content.meta("/problems/P1/1.3", "https://x", None, None, "Ignition") == canonical, "the current version"
+    cur = problems.version_public("P1", "1.3")
+    assert cur["current"] and cur["superseded_by"] is None and cur["statement"] == problems.by_id("P1")["statement"]
+    assert cur["canonical"] == "/problems/P1" and cur["permalink"] == "/problems/P1/1.3"
+    assert not problems.version_public("P1", "1.2")["current"]
+    for p in problems.PROBLEMS:
+        for v in problems.versions(p):
+            assert v["permalink"] == f"/problems/{p['id']}/{v['key']}"
+            assert problems.version_public(p["id"], v["key"])["key"] == v["key"]
     monkeypatch.setenv("ARENA_DB", str(tmp_path / "desk.db"))
     import importlib
 
@@ -345,6 +355,12 @@ def test_version_pages_and_api(monkeypatch, tmp_path):
         assert c.get("/api/problems/P11/versions/1.0").json()["key"] == "1.0"
         assert c.get("/api/problems/P11/versions/7.0").status_code == 404
         assert c.get("/problems/P1/1.1", headers={"accept": "text/html"}).status_code == 200
+        assert c.get("/api/problems/P1/versions/1.3").json()["current"] is True
+        assert c.get("/api/problems/P1/versions/1.3.json").json()["key"] == "1.3"
+        cur = c.get("/problems/P1/1.3", headers={"accept": "text/html"})
+        assert cur.status_code == 200 and re.search(r'<link rel="canonical" href="[^"]*/problems/P1">', cur.text)
+        old = c.get("/problems/P1/1.2", headers={"accept": "text/html"}).text
+        assert re.search(r'<link rel="canonical" href="[^"]*/problems/P1/1\.2">', old)
 
 
 def test_single_track_problems_have_one_name_everywhere():

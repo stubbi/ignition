@@ -1924,7 +1924,8 @@ function problemRail(all, cur){
 // The tracks of one problem, for moving between them; a draft track links to its problem's page.
 function trackRail(p, cur){
   if (p.tracks.length < 2) return "";
-  return `<nav class="prail" aria-label="Tracks of ${p.id}"><ol>${p.tracks.map(t => `<li><a href="${L(t.url || "/problems/" + p.id)}" data-link class="${t.status}"${t.id === cur ? ' aria-current="page"' : ""}><i aria-hidden="true"></i>Track ${esc(t.label)}<span class="sr-only">: ${esc(t.name)}. ${ST_LABEL[t.status]}</span></a></li>`).join("")}</ol></nav>`;
+  const to = t => t.url ? L(t.url) : L("/problems/" + p.id) + (PATHMODE && p.draft_tracks.some(d => d.id === t.id) ? "#draft-" + t.label.toLowerCase() : "");
+  return `<nav class="prail" aria-label="Tracks of ${p.id}"><ol>${p.tracks.map(t => `<li><a href="${to(t)}" data-link class="${t.status}"${t.id === cur ? ' aria-current="page"' : ""}><i aria-hidden="true"></i>Track ${esc(t.label)}<span class="sr-only">: ${esc(t.name)}. ${ST_LABEL[t.status]}</span></a></li>`).join("")}</ol></nav>`;
 }
 function statusCard(p){
   const steps = ST_ORDER.map((k, i) => `<li class="${k === p.status ? "now" : ST_ORDER.indexOf(p.status) > i ? "done" : ""}"${k === p.status ? ' aria-current="step"' : ""}>${ST_LABEL[k]}</li>`).join("");
@@ -1951,7 +1952,7 @@ function subCard(p, lbs){
   const many = p.tracks.filter(t => t.label);
   const cap = n => WORDS[n] ? WORDS[n][0].toUpperCase() + WORDS[n].slice(1) : n, open = many.filter(t => t.url).length;
   if (many.length) return `<section class="pcard" aria-labelledby="pt-h"><h2 id="pt-h">Tracks</h2><p>${open === many.length ? `${cap(open)} tracks, each with its own record and leaderboard.` : `${cap(open)} of ${WORDS[many.length] || many.length} tracks accept submissions, each with its own record and leaderboard. ${many.filter(t => !t.url).map(t => "Track " + esc(t.label)).join(" and ")} ${many.length - open === 1 ? "is a draft" : "are drafts"}.`}</p>
-    <ul class="tracks">${many.map(t => { const lb = lbs[t.id], last = lb && lb.records.at(-1); return `<li><a class="tn" href="${L(t.url || "/problems/" + p.id)}" data-link>Track ${esc(t.label)}: ${esc(t.name)}</a>
+    <ul class="tracks">${many.map(t => { const lb = lbs[t.id], last = lb && lb.records.at(-1), draft = !t.url && p.draft_tracks.some(d => d.id === t.id); return `<li><a class="tn" href="${draft ? "#draft-" + esc(t.label.toLowerCase()) : L(t.url || "/problems/" + p.id)}"${draft ? "" : " data-link"}>Track ${esc(t.label)}: ${esc(t.name)}</a>
       ${lb ? `<span class="tv num"><b>${fmt(lb.community_value, 6)}</b> ${lb.board.multi ? "community front hypervolume" : "record score"}</span><span class="desc">${last ? `${lb.board.multi ? "Last raised by" : "Set by"} ${esc(nameOf(last.handle))} ${ago(last.created)}. ` : ""}${lb.solvers.length} solvers.</span>` : stageMeter(t.status)}
       <span class="tl"><a href="#${p.draft_tracks.some(d => d.id === t.id) ? "draft" : "track"}-${esc(t.label.toLowerCase())}">Statement</a>${t.url ? ` <a href="${L(t.url)}" data-link>Leaderboard</a>` : ""}</span></li>`; }).join("")}</ul></section>`;
   const t = p.tracks[0];
@@ -1961,12 +1962,16 @@ function subCard(p, lbs){
 }
 // Every released text of a problem stays readable; superseded ones are kept word for word at /problems/<id>/<version>.
 function versionsCard(vs, here, withdrawn){
-  if (vs.length < 2 && !here && !withdrawn) return "";
+  if (!vs.length && !withdrawn) return "";
+  const cur = vs.find(v => v.current);
   return `<section class="pcard" aria-labelledby="pv-h"><h2 id="pv-h">Versions</h2><p>Every released text stays readable. A change of meaning needs a new version.</p>${withdrawn ? `<p>Version ${esc(withdrawn.version)} was withdrawn on ${esc(withdrawn.date)}. ${esc(withdrawn.text)}</p>` : ""}
-    <ul class="refs">${vs.map(v => `<li>${v.key === here || (!here && v.current) ? `<b aria-current="page">${esc(v.label)}</b>${v.current ? " (current)" : ""}` : `<a href="${L(v.url)}" data-link>${esc(v.label)}</a>${v.current ? " (current)" : ""}`}</li>`).join("")}</ul></section>`;
+    <ul class="refs">${vs.map(v => `<li>${v.key === here || (!here && v.current) ? `<b aria-current="page">${esc(v.label)}</b>${v.current ? " (current)" : ""}` : `<a href="${L(v.url)}" data-link>${esc(v.label)}</a>${v.current ? " (current)" : ""}`}</li>`).join("")}</ul>
+    ${cur ? `<p class="desc">The address <a href="${L(cur.permalink)}" data-link class="mono">${esc(cur.permalink)}</a> always shows version ${esc(cur.key)}.</p>` : ""}</section>`;
 }
 async function pProblemVersion(pid, key){
-  const v = await api(`/api/problems/${pid}/versions/${key}`), later = v.superseded_by, short = v.label.replace(/^Version /, "").split(",")[0];
+  const v = await api(`/api/problems/${pid}/versions/${key}`);
+  if (v.current) return pProblem(v.problem);
+  const later = v.superseded_by, short = v.label.replace(/^Version /, "").split(",")[0];
   document.title = `${v.problem} ${short} (superseded). ${v.title} · The Ignition Problems`;
   $("#app").innerHTML = `<div class="crumbs"><a href="${L("/problems")}" data-link>Problems</a> / <a href="${L("/problems/" + v.problem)}" data-link>${v.problem}. ${esc(v.current_title)}</a> / Version ${esc(short)}</div>
   <header class="ptitle"><h1 class="page"><span class="pid">${v.problem}</span> <span class="pname">${esc(v.title)}</span></h1>

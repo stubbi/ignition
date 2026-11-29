@@ -261,6 +261,10 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
         url = b + (path if path.startswith("/") else "/" + path)
         if path.rstrip("/") == "/boards":  # kept for old links; the problems index is canonical
             url = b + "/problems"
+        parts = path.strip("/").split("/")
+        if len(parts) == 3 and parts[0] == "problems":  # the current version's numbered address
+            v = content.prob.version_public(parts[1].upper(), parts[2])
+            url = b + v["canonical"] if v else url
         head = (
             f"<title>{esc(title)}</title>\n"
             f'<meta name="description" content="{esc(desc)}">\n'

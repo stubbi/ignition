@@ -866,22 +866,32 @@ def versions(p: dict) -> list[dict]:
         date = am[-1]["date"] if am else p.get("released_on", RELEASED)
         out.append({"key": p["version"], "label": f"Version {p['version']}, released {date}", "published": date,
                     "commit": None, "url": f"/problems/{p['id']}", "current": True})
-    return out
+    return [{**v, "permalink": f"/problems/{p['id']}/{v['key']}"} for v in out]
 
 
 def version_public(pid: str, key: str) -> dict | None:
-    """A superseded text as published, with where it came from and what replaced it."""
+    """A released text by its version key: a superseded one as published, with where it came from and what replaced
+    it, or the current one, whose canonical page is the problem's own."""
     p = next((q for q in PROBLEMS if q["id"] == pid), None)
-    e = next((e for e in HISTORY if e["problem"] == pid and e["key"] == key), None)
-    if not p or not e:
+    if not p:
         return None
     vs = versions(p)
-    i = next(n for n, v in enumerate(vs) if v["key"] == key)
+    i = next((n for n, v in enumerate(vs) if v["key"] == key), None)
+    if i is None:
+        return None
+    if vs[i]["current"]:
+        e = {"problem": pid, "key": key, "version": key, "published": vs[i]["published"], "commit": None, "note": "",
+             **current_text(p), "why": p["why"], "checker": p["checker"], "derived": p["derived"],
+             "refs": [list(r) for r in p["refs"]], "amendments": p.get("amendments", [])}
+    else:
+        e = next(e for e in HISTORY if e["problem"] == pid and e["key"] == key)
     later = vs[i + 1] if i + 1 < len(vs) else None
-    return {**{k: v for k, v in e.items()}, "label": vs[i]["label"], "superseded_by": later,
+    return {**e, "label": vs[i]["label"], "current": vs[i]["current"], "superseded_by": later,
+            "canonical": f"/problems/{pid}" if vs[i]["current"] else vs[i]["url"], "permalink": vs[i]["permalink"],
             "current_title": p["title"], "current_status": STAGE_LABEL[status(p)],
             "current_statement_label": statement_label(p), "versions": vs,
-            "code_url": f"{CODE_WEB}/blob/{e['commit']}/arena/problems.py", "hash": text_hash(e)}
+            "code_url": f"{CODE_WEB}/blob/{e['commit']}/arena/problems.py" if e["commit"] else None,
+            "hash": text_hash(e)}
 
 
 def by_id_raw(pid: str) -> dict:
