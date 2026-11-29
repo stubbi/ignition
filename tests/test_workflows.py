@@ -6,6 +6,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -99,7 +100,7 @@ def test_notes_are_computed_on_main_without_a_key_and_the_model_is_opt_in():
     assert set(on) == {"workflow_run", "schedule", "workflow_dispatch"}, "no push, no pull request"
     assert on["workflow_run"]["workflows"] == ["Verify submissions", "Import from Hugging Face",
                                               "Re-run imported history"], "a re-run changes facts too"
-    assert set(on["workflow_dispatch"]["inputs"]) == {"id", "all"}
+    assert set(on["workflow_dispatch"]["inputs"]) == {"id"}, "every run does every record that needs a note"
     assert doc["permissions"] == {}
     jobs = doc["jobs"]
     assert set(jobs) == {"computed", "model"}
@@ -131,3 +132,54 @@ def test_no_job_near_pull_requests_can_start_or_cancel_workflows():
             assert "actions" not in (job.get("permissions") or {}) or job["permissions"]["actions"] != "write", \
                 (wf.name, name)
         assert "gh workflow run" not in wf.read_text(), wf.name
+
+
+def _push_script(job: str) -> str:
+    doc = yaml.safe_load((ROOT / "records-workflows" / "record-notes.yml").read_text())
+    return next(st["run"] for st in doc["jobs"][job]["steps"] if "push origin HEAD:main" in (st.get("run") or ""))
+
+
+def _git(cwd, *args):
+    return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@e.x", *args], cwd=cwd, check=True,
+                          capture_output=True, text=True).stdout
+
+
+def _run_push(script: str, records: Path, tmp_path: Path):
+    shim = tmp_path / "bin"
+    shim.mkdir(exist_ok=True)
+    (shim / "sleep").write_text("#!/bin/sh\nexit 0\n")
+    (shim / "sleep").chmod(0o755)
+    out = tmp_path / "output"
+    out.write_text("")
+    env = {"PATH": f"{shim}:/usr/bin:/bin", "RECORDS": str(records), "GITHUB_OUTPUT": str(out), "HOME": str(tmp_path)}
+    p = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script], env=env,
+                       capture_output=True, text=True, timeout=60)
+    return p, out.read_text()
+
+
+@pytest.mark.parametrize("job", ["computed", "model"])
+def test_the_push_step_fails_when_the_notes_did_not_reach_main(tmp_path, job):
+    remote = tmp_path / "remote.git"
+    _git(tmp_path, "init", "-q", "--bare", "-b", "main", str(remote))
+    _git(tmp_path, "clone", "-q", str(remote), "records")
+    records = tmp_path / "records"
+    (records / "a").write_text("a")
+    _git(records, "add", "a")
+    _git(records, "commit", "-q", "-m", "a")
+    _git(records, "push", "-q", "origin", "HEAD:main")
+    script = _push_script(job)
+    p, out = _run_push(script, records, tmp_path)
+    assert p.returncode == 0 and "pushed=true" not in out, "nothing to push is not a failure"
+    (records / "notes").write_text("n")
+    _git(records, "add", "notes")
+    _git(records, "commit", "-q", "-m", "Notes: 1 written")
+    hook = remote / "hooks" / "pre-receive"
+    hook.write_text("#!/bin/sh\necho refused >&2\nexit 1\n")
+    hook.chmod(0o755)
+    p, out = _run_push(script, records, tmp_path)
+    assert p.returncode == 1 and "pushed=true" not in out, p.stdout + p.stderr
+    assert "not pushed" in p.stdout + p.stderr
+    hook.unlink()
+    p, out = _run_push(script, records, tmp_path)
+    assert p.returncode == 0 and "pushed=true" in out, p.stdout + p.stderr
+    assert _git(remote, "log", "-1", "--format=%s", "main").strip() == "Notes: 1 written"

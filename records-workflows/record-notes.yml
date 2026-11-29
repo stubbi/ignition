@@ -1,13 +1,14 @@
-# Writes the short note on each new record, computed from the records: arena/record_notes.py works out the claims the
+# Writes the short note on each record, computed from the records: arena/record_notes.py works out the claims the
 # records support, a fixed rule chooses and orders them, the checker accepts no word that is not a claim's phrase,
-# and the notes are committed to notes/<track>/<id>.md by "Ignition notes". It also rewrites a note whose facts
-# changed (a re-run or a later import can change them) and removes one whose submission is no longer a record.
-# Runs on main only: after a landing, an import or a re-run finishes, once a day, and by hand for one submission or
-# for every record. It needs no secret.
+# and the notes are committed to notes/<track>/<id>.md by "Ignition notes". Each run does every public record without
+# a current note (a landing, an import or a re-run can make a record or change its facts) and removes the note of a
+# submission that is no longer a record. Runs on main only: after a landing, an import or a re-run finishes, once a
+# day, and by hand, for one submission or for all that need a note. It needs no secret.
 # Optional: with the repository variable NOTES_MODEL_CHOOSES set to true, the job "model" runs instead and a model
 # chooses among the same claims. Its key lives in the record-notes environment, whose deployment branches are limited
-# to main, and one step reads it. Without the key that job falls back to the fixed rule. Nothing from a pull request
-# runs here, the code is the pin recorded on main, and no cache is restored.
+# to main, and one step reads it. Without the key, or when the model fails, the fixed rule writes the note and the
+# run summary says why. Nothing from a pull request runs here, the code is the pin recorded on main, and no cache is
+# restored. The push step fails when the notes did not reach main.
 name: Record notes
 on:
   workflow_run:
@@ -18,12 +19,8 @@ on:
   workflow_dispatch:
     inputs:
       id:
-        description: "One submission, for example hf-ce3dcfd9032e"
+        description: "One submission, for example hf-ce3dcfd9032e; empty for every record that needs a note"
         required: false
-      all:
-        description: "Every record without a current note"
-        type: boolean
-        default: false
 permissions: {}
 env:
   RECORDS: ${{ github.workspace }}/records
@@ -48,9 +45,8 @@ jobs:
       - name: Compute, check and commit the notes
         env:
           ID: ${{ inputs.id }}
-          ALL: ${{ inputs.all }}
         run: |
-          if [ -n "$ID" ]; then args=(--id "$ID"); elif [ "$ALL" = true ]; then args=(--all); else args=(--pending); fi
+          if [ -n "$ID" ]; then args=(--id "$ID"); else args=(--pending); fi
           (cd "$CODE" && python -I scripts/pinned.py arena.record_notes write --repo "$RECORDS" "${args[@]}" \
             --summary "$GITHUB_STEP_SUMMARY")
       - name: Push the notes
@@ -59,11 +55,14 @@ jobs:
         run: |
           cd "$RECORDS"
           git config user.name "Ignition notes" && git config user.email "notes@ignition.cafe"
+          if [ -z "$(git log --oneline origin/main..HEAD)" ]; then echo "No new notes to push."; exit 0; fi
           for attempt in 1 2 3; do
-            [ -z "$(git log --oneline origin/main..HEAD)" ] && break
-            if git pull --rebase origin main && git push origin HEAD:main; then echo "pushed=true" >> "$GITHUB_OUTPUT"; break; fi
+            if git pull --rebase origin main && git push origin HEAD:main; then echo "pushed=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+            git rebase --abort 2>/dev/null || true
             sleep $((attempt * 10))
           done
+          echo "::error::The notes were committed but not pushed to main after three tries. Run this workflow again."
+          exit 1
       - name: Ask the site to rebuild
         if: always() && steps.push.outputs.pushed == 'true' && vars.SITE_DISPATCH_ENABLED == 'true'
         env: {GH_TOKEN: "${{ secrets.SITE_DISPATCH_TOKEN }}"}
@@ -95,11 +94,10 @@ jobs:
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           ID: ${{ inputs.id }}
-          ALL: ${{ inputs.all }}
           IGN_NOTES_MODEL: ${{ vars.NOTES_MODEL || 'claude-sonnet-5-5' }}
           IGN_NOTES_DAILY_CAP: ${{ vars.NOTES_DAILY_CAP || '20' }}
         run: |
-          if [ -n "$ID" ]; then args=(--id "$ID"); elif [ "$ALL" = true ]; then args=(--all); else args=(--pending); fi
+          if [ -n "$ID" ]; then args=(--id "$ID"); else args=(--pending); fi
           (cd "$CODE" && python -I scripts/pinned.py arena.record_notes write --repo "$RECORDS" "${args[@]}" \
             --chooser model --summary "$GITHUB_STEP_SUMMARY")
       - name: Push the notes and the ledger
@@ -108,11 +106,14 @@ jobs:
         run: |
           cd "$RECORDS"
           git config user.name "Ignition notes" && git config user.email "notes@ignition.cafe"
+          if [ -z "$(git log --oneline origin/main..HEAD)" ]; then echo "No new notes to push."; exit 0; fi
           for attempt in 1 2 3; do
-            [ -z "$(git log --oneline origin/main..HEAD)" ] && break
-            if git pull --rebase origin main && git push origin HEAD:main; then echo "pushed=true" >> "$GITHUB_OUTPUT"; break; fi
+            if git pull --rebase origin main && git push origin HEAD:main; then echo "pushed=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+            git rebase --abort 2>/dev/null || true
             sleep $((attempt * 10))
           done
+          echo "::error::The notes were committed but not pushed to main after three tries. Run this workflow again."
+          exit 1
       - name: Ask the site to rebuild
         if: always() && steps.push.outputs.pushed == 'true' && vars.SITE_DISPATCH_ENABLED == 'true'
         env: {GH_TOKEN: "${{ secrets.SITE_DISPATCH_TOKEN }}"}
