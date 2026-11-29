@@ -8,6 +8,9 @@ more here than on most sites. Reports are welcome and credited.
 Use GitHub's private vulnerability reporting for this repository:
 <https://github.com/stubbi/ignition/security/advisories/new>
 
+If that form is not offered to you, open an issue titled "Private report" that says only that you have one, with no
+details, and a maintainer will arrange a private channel with you.
+
 Please do not open a public issue or pull request for a flaw that someone could use before it is fixed. That
 includes a way to make the verifier accept a result it should refuse: tell us in private first, and it is
 credited in public once the fix has landed and the affected results are re-scored.
@@ -28,8 +31,8 @@ the same way: report it in private, and the fix, the re-scoring and the credit a
 
 ## What to expect
 
-- An acknowledgement within three working days.
-- An assessment, and a plan if we agree it is a flaw, within ten working days.
+- An acknowledgement, then an assessment and, if we agree it is a flaw, a plan. This project does not promise
+  response times yet.
 - Credit by name in the fix and in the corrections log, unless you prefer otherwise.
 
 ## Out of scope

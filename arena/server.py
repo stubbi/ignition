@@ -428,6 +428,11 @@ def submit(body: dict = Body(...)):
     bad = fields.problems(body, description_limit=2000, multiline_description=True)
     bad += [f"{k} must be a file name of letters, digits and . _ -" for k in ("trace_name", "code_name")
             if body.get(k) is not None and not fields.FILE.fullmatch(str(body[k]))]
+    if body.get("code_name") is not None and not bad:
+        from .github_verify import CODE_EXT, code_name_ok  # the same rule as the pull-request gate
+
+        if not code_name_ok(str(body["code_name"])):
+            bad.append("code_name must be a source or text file (" + " ".join(sorted(CODE_EXT)) + ")")
     if body.get("lease") and not bad:
         lz = store.lease(str(body["lease"]))
         if not lz or lz["handle"] != handle:

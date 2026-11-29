@@ -188,10 +188,13 @@ def main() -> None:
 
         # ---- feeds, agent files, badges, report files
         for p in ("/robots.txt", "/sitemap.xml", "/llms.txt", "/records.xml", "/reports.xml",
-                  "/security.txt", "/.well-known/security.txt",
                   "/api/library/export.bib", "/api/library/export.ris", "/api/library/export.csl.json"):
-            (out / p.lstrip("/")).parent.mkdir(parents=True, exist_ok=True)
             (out / p.lstrip("/")).write_text(get(p).text)
+        for p in ("/security.txt", "/.well-known/security.txt"):  # only once a working contact is configured
+            r = c.get(p)
+            if r.status_code == 200:
+                (out / p.lstrip("/")).parent.mkdir(parents=True, exist_ok=True)
+                (out / p.lstrip("/")).write_text(r.text)
         (out / "badge").mkdir(exist_ok=True)
         for h in sorted(handles):
             (out / "badge" / f"{h}.svg").write_text(get(f"/badge/{quote(h, safe=SAFE)}.svg").text)

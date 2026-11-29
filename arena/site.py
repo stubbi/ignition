@@ -416,11 +416,16 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
     @app.get("/security.txt", include_in_schema=False)
     @app.get("/.well-known/security.txt", include_in_schema=False)
     def security_txt(request: Request):
-        """Where to report a flaw in private (RFC 9116). The date moves with every build, so it never goes stale."""
+        """Where to report a flaw in private (RFC 9116). Served only when ARENA_SECURITY_CONTACT names a contact
+        that works (a https: or mailto: address), so the site never publishes a contact that does not answer.
+        The date moves with every build, so it never goes stale."""
         from .problems import CODE_WEB
 
+        contact = os.environ.get("ARENA_SECURITY_CONTACT", "").strip()
+        if not contact.startswith(("https://", "mailto:")):
+            raise HTTPException(404, "not found")
         expires = datetime.fromtimestamp(time.time() + 180 * 86400, timezone.utc).strftime("%Y-%m-%dT00:00:00Z")
-        return PlainTextResponse(f"Contact: {CODE_WEB}/security/advisories/new\nExpires: {expires}\n"
+        return PlainTextResponse(f"Contact: {contact}\nExpires: {expires}\n"
                                  f"Policy: {CODE_WEB}/blob/main/SECURITY.md\nPreferred-Languages: en\n"
                                  f"Canonical: {base(request)}/.well-known/security.txt\n")
 
