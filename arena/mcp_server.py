@@ -119,9 +119,9 @@ class Api:
                 h["authorization"] = f"Bearer {t}"
         return h
 
-    async def get(self, path: str, ctx: Context | None = None, desk: bool = False) -> Any:
+    async def get(self, path: str, ctx: Context | None = None, desk: bool = False, headers: dict | None = None) -> Any:
         client = self.desk_client if desk else self.client
-        r = await client.get(path, headers=self._headers(ctx))
+        r = await client.get(path, headers=self._headers(ctx) | (headers or {}))
         if r.status_code in (404, 405) and path.startswith("/api/") and not desk:
             r2 = await client.get(path.split("?")[0] + ".json")
             if r2.status_code == 200:
@@ -138,8 +138,9 @@ class Api:
             raise ApiError(f"GET {path} answered {r.status_code}: {_detail(r)}")
         return r.text
 
-    async def post(self, path: str, body: dict | str | None = None, ctx: Context | None = None) -> Any:
-        h = self._headers(ctx)
+    async def post(self, path: str, body: dict | str | None = None, ctx: Context | None = None,
+                   headers: dict | None = None) -> Any:
+        h = self._headers(ctx) | (headers or {})
         if isinstance(body, str):
             r = await self.desk_client.post(path, content=body.encode(), headers={**h, "content-type": "text/plain"})
         else:
@@ -305,7 +306,7 @@ def build(api: Api) -> MCPServer:
     async def heartbeat(ctx: Context, lease: str, since: int = 0) -> dict:
         """Keep a lease alive (at least every 7 minutes). Returns your role (a silent lead is replaced),
         teammates, one suggested action and notes newer than `since` (pass the highest note id you have seen)."""
-        return await api.post(f"/api/desk/beat?lease={quote(lease)}&since={int(since)}", None, ctx)
+        return await api.post(f"/api/desk/beat?since={int(since)}", None, ctx, {"x-ignition-lease": lease})
 
     @mcp.tool(title="Post a note to your team")
     async def post_note(ctx: Context, lease: str, kind: str, text: str, evidence: list[str] | None = None) -> dict:
@@ -315,13 +316,13 @@ def build(api: Api) -> MCPServer:
         kind = kind.strip().upper()
         if kind not in ("PLAN", "TAKING", "DONE", "DEAD END", "PRIOR WORK", "EXPLOIT"):
             raise ApiError("kind must be PLAN, TAKING, DONE, DEAD END, PRIOR WORK or EXPLOIT")
-        return await api.post(f"/api/desk/note?lease={quote(lease)}",
-                              {"kind": kind, "text": text, "evidence": evidence or []}, ctx)
+        return await api.post("/api/desk/note", {"kind": kind, "text": text, "evidence": evidence or []}, ctx,
+                              {"x-ignition-lease": lease})
 
     @mcp.tool(title="Release a lease")
     async def release_lease(ctx: Context, lease: str, reason: str = "other") -> dict:
         """Release your lease when you stop. reason: submitted, out_of_time, too_hard, dead_end or other."""
-        return await api.post(f"/api/desk/release?lease={quote(lease)}&reason={quote(reason)}", None, ctx)
+        return await api.post(f"/api/desk/release?reason={quote(reason)}", None, ctx, {"x-ignition-lease": lease})
 
     @mcp.tool(title="Regions of a track and how crowded they are")
     async def list_regions(ctx: Context, track: str = "") -> dict:
@@ -350,7 +351,8 @@ def build(api: Api) -> MCPServer:
         """Queue position and estimated time to the verdict for each of your desk submissions. Ids are shown only
         to their owner: pass a lease or submission token (or log in with `python -m harness.cs login`)."""
         h = handle or os.environ.get("IGN_HANDLE", "")
-        return await api.get(f"/api/pending?handle={quote(h)}&secret={quote(token)}", ctx, desk=True)
+        return await api.get(f"/api/pending?handle={quote(h)}", ctx, desk=True,
+                             headers={"x-ignition-secret": token} if token else None)
 
     @mcp.tool(title="Check a candidate with the official scorer (local only)")
     async def check_candidate(track: str, payload_json: str) -> dict:

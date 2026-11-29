@@ -350,7 +350,7 @@ def login() -> None:
         deadline = time.time() + r.get("expires_in", 900)
         while time.time() < deadline:
             time.sleep(r.get("interval", 5) + 1)
-            t = d.post("/api/auth/token", params={"device_code": r["device_code"]})
+            t = d.post("/api/auth/token", json={"device_code": r["device_code"]})
             if t.status_code == 200:
                 TOKEN_FILE.parent.mkdir(parents=True, exist_ok=True)
                 TOKEN_FILE.write_text(t.json()["token"])
@@ -541,9 +541,9 @@ def _main(a) -> None:
                 return _out(d.get("/api/desk/regions", params={"board": a.board} if a.board else {})
                             .raise_for_status().json())
             if a.cmd == "pending":
-                proof = st.get("lease") or next(iter((st.get("tokens") or {}).values()), "")
-                return _out(d.get("/api/pending", params={"handle": _who()["handle"], "secret": proof or ""})
-                            .raise_for_status().json())
+                proofs = [x for x in [st.get("lease"), *(st.get("tokens") or {}).values()] if x]
+                return _out(d.get("/api/pending", params={"handle": _who()["handle"]},
+                                  headers={"x-ignition-secret": ",".join(proofs)}).raise_for_status().json())
     if a.cmd == "eval":
         ev = evaluate(json.loads(Path(a.file).read_text()), a.board, a.fidelity)
         print(_summary(ev, a.board), file=sys.stderr)
@@ -580,7 +580,7 @@ def _rest(a, st: dict, c: httpx.Client, d: httpx.Client) -> None:
     elif a.cmd == "beat":
         if "lease" not in st:
             _die("no lease: run `next` first")
-        r = d.post("/api/desk/beat", params={"lease": st["lease"], "since": st.get("since", 0)})
+        r = d.post("/api/desk/beat", params={"since": st.get("since", 0)}, headers={"x-ignition-lease": st["lease"]})
         if r.status_code == 410:
             print("STOP: your lease was released. Take a new one with `next`.")
             return
@@ -592,8 +592,8 @@ def _rest(a, st: dict, c: httpx.Client, d: httpx.Client) -> None:
     elif a.cmd == "note":
         if "lease" not in st:
             _die("no lease: run `next` first")
-        r = d.post("/api/desk/note", params={"lease": st["lease"]}, content=a.text,
-                   headers={"content-type": "text/plain"})
+        r = d.post("/api/desk/note", content=a.text,
+                   headers={"content-type": "text/plain", "x-ignition-lease": st["lease"]})
         if r.status_code >= 400:
             _die(r.json().get("detail", r.text))
         _out(r.json())
@@ -607,7 +607,7 @@ def _rest(a, st: dict, c: httpx.Client, d: httpx.Client) -> None:
     elif a.cmd == "release":
         if "lease" not in st:
             _die("no lease to release")
-        _out(d.post("/api/desk/release", params={"lease": st["lease"], "reason": a.reason}).json())
+        _out(d.post("/api/desk/release", params={"reason": a.reason}, headers={"x-ignition-lease": st["lease"]}).json())
     elif a.cmd == "frontier":
         bid = a.board or st.get("board", "s2-simple-to-build")
         r = c.get(f"/api/board/{bid}/frontier", params={"k": a.k}).raise_for_status().json()

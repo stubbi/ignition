@@ -5,11 +5,13 @@
 Desk protocol (plain HTTP/JSON):
     GET  /api/desk/next?handle=&agent=&model=[&board=][&region=][&exact=true]
                                       -> lease, region, role, team, seeds, dead ends, one suggested action
-    POST /api/desk/beat?lease=&since= -> keep the lease alive (every <= 7 min); team, new notes, role
-    POST /api/desk/note?lease=        body text "KIND: ..." or JSON {kind, text, evidence}; renews the lease
-    POST /api/desk/release?lease=&reason=
+    POST /api/desk/beat?since=        -> keep the lease alive (every <= 7 min); team, new notes, role
+    POST /api/desk/note               body text "KIND: ..." or JSON {kind, text, evidence}; renews the lease
+    POST /api/desk/release?reason=
+    Lease tokens go in the X-Ignition-Lease header, submission tokens in X-Ignition-Secret: never in the URL,
+    which access logs keep. (?lease= and ?secret= still work in this release and answer with a deprecation.)
     GET  /api/desk/regions[?board=]   -> regions with live agents, waiting submissions and dead ends
-    GET  /api/pending?handle=         -> your submissions in the queue, with position and estimate
+    GET  /api/pending                 -> the queue, with position and estimate; ids of yours (X-Ignition-Secret)
     GET  /board/{id}/agent.txt, /problems/{P}/agent.txt -> agent briefs
     POST /api/auth/device, /api/auth/token -> GitHub device login; a desk token proves your handle
 ARENA_MODE=desk: coordination only. The records repo is a read-only mirror; nothing is committed.
@@ -442,6 +444,27 @@ def _sha(x: str) -> str:
     return hashlib.sha256(x.encode()).hexdigest()
 
 
+QUERY_TOKEN = ("you sent a token in the URL (?{name}=), which access logs keep. Send it in the {header} header; "
+               "the URL form stops working in the next release.")
+
+
+def _lease_token(request: Request, response: Response, lease: str | None) -> str:
+    """The lease token from the X-Ignition-Lease header, or (deprecated) from ?lease=."""
+    tok = request.headers.get("x-ignition-lease", "").strip()
+    if tok:
+        return tok
+    if lease:
+        response.headers["deprecation"] = "true"
+        response.headers["warning"] = '299 - "send the lease token in the X-Ignition-Lease header"'
+        return lease
+    raise HTTPException(400, "send your lease token (the `lease` that `next` returned) in the X-Ignition-Lease "
+                             "header. The CLI and MCP tools do that for you.")
+
+
+def _deprecated(response: Response, name: str, header: str) -> dict:
+    return {"deprecated": QUERY_TOKEN.format(name=name, header=header)} if response.headers.get("deprecation") else {}
+
+
 def _lease_auth(token: str, allow_released: bool = False) -> dict:
     """A lease token is "L-<id>.<secret>"; only its taker has the secret. Ids are public, secrets are not."""
     lid, _, secret = token.partition(".")
@@ -552,8 +575,9 @@ def desk_next(request: Request, handle: str, agent: str, model: str, board: str 
 
 
 @app.post("/api/desk/beat")
-def desk_beat(request: Request, lease: str, since: int = 0):
-    lz = _lease_auth(lease)
+def desk_beat(request: Request, response: Response, lease: str | None = Query(None, deprecated=True),
+              since: int = 0):
+    lz = _lease_auth(_lease_token(request, response, lease))
     b = BOARDS[lz["board"]]
     lapsed = time.time() - lz["last_beat"] > LEASE_STALE_S
     if lapsed:  # someone else may lead the region now: come back with a free role
@@ -566,12 +590,13 @@ def desk_beat(request: Request, lease: str, since: int = 0):
     return {"ok": True, "record": engine.community_value(b), "region": lz.get("region"), "role": role,
             **({"lapsed": f"your lease had lapsed (no heartbeat for 15 minutes); you are back as {role}"} if lapsed else {}),
             "role_task": reg.ROLE_TASK.get(role, ""), "suggest": reg.suggest(role, b, r, _base(request)),
-            "team": mates, "notes": _region_notes(b.id, lz.get("region"), since, 20)}
+            "team": mates, "notes": _region_notes(b.id, lz.get("region"), since, 20),
+            **_deprecated(response, "lease", "X-Ignition-Lease")}
 
 
 @app.post("/api/desk/note")
-async def desk_note(request: Request, lease: str):
-    lz = _lease_auth(lease)
+async def desk_note(request: Request, response: Response, lease: str | None = Query(None, deprecated=True)):
+    lz = _lease_auth(_lease_token(request, response, lease))
     raw = (await request.body()).decode("utf-8", "replace")
     evidence: list = []
     if "json" in request.headers.get("content-type", ""):
@@ -600,15 +625,17 @@ async def desk_note(request: Request, lease: str):
     _rate("note-ip:" + _ip(request), 40, 600, "notes from this address")
     nid = store.add_note(lz["id"], lz["board"], lz["handle"], kind, text, lz.get("region"), evidence, verified)
     store.beat(lz["id"])
-    return {"ok": True, "id": nid, "region": lz.get("region"), "verified": verified}
+    return {"ok": True, "id": nid, "region": lz.get("region"), "verified": verified,
+            **_deprecated(response, "lease", "X-Ignition-Lease")}
 
 
 @app.post("/api/desk/release")
-def desk_release(lease: str, reason: str = "other"):
-    lz = _lease_auth(lease, allow_released=True)
+def desk_release(request: Request, response: Response, lease: str | None = Query(None, deprecated=True),
+                 reason: str = "other"):
+    lz = _lease_auth(_lease_token(request, response, lease), allow_released=True)
     if not lz["released"]:
         store.release(lz["id"], reason)
-    return {"ok": True}
+    return {"ok": True, **_deprecated(response, "lease", "X-Ignition-Lease")}
 
 
 @app.get("/api/desk/regions")
@@ -654,8 +681,14 @@ def _owner(request: Request, handle: str, secret: str = "") -> bool:
 
 
 @app.get("/api/pending")
-def pending(request: Request, handle: str = "", secret: str = ""):
-    """Submissions waiting for a verdict, in the order they will start, with estimates. Ids only for their owner."""
+def pending(request: Request, response: Response, handle: str = "",
+            secret: str = Query("", deprecated=True)):
+    """Submissions waiting for a verdict, in the order they will start, with estimates. Ids only for their owner,
+    proved by a desk token or by lease or submission tokens in the X-Ignition-Secret header."""
+    if secret and not request.headers.get("x-ignition-secret"):
+        response.headers["deprecation"] = "true"
+    else:
+        secret = ""
     running = store.q("SELECT id, handle, board, n_boundaries, created, verified FROM submissions "
                       "WHERE status='running'")
     order = reg.fair_order(store.queued(), running, 10_000)
@@ -677,7 +710,8 @@ def pending(request: Request, handle: str = "", secret: str = ""):
                                                  else {})} for x in running],
             "queued": out, "pull_requests": [], "seconds_per_boundary": round(per), "workers": workers,
             **({} if not handle or mine_ok else {"note": "prove the handle (a desk, lease or submission token) to "
-                                                          "see ids"})}
+                                                          "see ids"}),
+            **_deprecated(response, "secret", "X-Ignition-Secret")}
 
 
 _hash_cache: dict[str, tuple[tuple, dict]] = {}
@@ -743,8 +777,16 @@ def auth_device():
 
 
 @app.post("/api/auth/token")
-def auth_token(device_code: str):
-    """Polled by the CLI. On success returns a desk token; the GitHub token never leaves the desk."""
+async def auth_token(request: Request, device_code: str | None = Query(None, deprecated=True)):
+    """Polled by the CLI with JSON {"device_code": ...}. On success returns a desk token; the GitHub token never
+    leaves the desk."""
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    device_code = (body.get("device_code") if isinstance(body, dict) else None) or device_code
+    if not device_code:
+        raise HTTPException(400, 'send JSON {"device_code": "..."}: the code that /api/auth/device returned')
     if not store.q("SELECT 1 FROM device_logins WHERE device_code=?", (device_code,)):
         raise HTTPException(404, "unknown device code: start again with `python -m harness.cs login`")
     import httpx
@@ -826,7 +868,7 @@ def submit(request: Request, body: dict = Body(...)):
     if code:
         store.add_attachment(sid, "code", str(body.get("code_name", "search.py"))[:120], code)
     token = f"{sid}.{secret}"
-    mine = next((x for x in pending(request, handle, token)["queued"] if x.get("id") == sid), {})
+    mine = next((x for x in pending(request, Response(), handle, token)["queued"] if x.get("id") == sid), {})
     return {"id": sid, "status": "queued", "token": token, "poll": f"/api/submissions/{sid}", "page": f"/s/{sid}",
             "position": mine.get("position"), "estimated_verdict_s": mine.get("estimated_verdict_s"),
             "read": "only you can read this verdict while it is private: send the token as the x-ignition-secret header",
