@@ -174,3 +174,16 @@ def test_every_rerun_status_maps_and_unknown_ones_count_as_not_rerun():
         assert _check({"source": "hf", "reverify": {"status": st}})[0] == st
     assert _check({"source": "hf", "reverify": {"status": "looks-fine"}})[0] == "pending"
     assert _check({"source": "hf", "reverify": None})[0] == "pending"
+
+
+def test_a_stored_rerun_summary_sets_the_check_of_an_imported_record():
+    import json
+
+    from arena.engine import _check
+
+    match = {"state": "match", "done": 1, "total": 1, "max_diff": 0.0}
+    assert _check({"source": "hf", "rerun": match})[0] == "matched"
+    assert _check({"source": "hf", "rerun": json.dumps(match)})[0] == "matched"
+    issues = {"state": "issues", "done": 1, "total": 1, "differs": 1, "fails": 0, "unstable": 0, "max_diff": 2.0}
+    assert _check({"source": "hf", "rerun": issues})[0] == "differs"
+    assert _check({"source": "hf", "rerun": {"state": "partial", "done": 3, "total": 9}})[0] == "partial"
