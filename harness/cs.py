@@ -703,6 +703,15 @@ def main(argv=None) -> None:
                     _die("infeasible under the official scorer (score would be 0). Use --no-check to submit anyway.")
             method = Path(a.method).read_text() if a.method else a.desc
             if a.via == "github" or (a.via == "auto" and _static_site(c)):
+                if a.parent:  # the gate refuses a parent the site does not show
+                    try:
+                        found = c.get(f"/api/submissions/{a.parent}").status_code == 200
+                    except httpx.HTTPError as e:
+                        _die(f"could not check parent {a.parent} on {c.base_url}: {e}. Set IGN_URL to the site, "
+                             "for example https://ignition.cafe")
+                    if not found:
+                        _die(f"parent {a.parent} is not a public submission on {str(c.base_url).rstrip('/')}. Name "
+                             "one that is, or leave --parent out.")
                 desc = a.desc or method.strip().splitlines()[0].lstrip("# ")[:300]
                 url = submit_github(payload, a.board, method, desc, a.trace, a.code, a.parent)
                 _out({"pull_request": url, "next": "The verifier workflow posts the verdict on the pull request."})

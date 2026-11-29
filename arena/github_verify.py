@@ -214,13 +214,16 @@ def shape_error(raw, board) -> str | None:
     return None
 
 
-def _known_hashes(repo: str) -> dict[str, str]:
-    """shape hash -> submission id, for every submission already in the records."""
+def _known_hashes(repo: str, public: set | None = None) -> dict[str, str]:
+    """shape hash -> submission id, for every submission already in the records; the ids the site shows go into
+    public."""
     from . import verifier
     from .repo import RecordsRepo
 
     out = {}
     for e in RecordsRepo(repo).entries():
+        if public is not None and e["meta"].get("visibility", "public") == "public":
+            public.add(e["meta"]["id"])
         b = BOARDS[e["meta"]["board"]]
         if e["payload"] is None:
             continue
@@ -283,7 +286,8 @@ def gate(repo: str, base: str, head: str, author: str, active: int = 0, author_i
         files.append({"path": path, "blob": entry[2]})
     from . import verifier
 
-    known = _known_hashes(repo) if dirs else {}
+    public = {d["id"] for d in dirs.values()}  # this pull request's submissions land together
+    known = _known_hashes(repo, public) if dirs else {}
     for d in dirs.values():
         size, ncode = d.pop("bytes"), d.pop("code")
         d["boundaries"] = 0
@@ -310,6 +314,9 @@ def gate(repo: str, base: str, head: str, author: str, active: int = 0, author_i
             continue
         payload, why = read_submission(docs["submission.json"], board)
         errors += check_meta(meta, d, author, len(payload) if payload else None)
+        if isinstance(meta, dict) and PARENT.match(str(meta.get("parent"))) and meta["parent"] not in public:
+            errors.append(f"{d['dir']}/meta.json: parent {meta['parent']} is not a public submission in the records. "
+                          "Name one that is, or leave parent out.")
         if why:
             errors.append(f"{d['dir']}: {why}")
             continue

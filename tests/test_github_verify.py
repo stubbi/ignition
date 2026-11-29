@@ -435,6 +435,30 @@ def _s3_set(k: int, n: int = 64) -> list[dict]:
     return out
 
 
+@pytest.mark.parametrize("parent,ok", [("S-0123456789ab", True), ("S-0000000000ff", False), ("S-0123456789ef", True)])
+def test_gate_takes_a_parent_only_when_it_is_a_public_submission(tmp_path, parent, ok):
+    """A parent the site cannot show would stop every site build, so the gate refuses it, as the desk does."""
+    repo, base, head, rel = make_pr(tmp_path)
+    _land_one(tmp_path, repo, head, rel)
+    base2 = repo.git("rev-parse", "HEAD").strip()
+    sh(repo.path, "git", "checkout", "-q", "-b", "pr2")
+    for sid, k in (("S-0123456789cd", 4), ("S-0123456789ef", 5)):
+        d = repo.path / "submissions/s2-simple-to-build/2026/11" / sid
+        d.mkdir(parents=True)
+        (d / "meta.json").write_text(json.dumps({"id": sid, "board": "s2-simple-to-build", "handle": "alice",
+                                                 "agent": "claude-code", "model": "m", "created": 2.0,
+                                                 "description": "built on it", "parent": parent}))
+        (d / "submission.json").write_text(json.dumps({**BOUNDARY, "n_field_periods": k}))
+    sh(repo.path, "git", "add", "-A")
+    sh(repo.path, "git", "-c", "user.name=alice", "-c", "user.email=a@x", "commit", "-q", "-m", "child")
+    head2 = repo.git("rev-parse", "HEAD").strip()
+    sh(repo.path, "git", "checkout", "-q", "main")
+    errors = [e for e in gv.gate(str(repo.path), base2, head2, "alice")["errors"] if "parent" in e]
+    assert (errors == []) == ok, errors
+    if not ok:
+        assert f"parent {parent} is not a public submission in the records" in errors[0] and "leave parent out" in errors[0]
+
+
 def make_pr_dirs(tmp: Path, subs, files=None, handle="alice"):
     """A pull request adding one directory per (board, id, payload) and any extra files under the first one."""
     repo = RecordsRepo(tmp / "records")

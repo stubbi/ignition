@@ -229,7 +229,7 @@ def test_public_view_hides_private_lineage(tmp_path, monkeypatch):
 
     t = time.time()
     rows = [("hf-a", "hf", "public", None), ("S-priv", "arena", "private", "hf-a"),
-            ("S-pub", "arena", "public", "S-priv")]
+            ("S-pub", "arena", "public", "S-priv"), ("S-orphan", "arena", "public", "S-nowhere")]
     with TestClient(srv.app) as c:
         for sid, source, vis, parent in rows:
             srv.store.insert_submission(id=sid, board="s2-simple-to-build", handle="alice", source=source,
@@ -237,6 +237,7 @@ def test_public_view_hides_private_lineage(tmp_path, monkeypatch):
         assert c.get("/api/submissions/hf-a").json()["children"] == []
         assert c.get("/api/submissions/S-priv").status_code == 404
         assert c.get("/api/submissions/S-pub").json()["parent"] is None
+        assert c.get("/api/submissions/S-orphan").json()["parent"] is None, "no link to a page that does not exist"
     monkeypatch.setenv("ARENA_VIEW", "all")
     importlib.reload(srv)
 

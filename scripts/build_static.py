@@ -166,7 +166,8 @@ def main() -> None:
             v = json.loads((out / "api" / "submissions" / f"{sid}.json").read_text())
             stray = [x for x in (v.get("children") or []) + [v.get("parent")] if x and x not in known]
             if stray:
-                raise SystemExit(f"{sid} links to submissions this site does not publish: {stray}")
+                leave_out(sid, ValueError(f"it links to {', '.join(stray)}, which this site does not publish"))
+                (out / "api" / "submissions" / f"{sid}.json").unlink(missing_ok=True)
 
         # Search: the full index (documents and vectors) for agents, a compact one for the browser.
         from arena import content as _content
@@ -197,7 +198,7 @@ def main() -> None:
             page(f"/reports/{r['slug']}")
         for h in sorted(handles):
             page(f"/solver/{quote(h, safe=SAFE)}")
-        for s in sids:
+        for s in (x for x in sids if x not in left_out):
             try:
                 page(f"/s/{s}")
             except (SystemExit, Exception) as err:

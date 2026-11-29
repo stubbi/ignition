@@ -404,18 +404,34 @@ def test_every_command_the_site_shows_is_one_the_command_line_has(capsys):
     assert not re.search(r"(?<![.\w])cs (reproduce|submit|eval)\b", html), "a command is shown without python -m harness."
 
 
-def _submit_file(monkeypatch, capsys, tmp_path, body: str):
+def _submit_file(monkeypatch, capsys, tmp_path, body: str, *extra: str):
     sent = []
     monkeypatch.setattr(cs, "submit_github", lambda payload, *a, **k: sent.append(payload) or "https://x/pull/1")
     (tmp_path / "cand.json").write_text(body)
     (tmp_path / "METHOD.md").write_text("# Damped one harmonic\n")
     try:
         cs.main(["submit", str(tmp_path / "cand.json"), "--board", S2.id, "--method", str(tmp_path / "METHOD.md"),
-                 "--no-check", "--via", "github"])
+                 "--no-check", "--via", "github", *extra])
         code = 0
     except SystemExit as e:
         code = e.code
     return code, sent, capsys.readouterr()
+
+
+@pytest.mark.parametrize("status,sent_it", [(200, True), (404, False)])
+def test_submit_by_pull_request_checks_the_parent_first(monkeypatch, capsys, tmp_path, status, sent_it):
+    import httpx
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        known = req.url.path.startswith("/api/submissions/S-0123456789ab")
+        return httpx.Response(status if known else 404, json={"id": "S-0123456789ab"})
+
+    monkeypatch.setattr(cs, "_client", lambda: cs._Client(base_url="https://static.example",
+                                                           transport=httpx.MockTransport(handler)))
+    code, sent, out = _submit_file(monkeypatch, capsys, tmp_path, json.dumps(BOUNDARY), "--parent", "S-0123456789ab")
+    assert (code == 0 and len(sent) == 1) if sent_it else (code == 1 and not sent), out.err
+    if not sent_it:
+        assert "parent S-0123456789ab is not a public submission on https://static.example" in out.err, out.err
 
 
 def test_submit_sends_the_canonical_payload_the_gate_will_read(monkeypatch, capsys, tmp_path):

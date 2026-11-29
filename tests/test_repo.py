@@ -175,10 +175,11 @@ def test_the_site_build_leaves_out_a_record_it_cannot_serve_and_says_so(tmp_path
 
     rp = repomod.RecordsRepo(tmp_path / "records")
     b = BOARDS["s2-simple-to-build"]
-    for k, sid in enumerate(("S-00000000000a", "S-00000000000b")):
+    for k, sid in enumerate(("S-00000000000a", "S-00000000000b", "S-00000000000c")):
         rp.write_submission({"id": sid, "handle": "alice", "source": "arena", "agent": "a", "model": "m",
                              "created": 1795000000.0 + k, "finished": 1795000000.0 + k, "status": "accepted",
                              "score": 0.1 + k / 10, "visibility": "public", "reason": "verified",
+                             "parent": "S-0000000000ff" if k == 2 else None,
                              "payload": [_boundary(0.001, k + 1)], "payload_hash": sid, "n_boundaries": 1}, b, [])
     root = Path(__file__).resolve().parent.parent
     wrapper = tmp_path / "build.py"
@@ -191,6 +192,10 @@ def broken(folder):
         raise RuntimeError("an error nobody expected")
     return real(folder)
 rerun.read_provenance = broken
+from arena.store import Store
+real_sub = Store.submission
+Store.submission = lambda self, sid: real_sub(self, sid) or (
+    {{"id": sid, "source": "hf", "visibility": "public"}} if sid == "S-0000000000ff" else None)
 sys.argv = ["build_static.py", "--records", {str(rp.path)!r}, "--out", {str(tmp_path / "site")!r},
             "--base", "http://127.0.0.1", "--cname", ""]
 import build_static
@@ -204,8 +209,11 @@ build_static.main()
     assert not (site / "s" / "S-00000000000b").exists()
     assert not (site / "api" / "submissions" / "S-00000000000b.json").exists()
     assert "left out S-00000000000b: an error nobody expected" in p.stderr, p.stderr[-2000:]
+    assert "left out S-00000000000c: it links to S-0000000000ff, which this site does not publish" in p.stderr
+    assert not (site / "s" / "S-00000000000c").exists() and not (site / "api" / "submissions" / "S-00000000000c.json").exists()
     built = json.loads((site / "build.json").read_text())
-    assert [x["id"] for x in built["left_out"]] == ["S-00000000000b"] and built["served"] == ["S-00000000000a"]
+    assert [x["id"] for x in built["left_out"]] == ["S-00000000000b", "S-00000000000c"]
+    assert built["served"] == ["S-00000000000a"]
 
 
 def test_a_build_that_would_lose_a_served_record_or_many_records_does_not_deploy(tmp_path):

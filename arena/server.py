@@ -520,7 +520,7 @@ def get_submission(sid: str, payload: bool = False):
     s["children"] = [r["id"] for r in store.q("SELECT id, source, visibility FROM submissions WHERE parent=? "
                                               "ORDER BY created", (sid,)) if not _hidden(r)]
     parent = store.submission(s["parent"]) if s.get("parent") else None
-    if parent and _hidden(parent):
+    if not parent or _hidden(parent):
         s["parent"] = None
     s["attachments"] = store.attachments(sid, with_content=False)
     b = BOARDS[s["board"]]
