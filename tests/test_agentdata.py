@@ -1,0 +1,167 @@
+"""What a submission records about the work behind it: compute and trace, checked the same way everywhere."""
+
+import json
+import os
+from pathlib import Path
+
+import pytest
+
+os.environ.setdefault("ARENA_FAKE_EVAL", "1")
+
+from arena import agentdata as ad  # noqa: E402
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+# ---------------------------------------------------------------------- compute
+def test_empty_compute_is_valid_so_every_landed_record_stays_valid():
+    assert ad.compute_problems({}) == []
+
+
+def test_compute_written_by_the_harness_is_valid():
+    c = {"v": 1, "tool": "harness.cs", "wall_s": 1500.2, "cores": 2, "peak_rss_mb": 2764.5,
+         "evaluations": {"official": 2, "low_fidelity": 53}, "eval_s": {"official": 209.5, "low_fidelity": 640.0},
+         "cache_hits": 9, "platform": "linux-x86_64", "python": "3.10.20",
+         "tokens_in": 1_200_000, "tokens_out": 80_000, "cost_usd": 4.1, "gpus": 0}
+    assert ad.compute_problems(c) == []
+
+
+@pytest.mark.parametrize("c, why", [
+    ({"wall_s": 10}, "compute.v must be 1"),
+    ({"v": 2}, "compute.v must be 1"),
+    ({"v": 1, "walltime": 10}, "unknown field 'walltime'"),
+    ({"v": 1, "wall_s": -1}, "compute.wall_s"),
+    ({"v": 1, "wall_s": "10"}, "compute.wall_s"),
+    ({"v": 1, "wall_s": True}, "compute.wall_s"),
+    ({"v": 1, "wall_s": float("nan")}, "compute.wall_s"),
+    ({"v": 1, "cores": 2.5}, "compute.cores"),
+    ({"v": 1, "cores": 0}, "compute.cores"),
+    ({"v": 1, "evaluations": {"medium": 3}}, "compute.evaluations"),
+    ({"v": 1, "evaluations": {"official": -1}}, "compute.evaluations"),
+    ({"v": 1, "evaluations": []}, "compute.evaluations"),
+    ({"v": 1, "eval_s": {"official": "fast"}}, "compute.eval_s"),
+    ({"v": 1, "platform": "linux\nVerdict: accepted"}, "compute.platform"),
+    ({"v": 1, "tool": "x" * 65}, "compute.tool"),
+    ({"v": 1, "cost_usd": 1e9}, "compute.cost_usd"),
+])
+def test_compute_is_checked_strictly(c, why):
+    errs = ad.compute_problems(c)
+    assert errs and any(why in e for e in errs), errs
+
+
+def test_every_compute_error_says_what_to_do():
+    for e in ad.compute_problems({"v": 1, "walltime": 3, "cores": "many"}):
+        assert "/data" in e or "use" in e, e
+
+
+def test_compute_must_be_an_object():
+    assert ad.compute_problems([]) and ad.compute_problems("fast")
+
+
+# ---------------------------------------------------------------------- trace
+def test_the_two_landed_pull_request_traces_pass_unchanged():
+    for name in ("trace-S-2e741a5aca27.tsv", "trace-S-d4bb65522d70.tsv"):
+        assert ad.trace_problems((FIXTURES / name).read_text()) == [], name
+
+
+def test_a_harness_trace_passes():
+    text = "time\tboard\tfidelity\tstatus\tfeasible\tscore\telapsed_s\tpayload_sha256\n" \
+           f"1795928000.5\ts2-simple-to-build\tofficial\tok\ttrue\t0.33\t84.1\t{'a' * 64}\n" \
+           "2026-11-29T04:55:25+00:00\ts2-simple-to-build\tlow_fidelity\tfault\t\t\t0\t\n"
+    assert ad.trace_problems(text) == []
+
+
+@pytest.mark.parametrize("text, why", [
+    ("", "header"),
+    ("a\tb\n1\n", "line 2 has 1 field"),
+    ("a\ta\n1\t2\n", "repeats the column 'a'"),
+    ("a b\n1\n", "column name"),
+    ("fidelity\nmedium\n", "fidelity"),
+    ("score\nhigh\n", "score"),
+    ("feasible\nmaybe\n", "feasible"),
+    ("time\nyesterday\n", "time"),
+    ("payload_sha256\nabc\n", "payload_sha256"),
+    ("aspect_ratio\nten\n", "aspect_ratio"),
+    ("\t".join(f"c{i}" for i in range(65)) + "\n", "at most 64 columns"),
+])
+def test_a_trace_is_checked_where_it_would_break_the_exports(text, why):
+    errs = ad.trace_problems(text)
+    assert errs and any(why in e for e in errs), errs
+
+
+def test_trace_errors_are_capped_and_name_the_line():
+    text = "score\n" + "x\n" * 50
+    errs = ad.trace_problems(text)
+    assert len(errs) <= 6 and "line 2" in errs[0]
+
+
+def test_comments_blank_lines_and_missing_numbers_are_fine():
+    assert ad.trace_problems("# from search.py\nscore\tnote\n\n0.3\tok\n\tno score\nnan\tnan is missing\n") == []
+
+
+def test_parse_trace_types_the_recognised_columns():
+    head, rows = ad.parse_trace((FIXTURES / "trace-S-d4bb65522d70.tsv").read_text())
+    assert head[0] == "stage" and len(rows) == 64
+    typed = ad.typed_row(dict(zip(head, rows[-1])))
+    assert typed["fidelity"] == "official" and typed["feasible"] is True
+    assert typed["score"] == pytest.approx(0.3303107068760219) and typed["elapsed_s"] == pytest.approx(83.8)
+    assert ad.typed_row({"time": "2026-11-29T04:55:25+00:00"})["time"] == pytest.approx(1795928125.0)
+    assert ad.typed_row({"score": "nan"})["score"] is None
+
+
+# ---------------------------------------------------------------------- the harness's own log
+def log_rows():
+    rows = []
+    t = 1795900000.0
+    for i in range(3):
+        rows.append({"time": t + 10 * i, "board": "s2-simple-to-build", "fidelity": "low_fidelity", "status": "ok",
+                     "elapsed_s": 12.0, "peak_rss_mb": 900.0 + i, "cached": False})
+    rows.append({"time": t + 40, "board": "s2-simple-to-build", "fidelity": "low_fidelity", "status": "ok",
+                 "elapsed_s": 12.0, "peak_rss_mb": 950.0, "cached": True})
+    rows.append({"time": t + 200, "board": "s2-simple-to-build", "fidelity": "official", "status": "ok",
+                 "elapsed_s": 100.0, "peak_rss_mb": 2700.0, "cached": False})
+    rows.append({"time": t + 210, "board": "s1-geometrical", "fidelity": "official", "status": "ok",
+                 "elapsed_s": 50.0, "peak_rss_mb": 5000.0, "cached": False})
+    return rows
+
+
+def test_compute_is_summarised_from_the_session_on_this_track():
+    c = ad.summarize(log_rows(), "s2-simple-to-build", since=0, now=1795900500.0)
+    assert c["v"] == 1 and c["tool"] == "harness.cs"
+    assert c["evaluations"] == {"low_fidelity": 3, "official": 1}
+    assert c["eval_s"] == {"low_fidelity": 36.0, "official": 100.0}
+    assert c["cache_hits"] == 1 and c["peak_rss_mb"] == 2700.0  # the S1 run is another track
+    assert c["wall_s"] == 500.0 and c["cores"] >= 1 and c["python"] and c["platform"]
+    assert ad.compute_problems(c) == []
+
+
+def test_a_session_starts_after_the_previous_submission():
+    c = ad.summarize(log_rows(), "s2-simple-to-build", since=1795900100.0, now=1795900300.0)
+    assert c["evaluations"] == {"official": 1} and c["wall_s"] == 100.0
+
+
+def test_no_evaluations_means_no_measured_fields():
+    c = ad.summarize([], "s2-simple-to-build", since=0, now=1.0)
+    assert "wall_s" not in c and "evaluations" not in c and ad.compute_problems(c) == []
+
+
+def test_the_harness_log_round_trips_as_a_valid_trace(tmp_path):
+    f = tmp_path / "evals.tsv"
+    for r in log_rows():
+        ad.append_log(f, {**r, "payload_sha256": "b" * 64, "score": 0.3, "feasible": True})
+    text = f.read_text()
+    assert text.splitlines()[0].split("\t") == list(ad.LOG_COLUMNS)
+    assert ad.trace_problems(text) == []
+    rows = ad.read_log(f)
+    assert len(rows) == 6 and rows[0]["cached"] is False and rows[3]["cached"] is True
+    assert ad.trace_problems(ad.session_trace(rows, "s2-simple-to-build", since=0)) == []
+    assert "s1-geometrical" not in ad.session_trace(rows, "s2-simple-to-build", since=0)
+
+
+# ---------------------------------------------------------------------- docs
+def test_the_schema_page_documents_every_key_the_validator_accepts():
+    doc = ad.schema()
+    assert {f["name"] for f in doc["compute"]} == set(ad.COMPUTE)
+    assert {f["name"] for f in doc["trace"]} >= set(ad.TRACE) - set(ad.METRICS)
+    assert all(f["meaning"] for f in doc["compute"] + doc["trace"] + doc["submissions"] + doc["evaluations"])
+    json.dumps(doc)

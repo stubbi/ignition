@@ -1,0 +1,476 @@
+"""What a submission records about the work behind it, how that is checked, and how it is exported.
+
+`meta.json` `compute` and `trace.tsv` are defined here once. The pull request gate, the desk, the agent harness, the
+exports and the /data page all read these definitions, so the documentation cannot drift from the check.
+Every record that landed before these definitions stays valid: `compute` may be empty and a trace may use any column
+names besides the recognised ones.
+"""
+
+from __future__ import annotations
+
+import csv
+import io
+import math
+import os
+import platform as _platform
+import re
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+VERSION = 1
+FIDELITIES = ("official", "low_fidelity", "very_low_fidelity", "from_boundary_resolution")
+SCHEMA_URL = "/data"
+# The quantities the verifier reports for every boundary (arena/eval_worker.py, constellaration 0.2.6).
+METRICS = ("aspect_ratio", "aspect_ratio_over_edge_rotational_transform", "max_elongation",
+           "axis_rotational_transform_over_n_field_periods", "edge_rotational_transform_over_n_field_periods",
+           "axis_magnetic_mirror_ratio", "edge_magnetic_mirror_ratio", "average_triangularity", "vacuum_well",
+           "minimum_normalized_magnetic_gradient_scale_length", "qi", "flux_compression_in_regions_of_bad_curvature")
+
+LINE = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._:/@+()-]{0,63}")
+
+# name: (type, unit, written by, meaning, upper bound)
+COMPUTE = {
+    "v": ("integer", "", "harness", "Version of this object. Must be 1 when any other field is present.", 1),
+    "tool": ("text", "", "harness", "The program that measured the fields below, such as harness.cs.", None),
+    "wall_s": ("number", "s", "harness", "Wall time from the first evaluation of the session to the submission.",
+               90 * 86400),
+    "cores": ("integer", "", "harness", "CPU cores the evaluations could use.", 4096),
+    "peak_rss_mb": ("number", "MB", "harness", "Largest resident memory of one evaluation process.", 4_000_000),
+    "evaluations": ("fidelity map of integers", "", "harness",
+                    "Evaluations run at each fidelity in the session. Cache hits are not counted.", 10_000_000),
+    "eval_s": ("fidelity map of numbers", "s", "harness", "Time spent in those evaluations, by fidelity.",
+               10_000 * 86400),
+    "cache_hits": ("integer", "", "harness", "Evaluations answered from the local cache.", 10_000_000),
+    "platform": ("text", "", "harness", "Operating system and machine, such as linux-x86_64.", None),
+    "python": ("text", "", "harness", "Python version of the evaluations.", None),
+    "gpus": ("integer", "", "agent", "GPUs the search used.", 4096),
+    "tokens_in": ("integer", "", "agent", "Model input tokens the agent used for this result.", 10**12),
+    "tokens_out": ("integer", "", "agent", "Model output tokens the agent used for this result.", 10**12),
+    "cost_usd": ("number", "USD", "agent", "What the agent's model calls cost.", 1_000_000),
+}
+
+# name: (type, unit, meaning). Other column names are kept as they are and not checked.
+TRACE = {
+    "time": ("time", "", "When the evaluation finished: Unix seconds or ISO 8601."),
+    "board": ("text", "", "Track id, such as s2-simple-to-build."),
+    "fidelity": ("fidelity", "", "official, low_fidelity, very_low_fidelity or from_boundary_resolution."),
+    "status": ("text", "", "What the verifier code returned: ok, rejected or fault."),
+    "decision": ("text", "", "What the search did with the candidate, such as keep, discard or submit."),
+    "feasible": ("boolean", "", "true when every constraint is within the track's tolerance."),
+    "score": ("number", "", "The track's score for this evaluation."),
+    "objective": ("number", "", "The track's objective, before clipping into a score."),
+    "max_normalized_violation": ("number", "", "Largest normalised constraint violation."),
+    "elapsed_s": ("number", "s", "Wall time of the evaluation."),
+    "peak_rss_mb": ("number", "MB", "Peak resident memory of the evaluation process."),
+    "cached": ("boolean", "", "true when the result came from the local cache, not a new run."),
+    "boundaries": ("integer", "", "Boundaries in the evaluated candidate."),
+    "payload_sha256": ("sha256", "", "Hash of the candidate as the verifier computes it. The submitted candidate's "
+                                     "row carries the receipt's payload_sha256."),
+    **{m: ("number", "", "Verified metric of the same name.") for m in METRICS},
+}
+# The columns the harness writes to .ignition/evals.tsv, in order.
+LOG_COLUMNS = ("time", "board", "fidelity", "payload_sha256", "boundaries", "status", "feasible", "score", "objective",
+               "max_normalized_violation", "elapsed_s", "peak_rss_mb", "cached")
+MAX_COLUMNS, MAX_ROWS, MAX_CELL = 64, 100_000, 2000
+COLUMN = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]{0,63}")
+SHA = re.compile(r"[0-9a-f]{64}")
+TRUE, FALSE = {"true", "1", "yes"}, {"false", "0", "no"}
+MISSING = {"", "nan", "none", "null", "na"}
+
+
+def _num(v, integer: bool = False) -> bool:
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return False
+    if integer and not isinstance(v, int):
+        return False
+    return math.isfinite(v) and v >= 0
+
+
+def compute_problems(c) -> list[str]:
+    """Each way `compute` breaks the schema, as a sentence that says what to do."""
+    if not isinstance(c, dict):
+        return [f"compute must be a JSON object; see {SCHEMA_URL}"]
+    if not c:
+        return []
+    out = []
+    if c.get("v") != VERSION or isinstance(c.get("v"), bool):
+        out.append(f"compute.v must be {VERSION} when compute has fields; use \"v\": {VERSION}")
+    for k, v in c.items():
+        if k not in COMPUTE:
+            out.append(f"compute has the unknown field {k[:40]!r}; use the fields listed at {SCHEMA_URL}")
+            continue
+        kind, unit, _, _, top = COMPUTE[k]
+        rule = ""
+        if kind == "text":
+            ok = isinstance(v, str) and LINE.fullmatch(v) is not None
+            rule = "text of letters, digits, spaces and . _ : / @ + ( ) -, at most 64 characters, on one line"
+        elif kind in ("integer", "number"):
+            ok = _num(v, kind == "integer") and (top is None or v <= top) and (k not in ("cores",) or v >= 1)
+            rule = (f"{'a whole number' if kind == 'integer' else 'a number'} from {1 if k == 'cores' else 0} to {top:g}"
+                    + (f" ({unit})" if unit else ""))
+        else:
+            integer = kind.endswith("integers")
+            ok = isinstance(v, dict) and all(f in FIDELITIES and _num(x, integer) and x <= top for f, x in v.items())
+            rule = (f"an object from fidelity ({', '.join(FIDELITIES)}) to "
+                    f"{'a whole number' if integer else 'seconds'} of at most {top:g}")
+        if k != "v" and not ok:
+            out.append(f"compute.{k} is not allowed: use {rule}")
+    return out
+
+
+# ---------------------------------------------------------------------- trace
+def parse_trace(text: str) -> tuple[list[str], list[list[str]]]:
+    """Header and rows of a TSV trace. Blank lines and lines starting with # are skipped."""
+    lines = [ln.rstrip("\r") for ln in text.split("\n")]
+    body = [ln for ln in lines if ln.strip() and not ln.lstrip().startswith("#")]
+    if not body:
+        return [], []
+    return body[0].split("\t"), [ln.split("\t") for ln in body[1:]]
+
+
+def _cell_ok(kind: str, v: str) -> bool:
+    s = v.strip()
+    if s.lower() in MISSING:
+        return True
+    if kind in ("number", "integer"):
+        try:
+            x = float(s)
+        except ValueError:
+            return False
+        return kind == "number" or (math.isfinite(x) and x == int(x))
+    if kind == "boolean":
+        return s.lower() in TRUE | FALSE
+    if kind == "fidelity":
+        return s in FIDELITIES
+    if kind == "sha256":
+        return SHA.fullmatch(s) is not None
+    if kind == "time":
+        return _time(s) is not None
+    return len(s) <= MAX_CELL
+
+
+def _time(s: str) -> float | None:
+    try:
+        x = float(s)
+        return x if math.isfinite(x) and x >= 0 else None
+    except ValueError:
+        pass
+    try:
+        return datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def trace_problems(text: str, limit: int = 6) -> list[str]:
+    """Each way a trace would break the exports, with the line it is on. At most `limit` messages."""
+    head, rows = parse_trace(text)
+    if not head:
+        return [f"trace.tsv needs a header line with the column names; see {SCHEMA_URL}"]
+    out = []
+    if len(head) > MAX_COLUMNS:
+        out.append(f"trace.tsv has {len(head)} columns; at most {MAX_COLUMNS} columns")
+    seen = set()
+    for name in head:
+        if not COLUMN.fullmatch(name):
+            out.append(f"trace.tsv column name {name[:40]!r} is not allowed: use letters, digits and _ . -, "
+                       "starting with a letter, and separate columns with tabs")
+        elif name in seen:
+            out.append(f"trace.tsv repeats the column {name!r}; give each column its own name")
+        seen.add(name)
+    if len(rows) > MAX_ROWS:
+        out.append(f"trace.tsv has {len(rows)} rows; at most {MAX_ROWS}")
+    known = [(i, n, TRACE[n][0]) for i, n in enumerate(head) if n in TRACE]
+    numbered = [i for i, ln in enumerate(text.split("\n"), 1) if ln.strip() and not ln.lstrip().startswith("#")][1:]
+    for line, r in zip(numbered, rows):
+        if len(out) >= limit:
+            break
+        if len(r) != len(head):
+            out.append(f"trace.tsv line {line} has {len(r)} field{'s' if len(r) != 1 else ''}; the header has "
+                       f"{len(head)}. Use one tab between fields and leave a missing value empty")
+            continue
+        for i, name, kind in known:
+            if not _cell_ok(kind, r[i]):
+                want = {"number": "a number", "integer": "a whole number", "boolean": "true or false",
+                        "fidelity": ", ".join(FIDELITIES), "sha256": "64 lowercase hex digits",
+                        "time": "Unix seconds or an ISO 8601 time"}.get(kind, f"text of at most {MAX_CELL} characters")
+                out.append(f"trace.tsv line {line}, column {name}: {r[i][:40]!r} is not {want}; "
+                           "leave the cell empty if there is no value")
+                break
+        else:
+            if any(len(x) > MAX_CELL for x in r):
+                out.append(f"trace.tsv line {line} has a field longer than {MAX_CELL} characters")
+    return out[:limit]
+
+
+def typed(kind: str, v):
+    """A trace cell as the exports store it: numbers as floats, flags as booleans, missing as None."""
+    if v is None:
+        return None
+    if not isinstance(v, str):
+        if isinstance(v, float) and not math.isfinite(v):
+            return None
+        return v
+    s = v.strip()
+    if s.lower() in MISSING:
+        return None
+    if kind in ("number", "integer"):
+        try:
+            x = float(s)
+        except ValueError:
+            return None
+        if not math.isfinite(x):
+            return None
+        return int(x) if kind == "integer" else x
+    if kind == "boolean":
+        return True if s.lower() in TRUE else False if s.lower() in FALSE else None
+    if kind == "time":
+        return _time(s)
+    return s
+
+
+def typed_row(row: dict) -> dict:
+    return {k: typed(TRACE[k][0], v) if k in TRACE else v for k, v in row.items()}
+
+
+# ---------------------------------------------------------------------- the harness's evaluation log
+def _cell(v) -> str:
+    if v is None:
+        return ""
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, float):
+        return "" if not math.isfinite(v) else repr(v)
+    return str(v).replace("\t", " ").replace("\n", " ")
+
+
+def append_log(path: Path, row: dict) -> None:
+    """One evaluation, appended to the harness's log in LOG_COLUMNS."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    new = not path.exists() or path.stat().st_size == 0
+    with path.open("a") as f:
+        if new:
+            f.write("\t".join(LOG_COLUMNS) + "\n")
+        f.write("\t".join(_cell(row.get(c)) for c in LOG_COLUMNS) + "\n")
+
+
+def read_log(path: Path) -> list[dict]:
+    path = Path(path)
+    if not path.exists():
+        return []
+    head, rows = parse_trace(path.read_text())
+    return [typed_row(dict(zip(head, r))) for r in rows if len(r) == len(head)]
+
+
+def _session(rows: list[dict], board: str, since: float) -> list[dict]:
+    return [r for r in rows if r.get("board") == board and (r.get("time") or 0) > since]
+
+
+def session_trace(rows: list[dict], board: str, since: float) -> str:
+    """The session's rows as a trace.tsv in LOG_COLUMNS."""
+    rs = _session(rows, board, since)
+    return "\t".join(LOG_COLUMNS) + "\n" + "".join("\t".join(_cell(r.get(c)) for c in LOG_COLUMNS) + "\n" for r in rs)
+
+
+def cores() -> int:
+    try:
+        return len(os.sched_getaffinity(0)) or 1
+    except AttributeError:
+        return os.cpu_count() or 1
+
+
+def summarize(rows: list[dict], board: str, since: float, now: float) -> dict:
+    """`compute` for a submission on board: what the harness measured in the session, which starts after `since`."""
+    c: dict = {"v": VERSION, "tool": "harness.cs", "cores": cores(),
+               "platform": f"{sys.platform}-{_platform.machine() or 'unknown'}"[:64],
+               "python": _platform.python_version()}
+    rs = _session(rows, board, since)
+    if not rs:
+        return c
+    fresh = [r for r in rs if not r.get("cached")]
+    c["wall_s"] = round(max(0.0, now - min(r["time"] for r in rs)), 1)
+    if fresh:
+        c["evaluations"], c["eval_s"] = {}, {}
+        for r in fresh:
+            f = r.get("fidelity") if r.get("fidelity") in FIDELITIES else "official"
+            c["evaluations"][f] = c["evaluations"].get(f, 0) + 1
+            c["eval_s"][f] = round(c["eval_s"].get(f, 0.0) + (r.get("elapsed_s") or 0.0), 1)
+        peaks = [r["peak_rss_mb"] for r in fresh if isinstance(r.get("peak_rss_mb"), (int, float))]
+        if peaks:
+            c["peak_rss_mb"] = round(max(peaks), 1)
+    c["cache_hits"] = len(rs) - len(fresh)
+    return c
+
+
+def peak_rss_mb() -> float:
+    """Peak resident memory of this process so far (ru_maxrss is in kB on Linux and bytes on macOS)."""
+    import resource
+
+    r = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    return round(r / (1024 * 1024 if sys.platform == "darwin" else 1024), 1)
+
+
+# ---------------------------------------------------------------------- exports
+# name: (type, meaning). Parquet types follow: text -> string, number -> double, integer -> int64, boolean -> bool.
+SUBMISSIONS = {
+    "id": ("text", "Submission id."),
+    "track": ("text", "Track id."),
+    "source": ("text", "github (pull request), arena (desk) or hf (imported from Hugging Face)."),
+    "handle": ("text", "Who sent it: a GitHub login, or hf:<name> for imports."),
+    "agent": ("text", "Agent the submitter declared."),
+    "model": ("text", "Model the submitter declared."),
+    "created": ("text", "When it was recorded, ISO 8601 UTC."),
+    "status": ("text", "accepted or rejected."),
+    "check": ("text", "Where the score was checked: verified, hf (Hugging Face score), or hf-matched, hf-differs, "
+                      "hf-failed, hf-unstable, hf-unfinished after a re-run here."),
+    "score": ("number", "Score on the track. S3: hypervolume of the submission's own points."),
+    "objective": ("number", "The track's objective for single-boundary tracks."),
+    "max_violation": ("number", "Largest normalised constraint violation."),
+    "robust": ("boolean", "Largest violation within the robust margin."),
+    "record": ("boolean", "Set a record when it landed."),
+    "credit": ("number", "How far it moved the record, or the area it added to the S3 front."),
+    "parent": ("text", "Submission it builds on."),
+    "boundaries": ("integer", "Boundaries in the payload."),
+    "feasible_boundaries": ("integer", "Feasible boundaries, for sets."),
+    "payload_sha256": ("text", "Hash of the canonical payload."),
+    "results_sha256": ("text", "Hash of the verifier's results."),
+    "verifier": ("text", "Verifier versions, such as constellaration 0.2.6, vmecpp 0.4.11."),
+    "verify_s": ("number", "Verifier wall time of the first run, seconds."),
+    "second_run_match": ("boolean", "The second run gave identical results."),
+    "verify_peak_rss_mb": ("number", "Peak memory of the verifier's run, MB."),
+    **{f"compute_{k}": (COMPUTE[k][0] if COMPUTE[k][0] in ("text", "integer", "number") else "integer",
+                        f"compute.{k}, declared by the submitter. {COMPUTE[k][3]}")
+       for k in ("wall_s", "cores", "peak_rss_mb", "cache_hits", "gpus", "tokens_in", "tokens_out", "cost_usd",
+                 "platform", "python", "tool")},
+    **{f"evaluations_{f}": ("integer", f"compute.evaluations.{f}, declared by the submitter.") for f in FIDELITIES},
+    **{f"eval_s_{f}": ("number", f"compute.eval_s.{f}, seconds, declared by the submitter.") for f in FIDELITIES},
+    "trace_rows": ("integer", "Rows in trace.tsv."),
+    "code_files": ("integer", "Files under code/."),
+    "method_chars": ("integer", "Characters in METHOD.md."),
+    "description": ("text", "One-line description."),
+    "commit": ("text", "Commit in the records repository that holds the verdict."),
+    "pull_request": ("integer", "Pull request number, for pull requests."),
+    "dir": ("text", "Folder of the record in the records repository."),
+    "url": ("text", "Page of the submission."),
+    **{f"metric_{m}": ("number", f"Verified {m}, for single-boundary tracks.") for m in METRICS},
+}
+EVALUATIONS = {
+    "submission": ("text", "Submission id the trace belongs to."),
+    "track": ("text", "Track id."),
+    "row": ("integer", "Row number in the trace, from 1."),
+    **{k: (("number" if v[0] == "time" else "text" if v[0] in ("fidelity", "sha256") else v[0]), v[2])
+       for k, v in TRACE.items() if k != "board"},
+}
+PARQUET = {"text": "string", "number": "float64", "integer": "int64", "boolean": "bool"}
+
+
+def _as(kind: str, v):
+    if v is None or v == "":
+        return None
+    if kind == "integer":
+        return int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None
+    if kind == "number":
+        return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None
+    if kind == "boolean":
+        return bool(v)
+    return str(v)
+
+
+def submission_row(s: dict, base: str, trace_rows: int | None, code_files: int, check: str) -> dict:
+    """One row of the per-track submissions table, from a full submission record (as /api/submissions returns)."""
+    c = s.get("compute") or {}
+    rc = s.get("receipt") or {}
+    res = s.get("results") if isinstance(s.get("results"), list) else []
+    repo = s.get("repo") or {}
+    row = {
+        "id": s["id"], "track": s["board"], "source": s.get("source"), "handle": s.get("handle"),
+        "agent": s.get("agent") or None, "model": s.get("model") or None,
+        "created": datetime.fromtimestamp(s["created"], timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if s.get("created") else None,
+        "status": s.get("status"), "check": check, "score": s.get("score"), "objective": s.get("objective"),
+        "max_violation": s.get("feasibility"), "robust": bool(s.get("robust")), "record": bool(s.get("record")),
+        "credit": s.get("credit"), "parent": s.get("parent"), "boundaries": s.get("n_boundaries"),
+        "feasible_boundaries": sum(1 for r in res if r.get("feasible")) if len(res) > 1 else None,
+        "payload_sha256": rc.get("payload_sha256") or s.get("payload_hash"),
+        "results_sha256": rc.get("results_sha256"),
+        "verifier": ", ".join(f"{k} {v}" for k, v in (rc.get("verifier") or s.get("versions") or {}).items()) or None,
+        "verify_s": s.get("verify_s"),
+        "second_run_match": (rc.get("second_run") or {}).get("match") if rc.get("second_run") else None,
+        "verify_peak_rss_mb": rc.get("peak_rss_mb"),
+        "trace_rows": trace_rows, "code_files": code_files, "method_chars": len(s.get("method") or "") or None,
+        "description": s.get("description") or None, "commit": s.get("commit_sha") or (repo.get("commit") or {}).get("sha"),
+        "pull_request": repo.get("pull_request"), "dir": repo.get("dir"), "url": f"{base}/s/{s['id']}",
+    }
+    for k in ("wall_s", "cores", "peak_rss_mb", "cache_hits", "gpus", "tokens_in", "tokens_out", "cost_usd",
+              "platform", "python", "tool"):
+        row[f"compute_{k}"] = c.get(k)
+    for f in FIDELITIES:
+        row[f"evaluations_{f}"] = (c.get("evaluations") or {}).get(f)
+        row[f"eval_s_{f}"] = (c.get("eval_s") or {}).get(f)
+    m = res[0].get("metrics") if len(res) == 1 and isinstance(res[0], dict) else None
+    for name in METRICS:
+        row[f"metric_{name}"] = (m or {}).get(name)
+    return {k: _as(SUBMISSIONS[k][0], row.get(k)) for k in SUBMISSIONS}
+
+
+def evaluation_rows(sid: str, track: str, text: str) -> list[dict]:
+    """Every row of one trace, recognised columns only, typed."""
+    head, rows = parse_trace(text)
+    out = []
+    for i, r in enumerate(rows, 1):
+        if len(r) != len(head):
+            continue
+        t = typed_row({k: v for k, v in zip(head, r) if k in TRACE})
+        out.append({k: _as(EVALUATIONS[k][0], t.get(k)) if k not in ("submission", "track", "row") else None
+                    for k in EVALUATIONS} | {"submission": sid, "track": track, "row": i})
+    return out
+
+
+def to_csv(columns: list[str], rows: list[dict]) -> str:
+    buf = io.StringIO()
+    w = csv.writer(buf, lineterminator="\n")
+    w.writerow(columns)
+    for r in rows:
+        w.writerow(["" if r.get(c) is None else ("true" if r[c] is True else "false" if r[c] is False else
+                                                  repr(r[c]) if isinstance(r[c], float) else r[c]) for c in columns])
+    return buf.getvalue()
+
+
+def trace_csv(text: str) -> str:
+    """One trace as CSV, every column as written."""
+    head, rows = parse_trace(text)
+    buf = io.StringIO()
+    w = csv.writer(buf, lineterminator="\n")
+    if head:
+        w.writerow(head)
+    w.writerows(rows)
+    return buf.getvalue()
+
+
+def to_parquet(spec: dict, rows: list[dict]) -> bytes:
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    schema = pa.schema([pa.field(k, getattr(pa, PARQUET[v[0]])(), metadata={"description": v[1]})
+                        for k, v in spec.items()])
+    table = pa.Table.from_pylist(rows, schema=schema)
+    buf = io.BytesIO()
+    # Fixed metadata so the same records always give the same bytes.
+    pq.write_table(table, buf, compression="zstd", write_statistics=False, store_schema=True)
+    return buf.getvalue()
+
+
+def schema() -> dict:
+    """The format and the export columns, for the /data page and the dataset card."""
+    return {
+        "version": VERSION,
+        "fidelities": list(FIDELITIES),
+        "compute": [{"name": k, "type": v[0], "unit": v[1], "by": v[2], "meaning": v[3]} for k, v in COMPUTE.items()],
+        "trace": [{"name": k, "type": v[0], "unit": v[1], "meaning": v[2]} for k, v in TRACE.items()
+                  if k not in METRICS] + [{"name": "aspect_ratio, max_elongation, qi, ...", "type": "number", "unit": "",
+                                           "meaning": "Any metric the verifier reports, under its own name."}],
+        "trace_rules": {"max_columns": MAX_COLUMNS, "max_rows": MAX_ROWS, "max_cell": MAX_CELL},
+        "submissions": [{"name": k, "type": v[0], "meaning": v[1]} for k, v in SUBMISSIONS.items()],
+        "evaluations": [{"name": k, "type": v[0], "meaning": v[1]} for k, v in EVALUATIONS.items()],
+        "metrics": list(METRICS),
+    }
