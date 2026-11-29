@@ -9,9 +9,11 @@ on:
     paths: [verifier.lock.json]
   workflow_dispatch:
 permissions: {}
+# The re-run and the audit take turns, so together they never hold more than 12 of the 20 runners.
 concurrency:
-  group: audit
+  group: backfill
   cancel-in-progress: false
+  queue: max
 jobs:
   plan:
     runs-on: ubuntu-latest
@@ -67,7 +69,7 @@ jobs:
     permissions: {contents: read}
     strategy:
       fail-fast: false
-      max-parallel: 20
+      max-parallel: 12
       matrix:
         shard: ${{ fromJSON(needs.plan.outputs.shards) }}
     steps:
