@@ -1,6 +1,7 @@
 # Builds ignition.cafe from the records repository and publishes it with GitHub Pages:
 # on every push to main, every 10 minutes (new verdicts), and on demand.
-# A scheduled run deploys only when the code or the records moved since the live build.
+# A scheduled run deploys only when the code, the records or the submissions in verification (/live) moved since
+# the live build.
 name: Publish the site
 on:
   push:
@@ -37,15 +38,18 @@ jobs:
           persist-credentials: false
       - id: rev
         name: Compare with the live build
-        env: {EVENT: "${{ github.event_name }}"}
+        env: {EVENT: "${{ github.event_name }}", GITHUB_TOKEN: "${{ github.token }}"}
         run: |
           code=$(git rev-parse HEAD); records=$(git -C records rev-parse HEAD)
+          state=$(python3 -I scripts/pinned.py arena.live digest --repo "$RECORDS" || echo unavailable)
           live=$(curl -fsS --max-time 20 "$SITE/build.json" || echo '{}')
           changed=true
           if [ "$EVENT" = schedule ] && [ "$(jq -r .code <<<"$live")" = "$code" ] \
-             && [ "$(jq -r .records <<<"$live")" = "$records" ]; then changed=false; fi
-          { echo "code=$code"; echo "records=$records"; echo "changed=$changed"; } >> "$GITHUB_OUTPUT"
-          echo "code $code, records $records, live $live, deploy: $changed"
+             && [ "$(jq -r .records <<<"$live")" = "$records" ] && [ "$(jq -r .live <<<"$live")" = "$state" ]; then
+            changed=false
+          fi
+          { echo "code=$code"; echo "records=$records"; echo "state=$state"; echo "changed=$changed"; } >> "$GITHUB_OUTPUT"
+          echo "code $code, records $records, in verification $state, live $live, deploy: $changed"
       - if: steps.rev.outputs.changed == 'true'
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with: {python-version: "3.10", cache: pip, cache-dependency-path: requirements-site.txt}
@@ -53,13 +57,15 @@ jobs:
         run: python -I -m pip install -r requirements-site.txt
       - if: steps.rev.outputs.changed == 'true'
         name: Build the static site
-        # The token resolves each proved account's current login from its GitHub id (read-only, public data).
+        # The token resolves each proved account's current login from its GitHub id and reads the open pull requests
+        # and their verification runs for /live (read-only, public data).
         env: {GITHUB_TOKEN: "${{ github.token }}"}
         run: |
           python -I scripts/build_static.py --records records --out _site --base "$SITE" \
             --records-web "https://github.com/$RECORDS" --code-web "https://github.com/${{ github.repository }}" \
             --cname "${{ vars.CNAME || 'ignition.cafe' }}" \
-            --code-sha "${{ steps.rev.outputs.code }}" --records-sha "${{ steps.rev.outputs.records }}"
+            --code-sha "${{ steps.rev.outputs.code }}" --records-sha "${{ steps.rev.outputs.records }}" \
+            --live-github "$RECORDS" --live-digest "${{ steps.rev.outputs.state }}"
       - if: steps.rev.outputs.changed == 'true'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with: {path: _site}

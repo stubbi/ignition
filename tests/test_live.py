@@ -134,3 +134,18 @@ def test_a_desk_shows_its_queue_and_leases(tmp_path, monkeypatch):
     json.dumps(d)
     with contextlib.suppress(Exception):
         server.engine.stop()
+
+
+def test_the_site_rebuilds_when_a_verification_moves():
+    from pathlib import Path
+
+    import yaml
+
+    root = Path(__file__).resolve().parent.parent
+    pages = (root / ".github" / "workflows" / "pages.yml").read_text()
+    assert "scripts/pinned.py arena.live digest" in pages
+    assert '[ "$(jq -r .live <<<"$live")" = "$state" ]' in pages
+    assert '--live-github "$RECORDS" --live-digest "${{ steps.rev.outputs.state }}"' in pages
+    verify = yaml.safe_load((root / "records-workflows" / "verify.yml").read_text())
+    started = [s for s in verify["jobs"]["started"]["steps"] if "dispatches" in (s.get("run") or "")]
+    assert started and started[0]["if"] == "vars.SITE_DISPATCH_ENABLED == 'true'"

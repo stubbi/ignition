@@ -94,6 +94,10 @@ jobs:
           jq -n --argjson jobs "$JOBS" '{jobs: $jobs, submissions: []}' > "$RUNNER_TEMP/gate.json"
           (cd "$CODE" && python3 -I scripts/pinned.py arena.github_verify comment --repo "$GITHUB_REPOSITORY" --pr "$PR" --stage started \
             --gate "$RUNNER_TEMP/gate.json" --run-url "$RUN_URL" --ref "$REF") || echo "could not comment"
+      - name: Ask the site to rebuild, so /live shows the verification
+        if: vars.SITE_DISPATCH_ENABLED == 'true'
+        env: {GH_TOKEN: "${{ secrets.SITE_DISPATCH_TOKEN }}"}
+        run: gh api "repos/${{ vars.CODE_REPO || 'stubbi/ignition' }}/dispatches" -f event_type=records-updated || true
 
   verify:
     needs: gate

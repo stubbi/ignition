@@ -39,13 +39,15 @@ def main() -> None:
     ap.add_argument("--records-raw", default="", help="where the payload and notebook download links point; default: the records repo's raw URL")
     ap.add_argument("--code-sha", default="")
     ap.add_argument("--records-sha", default="")
+    ap.add_argument("--live-github", default="", help="owner/repo whose submission pull requests /live lists")
+    ap.add_argument("--live-digest", default="", help="arena.live digest of that state, kept in build.json")
     a = ap.parse_args()
 
     tmp = tempfile.mkdtemp(prefix="ignition-build-")
     atexit.register(shutil.rmtree, tmp, True)  # the index is about 200 MB per build
     os.environ.update(ARENA_DB=f"{tmp}/index.db", ARENA_REPO=str(Path(a.records).resolve()), ARENA_NO_WORKERS="1",
                       ARENA_PUBLIC_URL=a.base, ARENA_REPO_WEB=a.records_web, ARENA_VIEW="public", ARENA_STATIC="1",
-                      ARENA_CODE_WEB=a.code_web)
+                      ARENA_CODE_WEB=a.code_web, ARENA_LIVE_GITHUB=a.live_github)
     sys.path.insert(0, str(ROOT))
     from fastapi.testclient import TestClient
 
@@ -143,6 +145,12 @@ def main() -> None:
             handles.add(row["handle"])
         for h in sorted(handles):
             api(f"/api/solver/{quote(h, safe=SAFE)}")
+        api("/api/live")
+        data = api("/api/data")
+        for f in data["files"] + data["traces"] + [{"path": data["card"]}]:
+            dst = out / f["path"].lstrip("/")
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_bytes(get(f["path"]).content)
         known = set(sids)
         for sid in sids:
             v = json.loads((out / "api" / "submissions" / f"{sid}.json").read_text())
@@ -166,7 +174,7 @@ def main() -> None:
         # ---- pages
         for p in ("/", "/problems", "/leaderboards", "/live", "/dead-ends", "/library", "/reports", "/records",
                   "/solvers", "/artifacts", "/lean", "/program", "/how", "/faq", "/join", "/propose", "/developers",
-                  "/brand", "/boards", "/rerun"):
+                  "/brand", "/boards", "/rerun", "/data"):
             page(p)
         for pb in problems.PROBLEMS:
             page(f"/problems/{pb['id']}")
@@ -220,7 +228,8 @@ def main() -> None:
     if missing:
         raise SystemExit("links with no file behind them:\n" + "\n".join(f"  {p}  (from {src})" for p, src in missing))
     # The scheduled rebuild compares these with the live copy and skips the deploy when neither moved.
-    (out / "build.json").write_text(json.dumps({"code": a.code_sha, "records": a.records_sha, "built": built}))
+    (out / "build.json").write_text(json.dumps({"code": a.code_sha, "records": a.records_sha, "live": a.live_digest,
+                                                "built": built}))
     size = sum(f.stat().st_size for f in out.rglob("*") if f.is_file())
     print(json.dumps({"pages": n_pages, "api_files": n_api, "bytes": size, "built": built}))
 
