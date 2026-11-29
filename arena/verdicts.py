@@ -24,13 +24,28 @@ def _obj(v):
     return v
 
 
-def summary_status(summary: dict) -> str:
-    """The re-run status a stored re-run summary stands for. Partial or pending runs have no status yet."""
+def summary_status(summary) -> str | None:
+    """The re-run status a stored re-run summary stands for. Partial or pending runs have no status yet.
+    Takes the summary as the store hands it over (text), as a dict, or None."""
+    summary = _obj(summary)
+    if not isinstance(summary, dict):
+        return None
     st = summary.get("state")
     if st == "issues":
         return ("differs" if summary.get("differs") else "failed" if summary.get("fails") else
                 "unstable" if summary.get("unstable") else "unfinished")
     return "matched" if st == "match" else st
+
+
+def brief(summary) -> dict | None:
+    """What a list shows of a re-run: status and progress. The signed files are on the submission's own page."""
+    summary = _obj(summary)
+    st = summary_status(summary)
+    if st is None:
+        return None
+    return {"status": st, "done": summary.get("done"), "total": summary.get("total"),
+            "replaced": summary.get("replaced"), "matched": summary.get("match"), "exact": summary.get("exact"),
+            "delta": summary.get("max_diff")}
 
 
 def rerun(s: dict) -> str | None:

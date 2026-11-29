@@ -218,11 +218,13 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
 
     def solver_profile(handle: str, view: str) -> dict:
         rows = store.q("SELECT id, board, model, agent, source, created, status, reason, score, credit, "
-                       "record, robust, description, visibility, prev_record, "
+                       "record, robust, description, visibility, prev_record, rerun, "
                        "receipt LIKE '%results_sha256%' AS reverified FROM submissions "
                        "WHERE handle=? ORDER BY created DESC LIMIT 300", (handle,))
         rows = [r for r in rows if view != "public" or r["source"] == "hf" or r["visibility"] == "public"]
-        rows = [{**r, "kind": verdicts.kind(r)} for r in rows]
+        # `kind` reads the stored re-run summary; the page gets its status and progress, not the raw column.
+        rows = [{**{k: v for k, v in r.items() if k != "rerun"}, "kind": verdicts.kind(r),
+                 "reverify": verdicts.brief(r.get("rerun"))} for r in rows]
         boards = {}
         for r in rows:
             if r["status"] != "accepted":
