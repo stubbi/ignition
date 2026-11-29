@@ -754,3 +754,17 @@ def test_library_text_on_problem_pages_claims_bit_for_bit_only_for_one_machine()
             text = str(it.get(field) or "")
             if "bit for bit" in text or "bit-identical" in text:
                 assert "one machine" in text, f"{it['title']}: {text}"
+
+
+def test_rendered_problem_pages_say_each_sentence_once():
+    """The HTML a crawler reads for /problems and every problem's page: a sentence of more than 8 words appears on
+    one route only. Superseded version pages are archives and are not checked."""
+    from arena import content
+
+    seen: dict[str, str] = {}
+    for route in ["/problems", *(f"/problems/{p['id']}" for p in problems.PROBLEMS)]:
+        html = content.meta(route, "https://x", None, None, "Ignition")[2]
+        html = re.sub(r"<(nav)\b.*?</\1>", " ", html, flags=re.S)
+        blocks = re.sub(r"</?(h[1-6]|p|li|dt|dd|td|th|summary|tr)\b[^>]*>", "\n", html)
+        for s in {x for b in blocks.split("\n") for x in _sentences(b) if not x.endswith("?")}:  # the question names it
+            assert seen.setdefault(s, route) == route, f"said on {seen[s]} and {route}: {s}"
