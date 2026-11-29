@@ -42,7 +42,8 @@ jobs:
         run: |
           code=$(git rev-parse HEAD); records=$(git -C records rev-parse HEAD)
           state=$(python3 -I scripts/pinned.py arena.live digest --repo "$RECORDS" || echo unavailable)
-          live=$(curl -fsS --max-time 20 "$SITE/build.json" || echo '{}')
+          # Pages caches files for 10 minutes; the query and the header ask for the deployed copy.
+          live=$(curl -fsS --max-time 20 -H "Cache-Control: no-cache" "$SITE/build.json?t=$(date +%s)" || echo '{}')
           changed=true
           if [ "$EVENT" = schedule ] && [ "$(jq -r .code <<<"$live")" = "$code" ] \
              && [ "$(jq -r .records <<<"$live")" = "$records" ] && [ "$(jq -r .live <<<"$live")" = "$state" ]; then

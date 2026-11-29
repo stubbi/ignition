@@ -227,3 +227,10 @@ def test_the_mcp_tool_says_what_is_in_verification(tmp_path):
     out = res.structured_content or json.loads(res.content[0].text)
     assert out["in_verification"][0]["stage"] == "verifying" and out["as_of"] == 1795928400.0 and out["static"] is True
     assert out["verdicts"] == [{"id": "S-1"}] and "notes" in out
+
+
+def test_the_compare_step_reads_the_deployed_build_json_past_the_cache():
+    from pathlib import Path
+
+    pages = (Path(__file__).resolve().parent.parent / ".github" / "workflows" / "pages.yml").read_text()
+    assert '-H "Cache-Control: no-cache" "$SITE/build.json?t=$(date +%s)"' in pages
