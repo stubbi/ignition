@@ -464,7 +464,7 @@ def test_gate_refuses_a_payload_that_fails_the_schema_with_the_reason(tmp_path):
     repo, base, head, _ = make_pr_dirs(tmp_path, [("s3-mhd-stable", "S-0000000000a1", [BOUNDARY] * 1000)])
     res = gv.gate(str(repo.path), base, head, "alice")
     assert not res["ok"] and res["jobs"] == []
-    assert any("submission.json: at most 64 boundaries per submission" in e for e in res["errors"]), res["errors"]
+    assert any("submission.json does not match the track's format: at most 64 boundaries" in e for e in res["errors"]), res["errors"]
 
 
 S2_ID, S3_ID = "s2-simple-to-build", "s3-mhd-stable"
@@ -473,9 +473,9 @@ S2_ID, S3_ID = "s2-simple-to-build", "s3-mhd-stable"
 @pytest.mark.parametrize("board,body,why", [
     (S2_ID, json.dumps(json.dumps(BOUNDARY)), "remove the outer quotes"),
     (S2_ID, json.dumps([BOUNDARY]), "remove the outer [ and ]"),
-    (S2_ID, json.dumps([BOUNDARY, BOUNDARY]), "exactly one boundary"),
+    (S2_ID, json.dumps([BOUNDARY, BOUNDARY]), "takes exactly one"),
     (S3_ID, json.dumps(json.dumps([BOUNDARY])), "remove the outer quotes"),
-    (S3_ID, json.dumps([BOUNDARY, json.dumps(BOUNDARY)]), "boundary 2 is a JSON string"),
+    (S3_ID, json.dumps([BOUNDARY, json.dumps(BOUNDARY)]), "boundary 2 in submission.json is a JSON string"),
     (S3_ID, json.dumps(BOUNDARY), "a JSON array of boundary objects"),
 ])
 def test_gate_accepts_only_the_shape_land_keeps_and_says_how_to_fix_it(tmp_path, board, body, why):
@@ -489,19 +489,42 @@ def test_gate_accepts_only_the_shape_land_keeps_and_says_how_to_fix_it(tmp_path,
 NUMBERS = json.dumps(BOUNDARY)[:-1]
 
 
+INTERNALS = ("set_int_max_str_digits", "utf-8-sig", "codec", "Recursion", "Expecting", "char ", "Traceback",
+             "submission.json: submission.json")
+
+
 @pytest.mark.parametrize("body,why", [
-    (NUMBERS + ', "n_periodicity": NaN}', "NaN"),
-    (NUMBERS.replace("0.15", "Infinity", 1) + "}", "Infinity"),
-    (NUMBERS.replace("0.15", "1e999", 1) + "}", "1e999"),
-    (NUMBERS.replace("0.15", "1" + "0" * 400, 1) + "}", "too large"),
-    ('{"r_cos": "junk", ' + NUMBERS[1:] + "}", "r_cos appears twice"),
+    (NUMBERS + ', "n_periodicity": NaN}', "submission.json holds NaN, which JSON does not allow. Write a finite number"),
+    (NUMBERS.replace("0.15", "Infinity", 1) + "}", "submission.json holds Infinity"),
+    (NUMBERS.replace("0.15", "1e999", 1) + "}", "submission.json holds 1e999, more than a 64-bit float can hold"),
+    (NUMBERS.replace("0.15", "1" + "0" * 400, 1) + "}", "a whole number of 401 digits"),
+    (NUMBERS.replace("0.15", "1" * 5000, 1) + "}", "a whole number of 5000 digits"),
+    ('{"r_cos": "junk", ' + NUMBERS[1:] + "}", 'submission.json has the key "r_cos" twice in one object. Keep one'),
     (NUMBERS + ', "n_periodicity": 1.5}', "n_periodicity"),
-    (NUMBERS + ', "n_field_periods": 3}', "n_field_periods appears twice"),
+    (NUMBERS + ', "n_field_periods": 3}', 'the key "n_field_periods" twice'),
+    (b"\xef\xbb\xbf" + NUMBERS.encode() + b"}", "starts with a byte order mark (BOM). Save it as UTF-8 without one"),
+    (NUMBERS.encode() + b', "x": "\xff"}', "submission.json is not UTF-8 text. Save it as UTF-8"),
+    ("[" * 3000 + "]" * 3000, "submission.json nests brackets too deeply"),
+    (NUMBERS + ",}", "submission.json is not valid JSON: line 1, column"),
 ])
-def test_gate_refuses_numbers_json_should_not_hold_and_repeated_keys(tmp_path, body, why):
+def test_gate_refuses_what_json_should_not_hold_in_plain_words(tmp_path, body, why):
     repo, base, head, _ = make_pr_dirs(tmp_path, [(S2_ID, "S-0000000000f2", BOUNDARY)], {"submission.json": body})
     res = gv.gate(str(repo.path), base, head, "alice")
     assert not res["ok"] and any(why in e for e in res["errors"]), res["errors"]
+    assert not [e for e in res["errors"] for x in INTERNALS if x in e], res["errors"]
+
+
+def test_gate_names_the_file_that_is_missing(tmp_path):
+    repo, base, head, rels = make_pr_dirs(tmp_path, [(S2_ID, "S-0000000000f6", BOUNDARY)])
+    sh(repo.path, "git", "checkout", "-q", "pr")
+    sh(repo.path, "git", "rm", "-q", str(rels[0] / "submission.json"))
+    (repo.path / rels[0] / "METHOD.md").write_text("x\n")
+    sh(repo.path, "git", "add", "-A")
+    sh(repo.path, "git", "-c", "user.name=alice", "-c", "user.email=a@x", "commit", "-q", "-m", "no payload")
+    head = repo.git("rev-parse", "HEAD").strip()
+    res = gv.gate(str(repo.path), base, head, "alice")
+    assert any("submission.json is missing" in e and "python -m harness.cs submit" in e for e in res["errors"]), res
+    assert not any("meta.json and submission.json" in e for e in res["errors"])
 
 
 def test_gate_limits_submission_json_to_the_largest_payload_a_track_allows(tmp_path):

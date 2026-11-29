@@ -420,12 +420,17 @@ def submit(body: dict = Body(...)):
     queued = [s for s in store.queued() if s["handle"] == handle]
     if len(queued) >= MAX_QUEUED_PER_HANDLE:
         raise HTTPException(429, f"{len(queued)} submissions already queued for {handle}")
+    from .github_verify import shape_error
+
+    why = shape_error(body["payload"], b)  # the shapes the pull request gate takes, with the same words
+    if why:
+        raise HTTPException(422, f"REJECTED (schema): {why.replace('submission.json', 'payload', 1)}")
     try:
         payload = verifier.canonical_payload(body["payload"], b)
     except (verifier.SchemaError, json.JSONDecodeError) as e:
         raise HTTPException(422, f"REJECTED (schema): {e}") from e
-    h = verifier.payload_hash(payload)
-    dup = store.by_hash(b.id, h)
+    h, shape = verifier.payload_hash(payload), verifier.shape_hash(payload)
+    dup = store.by_shape(b.id, shape) or store.by_hash(b.id, h)
     if dup:
         return JSONResponse({"id": dup["id"], "status": "duplicate",
                              "detail": "identical payload already submitted",
@@ -439,7 +444,7 @@ def submit(body: dict = Body(...)):
     store.insert_submission(
         id=sid, board=b.id, handle=handle, agent=body["agent"], model=body["model"],
         lease=body.get("lease") or None, source="arena", created=time.time(), status="queued", reason="",
-        payload=json.dumps(payload), payload_hash=h, n_boundaries=len(payload),
+        payload=json.dumps(payload), payload_hash=h, shape_hash=shape, n_boundaries=len(payload),
         description=str(body.get("description", ""))[:2000],
         compute=json.dumps(body.get("compute") or {}), visibility="private",
         parent=body.get("parent") or None,

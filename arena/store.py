@@ -52,9 +52,10 @@ class Store:
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.executescript(SCHEMA)
         cols = {r[1] for r in self._db.execute("PRAGMA table_info(submissions)")}
-        for col in ("parent", "receipt", "method", "commit_sha", "rerun"):  # migrate older databases
+        for col in ("parent", "receipt", "method", "commit_sha", "rerun", "shape_hash"):  # migrate older databases
             if col not in cols:
                 self._db.execute(f"ALTER TABLE submissions ADD COLUMN {col} TEXT")
+        self._db.execute("CREATE INDEX IF NOT EXISTS sub_shape ON submissions(board, shape_hash)")
 
     # ------------------------------------------------------------------ helpers
     def q(self, sql: str, args: tuple = ()) -> list[dict]:
@@ -118,6 +119,11 @@ class Store:
 
     def by_hash(self, board: str, h: str) -> dict | None:
         r = self.q("SELECT * FROM submissions WHERE board=? AND payload_hash=?", (board, h))
+        return _decode(r[0]) if r else None
+
+    def by_shape(self, board: str, h: str) -> dict | None:
+        """The submission with this verifier.shape_hash: the copy check of the desk and the pull request gate."""
+        r = self.q("SELECT * FROM submissions WHERE board=? AND shape_hash=? ORDER BY created LIMIT 1", (board, h))
         return _decode(r[0]) if r else None
 
     def queued(self) -> list[dict]:

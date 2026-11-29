@@ -78,7 +78,7 @@ def _known_id(repo: str, ref: str, login: str) -> int | None:
         return None
 
 
-def check_meta(meta, d: dict, author: str, n: int) -> list[str]:
+def check_meta(meta, d: dict, author: str, n: int | None) -> list[str]:
     """meta.json must be exactly what the harness writes: known keys, right types, sane lengths."""
     where = d["dir"]
     if not isinstance(meta, dict):
@@ -105,7 +105,7 @@ def check_meta(meta, d: dict, author: str, n: int) -> list[str]:
         errs.append(f"{where}: meta.json source must be github and visibility public")
     if meta.get("format") not in (None, board.format):
         errs.append(f"{where}: meta.json format is {meta['format']!r}; this track takes {board.format}")
-    if meta.get("n_boundaries") not in (None, n):
+    if n is not None and meta.get("n_boundaries") not in (None, n):
         errs.append(f"{where}: meta.json says {meta['n_boundaries']} boundaries; submission.json has {n}")
     if meta.get("parent") and not PARENT.match(meta["parent"]):
         errs.append(f"{where}: meta.json parent must be a submission id such as S-0123456789ab")
@@ -124,6 +124,34 @@ def payload_limit(board) -> int:
     return len(json.dumps([one] * board.max_boundaries if board.multi else one, indent=4)) * 5 // 4
 
 
+def read_submission(data: bytes, board) -> tuple[list[dict] | None, str]:
+    """The canonical payload of a submission.json as the gate reads it, or why the gate refuses it, with the fix.
+    The command line runs the same check before it opens a pull request."""
+    from . import verifier
+
+    limit = payload_limit(board)
+    if len(data) > limit:
+        return None, (f"submission.json has {len(data)} bytes; a payload on this track has at most {limit}. "
+                      "Remove the extra whitespace.")
+    try:
+        raw = verifier.read_json(data, "submission.json")
+    except ValueError as e:
+        return None, str(e)
+    why = shape_error(raw, board)
+    if why:
+        return None, why
+    try:
+        return verifier.canonical_payload(raw, board), ""
+    except verifier.SchemaError as e:
+        return None, f"submission.json does not match the track's format: {e}. The formats are at https://ignition.cafe/developers"
+
+
+def _show(repo: str, ref: str, path: str) -> bytes | None:
+    """A file's bytes at ref, or None when it is not there."""
+    p = subprocess.run(["git", "-C", repo, "show", f"{ref}:{path}"], capture_output=True)
+    return p.stdout if p.returncode == 0 else None
+
+
 def shape_error(raw, board) -> str | None:
     """Why submission.json is not in the shape land keeps byte for byte and every reader takes as it is: one JSON
     object on a single-boundary track, a JSON array of objects on a set track. Says how to fix it."""
@@ -133,19 +161,22 @@ def shape_error(raw, board) -> str | None:
                 f"{what} itself: remove the outer quotes and the backslashes inside.")
     if board.multi:
         if not isinstance(raw, list):
-            return 'this track takes a JSON array of boundary objects: [{"r_cos": ..., "z_sin": ...}, ...]'
+            return ('submission.json must be a JSON array of boundary objects on this track: '
+                    '[{"r_cos": ..., "z_sin": ...}, ...]')
         bad = [i + 1 for i, b in enumerate(raw) if not isinstance(b, dict)]
         if bad:
             kind = "a JSON string" if isinstance(raw[bad[0] - 1], str) else "not a JSON object"
-            return f"boundary {bad[0]} is {kind}. Write every boundary as an object: {{\"r_cos\": ..., ...}}"
+            return (f"boundary {bad[0]} in submission.json is {kind}. Write every boundary as an object: "
+                    '{"r_cos": ..., ...}')
         return None
     if isinstance(raw, list):
         if len(raw) == 1:
             return ("submission.json is a list with one boundary. This track takes the boundary itself: remove the "
                     "outer [ and ].")
-        return f"this track takes exactly one boundary, as a JSON object; submission.json is a list of {len(raw)}"
+        return f"submission.json is a list of {len(raw)} boundaries. This track takes exactly one, as a JSON object."
     if not isinstance(raw, dict):
-        return 'this track takes one boundary as a JSON object: {"r_cos": ..., "z_sin": ..., "n_field_periods": ...}'
+        return ('submission.json must be one boundary as a JSON object on this track: {"r_cos": ..., "z_sin": ..., '
+                '"n_field_periods": ...}')
     return None
 
 
@@ -227,22 +258,25 @@ def gate(repo: str, base: str, head: str, author: str, active: int = 0, author_i
             errors.append(f"{d['dir']}: {ncode} files under code/; at most {MAX_CODE_FILES} files under code/")
         if _git(repo, "ls-tree", base, d["dir"]).strip():
             errors.append(f"{d['dir']}: already exists")
-        try:
-            meta = verifier.strict_json(_git(repo, "show", f"{head}:{d['dir']}/meta.json"))
-            raw = verifier.strict_json(_git(repo, "show", f"{head}:{d['dir']}/submission.json"))
-        except (SystemExit, ValueError) as e:
-            errors.append(f"{d['dir']}: meta.json and submission.json must exist and be JSON ({e})")
-            continue
         board = BOARDS[d["board"]]
-        n = len(raw) if board.multi and isinstance(raw, list) else 1
-        errors += check_meta(meta, d, author, n)
-        why = shape_error(raw, board)
+        docs = {}
+        for name in ("meta.json", "submission.json"):
+            data = _show(repo, head, f"{d['dir']}/{name}")
+            if data is None:
+                errors.append(f"{d['dir']}: {name} is missing. python -m harness.cs submit --via github writes it.")
+            elif name == "meta.json" or len(data) <= payload_limit(board):  # a larger file is refused above
+                docs[name] = data
+        if len(docs) < 2:
+            continue
         try:
-            payload = None if why else verifier.canonical_payload(raw, board)
-        except verifier.SchemaError as e:
-            why = f"{e}. The formats are at https://ignition.cafe/developers"
+            meta = verifier.read_json(docs["meta.json"], "meta.json")
+        except ValueError as e:
+            errors.append(f"{d['dir']}: {e}")
+            continue
+        payload, why = read_submission(docs["submission.json"], board)
+        errors += check_meta(meta, d, author, len(payload) if payload else None)
         if why:
-            errors.append(f"{d['dir']}/submission.json: {why}")
+            errors.append(f"{d['dir']}: {why}")
             continue
         d["boundaries"] = len(payload)
         h = verifier.shape_hash(payload)
@@ -289,7 +323,8 @@ def run_dir(d: str, board_id: str, out: str, part: int = 0, parts: int = 1, work
     runner = {"os": os.environ.get("RUNNER_OS"), "image": os.environ.get("ImageOS"),
               "run_id": os.environ.get("GITHUB_RUN_ID"), "workflow_ref": os.environ.get("GITHUB_WORKFLOW_REF")}
     try:
-        payload = verifier.canonical_payload(verifier.strict_json(Path(d, "submission.json").read_text()), board)
+        payload = verifier.canonical_payload(verifier.read_json(Path(d, "submission.json").read_bytes(),
+                                                                "submission.json"), board)
     except (ValueError, FileNotFoundError) as e:
         rc = {"status": "rejected", "reason": f"schema: {e}", "results": [], "elapsed_s": 0.0, "versions": {},
               "second": None, "payload_sha256": None, "part": part, "parts": parts, "indices": [], "runner": runner}

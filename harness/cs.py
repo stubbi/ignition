@@ -607,7 +607,16 @@ def main(argv=None) -> None:
             out.write_text(json.dumps(r))
             print(f"wrote {out}. Build on it and pass --parent {a.id} when you submit.")
         elif a.cmd == "submit":
-            payload = json.loads(Path(a.file).read_text())
+            sys.path.insert(0, str(ROOT))
+            from arena.boards import BOARDS
+            from arena.github_verify import read_submission
+
+            if a.board not in BOARDS:
+                _die(f"{a.board} is not a live track; the tracks are {', '.join(BOARDS)}")
+            payload, why = read_submission(Path(a.file).read_bytes(), BOARDS[a.board])
+            if why:  # the pull request gate refuses the same file with the same words
+                _die(why.replace("submission.json", Path(a.file).name, 1))
+            payload = payload if BOARDS[a.board].multi else payload[0]
             if not a.method and not a.desc:
                 _die("say what you did: --method METHOD.md (preferred) or --desc '...'")
             if not a.no_check:

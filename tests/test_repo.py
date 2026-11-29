@@ -99,7 +99,7 @@ def test_reindex_skips_and_reports_a_record_it_cannot_read(tmp_path, capsys):
     assert sorted(x["dir"] for x in out["skipped"]) == sorted(bad)
     reasons = {x["dir"].rsplit("/", 1)[1]: x["reason"] for x in out["skipped"]}
     assert "symbolic link" in reasons["S-000000000100"] and "not a plain file" in reasons["S-000000000100"]
-    assert "submission.json" in reasons["S-000000000105"] and "NaN is not a number JSON allows" in reasons["S-000000000105"]
+    assert "submission.json" in reasons["S-000000000105"] and "holds NaN, which JSON does not allow" in reasons["S-000000000105"]
     err = capsys.readouterr().err
     assert all(f"skipped {b}" in err for b in bad), err
 

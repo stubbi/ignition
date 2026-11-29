@@ -402,3 +402,56 @@ def test_every_command_the_site_shows_is_one_the_command_line_has(capsys):
     shown = set(re.findall(r"harness\.cs (\w+)", html))
     assert "reproduce" in shown and shown <= known, shown - known
     assert not re.search(r"(?<![.\w])cs (reproduce|submit|eval)\b", html), "a command is shown without python -m harness."
+
+
+def _submit_file(monkeypatch, capsys, tmp_path, body: str):
+    sent = []
+    monkeypatch.setattr(cs, "submit_github", lambda payload, *a, **k: sent.append(payload) or "https://x/pull/1")
+    (tmp_path / "cand.json").write_text(body)
+    (tmp_path / "METHOD.md").write_text("# Damped one harmonic\n")
+    try:
+        cs.main(["submit", str(tmp_path / "cand.json"), "--board", S2.id, "--method", str(tmp_path / "METHOD.md"),
+                 "--no-check", "--via", "github"])
+        code = 0
+    except SystemExit as e:
+        code = e.code
+    return code, sent, capsys.readouterr()
+
+
+def test_submit_sends_the_canonical_payload_the_gate_will_read(monkeypatch, capsys, tmp_path):
+    hand = {"r_cos": [[0, 0, 1, 0.05, 0], [0, 0.02, 0.15, 0.01, 0]], "z_sin": [[0, 0, 0, -0.05, 0], [0, 0.01, 0.15, 0.01, 0]],
+            "n_field_periods": 3}
+    code, sent, _ = _submit_file(monkeypatch, capsys, tmp_path, json.dumps(hand))
+    assert code == 0 and sent == [verifier.canonical_payload(hand, S2)[0]]
+    assert isinstance(sent[0]["r_cos"][0][2], float) and sent[0]["is_stellarator_symmetric"] is True
+
+
+@pytest.mark.parametrize("body,why", [
+    (json.dumps([BOUNDARY]), "remove the outer [ and ]"),
+    (json.dumps(json.dumps(BOUNDARY)), "remove the outer quotes"),
+    (json.dumps(BOUNDARY)[:-1] + ', "n_periodicity": NaN}', "holds NaN"),
+])
+def test_submit_refuses_before_the_pull_request_what_the_gate_would_refuse(monkeypatch, capsys, tmp_path, body, why):
+    code, sent, out = _submit_file(monkeypatch, capsys, tmp_path, body)
+    assert code == 1 and not sent and why in out.err, out.err
+
+
+def test_the_desk_takes_the_shapes_the_gate_takes_and_finds_copies_the_same_way(tmp_path, monkeypatch):
+    import importlib
+
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setenv("ARENA_DB", str(tmp_path / "desk.db"))
+    monkeypatch.setenv("ARENA_REPO", str(tmp_path / "records"))
+    monkeypatch.setenv("ARENA_NO_WORKERS", "1")
+    import arena.server as srv
+
+    importlib.reload(srv)
+    who = {"board": S2.id, "handle": "alice", "agent": "a", "model": "m"}
+    with TestClient(srv.app) as c:
+        for payload, why in (([BOUNDARY], "remove the outer [ and ]"), (json.dumps(BOUNDARY), "remove the outer quotes")):
+            r = c.post("/api/submit", json={**who, "payload": payload})
+            assert r.status_code == 422 and why in r.json()["detail"], r.text
+        assert c.post("/api/submit", json={**who, "payload": BOUNDARY}).status_code == 200
+        r = c.post("/api/submit", json={**who, "payload": {**BOUNDARY, "n_periodicity": 1}})
+        assert r.status_code == 409 and r.json()["status"] == "duplicate", r.text

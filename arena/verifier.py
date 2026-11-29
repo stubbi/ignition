@@ -32,11 +32,15 @@ class SchemaError(ValueError):
     pass
 
 
+class JSONProblem(ValueError):
+    """What is wrong with a JSON file, as the end of a sentence that starts with the file's name."""
+
+
 def _pairs(kv: list) -> dict:
     out = {}
     for k, v in kv:
         if k in out:
-            raise ValueError(f"the key {k} appears twice in one object; keep one")
+            raise JSONProblem(f"has the key {json.dumps(k)} twice in one object. Keep one of them.")
         out[k] = v
     return out
 
@@ -44,27 +48,48 @@ def _pairs(kv: list) -> dict:
 def _float(text: str) -> float:
     x = float(text)
     if not math.isfinite(x):
-        raise ValueError(f"{text} is too large for a 64-bit float")
+        raise JSONProblem(f"holds {text}, more than a 64-bit float can hold (about 1.8e308). Write a smaller number.")
     return x
 
 
 def _int(text: str) -> int:
-    x = int(text)
-    try:
-        float(x)
-    except OverflowError:
-        raise ValueError(f"the integer {text[:20]}... is too large for a 64-bit float") from None
-    return x
+    digits = len(text.lstrip("-"))
+    if digits > 308:  # beyond a float, and int() itself refuses more than 4300 digits
+        raise JSONProblem(f"holds a whole number of {digits} digits, more than a 64-bit float can hold. "
+                          "Write a smaller number.")
+    return int(text)
 
 
 def _constant(text: str):
-    raise ValueError(f"{text} is not a number JSON allows; write a finite number")
+    raise JSONProblem(f"holds {text}, which JSON does not allow. Write a finite number.")
 
 
 def strict_json(text: str):
     """JSON as the records keep it: finite numbers only (no NaN, Infinity or overflow), and no key twice in one
-    object, where parsers disagree on which value wins."""
-    return json.loads(text, object_pairs_hook=_pairs, parse_float=_float, parse_int=_int, parse_constant=_constant)
+    object, where parsers disagree on which value wins. Raises ValueError."""
+    try:
+        return json.loads(text, object_pairs_hook=_pairs, parse_float=_float, parse_int=_int,
+                          parse_constant=_constant)
+    except RecursionError:
+        raise JSONProblem("nests brackets too deeply to read. A boundary needs 3 levels, a set of them 4.") from None
+
+
+def read_json(data: bytes | str, name: str):
+    """strict_json for a file, with a plain message that names the file and says how to fix it."""
+    if isinstance(data, bytes):
+        if data.startswith(b"\xef\xbb\xbf"):
+            raise ValueError(f"{name} starts with a byte order mark (BOM). Save it as UTF-8 without one.")
+        try:
+            data = data.decode("utf-8")
+        except UnicodeDecodeError:
+            raise ValueError(f"{name} is not UTF-8 text. Save it as UTF-8.") from None
+    try:
+        return strict_json(data)
+    except JSONProblem as e:
+        raise ValueError(f"{name} {e}") from None
+    except json.JSONDecodeError as e:
+        raise ValueError(f"{name} is not valid JSON: line {e.lineno}, column {e.colno}: {e.msg[:1].lower()}"
+                         f"{e.msg[1:]}. python -m json.tool {name} shows where.") from None
 
 
 def _as_obj(b) -> dict:

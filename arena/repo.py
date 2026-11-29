@@ -452,9 +452,9 @@ class RecordsRepo:
 
         def load(name: str, default=None):
             try:
-                return verifier.strict_json((d / name).read_text()) if (d / name).exists() else default
+                return verifier.read_json((d / name).read_bytes(), name) if (d / name).exists() else default
             except ValueError as err:
-                raise BadRecord(f"{name} is not valid JSON ({err})") from None
+                raise BadRecord(str(err)) from None
 
         meta, rc, sub, obj = load("meta.json"), load("receipt.json", {}), load("submission.json"), load("objectives.json")
         _check_entry(meta, rc, obj)
@@ -564,10 +564,11 @@ def _index(repo: RecordsRepo, store, e: dict) -> None:
         if not (e.get("rerun") or {}).get("done"):
             rc["reason"] = HF_REASON
     b = BOARDS[m["board"]]
-    payload = None
+    payload = shape = None
     if e["payload"] is not None:
         try:  # a pull request's submission.json lands as sent; the index holds what the verifier scored
             payload = verifier.canonical_payload(e["payload"], b)
+            shape = verifier.shape_hash(payload)
         except verifier.SchemaError:
             payload = e["payload"] if b.multi else [e["payload"]]
     score, objective, feasibility = rc.get("score"), rc.get("objective"), rc.get("feasibility")
@@ -578,7 +579,7 @@ def _index(repo: RecordsRepo, store, e: dict) -> None:
         "INSERT OR REPLACE INTO submissions (id, board, handle, agent, model, lease, source, created, finished, "
         "status, reason, payload, payload_hash, n_boundaries, description, compute, score, objective, "
         "feasibility, credit, record, robust, prev_record, results, verify_s, versions, attempts, "
-        "visibility, parent, receipt, method, rerun) VALUES (" + ",".join("?" * 32) + ")",
+        "visibility, parent, receipt, method, rerun, shape_hash) VALUES (" + ",".join("?" * 33) + ")",
         (m["id"], b.id, m["handle"], m.get("agent"), m.get("model"), m.get("lease"), m.get("source", "arena"),
          m["created"], rc.get("finished") or m["created"], rc.get("status"), rc.get("reason"),
          json.dumps(payload) if payload is not None else None,
@@ -589,7 +590,7 @@ def _index(repo: RecordsRepo, store, e: dict) -> None:
          json.dumps(rc.get("versions") or {}), 1, m.get("visibility", "private"), m.get("parent"),
          json.dumps(rc.get("receipt")) if rc.get("receipt") is not None else None,
          (e["dir"] / "METHOD.md").read_text() if (e["dir"] / "METHOD.md").exists() else None,
-         json.dumps(e["rerun"]) if e.get("rerun") else None))
+         json.dumps(e["rerun"]) if e.get("rerun") else None, shape))
     if "front_before" in der:
         store.set_front_before(b.id, m["id"], der["front_before"])
     if der["front_idx"] and payload is not None:
