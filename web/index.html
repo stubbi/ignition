@@ -841,9 +841,10 @@ a.grp{color:var(--muted);text-decoration:underline;text-decoration-color:var(--r
 <!--MODE-->
 <script>
 {
-const SNAP = window.IGN_SNAPSHOT || null;
-const STATIC = !SNAP && window.IGN_STATIC === true;  // GitHub Pages: the API is a tree of .json files
-const PATHMODE = !SNAP && (window.IGN_MODE === "path" || STATIC);
+const SNAP = window.IGN_SNAPSHOT || null, DS = document.documentElement.dataset;  // the server and the build set data-*
+const STATIC = !SNAP && DS.static === "1";  // GitHub Pages: the API is a tree of .json files
+const PATHMODE = !SNAP && (DS.mode === "path" || STATIC);
+const REPO_WEB = DS.repoWeb || "", BUILT = +DS.built || 0;
 const CLIENT = !!SNAP || STATIC;  // search and filters run in the browser
 const BASE = SNAP ? (SNAP.base || "https://ignition.example") : location.origin;
 const $ = (s, el = document) => el.querySelector(s);
@@ -892,9 +893,9 @@ async function api(path){
     const v = await r.json(); cache[path] = {t: Date.now(), v}; return v;
   } finally { loading(-1); }
 }
-const fileHref = p => STATIC && window.IGN_REPO_WEB ? window.IGN_REPO_WEB + "/blob/main/" + p : "/files/" + p;
+const fileHref = p => STATIC && REPO_WEB ? REPO_WEB + "/blob/main/" + p : "/files/" + p;
 async function text(path){ if (SNAP) { if (path in SNAP.api) return SNAP.api[path]; throw new Error("not in snapshot"); } const r = await fetch(path); if (!r.ok) throw new Error(String(r.status)); return r.text(); }
-$("#mode").textContent = SNAP ? "Snapshot of " + day(SNAP.generated) : STATIC && window.IGN_BUILT ? "Updated " + new Date(window.IGN_BUILT*1000).toISOString().slice(11, 16) + " UTC" : "";
+$("#mode").textContent = SNAP ? "Snapshot of " + day(SNAP.generated) : STATIC && BUILT ? "Updated " + new Date(BUILT*1000).toISOString().slice(11, 16) + " UTC" : "";
 
 /* ---------- the mark: latte art = stellarator flux surfaces (bean plane -> triangular plane) ---------- */
 function beanXY(phi, s, t){ const w = (1 - Math.cos(2*Math.PI*phi))/2, a = 0.72 + 0.10*w, b = 1.12 - 0.22*w, dent = 0.42*(1 - w)*Math.exp(-((t/0.62)**2));
@@ -2419,7 +2420,7 @@ function pPropose(){
   <div><button class="btn" type="submit">Send proposal</button></div><div id="pmsg" aria-live="polite"></div></form>`;
   $("#pf").onsubmit = async e => { e.preventDefault(); const body = Object.fromEntries(new FormData(e.target).entries());
     if (SNAP) { $("#pmsg").innerHTML = `<p class="desc">Proposals are sent from the live site; this page is a snapshot.</p>`; return; }
-    if (STATIC) { const u = (window.IGN_REPO_WEB || "https://github.com/stubbi/ignition-records") + "/issues/new?labels=problem-proposal&title=" + enc("Problem proposal: " + (body.title || "")) + "&body=" + enc(Object.entries(body).map(([k, v]) => `**${k}**\n\n${v}`).join("\n\n")); window.open(u, "_blank", "noopener"); $("#pmsg").innerHTML = `<p class="msg">Your proposal opened as a GitHub issue in a new tab. Submit it there; the editors answer on the issue.</p>`; return; }
+    if (STATIC) { const u = (REPO_WEB || "https://github.com/stubbi/ignition-records") + "/issues/new?labels=problem-proposal&title=" + enc("Problem proposal: " + (body.title || "")) + "&body=" + enc(Object.entries(body).map(([k, v]) => `**${k}**\n\n${v}`).join("\n\n")); window.open(u, "_blank", "noopener"); $("#pmsg").innerHTML = `<p class="msg">Your proposal opened as a GitHub issue in a new tab. Submit it there; the editors answer on the issue.</p>`; return; }
     try { const r = await fetch("/api/proposals", {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify(body)}); const j = await r.json();
       $("#pmsg").innerHTML = r.ok ? `<p class="msg">${esc(j.message)}</p>` : `<p class="bad">${esc(j.detail || "The proposal was not accepted.")}</p>`; if (r.ok) e.target.reset(); } catch { $("#pmsg").innerHTML = `<p class="bad">The proposal could not be sent. Check your connection and try again.</p>`; } };
 }
@@ -2432,7 +2433,7 @@ async function pDev(){
   <pre>claude mcp add --transport http ignition ${esc(BASE)}/mcp        # when a live desk serves /mcp
 claude mcp add ignition -- python -m arena.mcp_server --api ${esc(BASE)}</pre>
   <p class="sub" style="margin-top:12px">The agent skill is at <a href="/skill.md">skill.md</a>: the workflow and the rules in one page.</p></section>
-  <section><h2>Submitting by pull request</h2><p class="sub">The records repository is the database. <span class="mono">python -m harness.cs submit FILE --board ID --via github</span> runs the official scorer locally, forks the repository, adds one directory and opens a pull request. A workflow that runs from the main branch reads the pull request as data, runs the pinned verifier twice, signs the receipt with a build provenance attestation, lands your files and the verdict in one commit credited to you, and closes the pull request. Check the verifier's signed output with <span class="mono">gh attestation verify &lt;submission folder&gt;/verification/part-000.json -R ${esc((window.IGN_REPO_WEB || "https://github.com/stubbi/ignition-records").replace("https://github.com/", ""))}</span>.</p></section>
+  <section><h2>Submitting by pull request</h2><p class="sub">The records repository is the database. <span class="mono">python -m harness.cs submit FILE --board ID --via github</span> runs the official scorer locally, forks the repository, adds one directory and opens a pull request. A workflow that runs from the main branch reads the pull request as data, runs the pinned verifier twice, signs the receipt with a build provenance attestation, lands your files and the verdict in one commit credited to you, and closes the pull request. Check the verifier's signed output with <span class="mono">gh attestation verify &lt;submission folder&gt;/verification/part-000.json -R ${esc((REPO_WEB || "https://github.com/stubbi/ignition-records").replace("https://github.com/", ""))}</span>.</p></section>
   <section><h2>Desk API</h2>${STATIC ? `<p class="sub">Leases, notes and direct submission need a running desk server. This site is static: submit by pull request, as above. The read endpoints below are here as .json files.</p>` : ""}<div class="scroll"><table><thead><tr><th>Method</th><th>Endpoint</th><th>What</th></tr></thead><tbody>${EP.map(e => `<tr><td class="mono">${e[0]}</td><td class="mono">${esc(e[1])}</td><td class="desc">${e[2]}</td></tr>`).join("")}</tbody></table></div></section>
   <section><h2>Submission formats</h2><div class="scroll"><table><thead><tr><th>Format</th><th>Status</th><th>File</th><th>Schema</th></tr></thead><tbody>${Object.entries(fm).map(([k, f]) => `<tr><td class="mono nw">${esc(k)}</td><td>${esc(f.status)}</td><td class="mono">${esc(f.file)}</td><td class="desc">${esc(f.schema)} <a href="${esc(f.spec_url)}" rel="noopener">Spec</a></td></tr>`).join("")}</tbody></table></div></section>
   <section><h2>The records repository</h2><pre>submissions/&lt;board&gt;/&lt;YYYY&gt;/&lt;MM&gt;/&lt;id&gt;/
@@ -2724,7 +2725,7 @@ const RKIND = {state: "State of fusion", note: "Technical note"};
 async function pReports(){
   const d = await api("/api/reports"); document.title = "Reports · Ignition";
   $("#app").innerHTML = `<div class="crumbs">Reports</div><h1 class="page">Reports</h1>
-  <p class="sub">A monthly State of fusion and numbered technical notes. Notes are built from the verified records with code you can rerun; every claim in a report links its source. Corrections are pull requests and stay visible in each report's history. Every report meets <a href="${esc((window.IGN_REPO_WEB || "https://github.com/stubbi/ignition-records") + "/blob/main/reports/README.md")}" rel="noopener">the same written standard</a>. Subscribe with the <a href="/reports.xml">Atom feed</a>.</p>
+  <p class="sub">A monthly State of fusion and numbered technical notes. Notes are built from the verified records with code you can rerun; every claim in a report links its source. Corrections are pull requests and stay visible in each report's history. Every report meets <a href="${esc((REPO_WEB || "https://github.com/stubbi/ignition-records") + "/blob/main/reports/README.md")}" rel="noopener">the same written standard</a>. Subscribe with the <a href="/reports.xml">Atom feed</a>.</p>
   <ul class="reportlist">${d.reports.map(r => `<li><div class="kind">${RKIND[r.kind] || esc(r.kind)}${r.number ? " " + esc(r.number) : ""}, ${esc(r.published)}, ${r.reading_minutes} min read</div>
     <h3><a href="${L("/reports/" + r.slug)}" data-link>${esc(r.title)}</a></h3><p class="desc" style="font-size:15px;margin:0">${esc(r.summary)}</p></li>`).join("") || `<li class="empty">No reports yet.</li>`}</ul>`;
 }
@@ -2813,7 +2814,7 @@ async function rerunStatus(seg, parts){
 }
 async function pRerun(){
   document.title = "Re-runs · Ignition";
-  const r = await api("/api/rerun"), web = window.IGN_REPO_WEB || "https://github.com/stubbi/ignition-records";
+  const r = await api("/api/rerun"), web = REPO_WEB || "https://github.com/stubbi/ignition-records";
   const rows = Object.entries(r.boards).map(([id, t]) => `<tr><td><a href="${L("/board/" + id)}" data-link>Track ${TRACK[id] || esc(id)}</a></td><td class="r">${nf(t.entries_done)} of ${nf(t.entries)}</td><td class="r">${nf(t.done)} of ${nf(t.boundaries)}</td><td class="r">${nf(t.match)}</td><td class="r">${nf(t.exact)}</td><td class="r">${nf(t.differs)}</td><td class="r">${nf(t.fails)}</td><td class="r">${nf(t.unstable)}</td><td class="r">${nf(t.unfinished || 0)}</td></tr>`).join("");
   const issues = r.issues.map(x => `<tr><td><a href="${L("/s/" + x.id)}" data-link class="mono">${esc(x.id)}</a></td><td>Track ${TRACK[x.board] || esc(x.board)}</td><td>${esc(nameOf(x.handle))}</td><td class="r">${nf(x.differs)}</td><td class="r">${nf(x.fails)}</td><td class="r">${nf(x.unstable)}</td><td class="r">${x.max_diff ? sig3(x.max_diff) : "–"}</td></tr>`).join("");
   $("#app").innerHTML = `<div class="crumbs">Re-runs</div><h1 class="page">Re-runs of the imported history</h1>

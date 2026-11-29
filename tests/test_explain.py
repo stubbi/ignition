@@ -641,6 +641,22 @@ def test_chart_labels_and_numbers_on_the_page():
     assert ">submitted 0.6936<" in t2 and ">parent 0.695579<" in t2
 
 
+def test_pages_link_their_code_by_content_hash(sample):
+    """Every page carries only its content: the stylesheet and the script are files named by their hash, cached
+    for good, and no inline script runs."""
+    import hashlib
+
+    page = sample.get("/s/S-2e741a5aca27").text
+    assert "<script>" not in page and "<style>" not in page and 'data-mode="path"' in page
+    names = re.findall(r'/assets/(app-[0-9a-f]{16}\.(?:js|css))"', page)
+    assert sorted(n.rsplit(".", 1)[1] for n in names) == ["css", "js"]
+    for name in names:
+        r = sample.get(f"/assets/{name}")
+        assert r.status_code == 200 and "immutable" in r.headers["cache-control"]
+        assert name == f"app-{hashlib.sha256(r.content).hexdigest()[:16]}.{name.rsplit('.', 1)[1]}"
+    assert sample.get("/assets/app-0000000000000000.js").status_code == 404
+
+
 def test_notebooks_are_served_from_the_current_template(sample):
     from arena import notebooks as nb
 

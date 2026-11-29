@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import atexit
 import hashlib
+import html
 import json
 import math
 import os
@@ -62,8 +63,7 @@ def main() -> None:
     out.mkdir(parents=True)
     built = int(time.time())
     raw = a.records_raw or a.records_web.replace("https://github.com/", "https://raw.githubusercontent.com/") + "/main/"
-    flag = (f"<script>window.IGN_STATIC=true;window.IGN_BUILT={built};"
-            f"window.IGN_REPO_WEB={json.dumps(a.records_web)};</script>")
+    flag = f'data-mode="path" data-static="1" data-built="{built}" data-repo-web="{html.escape(a.records_web)}"' 
     n_pages = n_api = 0
 
     with TestClient(app) as c:
@@ -76,10 +76,10 @@ def main() -> None:
         # GitHub Pages decodes the request path before it looks for a file, so files carry decoded names.
         def page(path: str) -> None:
             nonlocal n_pages
-            html = get(path).text.replace("<script>window.IGN_MODE='path';</script>", flag)
+            text = get(path).text.replace('data-mode="path"', flag.strip(), 1)
             f = out / unquote(path).lstrip("/") / "index.html" if path != "/" else out / "index.html"
             f.parent.mkdir(parents=True, exist_ok=True)
-            f.write_text(html)
+            f.write_text(text)
             n_pages += 1
 
         def api(path: str, file_path: str | None = None, transform=None) -> dict:
@@ -192,8 +192,12 @@ def main() -> None:
             page(f"/solver/{quote(h, safe=SAFE)}")
         for s in sids:
             page(f"/s/{s}")
-        nf = get("/").text.replace("<script>window.IGN_MODE='path';</script>", flag)
+        nf = get("/").text.replace('data-mode="path"', flag.strip(), 1)
         (out / "404.html").write_text(nf)
+        # The stylesheet and script every page links, named by their content hash.
+        for name in sorted(set(re.findall(r'/assets/(app-[0-9a-f]+\.(?:js|css))"', nf))):
+            (out / "assets").mkdir(exist_ok=True)
+            (out / "assets" / name).write_bytes(get(f"/assets/{name}").content)
 
         # ---- feeds, agent files, badges, report files
         for p in ("/robots.txt", "/sitemap.xml", "/llms.txt", "/records.xml", "/reports.xml",

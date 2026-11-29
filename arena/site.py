@@ -9,6 +9,7 @@ real content without running JavaScript. The app replaces the summary on load.
 
 from __future__ import annotations
 
+import hashlib
 import html
 import json
 import re
@@ -269,11 +270,40 @@ def register(app, store, engine, root, default_view: str, repo=None, explain_for
             f'<link rel="alternate" type="application/atom+xml" title="{SITE} records" href="{b}/records.xml">\n'
             + "".join(f'<script type="application/ld+json">{json.dumps(x)}</script>\n' for x in ld)
         )
-        page = (web / "index.html").read_text()
+        page = template()[0]
         page = page.replace("<!--HEAD-->", head, 1)
         page = page.replace("<!--SSR-->", ssr, 1)
-        page = page.replace("<!--MODE-->", "<script>window.IGN_MODE='path';</script>", 1)
         return HTMLResponse(page, headers={"cache-control": "public, max-age=30"})
+
+    _shell: dict = {}
+
+    def template() -> tuple[str, dict[str, tuple[str, bytes]]]:
+        """index.html with its stylesheet and script in files named by their content hash, so a browser fetches
+        them once for every page. The source stays one file, which scripts/snapshot.py inlines as it is."""
+        f = web / "index.html"
+        if _shell.get("key") != f.stat().st_mtime_ns:
+            src = f.read_text()
+            css = re.search(r"<style>(.*?)</style>", src, re.S)
+            js = max(re.finditer(r"<script>(.*?)</script>", src, re.S), key=lambda m: len(m.group(1)))
+            files, tags = {}, {}
+            for kind, m, mime in (("css", css, "text/css; charset=utf-8"), ("js", js, "text/javascript; charset=utf-8")):
+                body = m.group(1).encode()
+                name = f"app-{hashlib.sha256(body).hexdigest()[:16]}.{kind}"
+                files[name] = (mime, body)
+                tags[kind] = name
+            page = (src.replace(css.group(0), f'<link rel="stylesheet" href="/assets/{tags["css"]}">', 1)
+                    .replace(js.group(0), f'<script src="/assets/{tags["js"]}" defer></script>', 1)
+                    .replace('<html lang="en">', '<html lang="en" data-mode="path">', 1).replace("<!--MODE-->", "", 1))
+            _shell.update(key=f.stat().st_mtime_ns, page=page, files=files)
+        return _shell["page"], _shell["files"]
+
+    @app.get("/assets/{name}", include_in_schema=False)
+    def asset(name: str):
+        files = template()[1]
+        if name not in files:
+            raise HTTPException(404, "not found")
+        mime, body = files[name]
+        return Response(body, media_type=mime, headers={"cache-control": "public, max-age=31536000, immutable"})
 
     def _page(path: str):
         def handler(request: Request) -> HTMLResponse:  # annotated, or FastAPI reads it as a query field
