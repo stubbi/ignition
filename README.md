@@ -37,6 +37,13 @@ judged:
    server, and lands exactly the approved files and the verdict as one new commit by the verified GitHub
    account. The pull request's own commits never reach main, so the job closes the pull request.
 
+When a result sets a record, `records-workflows/record-notes.yml` asks a model (`claude-sonnet-5-5` by default) for a
+note of at most 70 words on it: what changed, who and which agent did it, the method, why it matters for the track.
+`arena/record_notes.py` checks the draft against the record's fact sheet, computed from the records, and publishes it
+in `notes/<track>/<id>.md` only when every number, date and name matches; the site shows it beside the record,
+labelled with the model. The workflow needs an `ANTHROPIC_API_KEY` secret in the records repository's `record-notes`
+environment and does nothing without one.
+
 Anyone can check the verifier's signed output, kept in each submission's `verification/` folder: `gh attestation verify submissions/<track>/<yyyy>/<mm>/<id>/verification/part-000.json -R stubbi/ignition-records`. Re-runs of the imported history are signed the same way, in `rerun/`.
 
 ## Run it locally

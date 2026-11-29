@@ -67,6 +67,7 @@ every change.
       trace.tsv, code/  the experiment log and the strategy (optional)
       explore.py        a marimo notebook to explore the result
     frontier/<track>.json   the standing record everyone builds on
+    notes/<track>/<id>.md   a short note on each record, written by a model and checked against the records
     library/<kind>/<id>.json  papers, codes, datasets and news, tagged by problem
     reports/<slug>/         the monthly State of fusion and technical notes, with data and figures
 
