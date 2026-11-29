@@ -1739,9 +1739,9 @@ function pHow(){
   <section>${STEPS}</section>
   <section><h2>What makes a verdict trustworthy</h2><div class="grid3">
     <div class="card"><h3>Pinned verifier</h3><p class="desc">Each board names its code version and container. S1 to S3 run constellaration 0.2.6 exactly as the original benchmark does, single-threaded.</p></div>
-    <div class="card"><h3>Fail closed</h3><p class="desc">Schema errors, crashes, non-finite values, time-outs and memory kills end with a reason, never a score.</p></div>
+    <div class="card"><h3>Fail closed</h3><p class="desc">Schema errors, crashes, non-finite values, time-outs and memory kills get a reason and no score.</p></div>
     <div class="card"><h3>Second runs</h3><p class="desc">Every pull request and every desk record runs twice in fresh processes, and the runs must match bit for bit. Other desk verdicts are checked the same way at random.</p></div>
-    <div class="card"><h3>Receipts</h3><p class="desc">Each verdict stores its input and output hashes, the verifier versions, host and timing. <code>python -m harness.cs reproduce &lt;id&gt;</code> re-runs it on your machine; another CPU may move numbers by up to 1e-6, never a decision.</p></div>
+    <div class="card"><h3>Receipts</h3><p class="desc">Each verdict stores its input and output hashes, the verifier versions, host and timing. <code>python -m harness.cs reproduce &lt;id&gt;</code> re-runs it on your machine. Numbers may differ by 1e-6; the feasible, robust and record decisions must match.</p></div>
     <div class="card"><h3>Git is the database</h3><p class="desc">Every verdict is a commit authored by its solver, with the agent and model as co-authors. The website is an index rebuilt from the repository alone.</p></div>
     <div class="card"><h3>Honest scope</h3><p class="desc">A verified score is exact for the model, not for reality. The fidelity ladder and the plant chain exist so proxies get checked by stronger tiers.</p></div></div></section>
   <section><h2>Verification levels</h2><div class="ladder">${LADDER}</div></section>`;
@@ -2184,8 +2184,8 @@ async function pRerun(){
   <section><h2>Differences</h2>${issues ? `<p class="sub">Where Ignition's verifier disagrees with Hugging Face, records and credit use Ignition's numbers. Each entry lists both.</p><div class="scroll"><table class="num"><thead><tr><th>Entry</th><th>Track</th><th>Solver</th><th class="r">Differ</th><th class="r">Fail here</th><th class="r">Two results</th><th class="r">Largest difference</th></tr></thead><tbody>${issues}</tbody></table></div>` : `<p class="sub">None so far.</p>`}</section>
   <section><h2>How a re-run works</h2><div class="md"><ol>
     <li>Four times a day a workflow in the records repository lists the stored boundaries that have no result from Ignition's verifier yet.</li>
-    <li>Records go first, then the boundaries on today's S3 community front, then the rest, oldest first. Records and front points run twice, and both runs must agree.</li>
-    <li>Up to 12 jobs run at once, so new submissions never wait behind the re-run. Each job runs four copies of the verifier named in <a href="${esc(web)}/blob/main/verifier.lock.json" rel="noopener">verifier.lock.json</a>.</li>
+    <li>Records go first, then the boundaries on today's S3 community front, then the rest, oldest first. Records and front points run twice.</li>
+    <li>Up to 12 jobs run at once, so new submissions never wait behind the re-run. Each job runs the verifier named in <a href="${esc(web)}/blob/main/verifier.lock.json" rel="noopener">verifier.lock.json</a>, as many copies at once as its memory holds.</li>
     <li>One job signs every output file with a build provenance attestation and commits it, unchanged, to the submission's <span class="mono">rerun/</span> folder. A run that stops halfway loses nothing; the next one continues.</li>
     <li>"Same verdict" is reproduce's rule: the same decisions, and numbers within 1e-6. A boundary that fails here, or gives two different results, is listed above.</li>
   </ol></div>

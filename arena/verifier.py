@@ -218,7 +218,8 @@ def resolution(b: dict) -> tuple[int, int]:
 def run_memory(board: Board, boundaries: list[dict]) -> int:
     """Bytes one official run of the largest of these boundaries may take: the measured peak at the floor, in
     proportion to the VMEC modes above it, plus a tenth. The S2 record, at 14 x 14 modes (1.9 times the floor's),
-    peaked near 4.8 GB, 1.7 times the floor's peak, so the rule overestimates."""
+    peaked near 4.8 GB, 1.7 times the floor's peak, so the rule overestimates there. Nothing above 14 modes was
+    measured: at 20 modes the rule gives 11 GiB, an estimate, and a runner then gets one worker."""
     modes = max(((m + 1) * (2 * n + 1) for m, n in map(resolution, boundaries)), default=FLOOR_MODES)
     return int(FLOOR_PEAK[board.id] * max(1.0, modes / FLOOR_MODES) * MARGIN)
 
