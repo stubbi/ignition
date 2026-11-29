@@ -232,6 +232,37 @@ def test_mirror_sync_keeps_desk_rows_and_public_numbers(desk):
     assert c.get(f"/api/submissions/{sid}", headers={"x-ignition-secret": "S-xxx.wrong"}).status_code == 404
 
 
+def _private_record(srv, sid="S-hid", handle="secretive", score=70.0, prev=60.0):
+    srv.store.insert_submission(id=sid, board=S2, handle=handle, source="arena", visibility="private",
+                                created=time.time(), status="accepted", score=score, credit=score - prev, record=1,
+                                prev_record=prev, payload_hash="h-" + sid, n_boundaries=1)
+
+
+def test_frontier_share_counts_public_records_only(desk):
+    srv, c, _, seed = desk
+    _publish(seed, "S-pub2", 3, 60.0)
+    srv.mirror.sync()
+
+    def share():
+        return next(a for a in c.get("/api/solvers").json() if a["handle"] == "merged")["share"]
+
+    before = share()
+    assert before > 0
+    _private_record(srv, handle="merged")
+    assert share() == before, "a private desk verdict counted towards public credit"
+
+
+def test_desk_ignores_view_all(desk):
+    srv, c, _, _ = desk
+    _private_record(srv)
+    for path in (f"/api/board/{S2}/leaderboard", "/api/solvers", "/api/artifacts", "/api/stats"):
+        for q in ("", "?view=all"):
+            body = c.get(path + q).text
+            assert "S-hid" not in body and "secretive" not in body, (path, q)
+    assert "1 verified submissions from 1 solvers" in c.get("/").text
+    assert "secretive" not in c.get("/sitemap.xml").text and "secretive" not in c.get("/api/search?q=secret").text
+
+
 def test_private_s3_points_stay_off_the_public_front(desk):
     srv, c, _, _ = desk
     hv = lambda: next(b["community_value"] for b in c.get("/api/boards").json() if b["id"] == "s3-mhd-stable")  # noqa: E731

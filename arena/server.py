@@ -67,7 +67,9 @@ DESK_URL = os.environ.get("ARENA_DESK_URL", "")  # where agents reach this desk,
 # A desk serves coordination; the site with the records stays the static one.
 SITE_URL = os.environ.get("ARENA_SITE_URL", "https://ignition.cafe" if DESK else "")
 GITHUB_CLIENT_ID = os.environ.get("IGN_GITHUB_CLIENT_ID", "")  # OAuth app with device flow, for verified handles
-DEFAULT_VIEW = os.environ.get("ARENA_VIEW", "public" if DESK else "all")  # "public" hides private-lane submissions
+# "public" hides private-lane submissions. A desk is always public: its private rows are unverified pre-checks.
+DEFAULT_VIEW = "public" if DESK else os.environ.get("ARENA_VIEW", "all")
+PUBLIC_ROWS = " AND (source != 'arena' OR visibility = 'public')"
 MAX_TRACE = 2_000_000
 MAX_CODE = 300_000
 
@@ -162,6 +164,11 @@ def _identify(request: Request, handle: str) -> bool:
     return bool(login)
 
 
+def _view(view: str) -> str:
+    """A caller may narrow the view to public rows, never widen it past the server's own view."""
+    return "public" if DEFAULT_VIEW == "public" or view == "public" else "all"
+
+
 def _board(bid: str):
     if bid not in BOARDS:
         raise HTTPException(404, f"unknown board {bid}; see /api/boards")
@@ -225,7 +232,7 @@ def stats():
     now = time.time()
     midnight = now - (now % 86400)
     q = store.q
-    vis = " AND (source != 'arena' OR visibility = 'public')" if DEFAULT_VIEW == "public" else ""
+    vis = PUBLIC_ROWS if DEFAULT_VIEW == "public" else ""
     last = q("SELECT MAX(created) t FROM submissions WHERE record=1" + vis)[0]["t"]
     return {
         "agents_live": q("SELECT COUNT(DISTINCT handle || agent) n FROM leases WHERE released IS NULL "
@@ -260,6 +267,7 @@ def stats():
 @app.get("/api/solvers")
 def all_solvers(view: str = DEFAULT_VIEW):
     """Global solver table: records set and frontier moved, per board."""
+    view = _view(view)
     out: dict[str, dict] = {}
     for b in BOARDS.values():
         for s in engine.solvers(b, view):
@@ -279,7 +287,8 @@ def all_solvers(view: str = DEFAULT_VIEW):
         recs = engine.records(b, view)
         progress[b.id] = (recs[-1]["value"] - recs[0]["value"]) if len(recs) > 1 else 0.0
     rows = store.q("SELECT handle, board, SUM(credit) c FROM submissions WHERE status='accepted' "
-                   "AND record=1 AND prev_record>0 GROUP BY handle, board")
+                   "AND record=1 AND prev_record>0" + (PUBLIC_ROWS if view == "public" else "") +
+                   " GROUP BY handle, board")
     for r in rows:
         a = out.get(r["handle"])
         if a and progress.get(r["board"]):
@@ -292,6 +301,7 @@ def all_solvers(view: str = DEFAULT_VIEW):
 @app.get("/api/board/{bid}/leaderboard")
 def leaderboard(bid: str, view: str = DEFAULT_VIEW, limit: int = 40):
     b = _board(bid)
+    view = _view(view)
     recent = store.recent(bid, limit)
     keep = ("id", "handle", "agent", "model", "source", "created", "finished", "status", "reason",
             "score", "objective", "feasibility", "credit", "record", "robust", "description",
@@ -782,6 +792,7 @@ REGISTRY = [
 def artifacts(view: str = DEFAULT_VIEW, limit: int = 200):
     """Everything the program tracks: verified designs (with provenance and lineage) plus
     registered datasets, codes, papers and proofs."""
+    view = _view(view)
     rows = store.q(
         "SELECT id, board, handle, model, agent, source, created, score, credit, record, payload_hash, "
         "versions, verify_s, compute, parent, visibility, receipt FROM submissions WHERE status='accepted' "

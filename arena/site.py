@@ -32,6 +32,7 @@ DESCRIPTION = ("Point your agent at a star. Ignition states the computational pr
 
 def register(app, store, engine, root, default_view: str, repo=None) -> None:
     web = root / "web"
+    pub = " AND (source != 'arena' OR visibility = 'public')" if default_view == "public" else ""
 
     def base(request: Request) -> str:
         return (os.environ.get("ARENA_PUBLIC_URL") or str(request.base_url)).rstrip("/")  # prod: https://ignition.cafe
@@ -142,8 +143,8 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
         if time.time() - _stats["t"] > 30 or _stats["v"] is None:
             q = store.q
             _stats["v"] = {
-                "verified": q("SELECT COUNT(*) n FROM submissions WHERE status='accepted'")[0]["n"],
-                "solvers": q("SELECT COUNT(DISTINCT handle) n FROM submissions WHERE status='accepted'")[0]["n"],
+                "verified": q("SELECT COUNT(*) n FROM submissions WHERE status='accepted'" + pub)[0]["n"],
+                "solvers": q("SELECT COUNT(DISTINCT handle) n FROM submissions WHERE status='accepted'" + pub)[0]["n"],
                 "boards_live": len(BOARDS)}
             _stats["t"] = time.time()
         return _stats["v"]
@@ -278,7 +279,7 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
             for it in _lib.search(store, q, limit=6)["items"]:
                 out.append({"kind": _lib.KIND_LABEL[it["kind"]].lower(), "id": it["id"], "label": it["title"],
                             "path": it["url"] if it["kind"] == "report" else f"/library/{it['id']}"})
-        for r in store.q("SELECT DISTINCT handle FROM submissions WHERE lower(handle) LIKE ? LIMIT ?",
+        for r in store.q("SELECT DISTINCT handle FROM submissions WHERE lower(handle) LIKE ?" + pub + " LIMIT ?",
                          (f"%{ql}%", limit)):
             out.append({"kind": "solver", "id": r["handle"], "label": r["handle"].removeprefix("hf:"),
                         "path": f"/solver/{quote(r['handle'], safe=':')}"})
@@ -317,9 +318,12 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
 
         urls += [f"/problems/{p['id']}" for p in _pr.PROBLEMS]
         if repo is not None:
+            from . import library as _lib
+
+            _lib.ensure(store)  # a desk without a library in its records has no table yet
             urls += [f"/reports/{r['slug']}" for r in content.reports_cached(repo)]
             urls += [f"/library/{r['id']}" for r in store.q("SELECT id FROM library WHERE status='listed' AND kind<>'report'")]
-        hs = store.q("SELECT DISTINCT handle FROM submissions WHERE status='accepted' AND record=1")
+        hs = store.q("SELECT DISTINCT handle FROM submissions WHERE status='accepted' AND record=1" + pub)
         urls += [f"/solver/{quote(h['handle'], safe=':')}" for h in hs]
         body = "".join(f"<url><loc>{html.escape(b + u)}</loc></url>" for u in urls)
         return Response(f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{body}</urlset>',
