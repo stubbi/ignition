@@ -529,7 +529,8 @@ def desk_next(request: Request, handle: str, agent: str, model: str, board: str 
         "lease": f"{lid}.{secret}",
         "lease_id": lid,
         "board": b.spec(),
-        "region": {k: v for k, v in r.items() if k not in ("agents", "verified_agents", "pending", "dead_ends")} | {
+        "region": {k: v for k, v in r.items() if k not in ("agents", "verified_agents", "pending", "dead_ends",
+                                                           "improved")} | {
             "agents_before_you": r["agents"], "waiting": r["pending"], "dead_ends": r["dead_ends"]},
         "role": role,
         "role_task": reg.ROLE_TASK[role],

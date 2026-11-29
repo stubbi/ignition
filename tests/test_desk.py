@@ -96,12 +96,46 @@ def test_waiting_and_dead_end_regions_come_last(tmp_path):
     regions = [x["id"] for x in reg.regions(st2, eng2, BOARDS[S2])]
     dead = regions[0]
     for h in ("x1", "x2", "x3"):
-        lid = st2.new_lease(S2, h, "a", "m", dead, "helper")
-        st2.add_note(lid, S2, h, "DEAD END", "DEAD END: does not converge at official fidelity", dead)
+        lid = st2.new_lease(S2, h, "a", "m", dead, "helper", verified=True)
+        st2.add_note(lid, S2, h, "DEAD END", "DEAD END: does not converge at official fidelity", dead, verified=True)
         st2.release(lid, "dead_end")
     for rid in regions[1:]:
         st2.new_lease(S2, "busy", "a", "m", rid, "lead")
     assert _claim(st2, eng2, "newcomer")[1]["id"] != dead
+
+
+def _dead_end(st, region, handle, verified, age_s=0.0):
+    lid = st.new_lease(S2, handle, "a", "m", region, "helper", verified=verified)
+    nid = st.add_note(lid, S2, handle, "DEAD END", "DEAD END: does not converge at official fidelity", region,
+                      verified=verified)
+    st.x("UPDATE notes SET created=? WHERE id=?", (time.time() - age_s, nid))
+    st.release(lid, "dead_end")
+
+
+def test_unverified_or_old_dead_ends_never_bury_a_region(tmp_path):
+    st, eng = _store(tmp_path)
+    st.x("UPDATE submissions SET created = created - 90 * 86400")  # the region's best is three months old
+    regions = {r["id"]: r for r in reg.regions(st, eng, BOARDS[S2])}
+    target = "nfp3-fay"
+    for i in range(20):  # throwaway handles
+        _dead_end(st, target, f"throwaway{i}", False)
+    row = next(x for x in reg.crowding(st, eng, BOARDS[S2]) if x["id"] == target)
+    assert row["dead_ends"] == 20 and not row["buried"], "unverified notes alone buried a region"
+    for h in ("v1", "v2", "v3"):
+        _dead_end(st, target, h, True, age_s=60 * 86400)
+    row = next(x for x in reg.crowding(st, eng, BOARDS[S2]) if x["id"] == target)
+    assert not row["buried"] and row["verified_dead_ends"] == 3, "two-month-old dead ends still bury the region"
+    for h in ("v4", "v5", "v6"):
+        _dead_end(st, target, h, True, age_s=86400)
+    row = next(x for x in reg.crowding(st, eng, BOARDS[S2]) if x["id"] == target)
+    assert row["buried"]
+    picks = {_claim(st, eng, f"n{i}", rng=random.Random(i))[1]["id"] for i in range(len(regions) - 1)}
+    assert target not in picks
+    st.insert_submission(id="S-better", board=S2, handle="fay", source="github", created=time.time(),
+                         status="accepted", score=0.99, payload=json.dumps([_b(3, 0.2)]), payload_hash="hb",
+                         n_boundaries=1, visibility="public")
+    row = next(x for x in reg.crowding(st, eng, BOARDS[S2]) if x["id"] == target)
+    assert not row["buried"], "a better design in the region did not lift its dead ends"
 
 
 def test_dead_ends_count_once_per_handle(tmp_path):

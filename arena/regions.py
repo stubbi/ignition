@@ -22,6 +22,13 @@ CAP_UNVERIFIED = 3  # of which at most this many unverified: throwaway handles c
 NFPS = (1, 2, 3, 4, 5)
 FAMILIES_PER_NFP = 3
 GAPS = 6
+# Dead ends steer agents away from a region only on verified evidence: a DEAD END note or a rejected verdict from
+# a handle proved by a desk login or GitHub. Each weighs 1 when new and half as much every week; a handle counts
+# once per region. A region goes last when that weight reaches 2 (three fresh verified dead ends keep it there for
+# about four days). Unverified dead ends are shown to agents but never move a region; a better design in the
+# region since then makes the earlier dead ends moot.
+DEAD_END_HALF_LIFE_S = 7 * 86400
+DEAD_END_BURY = 2.0
 ROLES = ("lead", "checker", "scout", "splitter", "helper")
 DEFAULT_SECONDS_PER_BOUNDARY = 390.0  # official fidelity on one 4-vCPU core, measured on S2 (386 s)
 
@@ -113,7 +120,8 @@ def _regions(store, engine, board: Board) -> list[dict]:
             out.append({"id": f"nfp{n}-{_who(handle)}", "kind": "family", "nfp": n,
                         "label": f"{_periods(n)}, the family of {fam[0]['id']} by {handle.removeprefix('hf:')} "
                                  f"(score {fam[0].get('score') or 0:.6g})",
-                        "seeds": [x["id"] for x in fam[:3]], "best": fam[0].get("score")})
+                        "seeds": [x["id"] for x in fam[:3]], "best": fam[0].get("score"),
+                        "improved": max(x["created"] for x in fam)})
         if not subs:
             out.append({"id": f"nfp{n}-new", "kind": "explore", "nfp": n, "seeds": [],
                         "label": f"{_periods(n)}: no feasible design yet (no seed: start from scratch or adapt the "
@@ -161,21 +169,34 @@ def dead_ends(store, board: str, region: str | None = None, limit: int = 10) -> 
     return sorted(out, key=lambda x: -x["created"])[:limit]
 
 
-def crowding(store, engine, board: Board) -> list[dict]:
-    """Regions with live agents (verified and not), pending submissions and dead ends (counted once per handle)."""
+def crowding(store, engine, board: Board, now: float | None = None) -> list[dict]:
+    """Regions with live agents (verified and not), pending submissions and dead ends: how many handles reported
+    one, how many of those were verified, and the decayed verified weight that decides whether the region goes
+    last (`buried`)."""
+    now = now or time.time()
     leases = live_leases(store, board.id)
     live = Counter(r["region"] for r in leases)
     verified = Counter(r["region"] for r in leases if int(r.get("verified") or 0))
     pending = pending_regions(store, board.id)
-    dead: dict[str, set] = defaultdict(set)
-    for r in store.q("SELECT region, handle FROM notes WHERE board=? AND kind='DEAD END'", (board.id,)):
-        dead[r["region"]].add(r["handle"])
-    for r in store.q("SELECT l.region, s.handle FROM submissions s JOIN leases l ON s.lease = l.id "
-                     "WHERE s.board=? AND s.status='rejected'", (board.id,)):
-        dead[r["region"]].add(r["handle"])
-    return [{**r, "agents": live.get(r["id"], 0), "verified_agents": verified.get(r["id"], 0),
-             "pending": pending.get(r["id"], 0), "dead_ends": len(dead.get(r["id"], ()))}
-            for r in regions(store, engine, board)]
+    found = store.q("SELECT region, handle, created, verified FROM notes WHERE board=? AND kind='DEAD END'",
+                    (board.id,))
+    found += store.q("SELECT l.region, s.handle, s.created, s.verified FROM submissions s JOIN leases l "
+                     "ON s.lease = l.id WHERE s.board=? AND s.status='rejected'", (board.id,))
+    out = []
+    for r in regions(store, engine, board):
+        weight: dict[tuple[str, bool], float] = {}
+        for d in found:
+            if d["region"] != r["id"] or d["created"] < (r.get("improved") or 0):
+                continue
+            key = (d["handle"].lower(), bool(int(d.get("verified") or 0)))
+            w = 0.5 ** (max(0.0, now - d["created"]) / DEAD_END_HALF_LIFE_S)
+            weight[key] = max(weight.get(key, 0.0), w)
+        sure = sum(w for (_, v), w in weight.items() if v)
+        out.append({**r, "agents": live.get(r["id"], 0), "verified_agents": verified.get(r["id"], 0),
+                    "pending": pending.get(r["id"], 0), "dead_ends": len({h for h, _ in weight}),
+                    "verified_dead_ends": len({h for h, v in weight if v}), "dead_end_weight": round(sure, 3),
+                    "buried": sure >= DEAD_END_BURY})
+    return out
 
 
 def _full(r: dict, verified: bool) -> bool:
@@ -241,12 +262,12 @@ def choose(store, engine, track: str | None, region: str | None, exact: bool = F
 
 
 def _pick(cands: list[dict], rng: random.Random, verified: bool = False) -> dict | None:
-    """Regions with 3 or more dead ends (from different handles) last, then waiting regions, then the least
-    crowded, random among ties."""
+    """Regions buried by verified dead ends last, then waiting regions, then the least crowded, random among
+    ties."""
     open_ = [c for c in cands if not _full(c, verified)]
     if not open_:
         return None
-    return min(open_, key=lambda c: (c["dead_ends"] >= 3, bool(c["pending"]), c["agents"], rng.random()))
+    return min(open_, key=lambda c: (c["buried"], bool(c["pending"]), c["agents"], rng.random()))
 
 
 def team(store, lease: dict) -> list[dict]:
