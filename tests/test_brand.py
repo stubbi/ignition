@@ -1,18 +1,22 @@
 """The brand assets in web/ are exactly what scripts/make_brand.py draws, and the mark keeps the properties
-its design depends on: a cup that is not a stock coffee icon, a plume whose slices are true cross-sections of
-the plasma and always show the whole sequence from bean to teardrop, colours far from Java's, motion that is
-continuous and seamless, one timing everywhere, a pause control, a still mark under reduced motion, a small
-inline footprint, and an icon that reads on light and dark tab bars."""
+its design depends on: a cup that is not a stock coffee icon, a smoke ring that is the plasma's boundary seen
+whole with its hidden side left out, colours that are the halves of theta and far from Java's, motion that is
+continuous, seamless and turns the right way, one timing everywhere, a page script that draws what the
+generator draws, a pause control, a still mark under reduced motion, a small inline footprint, and an icon
+that reads on light and dark tab bars."""
 
 import gzip
 import importlib.util
 import json
 import math
 import re
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "web"
@@ -28,6 +32,7 @@ HTML = (WEB / "index.html").read_text()
 
 def test_assets_match_the_generator():
     expected = {"favicon.svg": mb.favicon(), "mark.svg": mb.mark(64), "mark-dark.svg": mb.mark(64, "dark"),
+                "mark-small.svg": mb.mark_small(), "mark-small-dark.svg": mb.mark_small("dark"),
                 "mark-animated.svg": mb.mark_animated(), "mark-animated-dark.svg": mb.mark_animated("dark"),
                 "logo.svg": mb.lockup(), "logo-dark.svg": mb.lockup("dark")}
     stale = [name for name, svg in expected.items() if (WEB / name).read_text() != svg]
@@ -37,9 +42,10 @@ def test_assets_match_the_generator():
 def test_nav_draws_the_same_shapes_and_timing():
     assert mb.inline_defs() in HTML, "run python scripts/make_brand.py: the nav mark differs from the assets"
     data = json.loads(re.search(r'<script type="application/json" id="ign-plasma">(.*?)</script>', HTML).group(1))
-    assert data["twist"] == mb.TWIST_S and data["rest"] == mb.REST and data["nphi"] == mb.N_PHI
-    assert f"{mb.TWIST_S}s linear infinite" in mb.mark_animated()
-    assert "IGN ? IGN.twist" in HTML, "the Brand page must read the timing from the mark's data"
+    assert data["roll"] == mb.ROLL_S and data["rest"] == mb.REST and data["frames"] == mb.FRAMES
+    assert f"animation:ign-roll {mb.ROLL_S}s steps({mb.FRAMES}) infinite" in HTML, "the nav strip's CSS timing"
+    assert f"roll {mb.ROLL_S}s steps(" in mb.mark_animated()
+    assert "IGN ? IGN.roll" in HTML, "the Brand page must read the timing from the mark's data"
 
 
 # ------------------------------------------------------------------ the cup is ours
@@ -57,7 +63,7 @@ fa_cup = lambda d: "M96 192" + d.split("M96 192", 1)[1].split("M288 8")[0]  # no
 material_cup = lambda d: d.split("M160-120")[0]  # noqa: E731  the cup without its saucer bar
 BOX, SIZE = (0, 0, 64, 64), (512, 512)
 ROWS = (np.arange(512) + 0.5) * 64 / 512
-LAYOUTS = (("large", mb.PLUME_L, mb.CUP_L), ("small", mb.PLUME_S, mb.CUP_S))
+LAYOUTS = (("large", mb.RING_L, mb.CUP_L), ("small", mb.RING_S, mb.CUP_S))
 
 
 def _fill(d: str, size=SIZE) -> np.ndarray:
@@ -70,11 +76,12 @@ def _cup(g: dict, size=SIZE) -> np.ndarray:
     return bowl | (_fill(p["handle"], size) & ~bowl) | _fill(p["saucer"], size)
 
 
-def _plume(phase: float, p: dict, g: dict, size=SIZE) -> np.ndarray:
-    rows = mb.plume_rows(phase, p)
-    poly = [r[0] for r in rows] + [r[2] for r in rows][::-1]
-    above = ((np.arange(size[1]) + 0.5) * 64 / size[1])[:, None] < g["top"]
-    return sm.fill([poly], BOX, size) & above
+def _paths(paths: list[str], size=SIZE) -> list[np.ndarray]:
+    return [sm.fill(sm.polygons(d), BOX, size, nonzero=True) for d in paths]
+
+
+def _steam(phase: float, lay: dict, size=SIZE) -> np.ndarray:
+    return np.logical_or.reduce(_paths(mb.ring_paths(phase, lay), size))
 
 
 def test_the_rasteriser_is_calibrated():
@@ -103,87 +110,148 @@ def test_cup_is_not_a_stock_icon():
 def test_mark_is_not_the_mug_hot_icon():
     ref = _ref(FA_MUG)
     for name, p, g in LAYOUTS:
-        ours = _cup(g) | _plume(mb.REST, p, g)
+        ours = _cup(g) | _steam(mb.REST, p)
         for keep_aspect in (False, True):
             score = sm.iou(sm.normalise(ours, keep_aspect=keep_aspect), sm.normalise(ref, keep_aspect=keep_aspect))
             assert score <= 0.60, f"{name} mark vs mug-hot: {score:.2f}"
 
 
-def test_plume_colours_are_far_from_javas_steam():
+def test_ring_colours_are_far_from_javas_steam():
     from brand_check import _lin, delta_e, rgb
 
     lin = lambda h: tuple(_lin(c) for c in rgb(h))  # noqa: E731
     java = re.findall(r'fill="(#[0-9A-Fa-f]{6})"', (FIX / "devicon-java-original.svg").read_text())
     steam = [c for c in java if c.upper() != "#0074BD"] + ["#E76F00", "#F8981D"]  # its red, and the wordmark-era oranges
-    for mode, (a, b) in mb.PLUME.items():
+    for mode, (a, b) in mb.STEAM.items():
         assert min(delta_e(lin(a), lin(j)) for j in steam) >= 35, f"{mode} {a} is close to Java's steam"
         assert min(delta_e(lin(b), lin(j)) for j in steam) >= 100, f"{mode} {b} must have no counterpart in Java"
 
 
-# ------------------------------------------------------------------ the plume is the stellarator
-def test_every_slice_shows_both_halves():
-    # The drawing is two shapes with a fixed structure: left edge, the line between the halves, right edge.
-    assert all(lo < mid < hi for lo, hi, mid in mb.TABLE)
+# ------------------------------------------------------------------ the ring is the stellarator
+def _vmec(phi: float, t: float, modes) -> tuple[float, float]:
+    nfp = mb.REF["n_field_periods"]
+    r = sum(a * math.cos(m * t - n * nfp * phi) for m, n, a, _ in modes)
+    z = sum(b * math.sin(m * t - n * nfp * phi) for m, n, _, b in modes)
+    return r, z
 
 
-def test_each_slice_is_the_true_cross_section_seen_side_on():
-    for phase in (0.0, 0.3, 0.71):
-        for p in (mb.PLUME_L, mb.PLUME_S):
-            rows, k, n = mb.plume_rows(phase, p), p["size"] / mb.EXTENT, p["rows"]
-            for r in range(0, n, 5):
-                s = r / n
-                zs = [z for _, z in mb.section((p["periods"] * s - phase) % 1, 256)]
-                width = math.dist(rows[r][0], rows[r][2])
-                assert abs(width - k * mb._profile(s, p) * (max(zs) - min(zs))) < 0.03 * k * 0.36, (phase, r)
+def test_the_ring_is_the_plasma_boundary():
+    rc, zs, nn = mb.REF["r_cos"], mb.REF["z_sin"], (len(mb.REF["r_cos"][0]) - 1) // 2
+    every = [(m, j - nn, rc[m][j], zs[m][j]) for m in range(len(rc)) for j in range(len(rc[0]))]
+    whole = {**mb.RING_L, "m": 99, "n": 99, "thick": 1.0}
+    assert mb.ring_modes(whole) == [x for x in every if x[2] or x[3]]
+    for lay in (whole, mb.RING_L, mb.RING_S):
+        kept = mb.ring_modes(lay)
+        assert all(m <= lay["m"] and abs(n) <= lay["n"] for m, n, *_ in kept)
+        for phi in (0.0, 0.4, 1.9, 4.4):
+            R, Z = mb.ring_rz(phi, lay)
+            for t in (0.0, 1.0, 2.5, 4.0):
+                r0, z0 = _vmec(phi, t, [x for x in kept if x[0] == 0])
+                r1, z1 = _vmec(phi, t, [x for x in kept if x[0] > 0])
+                assert abs(mb._ev(R, t) - (r0 + lay["thick"] * r1)) < 1e-12
+                assert abs(mb._ev(Z, t) - (z0 + lay["thick"] * z1)) < 1e-12
 
 
-def test_the_cross_sections_travel_up():
-    # The widest slice (the bean) rises as the clock runs: steam moves away from the cup.
-    for p in (mb.PLUME_L, mb.PLUME_S):
-        n, k = p["rows"], p["size"] / mb.EXTENT
+def test_the_drawing_covers_the_tube_and_nothing_else():
+    # The union of the four paths is the outline of the whole projected tube: no gaps where bands meet, nothing
+    # drawn outside it. The outline comes from a dense mesh of the surface, hidden side included.
+    for name, lay, _ in LAYOUTS:
+        fine = {**lay, "tol": 0.01, "nd": 3}
+        geo = mb.ring_geometry({**lay, "rows": 240})
+        quads = []
+        n = len(geo)
+        for i in range(n):
+            for k in range(64):
+                t0, t1 = 2 * math.pi * k / 64, 2 * math.pi * (k + 1) / 64
+                q = [mb._pt(geo, i, t0), mb._pt(geo, (i + 1) % n, t0), mb._pt(geo, (i + 1) % n, t1), mb._pt(geo, i, t1)]
+                quads.append([(lay["cx"] + lay["scale"] * u, lay["cy"] - lay["scale"] * v) for u, v in q])
+        size, k = (256, 256), 256 / 64
+        mesh = np.zeros((256, 256), bool)
+        for q in quads:
+            xs, ys = [x * k for x, _ in q], [y * k for _, y in q]
+            x0, y0, x1, y1 = int(min(xs)), int(min(ys)), math.ceil(max(xs)), math.ceil(max(ys))
+            mesh[y0:y1, x0:x1] |= sm.fill([q], (x0 / k, y0 / k, x1 / k, y1 / k), (x1 - x0, y1 - y0), nonzero=True)
+        for phase in (mb.REST, 0.3, 0.55):
+            drawn = _steam(phase, fine, size)
+            assert sm.iou(drawn, mesh) > 0.985, f"{name}: the drawing and the tube differ ({sm.iou(drawn, mesh):.3f})"
 
-        def bean(phase: float) -> float:
-            rows = mb.plume_rows(phase, p)
-            w = [math.dist(r[0], r[2]) / (k * mb._profile(i / n, p)) for i, r in enumerate(rows[: n // 2])]
-            i = max(range(1, len(w) - 1), key=w.__getitem__)
-            return i / n
 
-        lows = [bean(q / 20) for q in range(4)]
-        assert all(b > a for a, b in zip(lows, lows[1:])), f"the bean moves {lows}"
+def test_the_colours_are_the_halves_of_theta():
+    geo = mb.ring_geometry(mb.RING_S)
+    for phase in (mb.REST, 0.1, 0.77):
+        for row in geo:
+            lo = mb.halves(phase)
+            a, b = mb._clip(row["iv"], lo), mb._clip(row["iv"], lo + math.pi)
+            length = sum(e - s for s, e in row["iv"])
+            assert abs(sum(e - s for s, e in a + b) - length) < 1e-9
+            for s_, e in a:
+                assert ((s_ - lo) % (2 * math.pi)) <= math.pi + 1e-9 and ((e - lo) % (2 * math.pi) or 2 * math.pi) <= math.pi + 1e-9
 
 
-def test_the_plume_always_shows_bean_and_teardrop():
-    # At least one whole field period lies above the rim at every moment, so the tall bean (widest slice here)
-    # and the flat teardrop half a period on (narrowest) are both on show, whole and opaque.
-    for name, p, g in LAYOUTS:
-        n = p["rows"]
-        y0 = mb.plume_rows(0.0, p)
-        first = next(r for r in range(n + 1) if y0[r][1][1] < g["top"] - 0.5)
-        visible = (n - first) / n * p["periods"]
-        tip = next(r for r in range(n, 0, -1) if mb._profile(r / n, p) > 0.5) / n * p["periods"]
-        assert tip - first / n * p["periods"] >= 1.0, f"{name}: {visible:.2f} periods visible, {tip:.2f} before the tip"
+def test_the_colours_turn_down_on_the_outside():
+    # As the clock runs, the start of the Dalpha half moves to larger theta. On the outside of the ring (theta 0)
+    # that is downwards, and on the inside (theta pi) upwards, as a rising smoke ring turns.
+    for lay in (mb.RING_L, mb.RING_S):
+        for phi in (0.0, 1.0, 2.1):
+            _, Z = mb.ring_rz(phi, lay)
+            assert mb._dev(Z, 0.0) < 0 < mb._dev(Z, math.pi)
+    assert all(mb.halves(p + 0.01) > mb.halves(p) for p in (0.0, 0.2, 0.5, 0.83))
 
 
 def test_motion_is_continuous_and_seamless():
-    for p in (mb.PLUME_L, mb.PLUME_S):
-        assert mb.plume_paths(mb.REST, p) == mb.plume_paths(mb.REST + 1, p), "the loop has a seam"
-        step = 1 / (30 * mb.TWIST_S)
-        for q in range(0, 30 * mb.TWIST_S, 7):
-            a, b = mb.plume_rows(q * step, p), mb.plume_rows((q + 1) * step, p)
-            jump = max(math.dist(u, v) for ra, rb in zip(a, b) for u, v in zip(ra, rb))
-            assert jump < 0.6, f"a point jumps {jump:.2f} units between frames at step {q}"
+    for name, lay, _ in LAYOUTS:
+        assert mb.ring_paths(mb.REST, lay) == mb.ring_paths(mb.REST + 1, lay), "the loop has a seam"
+        size = (128, 128)
+        prev = _paths(mb.ring_paths(mb.REST, lay), size)
+        area = np.logical_or.reduce(prev).sum()
+        for q in range(1, 13):
+            cur = _paths(mb.ring_paths(mb.REST + q / mb.FRAMES, lay), size)
+            changed = sum((a ^ b).sum() for a, b in zip(prev, cur)) / 2
+            assert changed < 0.12 * area, f"{name}: {changed / area:.2f} of the ring changes colour in one step"
+            prev = cur
 
 
-def test_plume_stays_clear_of_the_cup_and_the_box():
-    for name, p, g in LAYOUTS:
+def test_ring_stays_clear_of_the_cup_and_the_box():
+    for name, lay, g in LAYOUTS:
         size = (256, 256)
         p_ = mb.cup_paths(g)
-        bowl = _fill(p_["bowl"], size)
-        solid = (_fill(p_["handle"], size) & ~bowl) | _fill(p_["saucer"], size)
-        for q in range(36):
-            m = _plume(q / 36, p, g, size)
-            assert not (m & solid).any(), f"{name} plume touches the handle or saucer at step {q}"
-            assert not m[:4].any() and not m[:, :4].any() and not m[:, -4:].any(), f"{name} plume nears the edge at step {q}"
+        solid = _fill(p_["bowl"], size) | _fill(p_["handle"], size) | _fill(p_["saucer"], size)
+        for q in (0.0, 0.25, 0.5, 0.75):
+            m = _steam(mb.REST + q, lay, size)
+            assert not (m & solid).any(), f"{name} ring touches the cup"
+            assert not m[:8].any() and not m[:, :8].any() and not m[:, -8:].any(), f"{name} ring nears the edge"
+
+
+def test_small_mark_has_no_sub_pixel_detail():
+    # At 32 px one unit is half a pixel. Opening the small ring with a disc 3 units across (1.5 px) keeps nearly
+    # all of it, so no part of the tube is thinner than that.
+    size, r = (256, 256), 6
+    offsets = [(dy, dx) for dy in range(-r, r + 1) for dx in range(-r, r + 1) if dy * dy + dx * dx <= r * r]
+
+    def shifted(m: np.ndarray, dy: int, dx: int) -> np.ndarray:
+        return np.pad(m, r)[r + dy: r + dy + m.shape[0], r + dx: r + dx + m.shape[1]]
+
+    for q in (0.0, 0.3, 0.6):
+        m = _steam(mb.REST + q, mb.RING_S, size)
+        eroded = np.logical_and.reduce([shifted(m, dy, dx) for dy, dx in offsets])
+        opened = np.logical_or.reduce([shifted(eroded, dy, dx) for dy, dx in offsets])
+        kept = opened.sum() / m.sum()
+        assert kept > 0.97, f"{1 - kept:.3f} of the small ring is thinner than 3 units"
+    g = mb.CUP_S
+    assert g["sh"] >= 4 and g["ro"] - g["ri"] >= 2.5, "saucer and handle stay at least a pixel and a half at 32 px"
+
+
+def test_page_script_draws_what_the_generator_draws():
+    if not shutil.which("node"):
+        pytest.skip("node is not installed")
+    js = HTML[HTML.index("const ignF ="):HTML.index("\n{\n  // The nav and footer marks")]
+    data = json.dumps(mb.inline_data())
+    script = f"const IGN = {data};\n{js}\nprocess.stdout.write(JSON.stringify([ignPaths(IGN.rest, 's'), ignPaths(0.31, 'l')]));"
+    out = json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout)
+    for paths, phase, lay in ((out[0], mb.REST, mb.RING_S), (out[1], 0.31, mb.RING_L)):
+        js, py = _paths(paths, (256, 256)), _paths(mb.ring_paths(phase, {**lay, "tol": 0.01, "nd": 3}), (256, 256))
+        differ = sum((a ^ b).sum() for a, b in zip(js, py)) / sum(b.sum() for b in py)
+        assert differ < 0.02, f"the page script's ring differs from the generator's in {differ:.1%} of its area"
 
 
 def test_inline_mark_is_small():
@@ -200,8 +268,8 @@ def test_motion_can_be_paused_and_follows_reduced_motion():
     assert ".markmotion[hidden]{display:none}" in HTML, "display:inline-flex on .motion would otherwise show the hidden button"
     assert 'matchMedia("(prefers-reduced-motion: reduce)")' in HTML
     assert '"Animations paused."' in HTML and '(on ? "Pause" : "Play") + " animations"' in HTML
-    assert "@media (prefers-reduced-motion:reduce){.p0,.p1{animation:none}}" in mb.mark_animated()
-    assert "draw(true); start();" in HTML, "the large mark is drawn even when motion is off"
+    assert "@media (prefers-reduced-motion:reduce){.roll{animation:none}}" in mb.mark_animated()
+    assert "else draw(0);  // drawn still when motion is off" in HTML
 
 
 def test_icon_reads_on_its_tile():
@@ -209,7 +277,7 @@ def test_icon_reads_on_its_tile():
 
     fav = (WEB / "favicon.svg").read_text()
     tile = re.search(r'<rect[^>]*fill="(#[0-9A-Fa-f]{6})"', fav).group(1)
-    assert contrast(mb.D["ink"], tile) >= 7 and min(contrast(c, tile) for c in mb.PLUME["dark"]) >= 3
+    assert contrast(mb.D["ink"], tile) >= 7 and min(contrast(c, tile) for c in mb.STEAM["dark"]) >= 3
 
 
 def test_colour_wording_does_not_claim_true_line_colours():
@@ -224,14 +292,16 @@ def test_brand_files_exist():
     assert not missing, f"run python scripts/make_brand.py --og: {missing} are missing"
 
 
-def test_small_mark_has_no_sub_pixel_detail():
-    # At 32 px one unit is half a pixel: the narrowest slice of the small plume stays at least 2 px wide.
-    p, g, n = mb.PLUME_S, mb.CUP_S, mb.PLUME_S["rows"]
-    narrowest = min(
-        math.dist(r[0], r[2])
-        for q in range(24)
-        for i, r in enumerate(mb.plume_rows(q / 24, p))
-        if r[1][1] < g["top"] and mb._profile(i / n, p) > 0.5
-    )
-    assert narrowest >= 4, f"the small plume narrows to {narrowest:.1f} units"
-    assert g["sh"] >= 4 and g["ro"] - g["ri"] >= 2.5, "saucer and handle stay at least a pixel and a half at 32 px"
+def test_small_mark_file_has_no_tile():
+    for name in ("mark-small.svg", "mark-small-dark.svg"):
+        svg = (WEB / name).read_text()
+        assert "<rect" not in svg and 'width="32"' in svg, name
+
+
+def test_physics_wording_is_true():
+    brand = HTML[HTML.index("async function pBrand()"):HTML.index("/* ---------- router ---------- */")]
+    for claim in ("taken one Fourier coefficient at a time", "not a computed equilibrium",
+                  "the two halves of the Fourier angle θ", "sway round the tube", "This motion is drawing"):
+        assert claim in brand, claim
+    for wrong in ("winds across", "flux surface", "straightened out"):
+        assert wrong not in brand and wrong not in Path(mb.__file__).read_text(), wrong

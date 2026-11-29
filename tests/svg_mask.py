@@ -123,14 +123,15 @@ def bounds(polys) -> tuple[float, float, float, float]:
     return pts[:, 0].min(), pts[:, 1].min(), pts[:, 0].max(), pts[:, 1].max()
 
 
-def fill(polys, box: tuple[float, float, float, float], size: tuple[int, int]) -> np.ndarray:
-    """Even-odd fill of the polygons, sampled at pixel centres over box (x0, y0, x1, y1) on a w x h grid."""
+def fill(polys, box: tuple[float, float, float, float], size: tuple[int, int], nonzero: bool = False) -> np.ndarray:
+    """Even-odd (or non-zero) fill of the polygons, sampled at pixel centres over box (x0, y0, x1, y1) on a
+    w x h grid."""
     x0, y0, x1, y1 = box
     w, h = size
     xs = x0 + (np.arange(w) + 0.5) * (x1 - x0) / w
     ys = y0 + (np.arange(h) + 0.5) * (y1 - y0) / h
     X, Y = np.meshgrid(xs, ys)
-    inside = np.zeros((h, w), bool)
+    inside, winding = np.zeros((h, w), bool), np.zeros((h, w), int)
     for poly in polys:
         p = np.array(poly + poly[:1])
         for (ax, ay), (bx, by) in zip(p[:-1], p[1:]):
@@ -138,8 +139,10 @@ def fill(polys, box: tuple[float, float, float, float], size: tuple[int, int]) -
                 continue
             cross = (ay > Y) != (by > Y)
             xi = ax + (Y - ay) * (bx - ax) / (by - ay)
-            inside ^= cross & (X < xi)
-    return inside
+            hit = cross & (X < xi)
+            inside ^= hit
+            winding += np.where(hit, 1 if by > ay else -1, 0)
+    return winding != 0 if nonzero else inside
 
 
 def normalise(mask: np.ndarray, n: int = 192, keep_aspect: bool = False) -> np.ndarray:

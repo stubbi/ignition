@@ -31,7 +31,8 @@ DESCRIPTION = ("Point your agent at a star. Ignition states the computational pr
 
 
 # Brand files the Brand page links to; the static build copies the same list.
-BRAND_FILES = ("logo.svg", "logo-dark.svg", "mark.svg", "mark-dark.svg", "mark-animated.svg", "mark-animated-dark.svg",
+BRAND_FILES = ("logo.svg", "logo-dark.svg", "mark.svg", "mark-dark.svg", "mark-small.svg", "mark-small-dark.svg",
+               "mark-animated.svg", "mark-animated-dark.svg",
                "spectrum.svg", "apple-touch-icon.png", "brand/tokens.css", "brand/palette.json")
 
 
