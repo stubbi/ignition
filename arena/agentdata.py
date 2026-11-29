@@ -69,8 +69,8 @@ TRACE = {
     "cached": ("boolean", "", "true when the result came from the local cache, not a new run."),
     "boundaries": ("integer", "", "Boundaries in the evaluated candidate."),
     "payload_sha256": ("sha256", "", "Hash of the evaluated candidate, computed as the verifier hashes a payload."),
-    "point_x": ("number", "", "S3: the point's x on the front, minus L∇B."),
-    "point_y": ("number", "", "S3: the point's y on the front, the aspect ratio."),
+    "point_x": ("number", "", "S3 front point: −L∇B."),
+    "point_y": ("number", "", "S3 front point: aspect ratio."),
     **{m: ("number", "", f"{m}, as the evaluation computed it.") for m in METRICS},
 }
 # Names the landed traces use for recognised columns.

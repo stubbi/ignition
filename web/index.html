@@ -1870,10 +1870,10 @@ function inVerificationSection(d){
 function rerunHTML(rr){
   if (!rr || !rr.total) return "";
   const a = t => `<a href="${esc(rr.run.url)}" rel="noopener">${t}</a>`, run = rr.run;
-  const st = !run ? "" : run.status === "in_progress" ? `${a("Workflow run")} started ${ago(run.started)}.`
-    : run.status === "completed" ? `${a("Last workflow run")} ended ${ago(run.updated)}.` : `${a("Workflow run")} queued.`;
-  return `<section aria-labelledby="lv-rr"><h3 id="lv-rr">Re-runs of imported results</h3><progress class="rr" max="${rr.total}" value="${rr.done}" aria-labelledby="lv-rr"></progress>
-    <p class="desc num">${nf(rr.done)} of ${nf(rr.total)} boundaries. ${st} <a href="${L("/rerun")}" data-link>Details</a></p></section>`;
+  const st = !run ? "" : run.status === "in_progress" ? `${a("Run started")} ${ago(run.started)}.`
+    : run.status === "completed" ? `${a("Last run ended")} ${ago(run.updated)}.` : `${a("Run queued")}.`;
+  return `<section aria-labelledby="lv-rr"><h3 id="lv-rr"><a href="${L("/rerun")}" data-link>Re-runs of imported results</a></h3><progress class="rr" max="${rr.total}" value="${rr.done}" aria-labelledby="lv-rr"></progress>
+    <p class="desc num">${nf(rr.done)} of ${nf(rr.total)} boundaries. ${st}</p></section>`;
 }
 function leasesHTML(desk){
   if (!desk) return "";
@@ -1950,11 +1950,11 @@ async function pData(){
   const py = `import pandas as pd\nev = pd.read_parquet("${BASE}/data/s2-simple-to-build/evaluations.parquet")`;
   const tr = sch.trace_rules;
   $("#app").innerHTML = `<div class="crumbs">Data</div><h1 class="page">Data</h1>
-  <p class="sub">Every submission and every logged evaluation, per track. ${esc(d.license)}. Built from <a href="${esc(web)}" rel="noopener">the records repository</a> at <span class="mono">${esc((d.records_commit || "").slice(0, 10))}</span>.</p>
+  <p class="sub">Every submission and logged evaluation, per track. ${esc(d.license)}. Built from <a href="${esc(web)}" rel="noopener">the records repository</a> at <span class="mono">${esc((d.records_commit || "").slice(0, 10))}</span>.</p>
   <section aria-labelledby="d-files"><h2 id="d-files">Files</h2>
   <div class="scroll"><table class="num dfiles"><thead><tr><th scope="col">Table</th><th scope="col" class="r">Rows</th><th scope="col">CSV</th><th scope="col">Parquet</th></tr></thead><tbody>${files}</tbody></table></div>
   <dl class="kv dmeta"><dt>Traces</dt><dd>${d.traces.length ? `<details><summary>${nf(d.traces.length)} as CSV</summary><ul class="plain">${d.traces.map(t => `<li>${subLink(t.submission)}: <a href="${esc(t.path)}">CSV</a> <span class="desc">${nf(t.rows)} rows</span></li>`).join("")}</ul></details>` : "None yet"}</dd>
-  <dt>Manifest</dt><dd><a href="/api/data.json">data.json</a>: rows, bytes and SHA-256 of every file</dd><dt>Dataset card</dt><dd><a href="/data/README.md">README.md</a>, in the Hugging Face format</dd></dl>
+  <dt>Manifest</dt><dd><a href="/api/data.json">data.json</a>: sizes and SHA-256</dd><dt>Dataset card</dt><dd><a href="/data/README.md">README.md</a> for Hugging Face</dd></dl>
   <pre id="dpy" class="dsec">${esc(py)}</pre><p>${copyBtn("dpy")}</p></section>
   <section class="dsec" aria-labelledby="d-format"><h2 id="d-format">Submission format</h2>
   <h3><span class="mono">compute</span> in meta.json</h3>
