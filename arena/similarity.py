@@ -44,44 +44,87 @@ def _pow2(n: int) -> int:
     return 1 << max(0, int(n - 1).bit_length())
 
 
+def _arrays(b: dict) -> tuple[np.ndarray, np.ndarray, int]:
+    rc = np.array(b["r_cos"], dtype=float)
+    zs = np.array(b["z_sin"], dtype=float)
+    if rc.ndim != 2 or rc.shape != zs.shape or rc.shape[1] % 2 != 1:
+        raise ValueError("r_cos and z_sin must be matrices of one shape with an odd number of columns")
+    if not (np.isfinite(rc).all() and np.isfinite(zs).all()):
+        raise ValueError("the coefficients must be finite")
+    N = int(b["n_field_periods"])
+    if N < 1:
+        raise ValueError("n_field_periods must be positive")
+    return rc, zs, N
+
+
+def _measures(rc: np.ndarray, zs: np.ndarray):
+    """For boundaries of one shape, rc and zs (B, M+1, 2 ntor+1), folded in place: the signed mean cross-section
+    area and the major radius. (B,), (B,)."""
+    mm, kk = rc.shape[1:]
+    ntor = (kk - 1) // 2
+    # m = 0: cos(-x) = cos(x) and sin(-x) = -sin(x), so the n < 0 columns fold onto n > 0; sin(0) = 0
+    rc[:, 0, ntor + 1:] += rc[:, 0, :ntor][:, ::-1]
+    zs[:, 0, ntor + 1:] -= zs[:, 0, :ntor][:, ::-1]
+    rc[:, 0, :ntor] = 0.0
+    zs[:, 0, :ntor + 1] = 0.0
+    mdx = np.arange(mm)
+    # mean over phi of the signed cross-section area: pi sum m r_mn z_mn, by orthogonality
+    area = math.pi * np.einsum("m,bmk,bmk->b", mdx, rc, zs)
+    # volume (1/2) int int R^2 dZ/dtheta: degree 3M and 3 ntor, so this trapezoid rule is exact
+    nth, nph = 3 * (mm - 1) + 1, 3 * ntor + 1
+    et = np.exp(1j * np.outer(2 * np.pi * np.arange(nth) / nth, mdx))
+    ep = np.exp(-1j * np.outer(np.arange(-ntor, ntor + 1), 2 * np.pi * np.arange(nph) / nph))
+    R = (et @ rc @ ep).real
+    dZ = (et @ (zs * mdx[:, None]) @ ep).real
+    volume = 2 * math.pi ** 2 * (R * R * dZ).mean(axis=(1, 2))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        major = volume / (2 * math.pi * area)
+    return area, major
+
+
+def _key(rc: np.ndarray, zs: np.ndarray, N: int) -> str:
+    return hashlib.sha256(rc.tobytes() + zs.tobytes() + f"{rc.shape} {N}".encode()).hexdigest()
+
+
+def summaries(boundaries: list) -> list[tuple[float, float, str] | None]:
+    """(minor radius, perimeter bound, key) of each boundary as a Shape would give them, computed for all boundaries
+    of one size at once; None for one that is not a boundary."""
+    out: list = [None] * len(boundaries)
+    groups: dict = {}
+    for j, b in enumerate(boundaries):
+        try:
+            rc, zs, N = _arrays(b)
+        except (ValueError, KeyError, TypeError):
+            continue
+        groups.setdefault((rc.shape, N), []).append((j, rc, zs))
+    for (shape_, N), items in groups.items():
+        rc = np.stack([x[1] for x in items])
+        zs = np.stack([x[2] for x in items])
+        area, major = _measures(rc, zs)
+        mdx = np.arange(shape_[0])[None, :, None]
+        perim = 2 * math.pi * (mdx * (np.abs(rc) + np.abs(zs))).sum(axis=(1, 2))
+        for t, (j, _, _) in enumerate(items):
+            if area[t] and major[t] > 0:
+                out[j] = (float(math.sqrt(abs(area[t]) / math.pi) / major[t]), float(perim[t] / major[t]),
+                          _key(rc[t], zs[t], N))
+    return out
+
+
 class Shape:
     """One boundary, scaled to unit major radius, with what the distance and the index need."""
 
     __slots__ = ("N", "m", "k", "r", "z", "minor", "M", "K", "halves", "perimeter", "key", "_planes")
 
     def __init__(self, b: dict):
-        rc = np.array(b["r_cos"], dtype=float)
-        zs = np.array(b["z_sin"], dtype=float)
-        if rc.ndim != 2 or rc.shape != zs.shape or rc.shape[1] % 2 != 1:
-            raise ValueError("r_cos and z_sin must be matrices of one shape with an odd number of columns")
-        if not (np.isfinite(rc).all() and np.isfinite(zs).all()):
-            raise ValueError("the coefficients must be finite")
-        N = int(b["n_field_periods"])
-        if N < 1:
-            raise ValueError("n_field_periods must be positive")
+        rc, zs, N = _arrays(b)
         mm, kk = rc.shape
         ntor = (kk - 1) // 2
-        # m = 0: cos(-x) = cos(x) and sin(-x) = -sin(x), so the n < 0 columns fold onto n > 0; sin(0) = 0
-        rc[0, ntor + 1:] += rc[0, :ntor][::-1]
-        zs[0, ntor + 1:] -= zs[0, :ntor][::-1]
-        rc[0, :ntor] = 0.0
-        zs[0, :ntor + 1] = 0.0
-        mdx = np.arange(mm)
-        # mean over phi of the signed cross-section area: pi sum m r_mn z_mn, by orthogonality
-        area = math.pi * float(np.sum(mdx[:, None] * rc * zs))
+        area, major = (float(x[0]) for x in _measures(rc[None], zs[None]))
         if not area:
             raise ValueError("the boundary encloses no area")
-        # volume (1/2) int int R^2 dZ/dtheta: degree 3M and 3 ntor, so this trapezoid rule is exact
-        nth, nph = 3 * (mm - 1) + 1, 3 * ntor + 1
-        et = np.exp(1j * np.outer(2 * np.pi * np.arange(nth) / nth, mdx))
-        ep = np.exp(-1j * np.outer(np.arange(-ntor, ntor + 1), 2 * np.pi * np.arange(nph) / nph))
-        R = (et @ rc @ ep).real
-        dZ = (et @ (zs * mdx[:, None]) @ ep).real
-        volume = 2 * math.pi ** 2 * float(np.mean(R * R * dZ))
-        major = volume / (2 * math.pi * area)
         if not major > 0:
             raise ValueError("the boundary does not enclose the axis as a torus")
-        m = np.repeat(mdx, kk)
+        m = np.repeat(np.arange(mm), kk)
         k = np.tile(np.arange(-ntor, ntor + 1) * N, mm)
         r, z = rc.ravel() / major, zs.ravel() / major
         keep = (r != 0) | (z != 0)
@@ -97,7 +140,7 @@ class Shape:
         self.halves = tuple(sorted({N, reduce(math.gcd, ks, 0)} - {0}))
         # every cross-section is shorter than 2 pi max |dC/dtheta| <= 2 pi sum m (|r| + |z|)
         self.perimeter = 2 * math.pi * float(np.sum(self.m * (np.abs(self.r) + np.abs(self.z))))
-        self.key = hashlib.sha256(json.dumps([rc.tolist(), zs.tolist(), N]).encode()).hexdigest()
+        self.key = _key(rc, zs, N)
         self._planes: dict = {}
 
     def coefficients(self, flip: bool = False, half: int = 0, mirror: bool = False):
@@ -270,9 +313,13 @@ def _measure(sa: Shape, sb: Shape, limit: float | None) -> tuple[float, str]:
 def lower_bound(sa: Shape, sb: Shape) -> float:
     """A lower bound on the distance from the minor radii alone. Cross-sections within delta of each other differ in
     area by at most 2 delta P + pi delta^2 (P the longer perimeter), so the mean areas pi a^2 do too."""
-    P = max(sa.perimeter, sb.perimeter)
-    gap = abs(sa.minor ** 2 - sb.minor ** 2)
-    return (math.sqrt(P * P + math.pi ** 2 * gap) - P) / math.pi / (0.5 * (sa.minor + sb.minor))
+    return _bound(sa.minor, sa.perimeter, sb.minor, sb.perimeter)
+
+
+def _bound(minor_a: float, perimeter_a: float, minor_b: float, perimeter_b: float) -> float:
+    P = max(perimeter_a, perimeter_b)
+    gap = abs(minor_a ** 2 - minor_b ** 2)
+    return (math.sqrt(P * P + math.pi ** 2 * gap) - P) / math.pi / (0.5 * (minor_a + minor_b))
 
 
 def section_bounds(sb: Shape, cands: list[Shape], n: int = 16) -> np.ndarray:
@@ -295,11 +342,14 @@ def section_bounds(sb: Shape, cands: list[Shape], n: int = 16) -> np.ndarray:
 
 
 class Index:
-    """Designs already in the records, for finding the nearest one to a new boundary."""
+    """Designs already in the records, for finding the nearest one to a new boundary. A design's full Shape is made
+    only when it is a candidate."""
 
     def __init__(self):
         self.keys: list[str] = []
-        self.shapes: list[Shape] = []
+        self._items: list = []  # the boundary or its Shape
+        self._minor: list[float] = []
+        self._perimeter: list[float] = []
         self._exact: dict[str, int] = {}
         self._sorted: list[tuple[float, int]] = []  # (minor radius squared, position)
         self._widest = (0.0, 0.0)  # the largest minor radius and perimeter bound indexed
@@ -308,16 +358,36 @@ class Index:
         return len(self.keys)
 
     def add(self, key: str, b) -> Shape | None:
-        try:
-            s = shape(b)
-        except (ValueError, KeyError, TypeError):
-            return None
-        self._exact.setdefault(s.key, len(self.keys))
-        insort(self._sorted, (s.minor ** 2, len(self.keys)))
-        self._widest = (max(self._widest[0], s.minor), max(self._widest[1], s.perimeter))
+        """Index one design; returns its Shape when it is one or when b was."""
+        if isinstance(b, Shape):
+            self._put(key, b, (b.minor, b.perimeter, b.key))
+            return b
+        info = summaries([b])[0]
+        if info is not None:
+            self._put(key, b, info)
+        return None if info is None else self.shape(len(self.keys) - 1)
+
+    def add_many(self, items: list[tuple[str, dict]]) -> None:
+        """Index many designs at once, without making their Shapes."""
+        for (key, b), info in zip(items, summaries([b for _, b in items])):
+            if info is not None:
+                self._put(key, b, info)
+
+    def _put(self, key: str, b, info: tuple[float, float, str]) -> None:
+        minor, perimeter, digest = info
+        j = len(self.keys)
+        self._exact.setdefault(digest, j)
+        insort(self._sorted, (minor ** 2, j))
+        self._widest = (max(self._widest[0], minor), max(self._widest[1], perimeter))
         self.keys.append(key)
-        self.shapes.append(s)
-        return s
+        self._items.append(b)
+        self._minor.append(minor)
+        self._perimeter.append(perimeter)
+
+    def shape(self, j: int) -> Shape:
+        if not isinstance(self._items[j], Shape):
+            self._items[j] = Shape(self._items[j])
+        return self._items[j]
 
     def nearest(self, b, limit: float, settle: float = 0.0) -> tuple[str, float] | None:
         """(key, distance) of the closest indexed design within limit, the earliest of equals, or None. A distance
@@ -337,18 +407,19 @@ class Index:
         a2 = s.minor ** 2
         lo = bisect_left(self._sorted, (a2 - w, -1))
         hi = bisect_right(self._sorted, (a2 + w, len(self.keys)))
-        cand = sorted(j for _, j in self._sorted[lo:hi] if lower_bound(self.shapes[j], s) <= limit)
+        cand = sorted(j for _, j in self._sorted[lo:hi]
+                      if _bound(self._minor[j], self._perimeter[j], s.minor, s.perimeter) <= limit)
         if not cand:
             return None
         best: tuple[float, int] | None = None
-        for low, j in sorted(zip(section_bounds(s, [self.shapes[j] for j in cand]).tolist(), cand)):
+        for low, j in sorted(zip(section_bounds(s, [self.shape(j) for j in cand]).tolist(), cand)):
             if low > limit or (best is not None and low > best[0] + TINY):
                 break
-            d, kind = _measure(self.shapes[j], s, limit)
+            d, kind = _measure(self.shape(j), s, limit)
             if d > limit:
                 continue
             if kind == "upper" and d > settle:
-                d = _measure(self.shapes[j], s, None)[0]
+                d = _measure(self.shape(j), s, None)[0]
             # distances within TINY of each other are equal: the earlier design is named
             if best is None or d < best[0] - TINY or (d <= best[0] + TINY and j < best[1]):
                 best = (d, j)

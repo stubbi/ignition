@@ -485,15 +485,15 @@ class _Designs:
     def _sync(self) -> None:
         if self.all is None:
             self.all, self.scored = similarity.Index(), similarity.Index()
+        items = []
         for key, b, score in self.pending:
             if isinstance(b, tuple):
                 b = _boundary(*b)
-                if b is None:
-                    continue
-            shape = self.all.add(key, b)
-            if shape is not None and score and score > 0:
-                self.scored.add(key, shape)
-                self.scores[key] = score
+            if b is not None:
+                items.append((key, b, score))
+        self.all.add_many([(key, b) for key, b, _ in items])
+        self.scored.add_many([(key, b) for key, b, score in items if score and score > 0])
+        self.scores.update({key: score for key, _, score in items if score and score > 0})
         self.pending = []
 
     def similar(self, b: dict) -> dict:

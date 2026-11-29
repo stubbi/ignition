@@ -173,9 +173,8 @@ class Designs:
                                           (self.board.id, sid)):
                         if r["idx"] in idx:
                             got[(sid, r["idx"])] = json.loads(r["boundary"])
-                for k in new:
-                    self.all.add(f"{k[0]}#{k[1]}", got[k])
-                    self._keys.add(k)
+                self.all.add_many([(f"{k[0]}#{k[1]}", got[k]) for k in new])
+                self._keys.update(new)
             else:
                 for sid in new:
                     row = self.store.submission(sid)
@@ -188,8 +187,12 @@ class Designs:
             if b is None:
                 self._keys.add(key)
                 return
-            shape = self.all.add(key if isinstance(key, str) else f"{key[0]}#{key[1]}", b)
-            if shape is not None and not self.board.multi and score and score > 0:
+            if self.board.multi:
+                self.all.add_many([(f"{key[0]}#{key[1]}", b)])
+                self._keys.add(key)
+                return
+            shape = self.all.add(key, b)
+            if shape is not None and score and score > 0:
                 self.scored.add(key, shape)
                 self.scores[key] = float(score)
             self._keys.add(key)
