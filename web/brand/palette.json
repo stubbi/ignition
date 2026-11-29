@@ -17,15 +17,15 @@
    "mark_light": "#B47C00"
   },
   "h-beta": {
-   "nm": 486.1,
-   "line": "Balmer-beta",
+   "nm": 486.0,
+   "line": "Deuterium Balmer-beta",
    "role": "Verified by the pinned verifier",
    "light": "#0C5E8C",
    "dark": "#4FC3D9"
   },
   "h-gamma": {
-   "nm": 434.0,
-   "line": "Balmer-gamma",
+   "nm": 433.9,
+   "line": "Deuterium Balmer-gamma",
    "role": "Proved in Lean",
    "light": "#6B2FBF",
    "dark": "#AE9CFF"

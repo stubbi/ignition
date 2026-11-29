@@ -527,10 +527,10 @@ quasisymmetry on a single surface, does not.</p>""",
          checker="<p>Chosen, not pinned yet: Lean 4 with Mathlib. The Boozer-coordinate definition will be part of "
                  "the audited statement core, which is not written yet.</p>",
          derived="Statement by the Ignition editors; open for review.",
-         refs=[("Sengupta et al. 2023, Periodic Korteweg-de Vries soliton potentials generate magnetic field "
-                "strength with excellent quasisymmetry", "https://arxiv.org/abs/2302.13924"),
+         refs=[("Sengupta et al. 2023, Periodic Korteweg-de Vries soliton potentials generate quasisymmetric "
+                "magnetic fields (arXiv:2302.13924v4)", "https://arxiv.org/abs/2302.13924"),
                ("Garren and Boozer 1991, Existence of quasihelically symmetric stellarators, Phys. Fluids B 3, 2822",
-                "https://scilit.com/publications/1802fc365445dd08c52b5a7faee4ce4d")]),
+                "https://doi.org/10.1063/1.859916")]),
 ]
 
 # Why a problem does not accept submissions yet, what it takes, and what someone can do today.

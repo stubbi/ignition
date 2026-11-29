@@ -104,7 +104,7 @@ def spectrum(width: int = 1200, height: int = 56, labels: bool = True, ground: s
         lines.append(f'<rect x="{x(v["nm"]) - 1.5:.1f}" y="0" width="3" height="{height}" fill="{col}"/>'
                      f'<rect x="{x(v["nm"]) - 7:.1f}" y="0" width="14" height="{height}" fill="{col}" opacity=".18"/>')
         if labels:
-            sym = {"h-gamma": "Hγ", "h-beta": "Hβ", "he-d3": "He I", "d-alpha": "Dα"}[key]
+            sym = {"h-gamma": "Dγ", "h-beta": "Dβ", "he-d3": "He I", "d-alpha": "Dα"}[key]
             lines.append(f'<text x="{x(v["nm"]) + 12:.1f}" y="{height / 2 + 5:.1f}" font-family="IBM Plex Sans, sans-serif" '
                          f'font-size="14" fill="{col}">{sym} {v["nm"]:.1f} nm</text>')
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" width="{width}" height="{height}">'

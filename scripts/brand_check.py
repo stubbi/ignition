@@ -19,9 +19,9 @@ SPECTRUM = {
                 "light": "#C4245C", "dark": "#F2618F"},
     "he-d3": {"nm": 587.6, "line": "Helium I D3", "role": "Records (helium is what D-T fusion makes)",
               "light": "#E3A21A", "dark": "#F4C25A", "text_light": "#7A4D00", "mark_light": "#B47C00"},
-    "h-beta": {"nm": 486.1, "line": "Balmer-beta", "role": "Verified by the pinned verifier",
+    "h-beta": {"nm": 486.0, "line": "Deuterium Balmer-beta", "role": "Verified by the pinned verifier",
                "light": "#0C5E8C", "dark": "#4FC3D9"},
-    "h-gamma": {"nm": 434.0, "line": "Balmer-gamma", "role": "Proved in Lean",
+    "h-gamma": {"nm": 433.9, "line": "Deuterium Balmer-gamma", "role": "Proved in Lean",
                 "light": "#6B2FBF", "dark": "#AE9CFF"},
 }
 NEUTRAL = {

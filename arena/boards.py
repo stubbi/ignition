@@ -1,7 +1,7 @@
 """Board registry.
 
 A *board* = frozen decision space + objective + constraints + verifier + credit
-rule (see docs/DESIGN.md, "How to formulate a problem as a board").
+rule (a new one starts as a proposal: /propose).
 
 The three ConStellaration boards mirror `constellaration==0.2.6`, the version
 the Hugging Face leaderboard uses. Constants are duplicated here ONLY so the
@@ -140,7 +140,7 @@ S3 = Board(
     objective_metric="(-L_gradB, aspect_ratio)",
     objective_sense="min",
     score_note="HF score = hypervolume of feasible set, ref point (1, 20). "
-    "Arena credit = MARGINAL hypervolume added to the community front.",
+    "Ignition credit = the hypervolume a set adds to the community front.",
     constraints=(
         Constraint("|edge iota| / nfp", "edge_rotational_transform_over_n_field_periods", ">=", 0.25),
         Constraint("log10 QI residual", "log10_qi", "<=", -3.5),
@@ -161,8 +161,8 @@ S3 = Board(
         "Use GET /api/board/s3-mhd-stable/gaps to see where on the front area is missing.",
         "Area = integral of (1 + L_gradB) d(aspect): raising L at high aspect ratio and "
         "extending the front below aspect ~5.7 are the biggest levers.",
-        "To push to HF: export the union of the community front with your points "
-        "(scripts/export_for_hf.py) - mind attribution.",
+        "To push to HF: export the union of the community front with your points, and name whose points "
+        "they are.",
     ),
 )
 
@@ -217,7 +217,7 @@ CATALOG: list[dict] = [
      "verifier": "TORAX", "format": "plant-point.v1"},
     {"id": "n6-plasma-prediction", "problem": "P7",
      "verification": "simulated",
-     "summary": "Forecast plasma state and disruptions on held-out MAST shots; each TokaMark task is a track.",
+     "summary": "Reconstruct and forecast plasma state on held-out MAST shots; each TokaMark task is a track.",
      "verifier": "TokaMark evaluation code", "format": "timeseries-forecast.v1"},
     {"id": "n3-breeding-blanket", "problem": "P8",
      "verification": "simulated",
