@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 import math
 import os
 import platform as _platform
@@ -20,7 +21,8 @@ from pathlib import Path
 
 VERSION = 1
 FIDELITIES = ("official", "low_fidelity", "very_low_fidelity", "from_boundary_resolution")
-SCHEMA_URL = "/data"
+SITE = (os.environ.get("ARENA_PUBLIC_URL") or "https://ignition.cafe").rstrip("/")
+COMPUTE_URL, TRACE_URL = f"{SITE}/data#compute", f"{SITE}/data#trace"
 # The quantities the verifier reports for every boundary (arena/eval_worker.py, constellaration 0.2.6).
 METRICS = ("aspect_ratio", "aspect_ratio_over_edge_rotational_transform", "max_elongation",
            "axis_rotational_transform_over_n_field_periods", "edge_rotational_transform_over_n_field_periods",
@@ -36,7 +38,8 @@ COMPUTE = {
     "wall_s": ("number", "s", "harness", "Wall time from the first evaluation of the session to the submission.",
                90 * 86400),
     "cores": ("integer", "", "harness", "CPU cores the evaluations could use.", 4096),
-    "peak_rss_mb": ("number", "MB", "harness", "Largest resident memory of one evaluation process.", 4_000_000),
+    "peak_rss_mb": ("number", "MB", "harness", "Largest resident memory of one evaluation process, in 10^6 bytes.",
+                    4_000_000),
     "evaluations": ("fidelity map of integers", "", "harness",
                     "Evaluations run at each fidelity in the session. Cache hits are not counted.", 10_000_000),
     "eval_s": ("fidelity map of numbers", "s", "harness", "Time spent in those evaluations, by fidelity.",
@@ -55,7 +58,7 @@ TRACE = {
     "time": ("time", "", "When the evaluation finished: Unix seconds or ISO 8601."),
     "board": ("text", "", "Track id, such as s2-simple-to-build."),
     "fidelity": ("fidelity", "", "official, low_fidelity, very_low_fidelity or from_boundary_resolution."),
-    "status": ("text", "", "What the verifier code returned: ok, rejected or fault."),
+    "status": ("text", "", "ok, rejected or fault."),
     "decision": ("text", "", "What the search did with the candidate, such as keep, discard or submit."),
     "feasible": ("boolean", "", "true when every constraint is within the track's tolerance."),
     "score": ("number", "", "The track's score for this evaluation."),
@@ -65,13 +68,17 @@ TRACE = {
     "peak_rss_mb": ("number", "MB", "Peak resident memory of the evaluation process."),
     "cached": ("boolean", "", "true when the result came from the local cache, not a new run."),
     "boundaries": ("integer", "", "Boundaries in the evaluated candidate."),
-    "payload_sha256": ("sha256", "", "Hash of the candidate as the verifier computes it. The submitted candidate's "
-                                     "row carries the receipt's payload_sha256."),
-    **{m: ("number", "", "Verified metric of the same name.") for m in METRICS},
+    "payload_sha256": ("sha256", "", "Hash of the evaluated candidate, computed as the verifier hashes a payload."),
+    "point_x": ("number", "", "S3: the point's x on the front, minus L∇B."),
+    "point_y": ("number", "", "S3: the point's y on the front, the aspect ratio."),
+    **{m: ("number", "", f"{m}, as the evaluation computed it.") for m in METRICS},
 }
+# Names the landed traces use for recognised columns.
+ALIASES = {"qi_residual": "qi", "edge_iota_per_nfp": "edge_rotational_transform_over_n_field_periods",
+           "edge_mirror_ratio": "edge_magnetic_mirror_ratio", "max_violation": "max_normalized_violation"}
 # The columns the harness writes to .ignition/evals.tsv, in order.
 LOG_COLUMNS = ("time", "board", "fidelity", "payload_sha256", "boundaries", "status", "feasible", "score", "objective",
-               "max_normalized_violation", "elapsed_s", "peak_rss_mb", "cached")
+               "max_normalized_violation", "elapsed_s", "peak_rss_mb", "cached", "point_x", "point_y", *METRICS)
 MAX_COLUMNS, MAX_ROWS, MAX_CELL = 64, 100_000, 2000
 COLUMN = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]{0,63}")
 SHA = re.compile(r"[0-9a-f]{64}")
@@ -90,7 +97,7 @@ def _num(v, integer: bool = False) -> bool:
 def compute_problems(c) -> list[str]:
     """Each way `compute` breaks the schema, as a sentence that says what to do."""
     if not isinstance(c, dict):
-        return [f"compute must be a JSON object; see {SCHEMA_URL}"]
+        return [f"compute must be a JSON object; its fields are listed at {COMPUTE_URL}"]
     if not c:
         return []
     out = []
@@ -98,7 +105,7 @@ def compute_problems(c) -> list[str]:
         out.append(f"compute.v must be {VERSION} when compute has fields; use \"v\": {VERSION}")
     for k, v in c.items():
         if k not in COMPUTE:
-            out.append(f"compute has the unknown field {k[:40]!r}; use the fields listed at {SCHEMA_URL}")
+            out.append(f"compute.{k[:40]} is not a field of compute; use {', '.join(COMPUTE)} ({COMPUTE_URL})")
             continue
         kind, unit, _, _, top = COMPUTE[k]
         rule = ""
@@ -166,28 +173,28 @@ def trace_problems(text: str, limit: int = 6) -> list[str]:
     """Each way a trace would break the exports, with the line it is on. At most `limit` messages."""
     head, rows = parse_trace(text)
     if not head:
-        return [f"trace.tsv needs a header line with the column names; see {SCHEMA_URL}"]
+        return [f"trace.tsv needs a header line with the column names ({TRACE_URL})"]
     out = []
     if len(head) > MAX_COLUMNS:
-        out.append(f"trace.tsv has {len(head)} columns; at most {MAX_COLUMNS} columns")
+        out.append(f"trace.tsv has {len(head)} columns; use at most {MAX_COLUMNS} columns ({TRACE_URL})")
     seen = set()
     for name in head:
         if not COLUMN.fullmatch(name):
             out.append(f"trace.tsv column name {name[:40]!r} is not allowed: use letters, digits and _ . -, "
-                       "starting with a letter, and separate columns with tabs")
+                       f"starting with a letter, and separate columns with tabs ({TRACE_URL})")
         elif name in seen:
-            out.append(f"trace.tsv repeats the column {name!r}; give each column its own name")
+            out.append(f"trace.tsv repeats the column {name!r}; give each column its own name ({TRACE_URL})")
         seen.add(name)
     if len(rows) > MAX_ROWS:
-        out.append(f"trace.tsv has {len(rows)} rows; at most {MAX_ROWS}")
-    known = [(i, n, TRACE[n][0]) for i, n in enumerate(head) if n in TRACE]
+        out.append(f"trace.tsv has {len(rows)} rows; use at most {MAX_ROWS} ({TRACE_URL})")
+    known = [(i, n, TRACE[ALIASES.get(n, n)][0]) for i, n in enumerate(head) if ALIASES.get(n, n) in TRACE]
     numbered = [i for i, ln in enumerate(text.split("\n"), 1) if ln.strip() and not ln.lstrip().startswith("#")][1:]
     for line, r in zip(numbered, rows):
         if len(out) >= limit:
             break
         if len(r) != len(head):
             out.append(f"trace.tsv line {line} has {len(r)} field{'s' if len(r) != 1 else ''}; the header has "
-                       f"{len(head)}. Use one tab between fields and leave a missing value empty")
+                       f"{len(head)}. Use one tab between fields and leave a missing value empty ({TRACE_URL})")
             continue
         for i, name, kind in known:
             if not _cell_ok(kind, r[i]):
@@ -195,11 +202,11 @@ def trace_problems(text: str, limit: int = 6) -> list[str]:
                         "fidelity": ", ".join(FIDELITIES), "sha256": "64 lowercase hex digits",
                         "time": "Unix seconds or an ISO 8601 time"}.get(kind, f"text of at most {MAX_CELL} characters")
                 out.append(f"trace.tsv line {line}, column {name}: {r[i][:40]!r} is not {want}; "
-                           "leave the cell empty if there is no value")
+                           f"leave the cell empty if there is no value ({TRACE_URL})")
                 break
         else:
             if any(len(x) > MAX_CELL for x in r):
-                out.append(f"trace.tsv line {line} has a field longer than {MAX_CELL} characters")
+                out.append(f"trace.tsv line {line} has a field longer than {MAX_CELL} characters; shorten it ({TRACE_URL})")
     return out[:limit]
 
 
@@ -230,7 +237,7 @@ def typed(kind: str, v):
 
 
 def typed_row(row: dict) -> dict:
-    return {k: typed(TRACE[k][0], v) if k in TRACE else v for k, v in row.items()}
+    return {k: typed(TRACE[ALIASES.get(k, k)][0], v) if ALIASES.get(k, k) in TRACE else v for k, v in row.items()}
 
 
 # ---------------------------------------------------------------------- the harness's evaluation log
@@ -273,11 +280,27 @@ def session_trace(rows: list[dict], board: str, since: float) -> str:
     return "\t".join(LOG_COLUMNS) + "\n" + "".join("\t".join(_cell(r.get(c)) for c in LOG_COLUMNS) + "\n" for r in rs)
 
 
+def _cgroup_cpus(root: Path = Path("/sys/fs/cgroup")) -> float | None:
+    """CPUs a container may use: cgroup v2 cpu.max, else v1 cfs quota; None without a limit."""
+    try:
+        quota, period = (root / "cpu.max").read_text().split()[:2]
+        return None if quota == "max" else int(quota) / int(period)
+    except (OSError, ValueError):
+        pass
+    try:
+        quota = int((root / "cpu" / "cpu.cfs_quota_us").read_text())
+        return None if quota <= 0 else quota / int((root / "cpu" / "cpu.cfs_period_us").read_text())
+    except (OSError, ValueError):
+        return None
+
+
 def cores() -> int:
     try:
-        return len(os.sched_getaffinity(0)) or 1
+        n = len(os.sched_getaffinity(0)) or 1
     except AttributeError:
-        return os.cpu_count() or 1
+        n = os.cpu_count() or 1
+    limit = _cgroup_cpus()
+    return max(1, min(n, math.ceil(limit))) if limit else n
 
 
 def summarize(rows: list[dict], board: str, since: float, now: float) -> dict:
@@ -301,14 +324,6 @@ def summarize(rows: list[dict], board: str, since: float, now: float) -> dict:
             c["peak_rss_mb"] = round(max(peaks), 1)
     c["cache_hits"] = len(rs) - len(fresh)
     return c
-
-
-def peak_rss_mb() -> float:
-    """Peak resident memory of this process so far (ru_maxrss is in kB on Linux and bytes on macOS)."""
-    import resource
-
-    r = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    return round(r / (1024 * 1024 if sys.platform == "darwin" else 1024), 1)
 
 
 # ---------------------------------------------------------------------- exports
@@ -360,8 +375,11 @@ EVALUATIONS = {
     "submission": ("text", "Submission id the trace belongs to."),
     "track": ("text", "Track id."),
     "row": ("integer", "Row number in the trace, from 1."),
-    **{k: (("number" if v[0] == "time" else "text" if v[0] in ("fidelity", "sha256") else v[0]), v[2])
-       for k, v in TRACE.items() if k != "board"},
+    **{k: (("number" if v[0] == "time" else "text" if v[0] in ("fidelity", "sha256") else v[0]),
+           f"Declared by the submitter. {v[2]}") for k, v in TRACE.items() if k != "board"},
+    "submitted": ("boolean", "Ignition: payload_sha256 equals the hash Ignition computed for the submitted payload. "
+                             "Empty when the row has no hash."),
+    "extra": ("text", "Declared by the submitter. The trace's other columns, as a JSON object of text."),
 }
 PARQUET = {"text": "string", "number": "float64", "integer": "int64", "boolean": "bool_"}
 
@@ -414,16 +432,26 @@ def submission_row(s: dict, base: str, trace_rows: int | None, code_files: int, 
     return {k: _as(SUBMISSIONS[k][0], row.get(k)) for k in SUBMISSIONS}
 
 
-def evaluation_rows(sid: str, track: str, text: str) -> list[dict]:
-    """Every row of one trace, recognised columns only, typed."""
+def evaluation_rows(sid: str, track: str, text: str, payload_sha256: str | None = None) -> list[dict]:
+    """Every row of one trace, typed: recognised columns (and their aliases) as columns, the rest in `extra`."""
     head, rows = parse_trace(text)
+    fixed = ("submission", "track", "row", "submitted", "extra")
     out = []
     for i, r in enumerate(rows, 1):
         if len(r) != len(head):
             continue
-        t = typed_row({k: v for k, v in zip(head, r) if k in TRACE})
-        out.append({k: _as(EVALUATIONS[k][0], t.get(k)) if k not in ("submission", "track", "row") else None
-                    for k in EVALUATIONS} | {"submission": sid, "track": track, "row": i})
+        cells = dict(zip(head, r))
+        known = {}
+        for k, v in cells.items():
+            name = ALIASES.get(k, k)
+            if name in TRACE and (name == k or name not in cells):
+                known[name] = typed(TRACE[name][0], v)
+        extra = {k: v for k, v in cells.items() if ALIASES.get(k, k) not in TRACE or (k in ALIASES and ALIASES[k] in cells)}
+        row = {k: _as(EVALUATIONS[k][0], known.get(k)) for k in EVALUATIONS if k not in fixed}
+        h = row.get("payload_sha256")
+        row.update(submission=sid, track=track, row=i, extra=json.dumps(extra) if extra else None,
+                   submitted=None if not h or not payload_sha256 else h == payload_sha256)
+        out.append({k: row.get(k) for k in EVALUATIONS})
     return out
 
 
@@ -469,7 +497,8 @@ def schema() -> dict:
         "compute": [{"name": k, "type": v[0], "unit": v[1], "by": v[2], "meaning": v[3]} for k, v in COMPUTE.items()],
         "trace": [{"name": k, "type": v[0], "unit": v[1], "meaning": v[2]} for k, v in TRACE.items()
                   if k not in METRICS] + [{"name": "aspect_ratio, max_elongation, qi, ...", "type": "number", "unit": "",
-                                           "meaning": "Any metric the verifier reports, under its own name."}],
+                                           "meaning": "A metric, under the name the verifier gives it."}],
+        "aliases": ALIASES,
         "trace_rules": {"max_columns": MAX_COLUMNS, "max_rows": MAX_ROWS, "max_cell": MAX_CELL},
         "submissions": [{"name": k, "type": v[0], "meaning": v[1]} for k, v in SUBMISSIONS.items()],
         "evaluations": [{"name": k, "type": v[0], "meaning": v[1]} for k, v in EVALUATIONS.items()],

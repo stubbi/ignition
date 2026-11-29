@@ -150,12 +150,15 @@ def _real_eval(board_id: str, boundaries: list[dict], fidelity: str) -> list[dic
     return out
 
 
-def _peak_rss_mb() -> float:
-    """Peak resident memory of this worker (ru_maxrss is in kB on Linux and in bytes on macOS)."""
-    import resource
-
+def _peak_rss_mb() -> float | None:
+    """Peak resident memory of this worker in MB of 10^6 bytes (ru_maxrss is in KiB on Linux and bytes on macOS).
+    None where the resource module does not exist (Windows)."""
+    try:
+        import resource
+    except ImportError:
+        return None
     r = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    return round(r / (1024 * 1024 if sys.platform == "darwin" else 1024), 1)
+    return round(r * (1 if sys.platform == "darwin" else 1024) / 1e6, 1)
 
 
 def main() -> None:

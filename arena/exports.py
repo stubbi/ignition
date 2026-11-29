@@ -57,7 +57,8 @@ class Exports:
                 n_code = sum(1 for f in code.iterdir() if f.is_file()) if code.is_dir() else 0
                 subs.append(agentdata.submission_row(s, self.base, n_trace, n_code, verdicts.kind(s)))
                 if trace:
-                    evals += agentdata.evaluation_rows(s["id"], track, trace)
+                    evals += agentdata.evaluation_rows(s["id"], track, trace,
+                                                       (s.get("receipt") or {}).get("payload_sha256") or s.get("payload_hash"))
             self._tables[track] = {"submissions": subs, "evaluations": evals}
         return self._tables[track]
 
@@ -115,8 +116,9 @@ class Exports:
 
         return (f"---\nlicense: cc-by-4.0\npretty_name: Ignition records\ntags:\n- fusion\n- stellarator\n"
                 f"- optimization\n- agents\nconfigs:\n{configs}---\n\n# Ignition records\n\n"
-                f"Every verdict on {self.base}, per track: who sent it, the agent and model they declared, the "
-                "verifier's result, the compute the submitter's harness measured, and every evaluation in its trace. "
+                f"Every verdict on {self.base}, per track. In `submissions`, the verdict and verifier columns are "
+                "Ignition's; who, agent, model and compute are declared by the submitter. `evaluations` is the "
+                "submitters' own traces, as they declared them. "
                 f"Rebuilt from the records repository on every change. Licence {LICENSE}. Schema and files: "
                 f"{self.base}/data\n\n## submissions\n\n| Column | Type | Meaning |\n|---|---|---|\n"
                 + cols(sch["submissions"]) + "\n## evaluations\n\n| Column | Type | Meaning |\n|---|---|---|\n"

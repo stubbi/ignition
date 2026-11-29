@@ -30,7 +30,7 @@ def test_compute_written_by_the_harness_is_valid():
 @pytest.mark.parametrize("c, why", [
     ({"wall_s": 10}, "compute.v must be 1"),
     ({"v": 2}, "compute.v must be 1"),
-    ({"v": 1, "walltime": 10}, "unknown field 'walltime'"),
+    ({"v": 1, "walltime": 10}, "compute.walltime is not a field"),
     ({"v": 1, "wall_s": -1}, "compute.wall_s"),
     ({"v": 1, "wall_s": "10"}, "compute.wall_s"),
     ({"v": 1, "wall_s": True}, "compute.wall_s"),
@@ -50,9 +50,12 @@ def test_compute_is_checked_strictly(c, why):
     assert errs and any(why in e for e in errs), errs
 
 
-def test_every_compute_error_says_what_to_do():
-    for e in ad.compute_problems({"v": 1, "walltime": 3, "cores": "many"}):
-        assert "/data" in e or "use" in e, e
+def test_every_compute_error_names_the_field_and_where_the_fields_are():
+    # Gate errors are posted as pull request comments, so links are absolute.
+    errs = ad.compute_problems({"v": 1, "walltime": 3, "cores": "many"})
+    assert any("compute.walltime" in e and "https://ignition.cafe/data#compute" in e and "wall_s" in e for e in errs)
+    assert any("compute.cores" in e and "use a whole number" in e for e in errs)
+    assert all("https://ignition.cafe/data#trace" in e for e in ad.trace_problems("a b\n1\n"))
 
 
 def test_compute_must_be_an_object():
@@ -189,7 +192,7 @@ def test_the_gate_checks_compute_and_the_trace(tmp_path):
 
     repo, base, head, rel = make_pr(tmp_path / "b", meta={"compute": {"v": 1, "walltime": 60}})
     errs = gv.gate(str(repo.path), base, head, "alice")["errors"]
-    assert any("meta.json" in e and "unknown field 'walltime'" in e for e in errs), errs
+    assert any("meta.json" in e and "compute.walltime is not a field" in e for e in errs), errs
 
     repo, base, head, rel = make_pr(tmp_path / "c")
     sh(repo.path, "git", "checkout", "-q", "pr")
@@ -259,6 +262,11 @@ def test_every_evaluation_is_logged_with_its_compute(tmp_path, monkeypatch):
     assert rows[0]["fidelity"] == "low_fidelity" and rows[0]["status"] == "ok" and rows[0]["peak_rss_mb"] > 5
     assert rows[0]["payload_sha256"] == rows[1]["payload_sha256"] and len(rows[0]["payload_sha256"]) == 64
     assert ad.trace_problems((tmp_path / ".ignition" / "evals.tsv").read_text()) == []
+    assert all(rows[0][m] is not None for m in ad.METRICS)
+    cs.evaluate([BOUNDARY], "s3-mhd-stable", "low_fidelity")
+    s3 = ad.read_log(tmp_path / ".ignition" / "evals.tsv")[-1]
+    assert s3["point_x"] == pytest.approx(-s3["minimum_normalized_magnetic_gradient_scale_length"])
+    assert s3["point_y"] == pytest.approx(s3["aspect_ratio"])
 
 
 def desk(tmp_path, monkeypatch):
@@ -383,7 +391,7 @@ def test_exports_carry_compute_traces_and_metrics(tmp_path, monkeypatch):
         ev = list(csv.DictReader(io.StringIO(c.get("/data/s2-simple-to-build/evaluations.csv").text)))
         assert [(r["submission"], r["row"], r["fidelity"], r["score"]) for r in ev] == [
             ("S-0123456789ab", "1", "low_fidelity", "0.31"), ("S-0123456789ab", "2", "official", "0.33")]
-        assert "my_column" not in ev[0]
+        assert "my_column" not in ev[0] and json.loads(ev[0]["extra"]) == {"my_column": "a"}
         et = pq.read_table(io.BytesIO(c.get("/data/s2-simple-to-build/evaluations.parquet").content))
         assert et.num_rows == 2 and str(et.schema.field("feasible").type) == "bool"
 
@@ -397,3 +405,66 @@ def test_exports_carry_compute_traces_and_metrics(tmp_path, monkeypatch):
         assert card.startswith("---\nlicense: cc-by-4.0") and "data_files: s2-simple-to-build/submissions.parquet" in card
         # Imports and older records without compute or trace export too, with empty cells.
         assert c.get("/data/s1-geometrical/submissions.csv").status_code == 200
+
+
+
+# ---------------------------------------------------------------------- round 2
+def test_the_evaluations_table_says_its_numbers_are_the_submitters():
+    computed = {"submission", "track", "row", "submitted"}
+    for k, (_, meaning) in ad.EVALUATIONS.items():
+        assert "verified" not in meaning.lower() and "verifier code returned" not in meaning, k
+        if k not in computed:
+            assert meaning.startswith("Declared by the submitter"), k
+    assert ad.EVALUATIONS["submitted"][1].startswith("Ignition:")
+    assert "carries the receipt" not in ad.TRACE["payload_sha256"][2]
+
+
+def test_known_aliases_are_read_as_the_metric_and_other_columns_are_kept():
+    text = (FIXTURES / "trace-S-2e741a5aca27.tsv").read_text()
+    rows = ad.evaluation_rows("S-2e741a5aca27", "s2-simple-to-build", text,
+                              "f51904bc88eb35ed0e195947ccf31f0b0ef4bf3be7563707b0e705a8b32173c5")
+    r = rows[-2]  # linux-amd64 blend-10, the submitted candidate
+    assert r["qi"] == pytest.approx(9.924132502473589e-05)
+    assert r["edge_rotational_transform_over_n_field_periods"] == pytest.approx(0.298209374072161)
+    assert r["edge_magnetic_mirror_ratio"] == pytest.approx(0.2010570225481572)
+    assert json.loads(r["extra"]) == {"environment": "linux-amd64", "variant": "blend-10", "note": ""}
+    assert ad.trace_problems("qi_residual\nlow\n") and "qi_residual" in ad.trace_problems("qi_residual\nlow\n")[0]
+
+
+def test_the_row_of_the_submitted_candidate_is_marked_by_its_hash():
+    sha = "c" * 64
+    text = f"payload_sha256\tscore\n{'d' * 64}\t0.1\n{sha}\t0.2\n\t0.3\n"
+    rows = ad.evaluation_rows("S-1", "s2-simple-to-build", text, sha)
+    assert [r["submitted"] for r in rows] == [False, True, None]
+
+
+def test_the_harness_logs_every_metric_and_the_front_point():
+    assert set(ad.METRICS) <= set(ad.LOG_COLUMNS) and {"point_x", "point_y"} <= set(ad.LOG_COLUMNS)
+
+
+def test_cores_follow_a_container_cpu_limit(monkeypatch):
+    monkeypatch.setattr(ad, "_cgroup_cpus", lambda: 1.5)
+    assert ad.cores() == 2
+    monkeypatch.setattr(ad, "_cgroup_cpus", lambda: None)
+    assert ad.cores() >= 1
+
+
+def test_cgroup_quota_is_read_from_cpu_max(tmp_path):
+    (tmp_path / "cpu.max").write_text("150000 100000\n")
+    assert ad._cgroup_cpus(tmp_path) == 1.5
+    (tmp_path / "cpu.max").write_text("max 100000\n")
+    assert ad._cgroup_cpus(tmp_path) is None
+
+
+def test_the_worker_reports_megabytes_and_runs_without_resource(monkeypatch):
+    import sys as _sys
+    import types
+
+    from arena import eval_worker
+
+    fake = types.SimpleNamespace(RUSAGE_SELF=0, getrusage=lambda who: types.SimpleNamespace(ru_maxrss=2_000_000))
+    monkeypatch.setitem(_sys.modules, "resource", fake)
+    monkeypatch.setattr(_sys, "platform", "linux")
+    assert eval_worker._peak_rss_mb() == 2048.0  # 2,000,000 KiB is 2048 MB of 10^6 bytes
+    monkeypatch.setitem(_sys.modules, "resource", None)  # Windows has no resource module
+    assert eval_worker._peak_rss_mb() is None

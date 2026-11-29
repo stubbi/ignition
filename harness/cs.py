@@ -223,7 +223,10 @@ def _log(board_id: str, bs: list[dict], out: dict, cached: bool) -> None:
            "feasible": one.get("feasible") if one else (all(r.get("feasible") for r in res) if res else None),
            "score": one.get("score") if one else None, "objective": one.get("objective") if one else None,
            "max_normalized_violation": max(one["violations"]) if one and one.get("violations") else None,
-           "elapsed_s": out.get("elapsed_s"), "peak_rss_mb": out.get("peak_rss_mb"), "cached": cached}
+           "elapsed_s": out.get("elapsed_s"), "peak_rss_mb": out.get("peak_rss_mb"), "cached": cached,
+           **((one or {}).get("metrics") or {})}
+    if one and isinstance(one.get("point"), list) and len(one["point"]) == 2:
+        row["point_x"], row["point_y"] = one["point"]
     try:
         with _LOG_LOCK:
             agentdata.append_log(LOG, row)
