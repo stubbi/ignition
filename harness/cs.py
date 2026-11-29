@@ -218,9 +218,15 @@ SAME, MISMATCH, NOISE = 0, 2, 3
 # Ten times the largest difference seen between two machines with the same pinned versions (the QI residual of
 # S-d4bb65522d70, 9.4e-8), and ten thousand times below the 0.01 tolerance of the feasibility check.
 TOLERANCE = 1e-6
-EXACT = ("score", "feasible")  # the verdict: these must match bit for bit
+EXACT = ("feasible",)  # decides the verdict with the record decision: must match bit for bit
 NORMALISED = ("violations", "feasibility")  # constraint values, already divided by their bound
 MISSING = object()
+
+
+def _e(x: float, digits: int = 1) -> str:
+    """1e-6 and 9.4e-8, not 1e-06 and 9.4e-08."""
+    m, e = f"{x:.{digits}e}".split("e")
+    return f"{m}e{int(e)}"
 
 
 def _leaves(a, b, path: str = ""):
@@ -239,10 +245,38 @@ def _number(x) -> bool:
     return isinstance(x, (int, float)) and not isinstance(x, bool)
 
 
-def compare_results(recorded: list[dict], local: list[dict], board) -> tuple[int, list[str]]:
-    """Compare a recorded verdict with a local run, boundary by boundary and field by field. The score and the
-    feasible decision must be identical. Every other number may differ by TOLERANCE: relative for metrics, absolute
-    for the normalised constraint values. Returns SAME, NOISE or MISMATCH and one line per field that differs."""
+def _decision(recorded: list[dict], local: list[dict], board, sub: dict) -> list[str]:
+    """What would change in the record and credit decision; empty when it stays as recorded. S1 and S2 apply the
+    record rule to the local score and the standing record the verdict was decided against. S3 cannot rebuild the
+    front the set was added to, so it bounds how far the local points can move the hypervolume the set added: by
+    what they add to the recorded points, and what the recorded points add to them."""
+    from arena import engine, pareto
+
+    was = bool(sub.get("record"))
+    if not board.multi:
+        if sub.get("prev_record") is None:
+            return []
+        r = local[0]
+        now, _ = engine.single_record(float(r.get("score") or 0.0), float(sub["prev_record"]), r.get("feasible"))
+        return [] if now == was else [f"record: {'a record' if was else 'not a record'} in the receipt, "
+                                      f"{'a record' if now else 'not a record'} here (standing record "
+                                      f"{sub['prev_record']!r})"]
+    p = [tuple(r["point"]) for r in recorded if r.get("feasible") and r.get("point")]
+    q = [tuple(r["point"]) for r in local if r.get("feasible") and r.get("point")]
+    both = pareto.hypervolume(p + q)
+    up, down = both - pareto.hypervolume(p), both - pareto.hypervolume(q)
+    gain = float(sub.get("credit") or 0.0)
+    if (gain - down > engine.GAIN_EPS) if was else (gain + up <= engine.GAIN_EPS):
+        return []
+    return [f"credit: the set added {gain!r} to the front; the points here could change that by up to "
+            f"{_e(max(up, down))}, enough to change whether it {'is' if was else 'would be'} a record"]
+
+
+def compare_results(recorded: list[dict], local: list[dict], board, sub: dict | None = None) -> tuple[int, list[str]]:
+    """Compare a recorded verdict with a local run, boundary by boundary and field by field. The feasible decision
+    must be identical, and so must the record and credit decision when sub gives the recorded one. Every number may
+    differ by TOLERANCE: relative for metrics and the score, and for the normalised constraint values relative
+    above 1 and absolute below. Returns SAME, NOISE or MISMATCH and one line per field that differs."""
     if len(recorded) != len(local):
         return MISMATCH, [f"the record has {len(recorded)} boundaries; the local run has {len(local)}"]
     code, lines = SAME, []
@@ -261,16 +295,17 @@ def compare_results(recorded: list[dict], local: list[dict], board) -> tuple[int
                 lines.append(line + (" (missing)" if MISSING in (x, y) else " (must match exactly)"))
                 continue
             if top in NORMALISED:
-                d, what = abs(x - y), "difference"
+                d, what = abs(x - y) / max(1.0, abs(x), abs(y)), "difference"
             else:
-                d, what = abs(x - y) / max(abs(x), abs(y)), "relative difference"
+                d, what = abs(x - y) / (max(abs(x), abs(y)) or 1.0), "relative difference"
             if d <= TOLERANCE:
                 code = NOISE if code == SAME else code
-                lines.append(f"{line} ({what} {d:.1e})")
+                lines.append(f"{line} ({what} {_e(d)})")
             else:
                 code = MISMATCH
-                lines.append(f"{line} ({what} {d:.1e}, above the {TOLERANCE:g} tolerance)")
-    return code, lines
+                lines.append(f"{line} ({what} {_e(d)}, above the {_e(TOLERANCE, 0)} tolerance)")
+    changed = _decision(recorded, local, board, sub) if sub is not None and code != MISMATCH else []
+    return (MISMATCH, lines + changed) if changed else (code, lines)
 
 
 def reproduce(sid: str) -> int:
@@ -317,19 +352,18 @@ def reproduce(sid: str) -> int:
         print("MISMATCH: the hashes differ, and the record has no results to compare field by field.\n"
               "Report it with an EXPLOIT: note that includes this output.")
         return MISMATCH
-    code, lines = compare_results(recorded, resp["results"], board)
+    code, lines = compare_results(recorded, resp["results"], board, sub)
     if code == MISMATCH:
-        print("MISMATCH: the score or the feasible decision differs, or a number differs by more than "
-              f"{TOLERANCE:g}:")
+        print(f"MISMATCH: the feasible or record decision differs, or a number differs by more than "
+              f"{_e(TOLERANCE, 0)}:")
         print("\n".join("  " + ln for ln in lines))
         print("Report it with an EXPLOIT: note that includes this output.")
         return MISMATCH
-    print(f"SAME VERDICT: the score and the feasible decision are identical. {len(lines)} other "
-          f"number{'s differ' if len(lines) != 1 else ' differs'} by at most {TOLERANCE:g} (relative for metrics, "
-          "absolute for the normalised constraint values):")
+    print(f"SAME VERDICT: the feasible and record decisions are identical. {len(lines)} "
+          f"number{'s differ' if len(lines) != 1 else ' differs'} by at most {_e(TOLERANCE, 0)}:")
     print("\n".join("  " + ln for ln in lines))
-    print("The hash is exact only on the platform that verified it. Other CPUs and BLAS builds round floating-point "
-          "numbers differently, so small differences like these are expected. This is not an exploit.")
+    print("Other CPUs and BLAS builds round differently, so differences this small are expected. "
+          "This is not an exploit.")
     return NOISE
 
 

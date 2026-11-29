@@ -43,12 +43,70 @@ def test_float_noise_keeps_the_verdict_and_names_every_number_that_moved():
     for field in ("metrics.qi", "metrics.max_elongation", "violations[2] log10 QI residual", "violations[4]",
                   "feasibility"):
         assert field in text, (field, text)
-    assert "relative difference 9.4e-08" in text and "difference 1.0e-08" in text
+    assert "relative difference 9.4e-8" in text and "difference 1.0e-8" in text
     assert len(lines) == 5 and not any(x.startswith(("score", "objective")) for x in lines)
 
 
+S1 = BOARDS["s1-geometrical"]
+
+
+def _moved(r, metric, factor, score):
+    out = copy.deepcopy(r)
+    out["metrics"][metric] *= factor
+    out["objective"] = out["metrics"][metric]
+    out["score"] = score(out["objective"])
+    return out
+
+
+def test_noise_in_the_objective_moves_the_score_and_keeps_the_verdict():
+    """The score is a function of the objective, so its bits move with float noise in the objective."""
+    s2 = _moved(RECEIPT, "minimum_normalized_magnetic_gradient_scale_length", 1 + 1e-13, lambda x: x / 20)
+    assert s2["score"] != RECEIPT["score"]
+    code, lines = cs.compare_results([RECEIPT], [s2], S2, {"record": 0, "prev_record": 0.6955790210928834})
+    assert code == cs.NOISE and any(x.startswith("score:") and "relative difference" in x for x in lines), lines
+    s1 = _moved(RECEIPT, "max_elongation", 1.0, lambda x: 1 - (x - 1) / 9)
+    one_ulp = _moved(s1, "max_elongation", 1 + 2 ** -52, lambda x: 1 - (x - 1) / 9)
+    assert one_ulp["score"] != s1["score"]
+    assert cs.compare_results([s1], [one_ulp], S1, {"record": 0, "prev_record": 0.98})[0] == cs.NOISE
+
+
+def test_a_large_violation_may_carry_relative_noise():
+    far = {**copy.deepcopy(RECEIPT), "feasible": False, "score": 0.0, "feasibility": 250.0}
+    far["violations"][0] = 250.0
+    here = copy.deepcopy(far)
+    here["violations"][0] = here["feasibility"] = 250.0 * (1 + 1e-8)
+    assert cs.compare_results([far], [here], S2)[0] == cs.NOISE
+
+
+def test_a_score_within_the_tolerance_that_changes_the_record_decision_is_a_mismatch():
+    prev = RECEIPT["score"] * (1 + 1e-9)
+    here = copy.deepcopy(RECEIPT)
+    here["score"] = RECEIPT["score"] * (1 + 2e-9)
+    code, lines = cs.compare_results([RECEIPT], [here], S2, {"record": 0, "prev_record": prev, "credit": 0.0})
+    assert code == cs.MISMATCH and any(x.startswith("record:") for x in lines), lines
+    code, _ = cs.compare_results([RECEIPT], [here], S2, {"record": 0, "prev_record": 0.6955790210928834})
+    assert code == cs.NOISE
+
+
+def _s3(x, y, feasible=True):
+    return {**copy.deepcopy(RECEIPT), "score": None, "objective": None, "point": [x, y], "feasible": feasible}
+
+
+def test_s3_checks_the_credit_decision_not_a_score():
+    rec = [_s3(-9.0, 6.0), _s3(-8.0, 5.5), _s3(-3.0, 9.0, False)]
+    noise = [_s3(-9.0 * (1 + 1e-13), 6.0), _s3(-8.0, 5.5 * (1 - 1e-13)), _s3(-3.0, 9.0, False)]
+    for record, credit in ((1, 0.25), (0, 0.0)):
+        code, lines = cs.compare_results(rec, noise, S3, {"record": record, "credit": credit})
+        assert code == cs.NOISE, (record, lines)
+    moved = [_s3(-9.0 * (1 + 5e-7), 6.0), _s3(-8.0, 5.5), _s3(-3.0, 9.0, False)]
+    code, lines = cs.compare_results(rec, moved, S3, {"record": 0, "credit": 0.0})
+    assert code == cs.MISMATCH and any(x.startswith("credit:") for x in lines), lines
+    code, _ = cs.compare_results(rec, moved, S3, {"record": 1, "credit": 0.25})
+    assert code == cs.NOISE, "a record that added 0.25 stays one when its points move by 5e-7"
+
+
 @pytest.mark.parametrize("change,field", [
-    (lambda r: r.update(score=0.33031070687602194), "score"),
+    (lambda r: r.update(score=0.3303107068760219 * (1 + 3e-6)), "score"),
     (lambda r: r.update(feasible=False), "feasible"),
     (lambda r: r["metrics"].update(qi=0.00010881059315168085 * (1 + 3e-6)), "metrics.qi"),
     (lambda r: r["violations"].__setitem__(1, -0.8566209448122308 + 2e-6), "violations[1]"),
