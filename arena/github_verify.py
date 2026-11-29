@@ -32,8 +32,10 @@ CODE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
 MAX_CODE_FILES = 8
 SUBMISSION_LIMIT = 10_000_000  # bytes of one submission directory, all files together
 TEXT = ("METHOD.md", "trace.tsv")  # land stores these and code/* as text
-MAX_JOBS = 8  # verifier jobs one pull request may start
-SLOTS = 4  # verifier jobs running at once over every pull request: verify.yml's concurrency groups verify-slot-0..3
+MAX_SUBMISSIONS = 4  # submissions one pull request may add
+# Verifier jobs running at once over every pull request, verify.yml's concurrency groups verify-slot-<slot>: one
+# "short" slot for the one-boundary tracks, so they never wait behind a set, and "long-0" to "long-2" for sets.
+SLOTS = 4
 JOB_LIMIT_S = 360 * 60  # verify.yml's timeout-minutes, GitHub's limit for one job
 SETUP_S = 20 * 60  # checkouts, packages and the upload of one verifier job, with room
 RUNNER_CORES = 4
@@ -51,6 +53,22 @@ def part_size(board, payload: list[dict]) -> tuple[int, int]:
     w = verifier.workers(board, payload, RUNNER_CORES, memory=RUNNER_MEMORY, cores=RUNNER_CORES)
     waves = (JOB_LIMIT_S - SETUP_S) // board.timeout_s
     return max(1, waves * w // 2), w
+
+
+def _largest_legal_jobs() -> int:
+    """The jobs the largest payload P1 allows needs: every boundary of the largest set at the mode cap. A pull
+    request may start that many, so any one legal set can be verified."""
+    worst = 0
+    for b in BOARDS.values():
+        m = b.max_mode
+        top = [[0.0] * (2 * m + 1) for _ in range(m + 1)]
+        top[m][2 * m] = 1.0
+        per_job, _ = part_size(b, [{"r_cos": top, "z_sin": top}])
+        worst = max(worst, -(-b.max_boundaries // per_job))
+    return worst
+
+
+MAX_JOBS = _largest_legal_jobs()  # 32: 64 boundaries at 20 modes on S3, two per job with one worker
 # Fixed first lines, so a tool can follow a pull request by its comments.
 MARKERS = {"queued": "<!-- ignition-status queued v1 -->", "started": "<!-- ignition-status started v1 -->",
            "finished": "<!-- ignition-status finished v1 -->", "done": "<!-- ignition-verdict v1 -->",
@@ -211,7 +229,8 @@ def _known_hashes(repo: str) -> dict[str, str]:
     return out
 
 
-def gate(repo: str, base: str, head: str, author: str, active: int = 0, author_id: int | None = None) -> dict:
+def gate(repo: str, base: str, head: str, author: str, active: int = 0, author_id: int | None = None,
+         pr: int = 0) -> dict:
     """Every changed path must be a new file inside one new submissions/<board>/<yyyy>/<mm>/<id>/ directory
     (or a new library entry); the meta must name the pull request's author; no payload may repeat one already in
     the records; an author may have at most MAX_ACTIVE pull requests in verification. "files" lists every approved
@@ -294,13 +313,14 @@ def gate(repo: str, base: str, head: str, author: str, active: int = 0, author_i
             continue
         d["boundaries"] = len(payload)
         d["per_job"], d["workers"] = part_size(board, payload)
+        d["run_s"] = round(SECONDS_PER_RUN * verifier.run_memory(board, payload) / verifier.run_memory(board, []))
         h = verifier.shape_hash(payload)
         if h in known:
             errors.append(f"{d['dir']}: the same payload is already in the records as {known[h]}; "
                           "submit something new, or build on it and say so with parent")
         known[h] = d["id"]
-    if len(dirs) > 4:
-        errors.append(f"{len(dirs)} submissions in one pull request; at most 4")
+    if len(dirs) > MAX_SUBMISSIONS:
+        errors.append(f"{len(dirs)} submissions in one pull request; at most {MAX_SUBMISSIONS}")
     if dirs and library:
         errors.append("this pull request adds library entries and submissions. Send them in separate pull requests: "
                       "an editor merges library entries, and the verifier lands submissions")
@@ -316,11 +336,16 @@ def gate(repo: str, base: str, head: str, author: str, active: int = 0, author_i
         per_job = d.pop("per_job", 1)
         parts = -(-d["boundaries"] // per_job)
         jobs += [{**d, "part": k, "parts": parts} for k in range(parts)]
-    for k, j in enumerate(jobs):
-        j["slot"] = k % SLOTS
+    sets = 0
+    for j in jobs:  # sets start on a slot chosen by the pull request, so two of them run side by side
+        if BOARDS[j["board"]].multi:
+            j["slot"] = f"long-{(pr + sets) % (SLOTS - 1)}"
+            sets += 1
+        else:
+            j["slot"] = "short"
     if len(jobs) > MAX_JOBS:
-        errors.append(f"these submissions need {len(jobs)} verifier jobs; a pull request may start {MAX_JOBS}. Send "
-                      "some boundaries in another pull request")
+        errors.append(f"these submissions need {len(jobs)} verifier jobs; a pull request may start {MAX_JOBS}, enough "
+                      "for any one set the track allows. Send each submission in its own pull request")
     return {"ok": not errors, "errors": errors, "submissions": list(dirs.values()), "jobs": jobs if not errors else [],
             "library": library, "files": files}
 
@@ -352,21 +377,50 @@ def run_dir(d: str, board_id: str, out: str, part: int = 0, parts: int = 1, work
         with cf.ThreadPoolExecutor(workers) as pool:  # both runs of every boundary queued at once, as part_size assumes
             runs = [pool.submit(verifier.run, board, [payload[i]], "official", board.timeout_s) for i in idx * 2]
             runs = [f.result() for f in runs]
-        start, multi = idx[0] if idx else 0, len(payload) > 1
-        first, again = (verifier.decide(rs, start, multi) for rs in (runs[:len(idx)], runs[len(idx):]))
-        status = first.status
-        h1 = _results_hash(first.results) if first.results else None
-        h2 = _results_hash(again.results) if again.results else None
-        rc = {"status": status, "reason": first.reason, "results": first.results, "elapsed_s": first.elapsed_s,
-              "versions": first.versions, "payload_sha256": verifier.payload_hash(payload), "part": part,
-              "parts": parts, "indices": idx, "results_sha256": h1,
-              "second": None if status == "fault" else {
-                  "status": again.status, "results": again.results, "elapsed_s": again.elapsed_s,
-                  "results_sha256": h2, "match": h1 == h2 if status == "ok" else again.status == "rejected"},
+        firsts, seconds = runs[:len(idx)], runs[len(idx):]
+        status, reason = _both(firsts, seconds, idx, len(payload) > 1)
+        res1 = [r.results[0] for r in firsts] if status == "ok" else []
+        res2 = [r.results[0] for r in seconds] if status == "ok" else []
+        h1 = _results_hash(res1) if res1 else None
+        h2 = _results_hash(res2) if res2 else None
+        rc = {"status": status, "reason": reason, "results": res1,
+              "elapsed_s": round(sum(r.elapsed_s for r in firsts), 3),
+              "versions": next((r.versions for r in runs if r.versions), {}),
+              "payload_sha256": verifier.payload_hash(payload), "part": part, "parts": parts, "indices": idx,
+              "results_sha256": h1,
+              "second": {"status": status, "results": res2, "elapsed_s": round(sum(r.elapsed_s for r in seconds), 3),
+                         "results_sha256": h2, "match": status in ("ok", "rejected")},
               "runner": runner}
     Path(out).parent.mkdir(parents=True, exist_ok=True)
     Path(out).write_text(json.dumps(rc, indent=1, default=str) + "\n")
     return rc
+
+
+ORDER = ("rejected", "unstable", "fault")  # what decides a set first, after both runs of every boundary
+
+
+def _both(firsts: list, seconds: list, idx: list[int], labelled: bool) -> tuple[str, str]:
+    """The verdict of both runs of every boundary, and its reason. A boundary rejected in both runs rejects the set;
+    then completed runs that disagree are a failed reproduction (unstable); then a time-out or fault in either run
+    leaves the set without a verdict, as in verifier.decide."""
+    from .engine import _results_hash
+
+    per = []
+    for a, b in zip(firsts, seconds):
+        if a.status == b.status == "rejected":
+            per.append(("rejected", a.reason))
+        elif "fault" in (a.status, b.status):
+            per.append(("fault", (a if a.status == "fault" else b).reason))
+        elif a.status == b.status == "ok" and _results_hash(a.results) == _results_hash(b.results):
+            per.append(("ok", ""))
+        else:
+            per.append(("unstable", "the two runs gave different results" if a.status == b.status else
+                        "one run rejected it and the other did not"))
+    for st in ORDER:
+        k = next((k for k, (s_, _) in enumerate(per) if s_ == st), None)
+        if k is not None:
+            return st, (f"boundary {idx[k] + 1}: " if labelled else "") + per[k][1]
+    return "ok", ""
 
 
 def _merge(files: list[Path]) -> dict:
@@ -374,12 +428,11 @@ def _merge(files: list[Path]) -> dict:
     from .engine import _results_hash
 
     docs = sorted((json.loads(f.read_text()) for f in files), key=lambda x: x.get("part", 0))
-    # verifier.decide over the parts: a rejection decides, then a fault leaves the set without a verdict.
-    worst = next((x for st in ("rejected", "fault") for x in docs if x["status"] == st), None)
+    worst = next((x for st in ORDER for x in docs if x["status"] == st), None)  # as _both, over the parts
     status = "ok" if worst is None else worst["status"]
     res1 = [r for x in docs for r in x.get("results") or []] if status == "ok" else []
     res2 = [r for x in docs for r in ((x.get("second") or {}).get("results") or [])] if status == "ok" else []
-    match = status != "fault" and all((x.get("second") or {}).get("match") for x in docs if x["status"] != "fault")
+    match = status in ("ok", "rejected")
     return {"status": status, "reason": worst["reason"] if worst else "", "results": res1,
             "elapsed_s": round(sum(x.get("elapsed_s") or 0 for x in docs), 3), "versions": docs[0].get("versions") or {},
             "payload_sha256": docs[0].get("payload_sha256"), "results_sha256": _results_hash(res1) if res1 else None,
@@ -529,8 +582,8 @@ def land(repo_path: str, pr: int, head: str, receipts: str, author: str, author_
             slow.append(f"{folder.name} {rc['reason']}")
         elif rc["status"] == "fault":
             bad.append(f"{folder.name}: the verifier stopped with an error ({rc['reason'][:200]})")
-        elif not rc["second"]["match"]:
-            bad.append(f"{folder.name}: the second run did not reproduce the first")
+        elif rc["status"] == "unstable":
+            bad.append(f"{folder.name} {rc['reason']}: the second run did not reproduce the first")
     if bad:
         raise SystemExit("cannot land: " + "; ".join(bad) + ". This is not about the submission.")
     if slow:  # P1: a run stopped for time gives no verdict
@@ -556,7 +609,7 @@ def land(repo_path: str, pr: int, head: str, receipts: str, author: str, author_
     if known is not None and known != author_id:
         raise SystemExit(f"not landing: {author} was proved for GitHub id {known} before, this pull request is "
                          f"from id {author_id}")
-    g = gate(repo_path, before, head, author, 0, author_id)
+    g = gate(repo_path, before, head, author, 0, author_id, pr)
     if not g["ok"]:
         raise SystemExit("not landing: against main as it is now, " + "; ".join(g["errors"]))
     if g["library"]:
@@ -676,10 +729,13 @@ def _comments(repo_full: str, pr: int) -> list[dict]:
 
 
 def _minutes(gate_doc: dict, ahead: int) -> int:
-    per_job = [-(-2 * len(_part(j["boundaries"], j["part"], j["parts"])) // j.get("workers", 1)) * SECONDS_PER_RUN
-               + 300 for j in gate_doc["jobs"]]
-    waves = -(-len(per_job) // SLOTS) if per_job else 0
-    return round((waves * max(per_job or [0]) + ahead * 900) / 60)
+    """A typical wait: the jobs on their slots one after another, plus 15 minutes for each run ahead."""
+    by_slot: dict[str, float] = {}
+    for j in gate_doc["jobs"]:
+        n = len(_part(j["boundaries"], j["part"], j["parts"]))
+        took = -(-2 * n // j.get("workers", 1)) * j.get("run_s", SECONDS_PER_RUN) + 300
+        by_slot[j.get("slot", "short")] = by_slot.get(j.get("slot", "short"), 0) + took
+    return round((max(by_slot.values(), default=0) + ahead * 900) / 60)
 
 
 PUSH_AGAIN = ("To verify this pull request again, push a commit to its branch, or close and reopen the pull request. "
@@ -688,7 +744,7 @@ PUSH_AGAIN = ("To verify this pull request again, push a commit to its branch, o
 
 def comment_body(stage: str, gate_doc: dict | None = None, landed: list | None = None, ahead: int = 0,
                  run_url: str = "", ref: str = "", repo_full: str = "", errors: list | None = None,
-                 reason: str = "", next_step: str = "", sha: str = "") -> str:
+                 reason: str = "", next_step: str = "", sha: str = "", started: int = 1) -> str:
     subs = (gate_doc or {}).get("submissions", [])
     jobs = (gate_doc or {}).get("jobs", [])
     nb = sum(x.get("boundaries", 1) for x in subs)
@@ -696,13 +752,15 @@ def comment_body(stage: str, gate_doc: dict | None = None, landed: list | None =
     if stage in ("cancelled", "failed", "stopped"):
         follow = f" [See the run]({run_url})." if run_url else ""
     if stage == "queued":
-        q = f"{ahead} other verification run{'s are' if ahead != 1 else ' is'} ahead of it. " if ahead else ""
+        q = f"; {ahead} other verification run{'s are' if ahead != 1 else ' is'} ahead of it" if ahead else ""
         return (f"{MARKERS['queued']}\n**Queued for verification.** {len(subs)} submission{'s' if len(subs) != 1 else ''}, "
                 f"{nb} boundar{'ies' if nb != 1 else 'y'}, {len(jobs)} verifier job{'s' if len(jobs) != 1 else ''}; "
-                f"every boundary runs twice. {q}Expect the verdict in about {_minutes(gate_doc, ahead)} minutes.{follow}")
+                f"every boundary runs twice. Each job is waiting for a verifier slot{q}. Expect the verdict in about "
+                f"{_minutes(gate_doc, ahead)} minutes.{follow}")
     if stage == "started":
-        return (f"{MARKERS['started']}\n**Verifying.** {len(jobs)} job{'s' if len(jobs) != 1 else ''} started at "
-                f"{time.strftime('%H:%M', time.gmtime())} UTC with the pinned verifier (code `{ref[:12]}`).{follow}")
+        return (f"{MARKERS['started']}\n**Verifying.** {started} of {len(jobs)} verifier job{'s' if len(jobs) != 1 else ''} "
+                f"started, the latest at {time.strftime('%H:%M', time.gmtime())} UTC, with the pinned verifier "
+                f"(code `{ref[:12]}`).{follow}")
     if stage == "refused":
         items = "\n".join(f"- {e}" for e in errors or [])
         return (f"{MARKERS['refused']}\nThe gate refused this pull request:\n\n" + items + "\n\nA submission adds one new directory under "
@@ -862,11 +920,14 @@ def comment(repo_full: str, pr: int, stage: str, run_id: str = "", verify: str =
     if stage == "report":
         _report(repo_full, pr, mine, run_id, verify, land, **kw)
         return
+    if stage == "started" and mine:
+        last = mine[-1]["body"]
+        if not (kw.get("run_url") and kw["run_url"] in last and last.startswith((MARKERS["queued"], MARKERS["started"]))):
+            print("left the status comment as it is: it is no longer this run's")
+            return
+        m = re.search(r"(\d+) of \d+ verifier jobs? started", last) if last.startswith(MARKERS["started"]) else None
+        kw["started"] = int(m.group(1)) + 1 if m else 1
     body = comment_body(stage, repo_full=repo_full, **kw)
-    if stage == "started" and mine and not (kw.get("run_url") and kw["run_url"] in mine[-1]["body"]
-                                            and mine[-1]["body"].startswith(MARKERS["queued"])):
-        print("left the status comment as it is: it is no longer this run's queued one")
-        return
     if stage in ("queued", "started"):
         if mine:
             _gh("-X", "PATCH", f"repos/{repo_full}/issues/comments/{mine[-1]['id']}", "-f", f"body={body}")
@@ -885,6 +946,7 @@ def main() -> None:
     g = sub.add_parser("gate"); g.add_argument("--repo", default="."); g.add_argument("--base", required=True)
     g.add_argument("--head", required=True); g.add_argument("--author", required=True)
     g.add_argument("--active", type=int, default=0, help="other pull requests by this author in verification")
+    g.add_argument("--pr", type=int, default=0, help="the pull request number, which spreads sets over the slots")
     r = sub.add_parser("run"); r.add_argument("--dir", required=True); r.add_argument("--board", required=True)
     r.add_argument("--out", required=True); r.add_argument("--part", type=int, default=0)
     r.add_argument("--parts", type=int, default=1); r.add_argument("--workers", type=int, default=4)
@@ -904,7 +966,7 @@ def main() -> None:
     la.add_argument("--approved", help="the gate job's approved files (its files output), which land must match")
     a = ap.parse_args()
     if a.cmd == "gate":
-        res = gate(a.repo, a.base, a.head, a.author, a.active, a.author_id)
+        res = gate(a.repo, a.base, a.head, a.author, a.active, a.author_id, a.pr)
         print(json.dumps(res))
         sys.exit(0 if res["ok"] else 1)
     elif a.cmd == "run":

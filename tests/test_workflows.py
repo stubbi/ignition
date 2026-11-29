@@ -1,5 +1,6 @@
 """The workflows run only the pinned code: from a checkout beside the records working tree, under python -I."""
 
+import json
 import os
 import re
 import subprocess
@@ -161,24 +162,23 @@ def _job_runs(job: dict, needs: dict, run_cancelled: bool) -> bool:
     return bool(_expression(cond, {"needs": needs, "status": status}))
 
 
-def _scenario(gate="success", matrix='[{"id": "S-1"}]', library="[]", started="success", verify="success",
-              land="success"):
+def _scenario(gate="success", matrix='[{"id": "S-1"}]', library="[]", verify="success", land="success"):
     return {"gate": {"result": gate, "outputs": {"matrix": matrix, "library": library}},
-            "started": {"result": started}, "verify": {"result": verify}, "land": {"result": land}}
+            "verify": {"result": verify}, "land": {"result": land}}
 
 
 @pytest.mark.parametrize("needs,cancelled,stage", [
     (_scenario(verify="cancelled", land="cancelled"), True, "cancelled"),  # records pull request #3
     (_scenario(land="cancelled"), True, "cancelled"),  # cancelled while landing: report checks main first
-    (_scenario(started="cancelled", verify="cancelled", land="cancelled"), True, "cancelled"),
+    (_scenario(verify="cancelled", land="cancelled", matrix='[{"id": "S-2"}]'), True, "cancelled"),
     (_scenario(verify="failure", land="skipped"), False, "failed"),
     (_scenario(land="failure"), False, "failed"),  # attest, pip or the verdict comment failed: report checks main
     (_scenario(land="skipped"), False, "failed"),  # verified, but land did not start
-    (_scenario(gate="cancelled", matrix="", started="skipped", verify="skipped", land="skipped"), True, "cancelled"),
+    (_scenario(gate="cancelled", matrix="", verify="skipped", land="skipped"), True, "cancelled"),
     (_scenario(), False, None),  # landed: the verdict is posted
     (_scenario(), True, None),  # cancelled after the verdict was posted
-    (_scenario(gate="failure", started="skipped", verify="skipped", land="skipped"), False, None),  # refused
-    (_scenario(matrix="[]", started="skipped", verify="skipped", land="skipped"), False, None),  # nothing to verify
+    (_scenario(gate="failure", verify="skipped", land="skipped"), False, None),  # refused
+    (_scenario(matrix="[]", verify="skipped", land="skipped"), False, None),  # nothing to verify
 ])
 def test_the_report_job_ends_every_run_with_a_final_status(needs, cancelled, stage):
     import yaml
@@ -278,3 +278,14 @@ def test_long_jobs_leave_runners_for_site_builds_and_short_jobs():
     verify = wf["verify"]["jobs"]["verify"]
     assert verify["concurrency"]["group"] == "verify-slot-${{ matrix.sub.slot }}" and verify["concurrency"]["queue"] == "max"
     assert verify["strategy"]["max-parallel"] <= gv.SLOTS and backfill + gv.SLOTS <= 20 - 4
+
+
+def test_a_job_says_it_started_only_once_it_has_its_slot_and_keeps_the_token_to_that_step():
+    import yaml
+
+    wf = yaml.safe_load((ROOT / "records-workflows" / "verify.yml").read_text())
+    assert "started" not in wf["jobs"], "a job that starts before the verifier jobs cannot know they have a slot"
+    steps = wf["jobs"]["verify"]["steps"]
+    say = next(i for i, st in enumerate(steps) if "--stage started" in (st.get("run") or ""))
+    assert all("uses" in st and "checkout" in st["uses"] for st in steps[:say])
+    assert [i for i, st in enumerate(steps) if "github.token" in json.dumps(st)] == [say]

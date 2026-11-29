@@ -46,8 +46,8 @@ def test_gate_accepts_one_new_submission(tmp_path):
     res = gv.gate(str(repo.path), base, head, "alice")
     assert res["ok"], res["errors"]
     assert res["submissions"] == [{"dir": str(rel), "board": "s2-simple-to-build", "id": "S-0123456789ab",
-                                   "boundaries": 1, "workers": 4}]
-    assert res["jobs"] == [{**res["submissions"][0], "part": 0, "parts": 1, "slot": 0}]
+                                   "boundaries": 1, "workers": 4, "run_s": gv.SECONDS_PER_RUN}]
+    assert res["jobs"] == [{**res["submissions"][0], "part": 0, "parts": 1, "slot": "short"}]
 
 
 def test_gate_refuses_wrong_author_and_stray_files(tmp_path):
@@ -552,12 +552,8 @@ def test_a_pull_request_gets_at_most_max_jobs(tmp_path):
     subs = [("s3-mhd-stable", f"S-0000000000b{k}", _s3_set(k)) for k in range(3)]
     repo, base, head, _ = make_pr_dirs(tmp_path, subs)
     res = gv.gate(str(repo.path), base, head, "alice")
-    assert not res["ok"] and res["jobs"] == []
-    assert any(f"a pull request may start {gv.MAX_JOBS}" in e for e in res["errors"]), res["errors"]
-    one = make_pr_dirs(tmp_path / "one", subs[:1])
-    res = gv.gate(str(one[0].path), one[1], one[2], "alice")
-    assert res["ok"] and len(res["jobs"]) == 7 <= gv.MAX_JOBS, "64 boundaries at the floor: 10 per job, 4 workers"
-    assert sorted({j["slot"] for j in res["jobs"]}) == list(range(gv.SLOTS))
+    assert res["ok"] and len(res["jobs"]) == 21 <= gv.MAX_JOBS, "64 boundaries at the floor: 10 per job, 4 workers"
+    assert gv.MAX_JOBS == 32, "64 boundaries at 20 modes: 2 per job, 1 worker"
     wf = yaml.safe_load((Path(gv.__file__).parent.parent / "records-workflows" / "verify.yml").read_text())
     assert wf["jobs"]["verify"]["strategy"]["max-parallel"] == gv.SLOTS < gv.MAX_JOBS
 
@@ -1063,3 +1059,108 @@ def test_a_boundary_stopped_for_time_gives_no_verdict_and_says_what_to_do(tmp_pa
     msg = str(e.value)
     assert msg.startswith("not landing:") and "boundary 3: ran longer than its limit of 3600 s" in msg
     assert "no verdict" in msg and "Change that boundary or leave it out" in msg
+
+
+def _largest(board_id: str, modes: int | None = None) -> list[dict]:
+    """The largest payload P1 allows on a track: every boundary at the mode cap, with its top mode non-zero."""
+    from arena.boards import BOARDS
+
+    b = BOARDS[board_id]
+    m = b.max_mode if modes is None else modes
+    out = []
+    for k in range(b.max_boundaries):
+        rc = [[0.0] * (2 * m + 1) for _ in range(m + 1)]
+        zs = [[0.0] * (2 * m + 1) for _ in range(m + 1)]
+        rc[0][m], rc[1][m], zs[1][m] = 1.0, 0.15 + k / 1e4, 0.15
+        rc[m][2 * m] = 1e-14
+        out.append({"r_cos": rc, "z_sin": zs, "n_field_periods": 3, "is_stellarator_symmetric": True})
+    return out if b.multi else out[0]
+
+
+@pytest.mark.parametrize("board,modes", [("s3-mhd-stable", None), ("s3-mhd-stable", 11), ("s3-mhd-stable", 14),
+                                         ("s2-simple-to-build", None), ("s1-geometrical", None)])
+def test_every_set_p1_allows_gets_a_plan_that_fits(tmp_path, board, modes):
+    """64 boundaries at 20 modes is legal on S3: it must be verifiable in one pull request, within each job's limit."""
+    repo, base, head, _ = make_pr_dirs(tmp_path, [(board, "S-0000000000c7", _largest(board, modes))])
+    res = gv.gate(str(repo.path), base, head, "alice", pr=7)
+    assert res["ok"], res["errors"]
+    assert len(res["jobs"]) <= gv.MAX_JOBS and sum(len(gv._part(j["boundaries"], j["part"], j["parts"]))
+                                                    for j in res["jobs"]) == res["submissions"][0]["boundaries"]
+
+
+def test_more_than_one_pull_requests_worth_of_jobs_says_to_split_submissions_not_sets(tmp_path):
+    subs = [("s3-mhd-stable", f"S-0000000000d{k}", _largest("s3-mhd-stable")) for k in range(2)]
+    repo, base, head, _ = make_pr_dirs(tmp_path, subs)
+    res = gv.gate(str(repo.path), base, head, "alice", pr=7)
+    assert not res["ok"] and any("its own pull request" in e for e in res["errors"]), res["errors"]
+    assert not any("boundaries in another" in e for e in res["errors"])
+
+
+def test_short_jobs_never_wait_behind_sets_and_sets_spread_over_the_slots(tmp_path):
+    s2 = make_pr_dirs(tmp_path / "a", [("s2-simple-to-build", "S-0000000000e1", BOUNDARY)])
+    s3 = make_pr_dirs(tmp_path / "b", [("s3-mhd-stable", "S-0000000000e2", _s3_set(0))])
+    jobs = {pr: gv.gate(str(r.path), b, h, "alice", pr=pr)["jobs"] for pr, (r, b, h, _) in ((7, s2), (8, s3), (9, s3))}
+    assert [j["slot"] for j in jobs[7]] == ["short"], "S1 and S2 jobs have a slot of their own"
+    long = [f"long-{k}" for k in range(gv.SLOTS - 1)]
+    for pr in (8, 9):
+        assert {j["slot"] for j in jobs[pr]} == set(long), jobs[pr]
+    assert jobs[8][0]["slot"] != jobs[9][0]["slot"], "two pull requests start on different slots"
+
+
+def _fake_two_runs(monkeypatch, plan: dict):
+    """verifier.run answering each boundary's first and second call from plan[seed] = (first, second): "ok", "other"
+    (ok, with a different result), "rejected" or "fault" (a time-out)."""
+    import threading
+
+    from arena import verifier
+
+    seen, lock = {}, threading.Lock()
+
+    def run(board, boundaries, fidelity="official", timeout_s=None):
+        k = boundaries[0]["n_field_periods"]
+        with lock:
+            n = seen[k] = seen.get(k, 0) + 1
+        st = plan.get(k, ("ok", "ok"))[min(n, 2) - 1]
+        if st in ("ok", "other"):
+            return verifier.RunResult("ok", "", [{"point": [k, 0 if st == "ok" else 1]}], 1.0, {})
+        reason = "forward model failed: x" if st == "rejected" else f"{verifier.TIMED_OUT} of {timeout_s} s"
+        return verifier.RunResult(st, reason, [], 1.0, {})
+
+    monkeypatch.setattr(verifier, "run", run)
+
+
+@pytest.mark.parametrize("plan,status,says", [
+    ({3: ("rejected", "rejected"), 1: ("ok", "fault")}, "rejected", "boundary 3: forward model failed"),
+    ({2: ("ok", "fault")}, "fault", "boundary 2: ran longer than its limit"),
+    ({3: ("rejected", "fault")}, "fault", "boundary 3: ran longer than its limit"),
+    ({2: ("ok", "other")}, "unstable", "boundary 2"),
+    ({3: ("rejected", "ok")}, "unstable", "boundary 3"),
+    ({}, "ok", ""),
+])
+def test_both_runs_decide_a_set_together(tmp_path, monkeypatch, plan, status, says):
+    """A rejection in both runs lands; a time-out in either run gives no verdict; only completed runs that
+    disagree are a failed reproduction."""
+    _fake_two_runs(monkeypatch, plan)
+    payload = [{**BOUNDARY, "n_field_periods": k} for k in range(1, 5)]
+    (tmp_path / "in").mkdir()
+    (tmp_path / "in" / "submission.json").write_text(json.dumps(payload))
+    out = tmp_path / "r" / "S-0000000000ab"
+    for k in range(2):
+        gv.run_dir(str(tmp_path / "in"), "s3-mhd-stable", str(out / f"part-{k:03d}.json"), k, 2, workers=2)
+    merged = gv._merge(sorted(out.glob("part-*.json")))
+    assert merged["status"] == status and merged["reason"].startswith(says), merged
+    assert merged["second"]["match"] == (status in ("ok", "rejected"))
+
+
+def test_started_says_how_many_jobs_have_a_slot(monkeypatch):
+    queued = gv.comment_body("queued", {"submissions": [{"boundaries": 64}], "jobs": [{"boundaries": 64, "part": k,
+                             "parts": 7, "workers": 4} for k in range(7)]}, run_url=RUN)
+    assert "waiting for a verifier slot" in queued
+    calls = _fake_gh(monkeypatch, [{"id": 1, "body": queued}])
+    gv.comment("o/records", 3, "started", gate_doc={"jobs": [{}] * 7}, run_url=RUN, ref="742b05e5b24b")
+    (_, body), = _patches(calls)
+    assert "1 of 7 verifier jobs started" in body, body
+    calls = _fake_gh(monkeypatch, [{"id": 1, "body": body}])
+    gv.comment("o/records", 3, "started", gate_doc={"jobs": [{}] * 7}, run_url=RUN, ref="742b05e5b24b")
+    (_, body), = _patches(calls)
+    assert body.startswith(gv.MARKERS["started"]) and "2 of 7 verifier jobs started" in body, body
