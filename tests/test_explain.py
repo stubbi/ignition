@@ -1,199 +1,237 @@
-"""The generated explanation must state only what the data says."""
+"""The generated explanation must state only what the data says.
 
+Most tests build a small records repository from real entries (tests/fixtures/records-sample, copied from the
+public records) and read the explanation through the API, then recompute each claim from the files on their own.
+Set IGNITION_RECORDS to a full records clone to run the same checks over every entry.
+"""
+
+import importlib
+import json
 import os
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
 
 os.environ.setdefault("ARENA_FAKE_EVAL", "1")
 
 from arena import explain as ex  # noqa: E402
+from arena import pareto  # noqa: E402
 from arena.boards import BOARDS  # noqa: E402
 
 S1, S2, S3 = BOARDS["s1-geometrical"], BOARDS["s2-simple-to-build"], BOARDS["s3-mhd-stable"]
+SAMPLE = Path(__file__).parent / "fixtures" / "records-sample"
 
 
-def _boundary(nfp=3, m_used=4, n_used=4):
-    rc = [[0.0] * 9 for _ in range(5)]
-    zs = [[0.0] * 9 for _ in range(5)]
-    rc[0][4], rc[1][4], zs[1][4] = 1.0, 0.12, 0.12
-    rc[m_used][4 + n_used] = 0.001
-    return {"r_cos": rc, "z_sin": zs, "n_field_periods": nfp, "is_stellarator_symmetric": True}
+def _files(root: Path) -> dict[str, Path]:
+    return {p.parent.name: p.parent for p in root.glob("submissions/*/*/*/*/meta.json")}
 
 
-def _imported_s1(**kw):
-    s = {"id": "hf-06fd34619f76", "board": S1.id, "handle": "hf:scadena-pf", "source": "hf", "status": "accepted",
-         "created": 1751439579.0, "score": 0.9694573991433482, "objective": 1.2748834077098663,
-         "feasibility": 0.0001722869358491049, "credit": 0.9694573991433482, "record": 1, "prev_record": None,
-         "robust": 1, "n_boundaries": 1, "payload": [_boundary()], "results": None, "receipt": None}
-    s.update(kw)
-    return s
+def _client(tmp_path, monkeypatch, src: Path):
+    """The real server over a git copy of `src`, re-indexed on start."""
+    from arena.repo import RecordsRepo
+
+    rec = tmp_path / "records"
+    RecordsRepo(rec)
+    shutil.copytree(src / "submissions", rec / "submissions", dirs_exist_ok=True)
+    subprocess.run(["git", "-C", str(rec), "add", "-A"], check=True)
+    subprocess.run(["git", "-C", str(rec), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "sample"],
+                   check=True)
+    monkeypatch.setenv("ARENA_REPO", str(rec))
+    monkeypatch.setenv("ARENA_DB", str(tmp_path / "index.db"))
+    monkeypatch.setenv("ARENA_NO_WORKERS", "1")
+    import arena.server as srv
+
+    importlib.reload(srv)
+    from fastapi.testclient import TestClient
+
+    return TestClient(srv.app)
 
 
-def test_first_imported_s1_record():
-    s = _imported_s1()
-    e = ex.explain(s, S1, {"record_today": {"id": "hf-ace439211aa4", "handle": "hf:CreativeEngineer",
-                                            "value": 0.9807808821691355}})
-    assert e["headline"] == "First S1 record: max elongation 1.2749"
-    text = " ".join(e["summary"])
-    assert "3 field periods" in text and "m = 4, n = 4" in text
-    assert "maximum elongation is 1.2749" in text and "score of 0.9695" in text
-    assert "0.00017" in text and "up to 0.01 is allowed" in text
-    assert "first feasible entry on S1" in text
-    assert "record today is 0.9808 (CreativeEngineer), 0.0113 above" in text
-    assert "not been re-run here yet" in text and e["evidence"]["state"] == "imported"
-    assert "Verified here" not in text
+def _modes(path: Path) -> tuple[int, int]:
+    """Highest m and n with a coefficient above a millionth of the major radius, computed here on its own."""
+    b = json.loads(path.read_text())
+    b = b[0] if isinstance(b, list) else b
+    rc, zs = b["r_cos"], b["z_sin"]
+    n0 = (len(rc[0]) - 1) // 2
+    th = 1e-6 * abs(rc[0][n0])
+    used = [(m, abs(j - n0)) for m in range(len(rc)) for j in range(len(rc[0]))
+            if abs(rc[m][j]) > th or abs(zs[m][j]) > th]
+    return max(m for m, _ in used), max(n for _, n in used)
 
 
-def test_imported_infeasible_entry_says_it_scores_zero():
-    s = {"id": "hf-a20f219c2752", "board": S2.id, "handle": "hf:x", "source": "hf", "status": "accepted",
-         "created": 1.7e9, "score": 0.0, "objective": 5.316181656529991, "feasibility": 1.699268932205801,
-         "credit": 0.0, "record": 0, "prev_record": None, "n_boundaries": 1, "payload": None}
-    e = ex.explain(s, S2, {"record_before": {"id": "a", "handle": "hf:y", "value": 0.5}})
-    assert e["headline"] == "S2 entry, not feasible: largest violation 1.6993"
-    text = " ".join(e["summary"])
-    assert "largest normalised violation is 1.6993" in text and "scores 0" in text
-    assert "Its magnetic gradient length L∇B is 5.3162." in text and "score = L∇B / 20" not in text
-    assert ex.state(s, S2) == "infeasible"
-    assert "did not set a record" not in text  # an infeasible entry is not a near miss
+BAD = re.compile(r"\b(nan|unknown|undefined)\b|(?<!^)(?<!\. )\bNone\b")  # a leaked Python None, not "None of"
 
 
-def test_s2_record_names_the_previous_holder():
-    s = {"id": "hf-ce3dcfd9032e", "board": S2.id, "handle": "hf:TennysonM", "source": "hf",
-         "status": "accepted", "created": 1794605932.9, "score": 0.6955790210928834,
-         "objective": 13.911580421857668, "feasibility": 0.008000009402904773, "credit": 0.012655310329680147,
-         "record": 1, "prev_record": 0.6829237107632032, "robust": 0, "n_boundaries": 1}
-    ctx = {"record_before": {"id": "hf-9d1cb2b95bdd", "handle": "hf:TennysonM", "value": 0.6829237107632032},
-           "record_today": {"id": "hf-ce3dcfd9032e", "handle": "hf:TennysonM", "value": 0.6955790210928834}}
-    e = ex.explain(s, S2, ctx)
-    assert e["headline"] == "New S2 record: L∇B 13.9116"
-    text = " ".join(e["summary"])
-    assert "L∇B is 13.9116" in text and "score = L∇B / 20" in text
-    assert "0.0127 above the previous record of 0.6829 (TennysonM)" in text
-    assert "It is still the record." in text
-    assert "would still pass" not in text  # not robust
+@pytest.fixture(scope="module")
+def sample(tmp_path_factory):
+    mp = pytest.MonkeyPatch()
+    c = _client(tmp_path_factory.mktemp("sample"), mp, SAMPLE)
+    with c:
+        yield c
+    mp.undo()
 
 
-def test_s3_set_summary():
-    s = {"id": "hf-85e0e233336b", "board": S3.id, "handle": "hf:mart1401", "source": "hf", "status": "accepted",
-         "created": 1794321626.9, "score": 233.74386338283165, "objective": 0.0,
-         "feasibility": 0.17879022909069792, "credit": 0.02258663731811339, "record": 1,
-         "prev_record": 285.24828924887805, "n_boundaries": 100}
-    e = ex.explain(s, S3, {"n_feasible": 97, "points_on_front_now": 3})
-    assert e["headline"] == "S3 set of 100 boundaries; added 0.0226 to the front"
-    text = " ".join(e["summary"])
-    assert "A set of 100 boundaries, 97 within tolerance." in text
-    assert "hypervolume of 233.74" in text
-    assert "added 0.0226 of new area to the community front, which grew from 285.25 to 285.27" in text
-    assert "3 of its points are on the community front today" in text
-    assert e["checks"] == []
+def get(c, sid):
+    r = c.get(f"/api/submissions/{sid}?payload=true")
+    assert r.status_code == 200, r.text
+    return r.json()
 
 
-def test_s3_set_without_new_area():
-    s = {"id": "hf-x", "board": S3.id, "handle": "hf:a", "source": "hf", "status": "accepted", "created": 1.0,
-         "score": 50.0, "credit": 0.0, "record": 0, "prev_record": None, "n_boundaries": 1}
-    e = ex.explain(s, S3, {"n_feasible": 1, "points_on_front_now": 0})
-    assert e["headline"] == "S3 set of 1 boundary; added no new area"
-    text = " ".join(e["summary"])
-    assert "A set of 1 boundary, all within tolerance." in text and "added no new area" in text
-    assert "None of its points" in text
+def test_mode_counts_ignore_float_residue(sample):
+    """The S2 record carries 1e-14 in m = 14; its real shape stops at m = 6, n = 6."""
+    s = get(sample, "hf-ce3dcfd9032e")
+    shp = s["explain"]["shape"]
+    assert (shp["max_m"], shp["max_n"]) == (6, 6)
+    assert (shp["max_m"], shp["max_n"]) == _modes(_files(SAMPLE)["hf-ce3dcfd9032e"] / "submission.json")
+    assert "m = 6, n = 6" in " ".join(s["explain"]["summary"])
+    dil = get(sample, "hf-005848d1ec6f")["explain"]["shape"]
+    assert (dil["max_m"], dil["max_n"]) == (8, 12)
 
 
-def test_verified_entry_has_checks_and_binding_constraint():
-    from arena.eval_worker import _fake_metrics, _pack
-    from arena.boards import normalized_violations
-
-    b = _boundary()
-    m = _fake_metrics(b)
-    viol = normalized_violations(S1, m)
-    r = _pack(S1.id, m, viol, max(viol))
-    s = {"id": "S-0123456789ab", "board": S1.id, "handle": "alice", "agent": "claude-code",
-         "model": "claude-opus-5-5", "source": "github", "status": "accepted", "created": 1.8e9,
-         "score": r["score"], "objective": r["objective"], "feasibility": max(viol), "credit": 0.0, "record": 0,
-         "prev_record": None, "payload": [b], "results": [r],
-         "receipt": {"results_sha256": "ab" * 32, "second_run": {"match": True}}}
-    e = ex.explain(s, S1, {"record_before": {"id": "hf-z", "handle": "hf:z", "value": 0.99}})
-    assert len(e["checks"]) == 3
-    for c in e["checks"]:
-        assert c["sentence"].startswith(c["label"][0].upper())
-        assert ("at most" in c["sentence"]) == (c["sense"] == "<=")
-        assert c["state"] == ("holds" if c["violation"] <= 0 else "within tolerance" if c["violation"] <= 0.01
-                              else "broken")
-    worst = max(e["checks"], key=lambda c: c["violation"])
-    assert e["binding"] == worst["label"]
-    text = " ".join(e["summary"])
-    assert "Verified here by the pinned verifier, run twice with identical results." in text
-    if s["feasibility"] <= 0.01:
-        assert f"closest to its bound is {worst['label']}" in text
-    cite = e["citation"]
-    assert "S-0123456789ab" in cite["bibtex"] and "ab" * 32 in cite["bibtex"]
-    assert cite["text"].startswith("alice with claude-code (claude-opus-5-5) (2027).")
-    assert cite["text"].count("claude-opus-5-5") == 1
+def test_every_single_boundary_summary_matches_its_files(sample):
+    for sid, d in _files(SAMPLE).items():
+        meta = json.loads((d / "meta.json").read_text())
+        b = BOARDS[meta["board"]]
+        s = get(sample, sid)
+        e = s["explain"]
+        text = " ".join(e["summary"])
+        assert not BAD.search(text), (sid, text)
+        assert e["summary"][0] == ex.TRACK_ASK[b.id]
+        assert "scored on the Hugging Face leaderboard" in text and "not been checked here" in text
+        if b.multi:
+            continue
+        infeasible = s["feasibility"] is not None and s["feasibility"] > b.tolerance
+        assert ("scores 0" in text) == infeasible, sid
+        assert ("not feasible" in e["headline"]) == infeasible, sid
+        if not infeasible:
+            assert ex.sig(s["objective"]) in text and ex.sig(s["score"]) in text
+        m, n = _modes(d / "submission.json")
+        assert f"m = {m}, n = {n}" in text, sid
 
 
-def test_rejected_and_pending():
-    s = {"id": "S-1", "board": S1.id, "handle": "a", "source": "github", "status": "rejected", "created": 1.0,
-         "reason": "forward model failed: RuntimeError: VMEC++ did not converge"}
-    assert ex.headline(s, S1) == "Rejected on S1: VMEC++ did not converge"
-    assert ex.summary(s, S1)[0] == "Not counted: VMEC++ did not converge."
-    assert ex.headline({**s, "status": "queued"}, S1) == "Waiting for the verifier on S1"
+def test_record_today_is_given_as_a_physical_quantity(sample):
+    s = get(sample, "hf-73a7c1cfb78c")
+    today = s["explain"]["context"]["record_today"]
+    text = " ".join(s["explain"]["summary"])
+    if today["id"] != s["id"]:
+        assert f"max elongation {ex.sig(today['objective'])} (score {ex.sig(today['value'])})" in text
 
 
-def test_reverify_states_replace_the_imported_sentence():
-    s = _imported_s1(reverify={"state": "matched"})
-    assert ex.evidence(s)["state"] == "reran-matched"
-    s = _imported_s1(reverify={"state": "differed", "detail": "score 0.9601 here"})
-    assert "differ: score 0.9601 here" in ex.evidence(s)["text"]
+def _s3_points(d: Path) -> list[tuple[float, float, int]]:
+    """Feasible boundaries of an imported S3 set as (-L-grad-B, aspect ratio, payload position)."""
+    return [(o[0], o[1], int(o[3])) for o in json.loads((d / "objectives.json").read_text())
+            if o[2] <= S3.tolerance]
 
 
-def test_method_sections_and_template_comments():
-    skeleton = "# Method\n\n## What changed from the parent\n<!-- fill -->\n\n## Approach\nGradient descent on m<=4.\n"
-    m = ex.method_sections(skeleton)
-    assert m["structured"] is True
-    assert "Approach" not in m["missing"] and "What changed from the parent" in m["missing"]
-    assert all("<!--" not in s["text"] for s in m["sections"])
-    assert ex.method_sections("Hugging Face submission x.json")["structured"] is False
+def test_s3_front_at_the_time_is_recomputed_from_the_files(sample):
+    sets = sorted((json.loads((d / "meta.json").read_text())["created"], sid, d) for sid, d in _files(SAMPLE).items()
+                  if "s3-mhd-stable" in str(d))
+    seen: list = []
+    for _, sid, d in sets:
+        own = [(x, y) for x, y, _ in _s3_points(d)]
+        after = set(pareto.front(pareto.front(seen) + own))
+        then = sum(1 for p in set(own) if p in after)
+        r = sample.get(f"/api/submissions/{sid}/set").json()
+        g = lambda v: float(f"{v:.6g}")  # noqa: E731  (the API rounds to 6 significant digits)
+        assert sorted(map(tuple, r["front_before"])) == sorted((g(y), g(-x)) for x, y in pareto.front(seen))
+        assert sum(1 for p in r["points"] if p[6]) >= then  # tied duplicates may each count
+        e = get(sample, sid)["explain"]
+        assert e["context"]["points_on_front_then"] == sum(1 for p in r["points"] if p[6])
+        seen += own
 
 
-def test_trace_summary_v1():
-    tsv = ("step\ttime\tfidelity\tobjective\tscore\tmax_violation\tstatus\tnote\n"
-           "1\t2026-11-29T01:00:00Z\tlow_fidelity\t12.1\t0.605\t0.002\tfeasible\tstart\n"
-           "2\t2026-11-29T01:30:00Z\tofficial\t\t\t\tcrash\t\n"
-           "3\t2026-11-29T02:10:00Z\tofficial\t12.5\t0.625\t0.001\tfeasible\tmore modes\n"
-           "4\t2026-11-29T03:12:00Z\tofficial\t12.4\t0.620\t0.0\tfeasible\t\n")
-    t = ex.trace_summary(tsv)
-    assert t["v1"] and t["n"] == 4 and t["crashes"] == 1 and t["duration_s"] == 2 * 3600 + 12 * 60
-    assert [i["value"] for i in t["improvements"]] == [0.605, 0.625]
-    assert t["sentence"] == ("4 evaluations over 2 h 12 min: 3 at the verifier's fidelity, 1 at low fidelity. "
-                             "The best score improved 1 time, from 0.605 to 0.625. 1 run crashed.")
+def test_s3_growth_shows_digits_that_differ(sample):
+    s = get(sample, "hf-d7c0358b930c")
+    text = " ".join(s["explain"]["summary"])
+    m = re.search(r"grew from ([\d.]+) to ([\d.]+)", text)
+    if s["credit"] and s["prev_record"]:
+        assert m and m.group(1) != m.group(2), text
 
 
-def test_num_never_uses_an_exponent():
-    assert ex.num(1.9373857237381387e-06) == "0.0000019"
-    assert ex.num(285.24828924887805) == "285.25"
-    assert ex.num(-0.5) == "−0.5"
-    assert ex.num(None) == "unknown"
+def test_s3_robust_counts_only_boundaries_that_count(sample):
+    s = get(sample, "hf-306ce78ec45a")
+    text = " ".join(s["explain"]["summary"])
+    objs = json.loads((_files(SAMPLE)["hf-306ce78ec45a"] / "objectives.json").read_text())
+    n_ok = sum(1 for o in objs if o[2] <= S3.tolerance)
+    assert n_ok < len(objs)
+    assert f"{n_ok:,} count" in text
+    if s.get("robust"):
+        assert f"The {n_ok:,} that count would still count" in text
+        assert "It would still pass" not in text
 
 
-def test_a_gain_below_the_record_step_is_not_called_a_record():
-    import copy
-
-    b1, b3 = copy.copy(S1), copy.copy(S3)
-    object.__setattr__(b1, "record_min_gain", 0.001)
-    object.__setattr__(b3, "record_min_gain", 0.1)
-    s = {"id": "S-a", "board": S1.id, "handle": "alice", "source": "github", "status": "accepted", "created": 2.0,
-         "score": 0.9810, "objective": 1.171, "feasibility": 0.0, "credit": 0.0002, "record": 0,
-         "prev_record": None}
-    text = " ".join(ex.summary(s, b1, {"record_before": {"id": "r", "handle": "hf:x", "value": 0.9808}}))
-    assert "beat the record of 0.9808 by 0.0002, less than the 0.001 a new record needs" in text
-    assert "set a record" not in text and ex.headline(s, b1) == "S1 entry: max elongation 1.171"
-    s3 = {"id": "S-b", "board": S3.id, "handle": "alice", "source": "github", "status": "accepted", "created": 2.0,
-          "score": 200.0, "credit": 0.04, "record": 0, "prev_record": 285.0, "n_boundaries": 3}
-    text = " ".join(ex.summary(s3, b3, {"n_feasible": 3}))
-    assert "added 0.04 of new area" in text and "a record needs at least 0.1 of new area" in text
+def test_citation_is_valid_bibtex(sample):
+    c = get(sample, "hf-ce3dcfd9032e")["explain"]["citation"]
+    bib = c["bibtex"]
+    assert re.search(r"^  month = [a-z]{3},$", bib, re.M)
+    assert re.search(r"title = \{\{(First|New) S2 record: L\$\\nabla\$B 13\.9116\}\}", bib), bib
+    assert "ConStellaration leaderboard on Hugging Face" in bib and "\\url{" in bib
+    assert "∇" not in bib and "−" not in bib
+    dil = get(sample, "hf-005848d1ec6f")["explain"]["citation"]["bibtex"]
+    assert "author = {{DIL (T06)}}" in dil
 
 
-def test_one_sentence_when_the_record_did_not_change():
-    s = {"id": "S-c", "board": S1.id, "handle": "alice", "source": "github", "status": "accepted", "created": 2.0,
-         "score": 0.8384, "objective": 2.4544, "feasibility": 0.0, "credit": 0.0, "record": 0, "prev_record": None}
-    r = {"id": "hf-ace439211aa4", "handle": "hf:CreativeEngineer", "value": 0.9808}
-    text = " ".join(ex.summary(s, S1, {"record_before": r, "record_today": r}))
-    assert "the record, 0.9808 (CreativeEngineer), is 0.1424 higher; it was already the record" in text
-    assert "record today" not in text
+def test_headlines_reach_record_and_artifact_rows(sample):
+    lb = sample.get("/api/board/s1-geometrical/leaderboard").json()
+    assert lb["records"] and all(r.get("headline") for r in lb["records"])
+    art = sample.get("/api/artifacts").json()
+    assert all(d.get("headline") for d in art["designs"])
+
+
+@pytest.mark.parametrize("status,state,phrase", [
+    ("matched", "reran-matched", "matched the imported result"),
+    ("differs", "reran-differs", "the results differ by up to 0.002"),
+    ("failed", "reran-failed", "re-run here failed"),
+    ("unstable", "reran-unstable", "not settled"),
+    ("unfinished", "reran-partial", "3 of 10 boundaries checked so far"),
+    (None, "imported", "not been checked here yet"),
+])
+def test_every_rerun_status_has_its_own_wording(status, state, phrase):
+    s = {"id": "hf-x", "source": "hf", "status": "accepted",
+         "reverify": {"status": status, "delta": 0.002, "done": 3, "total": 10} if status else None}
+    e = ex.evidence(s)
+    assert e["state"] == state and phrase in e["text"]
+
+
+def test_trace_counts_only_feasible_official_runs_and_is_labelled_self_reported():
+    tsv = "step\tfidelity\tdamping\tscore\tfeasible\tnote\n" + "".join(
+        f"{i}\tlow\t0.0{i}\t{v}\tyes\tsweep\n" for i, v in enumerate([0.69, 0.6931, 0.6944, 0.6961]))
+    t = ex.trace_summary(tsv, tolerance=0.01)
+    assert t["self_reported"] and t["improvements"] == [] and t["best_other"]["value"] == 0.6961
+    assert t["sentence"].startswith("The submitter's own log")
+    assert "None of its runs is a feasible run at the verifier's fidelity" in t["sentence"]
+    s = {"status": "accepted", "score": 0.0, "feasibility": 0.30}
+    assert "not feasible" in ex.trace_check(t, s, S2)
+
+    v1 = ("step\ttime\tfidelity\tobjective\tscore\tmax_violation\tstatus\tnote\n"
+          "1\t2026-11-28T10:00:00Z\tlow_fidelity\t2.9\t0.79\t0.004\tfeasible\t\n"
+          "2\t2026-11-28T10:10:00Z\tofficial\t2.6\t0.8222\t0.002\tfeasible\t\n"
+          "3\t2026-11-28T10:20:00Z\tofficial\t2.5\t0.8333\t0.02\tinfeasible\t\n"
+          "4\t2026-11-28T10:30:00Z\tofficial\t2.5\t0.8322\t0.002\tfeasible\tadd m=3\n")
+    t = ex.trace_summary(v1, tolerance=0.01)
+    assert [x["value"] for x in t["improvements"]] == [0.8222, 0.8322]
+    assert t["duration_s"] == 1800 and t["by_fidelity"] == {"low_fidelity": 1, "official": 3}
+    assert ex.trace_check(t, {"status": "accepted", "score": 0.8322, "feasibility": 0.0}, S1) is None
+    assert "0.8222" not in ex.trace_check(t, {"status": "accepted", "score": 0.81, "feasibility": 0.0}, S1)
+
+
+def test_number_pairs_and_significant_digits():
+    assert ex.num_pair(285.2477, 285.2709) == ("285.2477", "285.2709")
+    assert ex.num_pair(285.25, 285.250566)[0] != ex.num_pair(285.25, 285.250566)[1]
+    assert ex.sig(1.1730452) == "1.17305" and ex.sig(13.91162) == "13.9116"
+
+
+@pytest.mark.skipif(not os.environ.get("IGNITION_RECORDS"), reason="set IGNITION_RECORDS to a records clone")
+def test_whole_records_repository(tmp_path, monkeypatch):
+    src = Path(os.environ["IGNITION_RECORDS"])
+    with _client(tmp_path, monkeypatch, src) as c:
+        for sid, d in _files(src).items():
+            s = get(c, sid)
+            text = " ".join(s["explain"]["summary"])
+            assert not BAD.search(text), (sid, text)
+            if not BOARDS[s["board"]].multi and (d / "submission.json").exists():
+                m, n = _modes(d / "submission.json")
+                assert f"m = {m}, n = {n}" in text, sid

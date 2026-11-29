@@ -23,6 +23,53 @@ OBJECTIVES = {
 METHOD_HEADINGS = ("What changed from the parent", "Approach", "Campaign", "Local checks",
                    "What did not work", "Next steps")
 
+# A Fourier coefficient counts as used when it is larger than this fraction of the major radius R00. Optimisers
+# leave float residue (1e-14) and dust (1e-9) in unused modes; neither changes the shape measurably.
+MODE_REL = 1e-6
+
+# What each track asks, in words a newcomer can follow. The statement on the problem page is exact.
+TRACK_ASK = {
+    "s1-geometrical": "Track S1 asks for the boundary whose cross-sections are closest to circles: the lower its "
+                      "maximum elongation, the better (a circle has 1), while three constraints on its size, shape and "
+                      "twist hold.",
+    "s2-simple-to-build": "Track S2 asks for a quasi-isodynamic boundary whose magnetic field varies slowly in "
+                          "space, so simpler coils can make it: the longer its magnetic gradient length L∇B, the "
+                          "better, while five constraints hold.",
+    "s3-mhd-stable": "Track S3 asks for sets of stable quasi-isodynamic boundaries that trade compactness (a low "
+                     "aspect ratio) against simpler coils (a long L∇B). A set earns the area it adds to the community "
+                     "front of every set sent so far.",
+}
+
+# Every term the explanation uses, defined once. The page shows the ones its track needs.
+TERMS = {
+    "elongation": ("Maximum elongation", "How stretched the most stretched cross-section is: the long axis of an "
+                   "ellipse fitted to it, divided by the short axis, measured on the verifier's grid. A circle has 1."),
+    "lgradb": ("L∇B", "The magnetic gradient length: the shortest distance, relative to the plasma's size, over "
+               "which the field strength changes appreciably. Longer means a smoother field, which simpler coils "
+               "can make."),
+    "violation": ("Normalised violation", "How far a value lies past its bound, as a fraction of the bound. Up to "
+                  "0.01 is tolerated; past that the entry is not feasible and scores 0."),
+    "robust": ("Robust", "Every constraint holds with room to spare: it would still pass if only 0.008 of violation "
+               "were allowed."),
+    "periods": ("Field periods", "A stellarator repeats its shape this many times around the torus."),
+    "modes": ("Fourier modes m, n", "The boundary is written as a sum of waves: m counts waves the short way round, "
+              "n the long way round within one field period. Higher modes mean finer detail."),
+    "aspect": ("Aspect ratio", "The major radius divided by the minor radius. Lower is more compact."),
+    "hypervolume": ("Hypervolume", "The area a set of points covers in the plane of aspect ratio and L∇B, counted "
+                    "from the reference point (aspect ratio 20, L∇B −1). More area means better trade-offs."),
+    "front": ("Community front", "The best trade-offs anyone has sent: points that no other point beats on both "
+              "aspect ratio and L∇B. A set earns credit for the area it adds to it."),
+    "qi": ("Quasi-isodynamic", "A stellarator field shaped so that trapped particles drift neither in nor out on "
+           "average; the design family of Wendelstein 7-X."),
+    "record": ("Record", "An entry with a higher official score than every entry before it (on S3: one that added "
+               "area to the community front)."),
+}
+BOARD_TERMS = {
+    "s1-geometrical": ("elongation", "violation", "robust", "record", "aspect", "periods", "modes"),
+    "s2-simple-to-build": ("lgradb", "qi", "violation", "robust", "record", "aspect", "periods", "modes"),
+    "s3-mhd-stable": ("front", "hypervolume", "aspect", "lgradb", "qi", "violation", "robust", "record"),
+}
+
 TRACE_COLUMNS = ("step", "time", "fidelity", "objective", "score", "max_violation", "status", "note")
 
 
@@ -44,27 +91,45 @@ def num(v: float | None, digits: int = 4) -> str:
     return s.replace("-", "−")
 
 
+def num_pair(a: float, b: float, digits: int = 4) -> tuple[str, str]:
+    """Two numbers with enough decimals that a change between them shows (285.2477 and 285.2709, not 285.25 twice)."""
+    for d in range(digits, 10):
+        x, y = f"{a:.{d}f}", f"{b:.{d}f}"
+        if x != y or a == b:
+            break
+    return x.replace("-", "−"), y.replace("-", "−")
+
+
+def sig(v: float | None, n: int = 6) -> str:
+    """n significant digits: 1.17304 and 13.9116, enough to tell neighbouring records apart."""
+    if v is None:
+        return "unknown"
+    return f"{v:.{n}g}".replace("-", "−")
+
+
 def track(board: Board) -> str:
     return board.title.split()[0]
 
 
 def _fidelity_name(f: str) -> str:
-    return {"official": "the verifier's fidelity", "high_fidelity": "the verifier's fidelity",
-            "low_fidelity": "low fidelity", "very_low_fidelity": "very low fidelity",
-            "from_boundary_resolution": "boundary resolution"}.get(f, f or "unknown fidelity")
+    return {"official": "the verifier's fidelity", "high_fidelity": "the verifier's fidelity", "high": "the verifier's fidelity",
+            "low_fidelity": "low fidelity", "low": "low fidelity", "very_low_fidelity": "very low fidelity",
+            "very_low": "very low fidelity", "from_boundary_resolution": "boundary resolution"}.get(f, f or "an unstated fidelity")
 
 
 def shape_of(boundary: dict | None) -> dict | None:
-    """Field periods and the highest Fourier modes actually used (non-zero) in one boundary."""
+    """Field periods and the highest Fourier modes in use: coefficients larger than MODE_REL of the major radius."""
     if not boundary or "r_cos" not in boundary:
         return None
     rc, zs = boundary["r_cos"], boundary.get("z_sin") or boundary["r_cos"]
     n0 = (len(rc[0]) - 1) // 2
+    r00 = abs(rc[0][n0]) or max(abs(x) for row in rc for x in row) or 1.0
+    th = MODE_REL * r00
     used = [(m, abs(j - n0)) for m in range(len(rc)) for j in range(len(rc[0]))
-            if abs(rc[m][j]) > 0 or abs(zs[m][j]) > 0]
+            if abs(rc[m][j]) > th or (m < len(zs) and j < len(zs[m]) and abs(zs[m][j]) > th)]
     return {"n_field_periods": boundary.get("n_field_periods"),
             "max_m": max((m for m, _ in used), default=0), "max_n": max((n for _, n in used), default=0),
-            "grid": [len(rc), len(rc[0])]}
+            "grid": [len(rc), len(rc[0])], "threshold": th}
 
 
 def _metric_value(c, metrics: dict) -> float | None:
@@ -140,8 +205,8 @@ def headline(s: dict, board: Board) -> str:
             return f"{what}; added {num(s['credit'])} to the front"
         return f"{what}; added no new area"
     o = OBJECTIVES.get(board.objective_metric)
-    val = f"{o['short']} {num(s.get('objective'))}" if o and s.get("objective") is not None else \
-        f"score {num(s.get('score'))}"
+    val = f"{o['short']} {sig(s.get('objective'))}" if o and s.get("objective") is not None else \
+        f"score {sig(s.get('score'))}"
     if feasible(s, board) is False or (s.get("score") == 0 and (s.get("feasibility") or 0) > board.tolerance):
         return f"{t} entry, not feasible: largest violation {num(s.get('feasibility'))}"
     if s.get("record"):
@@ -161,84 +226,118 @@ def state(s: dict, board: Board) -> str:
     return evidence(s)["state"]
 
 
+# reverify.status from the re-run of the imported history; absent means not re-run yet.
+RERUN = {
+    "matched": ("reran-matched", "It was imported from the Hugging Face leaderboard and checked here: the pinned "
+                                 "verifier re-ran it and matched the imported result."),
+    "differs": ("reran-differs", "It was imported from the Hugging Face leaderboard and re-run here with the pinned "
+                                 "verifier; the results differ"),
+    "failed": ("reran-failed", "It was imported from the Hugging Face leaderboard; the re-run here failed, so the "
+                               "imported result stands unchecked"),
+    "unstable": ("reran-unstable", "It was imported from the Hugging Face leaderboard; the re-run here gave "
+                                   "different results on two runs, so it is not settled"),
+    "unfinished": ("reran-partial", "It was imported from the Hugging Face leaderboard; the re-run here has not "
+                                    "finished"),
+    "partial": ("reran-partial", "It was imported from the Hugging Face leaderboard; the re-run here has not "
+                                 "finished"),
+}
+
+
 def evidence(s: dict) -> dict:
-    """Where the verdict comes from, as a state and a sentence. `reverify` is filled by the re-run, if any."""
+    """Where the verdict comes from: checked here (verified, or re-run and matched) or scored elsewhere."""
     rv = s.get("reverify") or {}
     if s.get("source") == "hf":
-        state = rv.get("state")
-        if state == "matched":
-            return {"state": "reran-matched",
-                    "text": "It was imported from the Hugging Face leaderboard and re-run here with the pinned "
-                            "verifier; the results matched."}
-        if state == "differed":
-            return {"state": "reran-differed",
-                    "text": "It was imported from the Hugging Face leaderboard and re-run here with the pinned "
-                            f"verifier; the results differ{': ' + rv['detail'] if rv.get('detail') else ''}."}
-        if state == "failed":
-            return {"state": "reran-failed",
-                    "text": "It was imported from the Hugging Face leaderboard; the re-run here failed"
-                            f"{': ' + rv['detail'] if rv.get('detail') else ''}."}
+        status = rv.get("status") or rv.get("state")
+        status = {"differed": "differs"}.get(status, status)
+        if status in RERUN:
+            st, text = RERUN[status]
+            if status == "differs" and rv.get("delta") is not None:
+                text += f" by up to {sig(rv['delta'], 3)}"
+            if st == "reran-partial" and rv.get("total"):
+                text += f": {rv.get('done', 0):,} of {rv['total']:,} boundaries checked so far"
+            return {"state": st, "text": text + ("" if text.endswith(".") else ".")}
         return {"state": "imported",
-                "text": "The result comes from the Hugging Face leaderboard (constellaration 0.2.6); it has not "
-                        "been re-run here yet."}
+                "text": "It was scored on the Hugging Face leaderboard and imported; it has not been checked here yet."}
     rc = s.get("receipt") or {}
     if s.get("status") in ("queued", "running"):
         return {"state": "pending", "text": "The verifier has not finished yet."}
     second = (rc.get("second_run") or {}).get("match")
     return {"state": "verified",
-            "text": "Verified here by the pinned verifier" + (", run twice with identical results." if second
-                                                               else ".")}
+            "text": "Checked here: the pinned verifier scored it" + (", twice, with identical results." if second
+                                                                    else ".")}
+
+
+def _value(board: Board, rec: dict | None) -> str:
+    """A record as its physical quantity with the score beside it: "L∇B 13.9116 (score 0.69558)"."""
+    if not rec:
+        return "unknown"
+    o = OBJECTIVES.get(board.objective_metric)
+    if o and rec.get("objective") is not None:
+        return f"{o['short']} {sig(rec['objective'])} (score {sig(rec['value'])})"
+    return sig(rec.get("value"))
 
 
 def summary(s: dict, board: Board, ctx: dict | None = None) -> list[str]:
-    """Two to six sentences: what it is, what it achieved, why it counts or not, how it compares."""
+    """What the track asks, what this entry achieved, whether it counts, how it compares, then its shape."""
     ctx = ctx or {}
-    out: list[str] = []
+    out: list[str] = [TRACK_ASK.get(board.id) or board.summary or board.title]
     t = track(board)
     status = s.get("status")
     shp = ctx.get("shape")
     if status in ("rejected", "fault"):
-        out.append(f"Not counted: {_short_reason(s.get('reason') or 'the verifier gave no reason')}.")
+        out.append(f"This entry was not counted: {_short_reason(s.get('reason') or 'the verifier gave no reason')}.")
         out.append(evidence(s)["text"])
         return out
     if status in ("queued", "running"):
-        return ["The verifier has not finished with this submission yet."]
+        return out + ["The verifier has not finished with this submission yet."]
 
     if board.multi:
         n = s.get("n_boundaries") or 0
         nf = ctx.get("n_feasible")
-        out.append(f"A set of {n:,} boundar{'y' if n == 1 else 'ies'}"
-                   + (f", {'all' if nf == n else f'{nf:,}'} within tolerance." if nf is not None else "."))
-        out.append(f"Together they cover a hypervolume of {num(s.get('score'))}, the number the S3 leaderboard "
-                   "on Hugging Face ranks by.")
+        if nf is not None:
+            count = "all count" if nf == n else ("none count" if nf == 0 else f"{nf:,} count")
+            out.append(f"This entry is a set of {n:,} boundar{'y' if n == 1 else 'ies'}; {count} (they are within "
+                       f"the tolerance).")
+        else:
+            out.append(f"This entry is a set of {n:,} boundar{'y' if n == 1 else 'ies'}.")
+        out.append(f"On their own they cover a hypervolume of {num(s.get('score'))}.")
         credit, before = s.get("credit") or 0, s.get("prev_record")
-        step = getattr(board, "record_min_gain", 0) or 0
         if credit > 0:
-            grown = f", which grew from {num(before)} to {num(before + credit)}" if before else ""
+            if before:
+                x, y = num_pair(before, before + credit)
+                grown = f", which grew from {x} to {y}"
+            else:
+                grown = ""
             out.append(f"When it landed it added {num(credit)} of new area to the community front{grown}.")
-            if not s.get("record") and step and credit < step:
-                out.append(f"That is credited, but a record needs at least {num(step)} of new area.")
         else:
             out.append("It added no new area: the community front already covered every point in it.")
-        now = ctx.get("points_on_front_now")
-        if now is not None:
+        then, now = ctx.get("points_on_front_then"), ctx.get("points_on_front_now")
+        if then is not None and now is not None:
+            if then == 0:
+                out.append("None of its points were on the community front when it landed.")
+            else:
+                still = ("none are today" if now == 0 else "all still are" if now == then else
+                         f"{now:,} still {'is' if now == 1 else 'are'} today")
+                out.append(f"When it landed, {then:,} of its points {'was' if then == 1 else 'were'} on the community "
+                           f"front; {still}.")
+        elif now is not None:
             out.append("None of its points are on the community front today." if now == 0 else
                        f"{now:,} of its points {'is' if now == 1 else 'are'} on the community front today.")
+        if s.get("robust") and nf:
+            out.append(f"The {nf:,} that count would still count if the tolerance were {num(board.robust_margin)}.")
         out.append(evidence(s)["text"])
         return out
 
-    if shp:
-        out.append(f"One boundary with {shp['n_field_periods']} field periods and Fourier modes up to "
-                   f"m = {shp['max_m']}, n = {shp['max_n']}.")
     o = OBJECTIVES.get(board.objective_metric)
     fv, cs = s.get("feasibility"), ctx.get("checks") or []
+    infeasible = fv is not None and fv > board.tolerance
     if o and s.get("objective") is not None:
-        out.append(f"Its {o['name']} is {num(s['objective'])}." if fv is not None and fv > board.tolerance else
-                   f"Its {o['name']} is {num(s['objective'])}, which gives a score of {num(s.get('score'))} "
+        out.append(f"This entry's {o['name']} is {sig(s['objective'])}." if infeasible else
+                   f"This entry's {o['name']} is {sig(s['objective'])}, which gives a score of {sig(s.get('score'))} "
                    f"({o['formula']}).")
-    if fv is not None and fv > board.tolerance:
+    if infeasible:
         broken = [c["label"] for c in cs if c["state"] == "broken"]
-        out.append(f"It breaks {'the constraint on ' + ', '.join(broken) if broken else 'the constraints'}: the "
+        out.append(f"It breaks {'the constraint on ' + ', '.join(broken) if broken else 'a constraint'}: the "
                    f"largest normalised violation is {num(fv)} and at most {num(board.tolerance)} is allowed, "
                    "so it scores 0.")
     elif cs:
@@ -247,41 +346,49 @@ def summary(s: dict, board: Board, ctx: dict | None = None) -> list[str]:
                    f"{b['label']}." if b else f"All {len(cs)} constraints hold.")
     elif fv is not None:
         out.append(f"Its largest normalised constraint violation is {num(fv)}; up to {num(board.tolerance)} is "
-                   "allowed.")
-    if s.get("robust") and (fv is None or fv <= board.tolerance):
-        out.append(f"It would still pass if the tolerance were {num(board.robust_margin)}.")
+                   "allowed, so it counts.")
+    if s.get("robust") and not infeasible:
+        out.append(f"It is robust: it would still pass if the tolerance were {num(board.robust_margin)}.")
 
     before, today = ctx.get("record_before"), ctx.get("record_today")
-    feas = fv is None or fv <= board.tolerance
     if s.get("record"):
         if not s.get("prev_record"):
-            out.append(f"It was the first feasible entry on {t} and set the first record.")
+            out.append(f"It was the first feasible entry on {t}, so it set the first record.")
         else:
-            by = f" ({_name(before['handle'])})" if before and before.get("handle") else ""
-            out.append(f"It set a record, {num(s.get('credit'))} above the previous record of "
-                       f"{num(s['prev_record'])}{by}.")
-    elif feas and before:
+            by = f" by {_name(before['handle'])}" if before and before.get("handle") else ""
+            out.append(f"It set a record: its score is {num(s.get('credit'))} above the record before it, "
+                       f"{_value(board, before) if before else sig(s['prev_record'])}{by}.")
+    elif not infeasible and before:
         gap = before["value"] - (s.get("score") or 0)
-        step = getattr(board, "record_min_gain", 0) or 0
-        if gap < 0:
-            out.append(f"It beat the record of {num(before['value'])} by {num(-gap)}"
-                       + (f", less than the {num(step)} a new record needs, so it is credited but is not a record."
-                          if step else ", but it is not counted as a record."))
+        if gap == 0:
+            out.append(f"It tied the record when it was sent ({_value(board, before)}); a tie goes to the earlier "
+                       "entry, so this one is not a record.")
+        elif gap < 0:
+            out.append(f"Its score is {num(-gap)} above the record when it was sent ({_value(board, before)}), but it "
+                       "is not a record: records are decided in the order entries landed.")
         elif today and today.get("id") == before.get("id"):
-            out.append(f"It did not set a record: the record, {num(before['value'])} ({_name(before.get('handle'))}), "
-                       f"is {num(gap)} higher; it was already the record when this was sent.")
+            out.append(f"It did not set a record: the record, {_value(board, before)} by "
+                       f"{_name(before.get('handle'))}, scores {num(gap)} more, and it already held the record when "
+                       "this was sent.")
         else:
-            out.append(f"It did not set a record: the record when it was sent was {num(before['value'])}, "
-                       f"{num(gap)} higher.")
+            out.append(f"It did not set a record: the record when it was sent, {_value(board, before)}, scored "
+                       f"{num(gap)} more.")
     if today and not (before and not s.get("record") and today.get("id") == before.get("id")):
         if today.get("id") == s.get("id"):
             out.append("It is still the record.")
-        elif feas or s.get("record"):
+        elif not infeasible or s.get("record"):
             gap = today["value"] - (s.get("score") or 0)
-            out.append(f"The record today is {num(today['value'])} ({_name(today.get('handle'))}), "
-                       f"{num(abs(gap))} {'above' if gap >= 0 else 'below'} this entry.")
+            out.append(f"The record today is {_value(board, today)} by {_name(today.get('handle'))}, "
+                       f"{num(abs(gap))} {'above' if gap >= 0 else 'below'} this entry's score.")
+    if shp:
+        out.append(f"Shape: {shp['n_field_periods']} field periods, Fourier modes up to m = {shp['max_m']}, "
+                   f"n = {shp['max_n']}.")
     out.append(evidence(s)["text"])
     return out
+
+
+def terms(board: Board) -> list[dict]:
+    return [{"term": TERMS[k][0], "meaning": TERMS[k][1]} for k in BOARD_TERMS.get(board.id, ()) if k in TERMS]
 
 
 def _name(h: str | None) -> str:
@@ -320,8 +427,30 @@ def _ts(v: str) -> float | None:
             return None
 
 
-def trace_summary(tsv: str | None, higher_is_better: bool = True) -> dict | None:
-    """Read a trace (v1 columns or an older layout) into counts, duration, improvements and crashes."""
+OFFICIAL_FIDELITY = {"official", "high_fidelity", "high"}
+YES, NO = {"yes", "true", "1", "y"}, {"no", "false", "0", "n"}
+
+
+def _row_feasible(r: dict, tolerance: float | None) -> bool | None:
+    st = (r.get("status") or "").lower()
+    if st in ("feasible", "ok"):
+        return True
+    if st in ("infeasible", "crash", "fault", "error"):
+        return False
+    f = (r.get("feasible") or "").strip().lower()
+    if f in YES:
+        return True
+    if f in NO:
+        return False
+    try:
+        return float(r.get("max_violation", "")) <= tolerance if tolerance is not None else None
+    except ValueError:
+        return None
+
+
+def trace_summary(tsv: str | None, higher_is_better: bool = True, tolerance: float | None = None) -> dict | None:
+    """Read the submitter's log (v1 columns or an older layout). "Best so far" counts only feasible runs at the
+    verifier's fidelity; other fidelities are reported apart, since their scores do not compare with a verdict."""
     if not tsv or not tsv.strip():
         return None
     lines = [ln.split("\t") for ln in tsv.strip().splitlines() if ln.strip() and not ln.startswith("#")]
@@ -331,7 +460,8 @@ def trace_summary(tsv: str | None, higher_is_better: bool = True) -> dict | None
     rows = [dict(zip(head, (x.strip() for x in r))) for r in lines[1:]]
     col = next((c for c in ("score", "merit", "objective", "value") if c in head), None)
     out: dict = {"n": len(rows), "columns": head, "v1": all(c in head for c in TRACE_COLUMNS[:7]),
-                 "by_fidelity": {}, "crashes": 0, "improvements": [], "duration_s": None, "metric": col}
+                 "by_fidelity": {}, "crashes": 0, "improvements": [], "duration_s": None, "metric": col,
+                 "n_official_feasible": 0, "best_other": None, "self_reported": True}
     for r in rows:
         f = r.get("fidelity") or ""
         if f:
@@ -343,18 +473,25 @@ def trace_summary(tsv: str | None, higher_is_better: bool = True) -> dict | None
         if len(ts) >= 2:
             out["duration_s"] = max(ts) - min(ts)
     if col:
+        better = (lambda v, b: v > b) if higher_is_better else (lambda v, b: v < b)
         best = None
         for i, r in enumerate(rows):
             try:
                 v = float(r.get(col, ""))
             except ValueError:
                 continue
-            if (r.get("status") or "").lower() in ("crash", "fault", "error", "infeasible"):
+            if not _row_feasible(r, tolerance):
                 continue
-            if best is None or (v > best if higher_is_better else v < best):
-                best = v
-                out["improvements"].append({"step": r.get("step") or str(i + 1), "value": v,
-                                            "note": r.get("note", "")})
+            if (r.get("fidelity") or "").lower() in OFFICIAL_FIDELITY:
+                out["n_official_feasible"] += 1
+                if best is None or better(v, best):
+                    best = v
+                    out["improvements"].append({"step": r.get("step") or str(i + 1), "value": v,
+                                                "note": r.get("note", "")})
+            else:
+                o = out["best_other"]
+                if o is None or better(v, o["value"]):
+                    out["best_other"] = {"value": v, "fidelity": r.get("fidelity") or "unstated"}
     out["sentence"] = _trace_sentence(out)
     return out
 
@@ -369,7 +506,7 @@ def _duration(sec: float) -> str:
 
 
 def _trace_sentence(t: dict) -> str:
-    parts = [f"{t['n']:,} evaluation{'s' if t['n'] != 1 else ''}"
+    parts = [f"The submitter's own log lists {t['n']:,} evaluation{'s' if t['n'] != 1 else ''}"
              + (f" over {_duration(t['duration_s'])}" if t.get("duration_s") else "")]
     if len(t["by_fidelity"]) == 1 and sum(t["by_fidelity"].values()) == t["n"]:
         parts[0] += f", all at {_fidelity_name(next(iter(t['by_fidelity'])))}"
@@ -377,17 +514,54 @@ def _trace_sentence(t: dict) -> str:
         parts[0] += ": " + ", ".join(f"{n:,} at {_fidelity_name(f)}" for f, n in
                                      sorted(t["by_fidelity"].items(), key=lambda kv: -kv[1]))
     out = parts[0] + "."
-    imp = t["improvements"]
+    imp, m = t["improvements"], t["metric"] or "value"
     if len(imp) > 1:
-        out += (f" The best {t['metric']} improved {len(imp) - 1} time{'s' if len(imp) != 2 else ''}, from "
-                f"{num(imp[0]['value'])} to {num(imp[-1]['value'])}.")
+        out += (f" Among its feasible runs at the verifier's fidelity, the best {m} improved {len(imp) - 1} "
+                f"time{'s' if len(imp) != 2 else ''}, from {num(imp[0]['value'])} to {num(imp[-1]['value'])}.")
+    elif len(imp) == 1:
+        out += f" Its one feasible run at the verifier's fidelity has a {m} of {num(imp[0]['value'])}."
+    else:
+        out += " None of its runs is a feasible run at the verifier's fidelity."
+    if t.get("best_other"):
+        o = t["best_other"]
+        out += (f" At {_fidelity_name(o['fidelity'])} its best feasible {m} was {num(o['value'])}; scores at other "
+                "fidelities do not compare with the verified one.")
     if t["crashes"]:
         out += f" {t['crashes']:,} run{'s' if t['crashes'] != 1 else ''} crashed."
     return out
 
 
+def trace_check(t: dict | None, s: dict, board: Board) -> str | None:
+    """How the log's claims sit against the verdict; None when they agree or there is nothing to compare."""
+    if not t or s.get("status") != "accepted" or board.multi or t.get("metric") != "score":
+        return None
+    verified = s.get("score")
+    if verified is None:
+        return None
+    if (s.get("feasibility") or 0) > board.tolerance:
+        if t["improvements"] or t.get("best_other"):
+            return ("The verifier found the submitted design not feasible (it scores 0), although the log reports "
+                    "feasible runs. The log is the submitter's own record and was not checked.")
+        return None
+    imp = t["improvements"]
+    if imp and abs(imp[-1]["value"] - verified) > 1e-9 * max(1.0, abs(verified)):
+        return (f"The verifier scored the submitted design {sig(verified)}; the log's best at the verifier's fidelity "
+                f"is {sig(imp[-1]['value'])}. The log is the submitter's own record and was not checked.")
+    return None
+
+
+def _bib(text: str) -> str:
+    """Text safe inside a BibTeX field under plain LaTeX: no unescaped specials, maths in maths mode."""
+    text = text.replace("\\", " ").replace("{", "(").replace("}", ")")
+    for a, b in (("&", "\\&"), ("%", "\\%"), ("#", "\\#"), ("_", "\\_"), ("$", "\\$"),
+                 ("L∇B", "L$\\nabla$B"), ("∇", "$\\nabla$"), ("−", "-")):
+        text = text.replace(a, b)
+    return text
+
+
 def citation(s: dict, board: Board, base_url: str, head: str | None = None) -> dict:
-    """BibTeX and plain text naming the commit, the receipt hash and the attestation when they exist."""
+    """BibTeX and plain text naming the commit, the receipt hash and the attestation when they exist. Imported
+    entries cite the Hugging Face leaderboard where they appeared, with Ignition as the place they were found."""
     sid = s["id"]
     url = f"{base_url.rstrip('/')}/s/{sid}"
     created = datetime.fromtimestamp(s.get("created") or 0, timezone.utc)
@@ -395,13 +569,17 @@ def citation(s: dict, board: Board, base_url: str, head: str | None = None) -> d
     rc = s.get("receipt") or {}
     ph = s.get("payload_hash") or ""
     rhash = rc.get("results_sha256") or rc.get("payload_sha256") or (ph if re.fullmatch(r"[0-9a-f]{64}", ph) else None)
-    att = rc.get("attestation_url") or (s.get("reverify") or {}).get("attestation_url")
+    rv = s.get("reverify") or {}
+    att = rc.get("attestation_url") or rv.get("attestation_url") or next(iter(rv.get("attestations") or []), None)
     person = _name(s.get("handle"))
     agent = s.get("agent") or ""
     if s.get("model"):
         agent = f"{agent} ({s['model']})" if agent else s["model"]
     title = head or headline(s, board)
+    imported = s.get("source") == "hf"
     notes = [f"Track {track(board)} ({board.id}), submission {sid}"]
+    if imported and s.get("source_url"):
+        notes.append(f"original result {s['source_url']}")
     if commit:
         notes.append(f"records commit {commit}")
     if rhash:
@@ -410,17 +588,19 @@ def citation(s: dict, board: Board, base_url: str, head: str | None = None) -> d
         notes.append(f"attestation {att}")
     if agent:
         notes.append(f"agent {agent}")
+    where = ("ConStellaration leaderboard on Hugging Face, as recorded by Ignition" if imported else "Ignition")
     key = re.sub(r"[^A-Za-z0-9]+", "", person)[:20] + created.strftime("%Y") + "_" + re.sub(r"[^A-Za-z0-9]", "", sid)
     bib = ("@misc{" + key + ",\n"
-           f"  author = {{{person}}},\n"
-           f"  title = {{{title}}},\n"
-           f"  howpublished = {{Ignition, {url}}},\n"
+           f"  author = {{{{{_bib(person)}}}}},\n"
+           f"  title = {{{{{_bib(title)}}}}},\n"
+           f"  howpublished = {{{_bib(where)}, \\url{{{url}}}}},\n"
            f"  year = {{{created.year}}},\n"
-           f"  month = {{{created.strftime('%b').lower()}}},\n"
-           f"  note = {{{'; '.join(notes)}}}\n"
+           f"  month = {created.strftime('%b').lower()},\n"
+           f"  note = {{{_bib('; '.join(notes))}}}\n"
            "}")
     said = [n for n in notes[1:] if not n.startswith("agent ")]
-    text = (f"{person}{' with ' + agent if agent else ''} ({created.year}). {title}. Ignition, "
+    text = (f"{person}{' with ' + agent if agent else ''} ({created.year}). {title}. "
+            f"{'Scored on the ConStellaration leaderboard on Hugging Face; recorded by Ignition' if imported else 'Ignition'}, "
             f"{created.strftime('%d %b %Y')}. {url}. " + "; ".join(said) + ("." if said else ""))
     return {"bibtex": bib, "text": text.replace(" .", "."), "url": url}
 
@@ -429,7 +609,8 @@ def explain(s: dict, board: Board, ctx: dict | None = None, base_url: str = "htt
     ctx = dict(ctx or {})
     payload = s.get("payload")
     first = payload[0] if isinstance(payload, list) and payload else (payload if isinstance(payload, dict) else None)
-    ctx.setdefault("shape", shape_of(first))
+    if not board.multi:
+        ctx.setdefault("shape", shape_of(first))
     res = s.get("results") if isinstance(s.get("results"), list) else None
     if not board.multi:
         ctx.setdefault("checks", checks(board, res[0] if res else None))
@@ -438,7 +619,7 @@ def explain(s: dict, board: Board, ctx: dict | None = None, base_url: str = "htt
     b = binding(cs)
     return {"headline": head, "summary": summary(s, board, ctx), "evidence": evidence(s), "state": state(s, board),
             "checks": cs, "binding": b["label"] if b else None, "shape": ctx.get("shape"),
-            "context": {k: ctx.get(k) for k in ("record_before", "record_today", "n_feasible",
+            "context": {k: ctx.get(k) for k in ("record_before", "record_today", "n_feasible", "points_on_front_then",
                                                 "points_on_front_now") if ctx.get(k) is not None},
-            "method": method_sections(s.get("method")),
+            "terms": terms(board), "method": method_sections(s.get("method")),
             "citation": citation(s, board, base_url, head)}

@@ -223,7 +223,7 @@ def leaderboard(bid: str, view: str = DEFAULT_VIEW, limit: int = 40):
         "board": b.spec(),
         "community_value": engine.community_value(b),
         "solvers": engine.solvers(b, view),
-        "records": engine.records(b, view),
+        "records": _with_headlines(b, engine.records(b, view)),
         "recent": [{k: s.get(k) for k in keep} for s in recent],
         "queue": len([s for s in store.queued() if s["board"] == bid]),
         "generated": time.time(),
@@ -418,7 +418,19 @@ def artifacts(view: str = DEFAULT_VIEW, limit: int = 200):
                         "verify_s": r["verify_s"], "compute": json.loads(r["compute"] or "{}"),
                         "parent": r["parent"], "visibility": r["visibility"],
                         "second_run": (json.loads(r["receipt"]) or {}).get("second_run") if r["receipt"] else None})
+    for d in designs:
+        d["headline"] = _with_headlines(BOARDS[d["board"]], [{"id": d["id"]}])[0]["headline"]
     return {"registry": REGISTRY, "designs": designs}
+
+
+def _with_headlines(b, rows: list[dict]) -> list[dict]:
+    """List rows carry the same one-line headline as the submission page."""
+    if not rows:
+        return rows
+    extra = {r["id"]: r for r in store.q(
+        f"SELECT id, status, reason, objective, feasibility, n_boundaries, record, prev_record, credit, score "
+        f"FROM submissions WHERE id IN ({','.join('?' * len(rows))})", tuple(r["id"] for r in rows))}
+    return [{**r, "headline": _explain.headline({**extra.get(r["id"], {}), **r}, b)} for r in rows]
 
 
 def _hidden(s: dict) -> bool:
@@ -464,7 +476,9 @@ def get_submission(sid: str, payload: bool = False):
                                     os.environ.get("ARENA_PUBLIC_URL") or "https://ignition.cafe")
     trace = (repo.path / rel / "trace.tsv").read_text() if (repo.path / rel / "trace.tsv").exists() else next(
         (a["content"] for a in store.attachments(sid) if a["kind"] == "trace"), None)
-    s["explain"]["trace"] = _explain.trace_summary(trace)
+    t = _explain.trace_summary(trace, higher_is_better=True, tolerance=b.tolerance)
+    s["explain"]["trace"] = t
+    s["explain"]["trace_check"] = _explain.trace_check(t, s, b)
     return s
 
 
@@ -481,32 +495,43 @@ def _set_rows(s: dict, b, rel: str) -> list[list]:
     return []
 
 
-def _on_front_now(b) -> set:
-    """(submission, payload position) of every point on today's community front. front_points keeps every
-    point that was ever on the front; today's front is its non-dominated subset."""
+def _fronts_around(b, sid: str, created: float) -> dict:
+    """The community front just before a submission landed, which of its points joined the front then, and the
+    (submission, index) of every point on the front today. front_points keeps every point that was ever on the
+    front, so the front at any moment is the non-dominated subset of the points sent before it."""
     from . import pareto
 
-    rows = store.front_points(b.id)
-    on = set(pareto.front([(r["x"], r["y"]) for r in rows]))
-    return {(r["submission"], r["idx"]) for r in rows if (r["x"], r["y"]) in on}
+    rows = [r for r in store.q("SELECT f.submission, f.idx, f.x, f.y, s.created, s.source, s.visibility "
+                               "FROM front_points f JOIN submissions s ON s.id = f.submission WHERE f.board=?",
+                               (b.id,)) if not _hidden(r)]
+    before = [r for r in rows if r["submission"] != sid and r["created"] < created]
+    own = [r for r in rows if r["submission"] == sid]
+    front_before = pareto.front([(r["x"], r["y"]) for r in before])
+    after = set(pareto.front(front_before + [(r["x"], r["y"]) for r in own]))
+    now = pareto.front([(r["x"], r["y"]) for r in rows])
+    on = set(now)
+    return {"before": front_before, "then": {r["idx"] for r in own if (r["x"], r["y"]) in after},
+            "now": now, "on_now": {(r["submission"], r["idx"]) for r in rows if (r["x"], r["y"]) in on}}
 
 
 def _explain_context(s: dict, b, rel: str) -> dict:
-    recs = [r for r in store.q("SELECT id, handle, source, visibility, score, credit, prev_record, created "
+    recs = [r for r in store.q("SELECT id, handle, source, visibility, score, objective, credit, prev_record, created "
                                "FROM submissions WHERE board=? AND record=1 AND status='accepted' ORDER BY created",
                                (b.id,)) if not _hidden(r)]
     before = [r for r in recs if r["created"] < s["created"] and r["id"] != s["id"]]
     ctx: dict = {}
     if before:
         r = before[-1]
-        ctx["record_before"] = {"id": r["id"], "handle": r["handle"],
+        ctx["record_before"] = {"id": r["id"], "handle": r["handle"], "objective": None if b.multi else r["objective"],
                                 "value": (r["prev_record"] or 0) + (r["credit"] or 0) if b.multi else r["score"]}
     if recs:
         r = recs[-1]
-        ctx["record_today"] = {"id": r["id"], "handle": r["handle"],
+        ctx["record_today"] = {"id": r["id"], "handle": r["handle"], "objective": None if b.multi else r["objective"],
                                "value": engine.community_value(b) if b.multi else r["score"]}
     if b.multi:
-        ctx["points_on_front_now"] = sum(1 for sid, _ in _on_front_now(b) if sid == s["id"])
+        fr = _fronts_around(b, s["id"], s["created"])
+        ctx["points_on_front_then"] = len(fr["then"])
+        ctx["points_on_front_now"] = sum(1 for sid, _ in fr["on_now"] if sid == s["id"])
         rows = _set_rows(s, b, rel)
         if rows:
             ctx["n_feasible"] = sum(1 for r in rows if r[2] is not None and r[2] <= b.tolerance)
@@ -515,19 +540,26 @@ def _explain_context(s: dict, b, rel: str) -> dict:
 
 @app.get("/api/submissions/{sid}/set")
 def get_set(sid: str):
-    """Every boundary of a set, in submitted order, with whether its coefficients are stored and whether it is
-    on the community front today."""
+    """Every boundary of a set, in submitted order, with whether its coefficients are stored and whether it was
+    on the community front when the set landed and is today; and both fronts, to draw them."""
     s = _visible_or_404(sid)
     b = BOARDS[s["board"]]
     if not b.multi:
         raise HTTPException(400, f"{b.id} takes one boundary per submission; sets exist only on multi-objective tracks")
-    on = {i for x, i in _on_front_now(b) if x == sid}
+    fr = _fronts_around(b, sid, s["created"])
+    on, then = {i for x, i in fr["on_now"] if x == sid}, fr["then"]
     g = lambda v: None if v is None else float(f"{v:.6g}")  # noqa: E731
-    rows = _set_rows(s, b, repo.rel_dir(b.id, sid, s["created"]))
+    rel = repo.rel_dir(b.id, sid, s["created"])
+    rows = _set_rows(s, b, rel)
+    stored = (repo.path / rel / "submission.json")
+    disp = lambda pts: sorted([g(y), g(-x)] for x, y in pts)  # noqa: E731  (aspect ratio, L-grad-B)
     return {"id": sid, "board": b.id, "tolerance": b.tolerance,
-            "columns": ["index", "aspect_ratio", "L_gradB", "max_violation", "on_front_now", "payload_index"],
-            "points": [[i, g(r[0]), g(r[1]), g(r[2]), r[3] is not None and r[3] in on, r[3]]
-                       for i, r in enumerate(rows)]}
+            "columns": ["index", "aspect_ratio", "L_gradB", "max_violation", "on_front_now", "payload_index",
+                        "on_front_then"],
+            "points": [[i, g(r[0]), g(r[1]), g(r[2]), r[3] is not None and r[3] in on, r[3],
+                        r[3] is not None and r[3] in then] for i, r in enumerate(rows)],
+            "front_before": disp(fr["before"]), "front_now": disp(fr["now"]),
+            "stored": {"path": f"{rel}/submission.json", "bytes": stored.stat().st_size} if stored.exists() else None}
 
 
 @app.get("/api/submissions/{sid}/payload")
