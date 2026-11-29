@@ -43,7 +43,7 @@ def main() -> None:
     tmp = tempfile.mkdtemp(prefix="ignition-build-")
     atexit.register(shutil.rmtree, tmp, True)  # the index is about 200 MB per build
     os.environ.update(ARENA_DB=f"{tmp}/index.db", ARENA_REPO=str(Path(a.records).resolve()), ARENA_NO_WORKERS="1",
-                      ARENA_PUBLIC_URL=a.base, ARENA_REPO_WEB=a.records_web, ARENA_VIEW="public")
+                      ARENA_PUBLIC_URL=a.base, ARENA_REPO_WEB=a.records_web, ARENA_VIEW="public", ARENA_STATIC="1")
     sys.path.insert(0, str(ROOT))
     from fastapi.testclient import TestClient
 
@@ -94,8 +94,9 @@ def main() -> None:
                   "/api/rerun"):
             api(p)
         api("/api/identities", transform=lambda d: local_avatars(d, out))
-        lib = api("/api/library?limit=200", "/api/library")
-        for it in lib["items"]:
+        lib = api("/api/library?limit=10000", "/api/library")
+        new = api("/api/library/new?limit=10000", "/api/library/new")
+        for it in lib["items"] + new["items"]:
             api(f"/api/library/{it['id']}")
         reports = get("/api/reports").json()["reports"]
         for r in reports:
@@ -141,18 +142,18 @@ def main() -> None:
             if stray:
                 raise SystemExit(f"{sid} links to submissions this site does not publish: {stray}")
 
-        # search index for the browser
-        index = [{"kind": "problem", "label": f"{p['id']}. {p['title']}", "path": f"/problems/{p['id']}",
-                  "text": f"{p['id']} {p['title']} {p['question']}".lower()} for p in problems.PROBLEMS]
-        index += [{"kind": "track", "label": b.title, "path": f"/board/{b.id}", "text": f"{b.id} {b.title}".lower()}
-                  for b in BOARDS.values()]
-        index += [{"kind": "solver", "label": h.removeprefix("hf:"), "path": f"/solver/{quote(h, safe=SAFE)}",
-                   "text": h.lower()} for h in sorted(handles)]
-        index += [{"kind": it["kind"], "label": it["title"],
-                   "path": it["url"] if it["kind"] == "report" else f"/library/{it['id']}",
-                   "text": f"{it['title']} {it.get('authors', '')} {it.get('tags', '')}".lower()} for it in lib["items"]]
-        index += [{"kind": "submission", "label": s, "path": f"/s/{s}", "text": s.lower()} for s in sids]
+        # Search: the full index (documents and vectors) for agents, a compact one for the browser.
+        from arena import content as _content
+        from arena import search as _search
+
+        from arena.server import repo as _repo
+
+        idx = _search.rebuild(st, _content.reports_cached(_repo))
+        meta = idx.export(out / "api")
+        index = [{"kind": d["kind"], "label": d["label"], "path": d["path"], "keys": d.get("keys") or [],
+                  "text": (d["label"] + " " + d["text"][:400]).lower()} for d in idx.docs]
         (out / "api" / "search-index.json").write_text(json.dumps(index, separators=(",", ":")))
+        print(json.dumps({"search_docs": len(idx.docs), "semantic": meta["model"]}))
 
         # ---- pages
         for p in ("/", "/problems", "/leaderboards", "/live", "/dead-ends", "/library", "/reports", "/records",
@@ -163,7 +164,7 @@ def main() -> None:
             page(f"/problems/{pb['id']}")
         for b in BOARDS:
             page(f"/board/{b}")
-        for it in lib["items"]:
+        for it in lib["items"] + new["items"]:
             if it["kind"] != "report":
                 page(f"/library/{it['id']}")
         for r in reports:

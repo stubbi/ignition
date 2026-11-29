@@ -1,8 +1,10 @@
-# Drafts the monthly State of fusion with the platform numbers filled in, as a pull request for the editors.
+# On the first of each month, drafts the State of fusion for the month that just ended: platform numbers and
+# Figure 1 regenerated from the records, the sections laid out by reports/README.md. The draft opens as a
+# pull request; it is written and checked there, and published when an editor merges it.
 name: Monthly report draft
 on:
   schedule:
-    - cron: "23 7 25 * *"
+    - cron: "23 5 1 * *"
   workflow_dispatch:
 permissions:
   contents: write
@@ -13,7 +15,7 @@ env:
 jobs:
   draft:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {fetch-depth: 0, path: records}
@@ -27,12 +29,15 @@ jobs:
       - env: {GH_TOKEN: "${{ github.token }}"}
         run: |
           cd "$RECORDS"
-          month=$(date -u +%Y-%m)
-          git checkout -b "report/$month"
+          month=$(date -u -d "$(date -u +%Y-%m-01) -1 day" +%Y-%m)
+          branch="report/$month"
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then echo "draft for $month exists"; exit 0; fi
+          git checkout -b "$branch"
           git config user.name "Ignition editors" && git config user.email "editors@ignition.cafe"
-          (cd "$CODE" && python -I scripts/pinned.py arena.repo reindex --repo "$RECORDS" --db /tmp/index.db)
-          (cd "$CODE" && python -I scripts/pinned.py arena.reports draft --month "$month" --repo "$RECORDS" --db /tmp/index.db)
+          (cd "$CODE" && python -I scripts/pinned.py arena.reports draft --month "$month" --repo "$RECORDS")
+          (cd "$CODE" && python -I scripts/pinned.py arena.reports build --repo "$RECORDS" --slug "$month-state-of-fusion" --check)
           git add reports && git commit -m "Reports: draft State of fusion for $month"
-          git push -u origin "report/$month"
+          git push -u origin "$branch"
           gh label create report --color 6B2FBF --description "Report drafts" 2>/dev/null || true
-          gh pr create --title "State of fusion, $month (draft)" --body "The platform section is filled in from the records. Write the rest with sources for every claim." --label report
+          gh pr create --title "State of fusion, $month (draft)" --label report \
+            --body "Platform numbers, Figure 1 and the On Ignition table are filled in from the records and pass \`arena.reports build --check\`. The writing agent adds the other sections here on the 2nd, against reports/README.md, and lists every footnote and number below; the editor checks each one before merging."

@@ -1,0 +1,227 @@
+[
+ [
+  "how many coils does a stellarator need and how complex are they",
+  [
+   "problem:P4",
+   "library:p-756e8be2f0",
+   "library:d-febb39a6a5"
+  ]
+ ],
+ [
+  "coil benchmark",
+  [
+   "library:p-756e8be2f0",
+   "library:d-febb39a6a5",
+   "problem:P4"
+  ]
+ ],
+ [
+  "alpha particle losses in stellarators",
+  [
+   "problem:P2"
+  ]
+ ],
+ [
+  "tritium breeding blanket",
+  [
+   "problem:P8"
+  ]
+ ],
+ [
+  "divertor heat flux on the wall",
+  [
+   "problem:P5"
+  ]
+ ],
+ [
+  "neutron damage to reactor materials",
+  [
+   "problem:P9",
+   "library:c-41bffd95b2"
+  ]
+ ],
+ [
+  "cost of fusion electricity",
+  [
+   "problem:P10"
+  ]
+ ],
+ [
+  "predicting disruptions with machine learning",
+  [
+   "problem:P7",
+   "library:p-5871bcc99b",
+   "library:d-1794766cc9",
+   "library:p-2578efb2aa"
+  ]
+ ],
+ [
+  "equilibria without nested flux surfaces",
+  [
+   "library:p-64af942cbb",
+   "library:p-bdeb5c2ef1"
+  ]
+ ],
+ [
+  "Grad conjecture counterexample",
+  [
+   "problem:P11",
+   "library:p-e19ab3bab0",
+   "library:p-00c16a6dc5",
+   "library:p-d90dfa2bc5"
+  ]
+ ],
+ [
+  "is there a smooth 3D equilibrium without any symmetry",
+  [
+   "problem:P11",
+   "library:p-e19ab3bab0",
+   "library:p-00c16a6dc5",
+   "library:p-d90dfa2bc5"
+  ]
+ ],
+ [
+  "quasisymmetry in a volume",
+  [
+   "problem:P12",
+   "library:p-d5e852e22b"
+  ]
+ ],
+ [
+  "dataset of stellarator plasma boundaries",
+  [
+   "library:p-517abf5640",
+   "library:d-79fea20325"
+  ]
+ ],
+ [
+  "VMEC equilibrium code",
+  [
+   "library:c-1595384bbc"
+  ]
+ ],
+ [
+  "stellarator optimisation software",
+  [
+   "library:c-cd0c3c7709",
+   "library:c-67ca57409b",
+   "library:c-67a830e7ed"
+  ]
+ ],
+ [
+  "tokamak transport simulator",
+  [
+   "library:c-044ba3b99e",
+   "problem:P6"
+  ]
+ ],
+ [
+  "reduce turbulent transport by shaping the plasma",
+  [
+   "problem:P3"
+  ]
+ ],
+ [
+  "why ranking by own hypervolume misleads",
+  [
+   "report:note-001-own-hypervolume",
+   "report:note-001-own-hypervolume#results",
+   "report:note-001-own-hypervolume#question"
+  ]
+ ],
+ [
+  "trade compactness against coil simplicity",
+  [
+   "track:s3-mhd-stable"
+  ]
+ ],
+ [
+  "make the plasma boundary round and compact",
+  [
+   "track:s1-geometrical"
+  ]
+ ],
+ [
+  "ITER assembly progress",
+  [
+   "library:n-c694e5252d",
+   "report:2026-11-state-of-fusion#machines-and-experiments"
+  ]
+ ],
+ [
+  "government money for fusion in Japan",
+  [
+   "library:n-3a1baba8dc",
+   "report:2026-11-state-of-fusion#policy-and-funding"
+  ]
+ ],
+ [
+  "how many fusion facilities exist worldwide",
+  [
+   "library:n-d0f4935fbe",
+   "report:2026-11-state-of-fusion#policy-and-funding"
+  ]
+ ],
+ [
+  "machine-checked mathematical proofs",
+  [
+   "library:c-a09271ab69",
+   "library:n-8ec5699d5f",
+   "library:p-6a04c3f920"
+  ]
+ ],
+ [
+  "Wendelstein 7-X performance",
+  [
+   "library:p-739329bf9a"
+  ]
+ ],
+ [
+  "Boozer coordinates",
+  [
+   "library:c-eb93e192d8"
+  ]
+ ],
+ [
+  "fusion hiring and jobs",
+  [
+   "library:n-eae9fa99c4"
+  ]
+ ],
+ [
+  "SPARC magnet",
+  [
+   "library:n-d66c9ace90"
+  ]
+ ],
+ [
+  "P4",
+  [
+   "problem:P4"
+  ]
+ ],
+ [
+  "S1",
+  [
+   "track:s1-geometrical"
+  ]
+ ],
+ [
+  "quasi-isodynamic",
+  [
+   "problem:P1"
+  ]
+ ],
+ [
+  "tritium breeding",
+  [
+   "problem:P8"
+  ]
+ ],
+ [
+  "coil complexity",
+  [
+   "problem:P4"
+  ]
+ ]
+]

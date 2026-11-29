@@ -13,6 +13,7 @@ from fastapi.responses import PlainTextResponse, Response
 from . import library as lib
 from . import problems as prob
 from . import reports as rep
+from . import search
 
 esc = html.escape
 _cache: dict = {"t": 0.0, "reports": []}
@@ -39,7 +40,11 @@ def startup(store, repo) -> None:
 
 
 def _public(it: dict) -> dict:
-    return {k: v for k, v in it.items() if v not in (None, "")}
+    out = {k: v for k, v in it.items() if v not in (None, "")}
+    if it.get("kind") != "report" and "title" in it:
+        out["problems"] = lib.problems_for(it)
+        out["tag_list"] = lib.tag_list(it)
+    return out
 
 
 def register(app, store, repo, base) -> None:
@@ -53,20 +58,28 @@ def register(app, store, repo, base) -> None:
         p = prob.by_id(pid)
         if not p:
             raise HTTPException(404, "unknown problem; see /api/problems")
-        tags = set(p["boards"])
-        reading = [_public(i) for b in tags for i in lib.for_board(store, b, 8)]
-        seen, uniq = set(), []
-        for i in reading:
-            if i["id"] not in seen:
-                seen.add(i["id"])
-                uniq.append(i)
-        return {**p, "reading": uniq[:12]}
+        return {**p, "reading": [_public(i) for i in lib.for_problem(store, p["id"], 12)]}
 
     @app.get("/api/library")
     def api_library(q: str = "", kind: str | None = None, tag: str | None = None, year: str | None = None,
-                    sort: str = "relevance", limit: int = 30, offset: int = 0):
-        """Search papers, news, codes, datasets and reports. Ranked by bm25; facets for kind, year and tag."""
-        r = lib.search(store, q, kind, tag, year, sort, limit, offset)
+                    sort: str = "relevance", limit: int = 30, offset: int = 0, problem: str | None = None,
+                    status: str = "listed"):
+        """Search papers, news, codes, datasets and reports. Ranked by bm25; facets for kind, year and tag.
+        problem (e.g. P4) keeps entries that bear on that problem; status=indexed searches the entries not yet
+        summarised, status=all both."""
+        statuses = ("listed", "indexed") if status == "all" else (status,)
+        if problem:
+            pid = problem.strip().upper()
+            rows = []
+            for st in statuses:
+                rows += lib.search(store, q, kind, tag, year, sort, 1000, 0, status=st)["items"]
+            rows = [i for i in rows if pid in lib.problems_for(i)]
+            r = {"total": len(rows), "items": rows[offset:offset + limit], "facets": {}}
+        elif len(statuses) == 1:
+            r = lib.search(store, q, kind, tag, year, sort, limit, offset, status=statuses[0])
+        else:
+            rows = [i for st in statuses for i in lib.search(store, q, kind, tag, year, sort, 1000, 0, status=st)["items"]]
+            r = {"total": len(rows), "items": rows[offset:offset + limit], "facets": {}}
         r["items"] = [_public(i) for i in r["items"]]
         return r
 
@@ -82,12 +95,24 @@ def register(app, store, repo, base) -> None:
     def api_library_csl(tag: str | None = None, kind: str | None = None):
         return [lib.csl(i) for i in lib.search(store, "", kind, tag, limit=200)["items"]]
 
+    @app.get("/api/library/new")
+    def api_library_new(limit: int = 300):
+        """Collected automatically and not yet summarised, newest first: arXiv, journals and news."""
+        limit = max(1, min(limit, 500))
+        rows = store.q("SELECT * FROM library WHERE status='indexed' ORDER BY COALESCE(published, '') DESC, added DESC "
+                       "LIMIT ?", (limit,))
+        n = store.q("SELECT COUNT(*) n FROM library WHERE status='indexed'")[0]["n"]
+        return {"items": [_public(r) for r in rows], "total": n}
+
     @app.get("/api/library/{iid}")
     def api_library_item(iid: str):
         it = lib.item(store, iid)
         if not it:
             raise HTTPException(404, "unknown library item")
-        return {"item": _public(it), "related": [_public(r) for r in lib.related(store, iid)],
+        idx = search.ensure(store, lambda: reports_cached(repo))
+        near = [lib.item(store, h["id"].split(":", 1)[1]) for h in idx.related(f"library:{iid}", 6, prefix="library:")]
+        near = [r for r in near if r and r["status"] == "listed"] or lib.related(store, iid)
+        return {"item": _public(it), "related": [_public(r) for r in near],
                 "bibtex": lib.bibtex(it), "ris": lib.ris(it), "csl": lib.csl(it),
                 "file": f"library/{it['kind']}/{it['id']}.json" if it["kind"] != "report" else None}
 
@@ -109,7 +134,11 @@ def register(app, store, repo, base) -> None:
 
     @app.get("/api/board/{bid}/reading")
     def api_board_reading(bid: str):
-        return {"board": bid, "items": [_public(i) for i in lib.for_board(store, bid)]}
+        items = lib.for_board(store, bid)
+        pid = lib.PROBLEM_TAGS.get(bid)
+        if pid:
+            items += [i for i in lib.for_problem(store, pid, 12) if i["id"] not in {x["id"] for x in items}]
+        return {"board": bid, "items": [_public(i) for i in items[:12]]}
 
     @app.get("/api/reports")
     def api_reports():
@@ -152,6 +181,11 @@ def register(app, store, repo, base) -> None:
         r = brand_check.report()
         return {"spectrum": brand_check.SPECTRUM, "neutral": brand_check.NEUTRAL, "plasma": brand_check.PLASMA,
                 "contrast": r["contrast"], "cvd": r["cvd"], "failures": r["failures"]}
+
+
+def crumbs(b: str, trail: list[tuple[str, str]]) -> dict:
+    return {"@type": "BreadcrumbList", "itemListElement": [
+        {"@type": "ListItem", "position": i + 1, "name": n, "item": b + u} for i, (n, u) in enumerate(trail)]}
 
 
 def meta(path: str, b: str, store, repo, site: str):
@@ -198,11 +232,15 @@ def meta(path: str, b: str, store, repo, site: str):
             return None
         typ = {"paper": "ScholarlyArticle", "news": "NewsArticle", "code": "SoftwareSourceCode",
                "dataset": "Dataset", "report": "Report"}[it["kind"]]
-        ld = {"@context": "https://schema.org", "@type": typ, "name": it["title"], "headline": it["title"][:110],
-              "url": it["url"] if it["url"].startswith("http") else b + it["url"],
-              "description": it["summary"] or "", "datePublished": it["published"] or None,
-              "author": [{"@type": "Person", "name": a} for a in lib._authors(it)] or None,
-              "sameAs": f"https://doi.org/{it['doi']}" if it.get("doi") else None}
+        work = {"@type": typ, "name": it["title"], "url": it["url"] if it["url"].startswith("http") else b + it["url"],
+                "datePublished": it["published"] or None, "publisher": it.get("source") or None,
+                "author": [{"@type": "Person", "name": a} for a in lib._authors(it)] or None,
+                "sameAs": f"https://doi.org/{it['doi']}" if it.get("doi") else None}
+        # The page summarises someone else's work: it is a page about the work, not the work itself.
+        ld = {"@context": "https://schema.org", "@type": "WebPage", "name": f"{it['title']} · {site} library",
+              "url": f"{b}/library/{it['id']}", "description": it["summary"] or None,
+              "about": {k: v for k, v in work.items() if v},
+              "breadcrumb": crumbs(b, [("Library", "/library"), (it["title"][:80], f"/library/{it['id']}")])}
         desc = (it["summary"] or it["title"])[:300]
         ssr = (f"<h1>{esc(it['title'])}</h1><p>{esc(it.get('authors') or '')}</p><p>{esc(it.get('source') or '')}, "
                f"{esc(it.get('published') or '')}</p><p>{esc(it.get('summary') or '')}</p>"
@@ -219,11 +257,21 @@ def meta(path: str, b: str, store, repo, site: str):
         r = next((x for x in reports_cached(repo) if x["slug"] == parts[1]), None)
         if not r:
             return None
-        ld = {"@context": "https://schema.org", "@type": "Report", "name": r["title"], "headline": r["title"][:110],
-              "datePublished": r["published"], "url": f"{b}/reports/{r['slug']}", "description": r["summary"],
+        import re as _re
+
+        cited = list(dict.fromkeys(_re.findall(r"^\[\^[^\]]+\]:.*?(https?://\S+)", r["body_md"], _re.M)))
+        ld = {"@context": "https://schema.org", "@type": ["ScholarlyArticle", "Report"], "name": r["title"],
+              "headline": r["title"][:110], "datePublished": r["published"],
+              "dateModified": r["history"][0]["date"][:10] if r.get("history") else r["published"],
+              "url": f"{b}/reports/{r['slug']}", "description": r["summary"],
               "publisher": {"@type": "Organization", "name": site, "url": b + "/"},
               "author": [{"@type": "Organization", "name": a} for a in r["authors"]] or None,
-              "isAccessibleForFree": True, "license": "https://creativecommons.org/licenses/by/4.0/"}
+              "creditText": ("Written with the help of " + ", ".join(r["agents"])) if r.get("agents") else None,
+              "isPartOf": {"@type": "Periodical", "name": "State of fusion" if r["kind"] == "state"
+                           else f"{site} technical notes"},
+              "citation": cited or None, "wordCount": len(_re.findall(r"\w+", r["body_md"])),
+              "isAccessibleForFree": True, "license": "https://creativecommons.org/licenses/by/4.0/",
+              "breadcrumb": crumbs(b, [("Reports", "/reports"), (r["title"], f"/reports/{r['slug']}")])}
         return (f"{r['title']} · {site}", r["summary"], f"<article><h1>{esc(r['title'])}</h1>{r['html']}</article>",
                 [{k: v for k, v in ld.items() if v}])
     if parts[0] == "brand":
