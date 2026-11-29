@@ -13,6 +13,7 @@ commit messages are identical whichever way a submission arrives.
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import os
 import re
@@ -25,7 +26,7 @@ from pathlib import Path
 from .boards import BOARDS
 
 SID = re.compile(r"^S-[0-9a-f]{12}$")
-LIMITS = {"submission.json": 8_000_000, "meta.json": 20_000, "METHOD.md": 64_000, "trace.tsv": 2_000_000}
+LIMITS = {"meta.json": 20_000, "METHOD.md": 64_000, "trace.tsv": 2_000_000}  # submission.json: payload_limit
 CODE_LIMIT = 256_000
 CODE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
 MAX_CODE_FILES = 8
@@ -112,8 +113,43 @@ def check_meta(meta, d: dict, author: str, n: int) -> list[str]:
     return errs
 
 
+@functools.lru_cache(maxsize=None)
+def payload_limit(board) -> int:
+    """Bytes a submission.json may have on a track: the largest payload its schema allows, every number 24
+    characters long and indented by 4 spaces, plus a quarter. Whitespace beyond that is never needed."""
+    m, x = board.max_mode, -2.2250738585072014e-308
+    one = {"r_cos": [[x] * (2 * m + 1)] * (m + 1), "z_sin": [[x] * (2 * m + 1)] * (m + 1), "n_field_periods": 10,
+           "is_stellarator_symmetric": True, "n_periodicity": 10}
+    return len(json.dumps([one] * board.max_boundaries if board.multi else one, indent=4)) * 5 // 4
+
+
+def shape_error(raw, board) -> str | None:
+    """Why submission.json is not in the shape land keeps byte for byte and every reader takes as it is: one JSON
+    object on a single-boundary track, a JSON array of objects on a set track. Says how to fix it."""
+    what = "array" if board.multi else "object"
+    if isinstance(raw, str):
+        return (f"submission.json is a JSON string that holds the boundar{'ies' if board.multi else 'y'}. Write the "
+                f"{what} itself: remove the outer quotes and the backslashes inside.")
+    if board.multi:
+        if not isinstance(raw, list):
+            return 'this track takes a JSON array of boundary objects: [{"r_cos": ..., "z_sin": ...}, ...]'
+        bad = [i + 1 for i, b in enumerate(raw) if not isinstance(b, dict)]
+        if bad:
+            kind = "a JSON string" if isinstance(raw[bad[0] - 1], str) else "not a JSON object"
+            return f"boundary {bad[0]} is {kind}. Write every boundary as an object: {{\"r_cos\": ..., ...}}"
+        return None
+    if isinstance(raw, list):
+        if len(raw) == 1:
+            return ("submission.json is a list with one boundary. This track takes the boundary itself: remove the "
+                    "outer [ and ].")
+        return f"this track takes exactly one boundary, as a JSON object; submission.json is a list of {len(raw)}"
+    if not isinstance(raw, dict):
+        return 'this track takes one boundary as a JSON object: {"r_cos": ..., "z_sin": ..., "n_field_periods": ...}'
+    return None
+
+
 def _known_hashes(repo: str) -> dict[str, str]:
-    """payload hash -> submission id, for every submission already in the records."""
+    """shape hash -> submission id, for every submission already in the records."""
     from . import verifier
     from .repo import RecordsRepo
 
@@ -123,7 +159,7 @@ def _known_hashes(repo: str) -> dict[str, str]:
         if e["payload"] is None:
             continue
         try:
-            out[verifier.payload_hash(verifier.canonical_payload(e["payload"], b))] = e["meta"]["id"]
+            out[verifier.shape_hash(verifier.canonical_payload(e["payload"], b))] = e["meta"]["id"]
         except verifier.SchemaError:
             continue
     return out
@@ -159,9 +195,10 @@ def gate(repo: str, base: str, head: str, author: str, active: int = 0, author_i
             errors.append(f"{path}: unknown board or malformed directory")
             continue
         size = int(_git(repo, "cat-file", "-s", f"{head}:{path}"))
-        if name in LIMITS:
-            if size > LIMITS[name]:
-                errors.append(f"{path}: {size} bytes, limit {LIMITS[name]}")
+        if name in LIMITS or name == "submission.json":
+            limit = payload_limit(BOARDS[board]) if name == "submission.json" else LIMITS[name]
+            if size > limit:
+                errors.append(f"{path}: {size} bytes, limit {limit}")
         elif name.startswith("code/") and name.count("/") == 1 and CODE_NAME.match(name[5:]):
             if size > CODE_LIMIT:
                 errors.append(f"{path}: {size} bytes, limit {CODE_LIMIT}")
@@ -182,7 +219,7 @@ def gate(repo: str, base: str, head: str, author: str, active: int = 0, author_i
     known = _known_hashes(repo) if dirs else {}
     for d in dirs.values():
         size, ncode = d.pop("bytes"), d.pop("code")
-        d["boundaries"] = 1  # the verifier rejects a payload that fails the schema, in one job
+        d["boundaries"] = 0
         if size > SUBMISSION_LIMIT:
             errors.append(f"{d['dir']}: {size} bytes in all, limit {SUBMISSION_LIMIT}")
         if ncode > MAX_CODE_FILES:
@@ -190,20 +227,24 @@ def gate(repo: str, base: str, head: str, author: str, active: int = 0, author_i
         if _git(repo, "ls-tree", base, d["dir"]).strip():
             errors.append(f"{d['dir']}: already exists")
         try:
-            meta = json.loads(_git(repo, "show", f"{head}:{d['dir']}/meta.json"))
-            raw = json.loads(_git(repo, "show", f"{head}:{d['dir']}/submission.json"))
-        except (SystemExit, json.JSONDecodeError) as e:
+            meta = verifier.strict_json(_git(repo, "show", f"{head}:{d['dir']}/meta.json"))
+            raw = verifier.strict_json(_git(repo, "show", f"{head}:{d['dir']}/submission.json"))
+        except (SystemExit, ValueError) as e:
             errors.append(f"{d['dir']}: meta.json and submission.json must exist and be JSON ({e})")
             continue
         board = BOARDS[d["board"]]
         n = len(raw) if board.multi and isinstance(raw, list) else 1
         errors += check_meta(meta, d, author, n)
+        why = shape_error(raw, board)
         try:
-            payload = verifier.canonical_payload(raw, board)
-        except verifier.SchemaError:
+            payload = None if why else verifier.canonical_payload(raw, board)
+        except verifier.SchemaError as e:
+            why = f"{e}. The formats are at https://ignition.cafe/developers"
+        if why:
+            errors.append(f"{d['dir']}/submission.json: {why}")
             continue
         d["boundaries"] = len(payload)
-        h = verifier.payload_hash(payload)
+        h = verifier.shape_hash(payload)
         if h in known:
             errors.append(f"{d['dir']}: the same payload is already in the records as {known[h]}; "
                           "submit something new, or build on it and say so with parent")
@@ -244,8 +285,8 @@ def run_dir(d: str, board_id: str, out: str, part: int = 0, parts: int = 1, work
     runner = {"os": os.environ.get("RUNNER_OS"), "image": os.environ.get("ImageOS"),
               "run_id": os.environ.get("GITHUB_RUN_ID"), "workflow_ref": os.environ.get("GITHUB_WORKFLOW_REF")}
     try:
-        payload = verifier.canonical_payload(json.loads(Path(d, "submission.json").read_text()), board)
-    except (verifier.SchemaError, json.JSONDecodeError, FileNotFoundError) as e:
+        payload = verifier.canonical_payload(verifier.strict_json(Path(d, "submission.json").read_text()), board)
+    except (ValueError, FileNotFoundError) as e:
         rc = {"status": "rejected", "reason": f"schema: {e}", "results": [], "elapsed_s": 0.0, "versions": {},
               "second": None, "payload_sha256": None, "part": part, "parts": parts, "indices": [], "runner": runner}
     else:

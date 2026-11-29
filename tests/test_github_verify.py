@@ -167,7 +167,10 @@ def test_a_backdated_submission_is_ordered_by_when_it_landed(tmp_path):
     assert repo.entries()[-1]["meta"]["id"] == "S-0123456789ab", "it replays after everything already landed"
 
 
-def test_gate_refuses_a_payload_already_in_the_records(tmp_path):
+@pytest.mark.parametrize("copy", [BOUNDARY, {**BOUNDARY, "n_periodicity": 1}, {**BOUNDARY, "n_periodicity": None}],
+                         ids=["same", "n_periodicity added", "n_periodicity null"])
+def test_gate_refuses_a_payload_already_in_the_records(tmp_path, copy):
+    """n_periodicity does not change the shape, so a copy that adds it is still a copy."""
     repo, base, head, rel = make_pr(tmp_path)
     _land_one(tmp_path, repo, head, rel)
     base2 = repo.git("rev-parse", "HEAD").strip()
@@ -176,7 +179,7 @@ def test_gate_refuses_a_payload_already_in_the_records(tmp_path):
     d.mkdir(parents=True)
     (d / "meta.json").write_text(json.dumps({"id": "S-0123456789cd", "board": "s2-simple-to-build", "handle": "alice",
                                              "agent": "claude-code", "model": "m", "created": 2.0, "description": "copy"}))
-    (d / "submission.json").write_text(json.dumps(BOUNDARY))
+    (d / "submission.json").write_text(json.dumps(copy))
     sh(repo.path, "git", "add", "-A")
     sh(repo.path, "git", "-c", "user.name=alice", "-c", "user.email=a@x", "commit", "-q", "-m", "copy")
     head2 = repo.git("rev-parse", "HEAD").strip()
@@ -456,12 +459,68 @@ def make_pr_dirs(tmp: Path, subs, files=None, handle="alice"):
     return repo, base, head, rels
 
 
-def test_jobs_are_sized_from_a_payload_that_passed_the_schema(tmp_path):
-    """1000 entries is not an S3 set (at most 64): it takes one job, which records the schema rejection."""
+def test_gate_refuses_a_payload_that_fails_the_schema_with_the_reason(tmp_path):
+    """1000 entries is not an S3 set (at most 64). The desk refuses it with 422, and so does the gate."""
     repo, base, head, _ = make_pr_dirs(tmp_path, [("s3-mhd-stable", "S-0000000000a1", [BOUNDARY] * 1000)])
     res = gv.gate(str(repo.path), base, head, "alice")
+    assert not res["ok"] and res["jobs"] == []
+    assert any("submission.json: at most 64 boundaries per submission" in e for e in res["errors"]), res["errors"]
+
+
+S2_ID, S3_ID = "s2-simple-to-build", "s3-mhd-stable"
+
+
+@pytest.mark.parametrize("board,body,why", [
+    (S2_ID, json.dumps(json.dumps(BOUNDARY)), "remove the outer quotes"),
+    (S2_ID, json.dumps([BOUNDARY]), "remove the outer [ and ]"),
+    (S2_ID, json.dumps([BOUNDARY, BOUNDARY]), "exactly one boundary"),
+    (S3_ID, json.dumps(json.dumps([BOUNDARY])), "remove the outer quotes"),
+    (S3_ID, json.dumps([BOUNDARY, json.dumps(BOUNDARY)]), "boundary 2 is a JSON string"),
+    (S3_ID, json.dumps(BOUNDARY), "a JSON array of boundary objects"),
+])
+def test_gate_accepts_only_the_shape_land_keeps_and_says_how_to_fix_it(tmp_path, board, body, why):
+    """Land keeps submission.json byte for byte, and readers use it as it is: an object on S1 and S2, an array of
+    objects on S3."""
+    repo, base, head, _ = make_pr_dirs(tmp_path, [(board, "S-0000000000f1", BOUNDARY)], {"submission.json": body})
+    res = gv.gate(str(repo.path), base, head, "alice")
+    assert not res["ok"] and any(why in e for e in res["errors"]), res["errors"]
+
+
+NUMBERS = json.dumps(BOUNDARY)[:-1]
+
+
+@pytest.mark.parametrize("body,why", [
+    (NUMBERS + ', "n_periodicity": NaN}', "NaN"),
+    (NUMBERS.replace("0.15", "Infinity", 1) + "}", "Infinity"),
+    (NUMBERS.replace("0.15", "1e999", 1) + "}", "1e999"),
+    (NUMBERS.replace("0.15", "1" + "0" * 400, 1) + "}", "too large"),
+    ('{"r_cos": "junk", ' + NUMBERS[1:] + "}", "r_cos appears twice"),
+    (NUMBERS + ', "n_periodicity": 1.5}', "n_periodicity"),
+    (NUMBERS + ', "n_field_periods": 3}', "n_field_periods appears twice"),
+])
+def test_gate_refuses_numbers_json_should_not_hold_and_repeated_keys(tmp_path, body, why):
+    repo, base, head, _ = make_pr_dirs(tmp_path, [(S2_ID, "S-0000000000f2", BOUNDARY)], {"submission.json": body})
+    res = gv.gate(str(repo.path), base, head, "alice")
+    assert not res["ok"] and any(why in e for e in res["errors"]), res["errors"]
+
+
+def test_gate_limits_submission_json_to_the_largest_payload_a_track_allows(tmp_path):
+    from arena.boards import BOARDS
+
+    s2, s3 = gv.payload_limit(BOARDS[S2_ID]), gv.payload_limit(BOARDS[S3_ID])
+    assert 60_000 < s2 < 100_000 and 4_000_000 < s3 < 6_000_000, (s2, s3)
+    padded = json.dumps(BOUNDARY) + " " * s2
+    repo, base, head, _ = make_pr_dirs(tmp_path, [(S2_ID, "S-0000000000f3", BOUNDARY)], {"submission.json": padded})
+    res = gv.gate(str(repo.path), base, head, "alice")
+    assert not res["ok"] and any(f"limit {s2}" in e for e in res["errors"]), res["errors"]
+    m = BOARDS[S3_ID].max_mode
+    big = {"r_cos": [[-2.2250738585072014e-308] * (2 * m + 1)] * (m + 1),
+           "z_sin": [[-2.2250738585072014e-308] * (2 * m + 1)] * (m + 1), "n_field_periods": 10}
+    largest = json.dumps([big] * BOARDS[S3_ID].max_boundaries, indent=4) + "\n"
+    repo, base, head, _ = make_pr_dirs(tmp_path / "s3", [(S3_ID, "S-0000000000f4", BOUNDARY)],
+                                       {"submission.json": largest})
+    res = gv.gate(str(repo.path), base, head, "alice")
     assert res["ok"], res["errors"]
-    assert len(res["jobs"]) == 1 and res["submissions"][0]["boundaries"] == 1
 
 
 def test_a_pull_request_gets_at_most_max_jobs(tmp_path):

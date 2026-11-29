@@ -32,6 +32,41 @@ class SchemaError(ValueError):
     pass
 
 
+def _pairs(kv: list) -> dict:
+    out = {}
+    for k, v in kv:
+        if k in out:
+            raise ValueError(f"the key {k} appears twice in one object; keep one")
+        out[k] = v
+    return out
+
+
+def _float(text: str) -> float:
+    x = float(text)
+    if not math.isfinite(x):
+        raise ValueError(f"{text} is too large for a 64-bit float")
+    return x
+
+
+def _int(text: str) -> int:
+    x = int(text)
+    try:
+        float(x)
+    except OverflowError:
+        raise ValueError(f"the integer {text[:20]}... is too large for a 64-bit float") from None
+    return x
+
+
+def _constant(text: str):
+    raise ValueError(f"{text} is not a number JSON allows; write a finite number")
+
+
+def strict_json(text: str):
+    """JSON as the records keep it: finite numbers only (no NaN, Infinity or overflow), and no key twice in one
+    object, where parsers disagree on which value wins."""
+    return json.loads(text, object_pairs_hook=_pairs, parse_float=_float, parse_int=_int, parse_constant=_constant)
+
+
 def _as_obj(b) -> dict:
     if isinstance(b, str):
         try:
@@ -57,9 +92,13 @@ def _matrix(name: str, a, max_mode: int) -> list[list[float]]:
     for r in a:
         row = []
         for x in r:
-            if isinstance(x, bool) or not isinstance(x, (int, float)) or not math.isfinite(x):
+            try:
+                x = float(x) if isinstance(x, (int, float)) and not isinstance(x, bool) else None
+            except OverflowError:
+                x = None
+            if x is None or not math.isfinite(x):
                 raise SchemaError(f"{name} has a non-finite or non-numeric entry")
-            row.append(float(x))
+            row.append(x)
         out.append(row)
     return out
 
@@ -85,7 +124,12 @@ def canonical_boundary(b, board: Board) -> dict:
         raise SchemaError("only stellarator-symmetric boundaries are accepted (as on HF)")
     out = {"r_cos": rc, "z_sin": zs, "n_field_periods": nfp, "is_stellarator_symmetric": True}
     if "n_periodicity" in b:
-        out["n_periodicity"] = b["n_periodicity"]
+        # Imported entries carry it as 1 or null; constellaration 0.2.6 ignores it.
+        n = b["n_periodicity"]
+        if n is not None and (not isinstance(n, int) or isinstance(n, bool) or not 1 <= n <= 10):
+            raise SchemaError("n_periodicity must be a whole number from 1 to 10, or null; the verifier ignores it, "
+                              "so you can leave it out")
+        out["n_periodicity"] = n
     return out
 
 
@@ -112,6 +156,15 @@ def boundary_hash(b: dict) -> str:
 
 def payload_hash(bs: list[dict]) -> str:
     return hashlib.sha256("|".join(sorted(boundary_hash(b) for b in bs)).encode()).hexdigest()
+
+
+SHAPE = ("r_cos", "z_sin", "n_field_periods")  # all of a canonical boundary that sets the surface
+
+
+def shape_hash(bs: list[dict]) -> str:
+    """The payload hash over what sets each surface: equal for two payloads that differ only in fields the verifier
+    ignores, such as n_periodicity."""
+    return payload_hash([{k: b[k] for k in SHAPE} for b in bs])
 
 
 @dataclass
