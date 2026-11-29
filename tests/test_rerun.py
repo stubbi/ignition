@@ -183,3 +183,17 @@ def test_audit_reruns_records_and_reports_a_changed_number(tmp_path):
     f.write_text(json.dumps(d))
     rep = rerun.audit_report(str(repo.path), str(folder))
     assert not rep["ok"] and rep["differs"][0]["diff"] >= 0.5
+
+
+def test_a_boundary_that_keeps_crashing_is_unfinished_not_failing(tmp_path):
+    repo = _repo(tmp_path)
+    e = next(x for x in repo.entries() if x["meta"]["id"] == "hf-s2a")
+    (e["dir"] / "rerun").mkdir()
+    for k in range(rerun.MAX_FAULTS):
+        (e["dir"] / "rerun" / f"{k}.json").write_text(json.dumps({
+            "kind": rerun.KIND, "submission": "hf-s2a", "finished": k, "results": [],
+            "faults": [{"index": 0, "reason": "timeout after 1200s"}]}))
+        assert (rerun.summary(e)["done"] == 1) == (k == rerun.MAX_FAULTS - 1)
+    s = rerun.summary(e)
+    assert s["unfinished"] == 1 and s["fails"] == 0
+    assert rerun.plan(str(repo.path))["remaining"] == 8, "it is not planned again"

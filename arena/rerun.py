@@ -9,8 +9,8 @@
 The plan is computed from what the records repository already holds, so a run that stops halfway loses nothing
 and the next run continues where it stopped. A shard writes one file per (submission, slice) with exactly the
 boundaries it finished; land copies those files byte for byte into submissions/.../rerun/, which is what the build
-provenance attestation signs. Timeouts and crashes are not outcomes: they stay pending and are tried again; a
-boundary that faults twice is recorded as failing.
+provenance attestation signs. Timeouts and crashes are not outcomes: they stay pending and are tried again; after
+three, the boundary is shown as not finished, never as failing.
 
 The audit re-runs every record and every boundary on today's S3 front with a new verifier, whoever submitted
 it, and fails if any number the boards use would change.
@@ -32,7 +32,7 @@ from .boards import BOARDS
 KIND = "ignition-rerun/1"
 SLICE = 50  # boundaries per output file
 BOUNDARY_TIMEOUT_S = 1200
-MAX_FAULTS = 2
+MAX_FAULTS = 3
 REL_TOL = 1e-9  # "match" means the numbers agree to nine significant digits; most agree bit for bit
 
 
@@ -95,7 +95,7 @@ def _ours(board_id: str, result: dict) -> tuple[float, ...]:
 def classify(e: dict, i: int, r: dict) -> dict:
     """match, differs (with the largest difference), fails, unstable or fault, for one re-run boundary."""
     if r["status"] == "fault":
-        return {"outcome": "fails", "reason": r["reason"]}
+        return {"outcome": "unfinished", "reason": r["reason"]}
     if r["status"] != "ok":
         return {"outcome": "fails", "reason": r.get("reason") or "the forward model failed"}
     if r.get("second") and not r["second"].get("match"):
@@ -116,7 +116,7 @@ def summary(e: dict, done: dict | None = None) -> dict | None:
         return None
     done = load(e["dir"]) if done is None else done
     n = len(_payload(e))
-    out = {"total": n, "done": 0, "match": 0, "exact": 0, "differs": 0, "fails": 0, "unstable": 0,
+    out = {"total": n, "done": 0, "match": 0, "exact": 0, "differs": 0, "fails": 0, "unstable": 0, "unfinished": 0,
            "max_diff": 0.0, "files": sorted({r["file"] for r in done.values() if r.get("file")}),
            "verifier": next((r["verifier"] for r in done.values() if r.get("verifier")), {}), "issues": []}
     for i in range(n):
@@ -383,14 +383,14 @@ def status(repo_path: str) -> dict:
             continue
         t = boards.setdefault(e["meta"]["board"], {"entries": 0, "entries_done": 0, "boundaries": 0, "done": 0,
                                                     "match": 0, "exact": 0, "differs": 0, "fails": 0,
-                                                    "unstable": 0})
+                                                    "unstable": 0, "unfinished": 0})
         if not s["total"]:
             continue
         t["entries"] += 1
         t["entries_done"] += s["done"] == s["total"]
         t["boundaries"] += s["total"]
-        for k in ("done", "match", "exact", "differs", "fails", "unstable"):
-            t[k] += s[k]
+        for k in ("done", "match", "exact", "differs", "fails", "unstable", "unfinished"):
+            t[k] += s.get(k, 0)
     return boards
 
 

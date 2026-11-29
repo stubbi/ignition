@@ -29,7 +29,11 @@ LIMITS = {"submission.json": 8_000_000, "meta.json": 20_000, "METHOD.md": 64_000
 CODE_LIMIT = 256_000
 PART = 16  # boundaries per verifier job; a full S3 set of 64 runs as four jobs of about 15 minutes
 SECONDS_PER_BOUNDARY = 120  # one official evaluation on a GitHub-hosted runner, for estimates only
-MARK = "<!-- ignition-status -->"
+# Fixed first lines, so tools (harness.cs submit --wait) can follow a pull request. Documented in the records README.
+MARKERS = {"queued": "<!-- ignition-status queued v1 -->", "started": "<!-- ignition-status started v1 -->",
+           "finished": "<!-- ignition-status finished v1 -->", "done": "<!-- ignition-verdict v1 -->",
+           "refused": "<!-- ignition-verdict refused v1 -->", "failed": "<!-- ignition-verdict failed v1 -->"}
+STATUS = "<!-- ignition-status "
 
 
 def _git(repo: str, *args: str) -> str:
@@ -348,19 +352,19 @@ def comment_body(stage: str, gate_doc: dict | None = None, landed: list | None =
     follow = f" [Follow the run]({run_url})." if run_url else ""
     if stage == "queued":
         q = f"{ahead} other verification run{'s are' if ahead != 1 else ' is'} ahead of it. " if ahead else ""
-        return (f"{MARK}\n**Queued for verification.** {len(subs)} submission{'s' if len(subs) != 1 else ''}, "
+        return (f"{MARKERS['queued']}\n**Queued for verification.** {len(subs)} submission{'s' if len(subs) != 1 else ''}, "
                 f"{nb} boundar{'ies' if nb != 1 else 'y'}, {len(jobs)} verifier job{'s' if len(jobs) != 1 else ''}; "
                 f"every boundary runs twice. {q}Expect the verdict in about {_minutes(gate_doc, ahead)} minutes.{follow}")
     if stage == "started":
-        return (f"{MARK}\n**Verifying.** {len(jobs)} job{'s' if len(jobs) != 1 else ''} started at "
+        return (f"{MARKERS['started']}\n**Verifying.** {len(jobs)} job{'s' if len(jobs) != 1 else ''} started at "
                 f"{time.strftime('%H:%M', time.gmtime())} UTC with the pinned verifier (code `{ref[:12]}`).{follow}")
     if stage == "refused":
         items = "\n".join(f"- {e}" for e in errors or [])
-        return ("The gate refused this pull request:\n\n" + items + "\n\nA submission adds one new directory under "
+        return (f"{MARKERS['refused']}\nThe gate refused this pull request:\n\n" + items + "\n\nA submission adds one new directory under "
                 "`submissions/<board>/<yyyy>/<mm>/<id>/`, and its `meta.json` names you as `handle`. "
                 "`python -m harness.cs submit --via github` writes it for you.")
     if stage == "failed":
-        return ("**Not merged.** The verifier did not finish, or its second run did not reproduce the first, so nothing "
+        return (f"{MARKERS['failed']}\n**Not merged.** The verifier did not finish, or its second run did not reproduce the first, so nothing "
                 f"was recorded.{follow} A maintainer can re-run the failed jobs; if it happens again, it is a finding "
                 "about the verifier: report it with an `EXPLOIT:` note.")
     rows = []
@@ -376,7 +380,7 @@ def comment_body(stage: str, gate_doc: dict | None = None, landed: list | None =
     check = (f"\n\nThe verifier's output is kept byte for byte in each submission's `verification/` folder and signed with "
              f"a build provenance attestation. Check it yourself:\n\n```\ngh attestation verify "
              f"{dirs[0] if dirs else 'submissions/.../<id>'}/verification/part-000.json -R {repo_full}\n```") if repo_full else ""
-    return ("**Verdict** from the pinned verifier" + (f" (code `{ref[:12]}`)" if ref else "") + ":\n\n"
+    return (f"{MARKERS['done']}\n**Verdict** from the pinned verifier" + (f" (code `{ref[:12]}`)" if ref else "") + ":\n\n"
             "| Submission | Track | Verdict | Score | Feasibility | Credit | Second run | Verifier time |\n"
             "|---|---|---|---|---|---|---|---|\n" + "\n".join(rows) + (f"\n\nWhy:{why}" if why else "")
             + check + f"\n\nThe site shows it after its next build, within about 10 minutes.{follow}")
@@ -390,7 +394,7 @@ def comment(repo_full: str, pr: int, stage: str, **kw) -> None:
             runs += int(_gh(f"repos/{repo_full}/actions/workflows/verify.yml/runs?status={st}", "--jq", ".total_count") or 0)
         kw["ahead"] = max(0, runs - 1)
     body = comment_body(stage, repo_full=repo_full, **kw)
-    mine = [c for c in json.loads(_gh(f"repos/{repo_full}/issues/{pr}/comments?per_page=100")) if MARK in c["body"]]
+    mine = [c for c in json.loads(_gh(f"repos/{repo_full}/issues/{pr}/comments?per_page=100")) if c["body"].startswith(STATUS)]
     if stage in ("queued", "started"):
         if mine:
             _gh("-X", "PATCH", f"repos/{repo_full}/issues/comments/{mine[-1]['id']}", "-f", f"body={body}")
@@ -399,7 +403,7 @@ def comment(repo_full: str, pr: int, stage: str, **kw) -> None:
         return
     if mine:
         _gh("-X", "PATCH", f"repos/{repo_full}/issues/comments/{mine[-1]['id']}", "-f",
-            f"body={MARK}\n**Finished.** The result is in the next comment.")
+            f"body={MARKERS['finished']}\n**Finished.** The result is in the next comment.")
     _gh("-X", "POST", f"repos/{repo_full}/issues/{pr}/comments", "-f", f"body={body}")
 
 

@@ -1108,10 +1108,10 @@ const nf = n => Number(n || 0).toLocaleString("en");
 function rerunText(r){
   if (r && r.state === "none") return "Scored by Hugging Face. None of this set's boundaries reached the community front, so Ignition keeps no copy to re-run.";
   if (!r || r.state === "pending") return "Scored by Hugging Face. Ignition's verifier has not re-run it yet; it is in the queue.";
-  const bad = r.differs + r.fails + r.unstable, all = r.done === r.total, many = r.total > 1;
+  const bad = r.differs + r.fails + r.unstable + (r.unfinished || 0), all = r.done === r.total, many = r.total > 1;
   const head = all ? "Re-run by Ignition's verifier" : `Re-run by Ignition's verifier: ${nf(r.done)} of ${nf(r.total)} boundaries so far`;
   if (!bad) return head + (many ? `, all ${all ? "" : "re-run ones "}match Hugging Face` : ": matches Hugging Face") + (r.exact === r.done ? ", digit for digit." : ".");
-  const parts = [r.differs ? `${nf(r.differs)} differ (largest difference ${fmt(r.max_diff, 6)})` : "", r.fails ? `${nf(r.fails)} fail here` : "", r.unstable ? `${nf(r.unstable)} gave two different results` : ""].filter(Boolean);
+  const parts = [r.differs ? `${nf(r.differs)} differ (largest difference ${fmt(r.max_diff, 6)})` : "", r.fails ? `${nf(r.fails)} fail here` : "", r.unstable ? `${nf(r.unstable)} gave two different results` : "", r.unfinished ? `${nf(r.unfinished)} could not finish (the verifier crashed or timed out three times)` : ""].filter(Boolean);
   return `${head}: ${parts.join(", ")}. Records and credit use Ignition's numbers.`;
 }
 async function rerunStatus(seg, parts){
@@ -1144,11 +1144,11 @@ async function rerunStatus(seg, parts){
 async function pRerun(){
   document.title = "Re-runs · Ignition";
   const r = await api("/api/rerun"), web = window.IGN_REPO_WEB || "https://github.com/stubbi/ignition-records";
-  const rows = Object.entries(r.boards).map(([id, t]) => `<tr><td><a href="${L("/board/" + id)}" data-link>Track ${TRACK[id] || esc(id)}</a></td><td class="r">${nf(t.entries_done)} of ${nf(t.entries)}</td><td class="r">${nf(t.done)} of ${nf(t.boundaries)}</td><td class="r">${nf(t.match)}</td><td class="r">${nf(t.exact)}</td><td class="r">${nf(t.differs)}</td><td class="r">${nf(t.fails)}</td><td class="r">${nf(t.unstable)}</td></tr>`).join("");
+  const rows = Object.entries(r.boards).map(([id, t]) => `<tr><td><a href="${L("/board/" + id)}" data-link>Track ${TRACK[id] || esc(id)}</a></td><td class="r">${nf(t.entries_done)} of ${nf(t.entries)}</td><td class="r">${nf(t.done)} of ${nf(t.boundaries)}</td><td class="r">${nf(t.match)}</td><td class="r">${nf(t.exact)}</td><td class="r">${nf(t.differs)}</td><td class="r">${nf(t.fails)}</td><td class="r">${nf(t.unstable)}</td><td class="r">${nf(t.unfinished || 0)}</td></tr>`).join("");
   const issues = r.issues.map(x => `<tr><td><a href="${L("/s/" + x.id)}" data-link class="mono">${esc(x.id)}</a></td><td>Track ${TRACK[x.board] || esc(x.board)}</td><td>${esc(nameOf(x.handle))}</td><td class="r">${nf(x.differs)}</td><td class="r">${nf(x.fails)}</td><td class="r">${nf(x.unstable)}</td><td class="r">${x.max_diff ? fmt(x.max_diff, 6) : "–"}</td></tr>`).join("");
   $("#app").innerHTML = `<div class="crumbs">Re-runs</div><h1 class="page">Re-runs of the imported history</h1>
   <p class="sub">The boards start from the public history of the ConStellaration leaderboard on Hugging Face, scored there. Ignition runs every stored boundary again with its own pinned verifier on GitHub's servers, signs the output and keeps it in the records repository. Until an entry is re-run, the site shows the Hugging Face numbers and says so.</p>
-  <section><h2>Progress</h2><div class="scroll"><table class="num"><thead><tr><th>Track</th><th class="r">Entries done</th><th class="r">Boundaries done</th><th class="r">Match</th><th class="r">Digit for digit</th><th class="r">Differ</th><th class="r">Fail here</th><th class="r">Two results</th></tr></thead><tbody>${rows}</tbody></table></div></section>
+  <section><h2>Progress</h2><div class="scroll"><table class="num"><thead><tr><th>Track</th><th class="r">Entries done</th><th class="r">Boundaries done</th><th class="r">Match</th><th class="r">Digit for digit</th><th class="r">Differ</th><th class="r">Fail here</th><th class="r">Two results</th><th class="r">Not finished</th></tr></thead><tbody>${rows}</tbody></table></div></section>
   <section><h2>Differences</h2>${issues ? `<p class="sub">Where Ignition's verifier disagrees with Hugging Face, records and credit use Ignition's numbers. Each entry lists both.</p><div class="scroll"><table class="num"><thead><tr><th>Entry</th><th>Track</th><th>Solver</th><th class="r">Differ</th><th class="r">Fail here</th><th class="r">Two results</th><th class="r">Largest difference</th></tr></thead><tbody>${issues}</tbody></table></div>` : `<p class="sub">None so far.</p>`}</section>
   <section><h2>How a re-run works</h2><div class="md"><ol>
     <li>Every six hours a workflow in the records repository lists the stored boundaries that have no result from Ignition's verifier yet.</li>

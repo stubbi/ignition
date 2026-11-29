@@ -249,7 +249,7 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
     @app.get("/api/rerun")
     def api_rerun():
         """Progress of re-running the imported history with the pinned verifier, by track and by solver."""
-        keys = ("done", "match", "exact", "differs", "fails", "unstable")
+        keys = ("done", "match", "exact", "differs", "fails", "unstable", "unfinished")
         boards: dict[str, dict] = {}
         by_handle: dict[str, dict] = {}
         issues = []
@@ -263,16 +263,17 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
             h["entries"] += 1
             t["boundaries"] += s["total"]
             for k in keys:
-                t[k] += s[k]
+                t[k] += s.get(k, 0)
             done = s["done"] == s["total"]
             t["entries_done"] += done
             h["entries_done"] += done
-            bad = s["differs"] + s["fails"] + s["unstable"]
+            bad = s["differs"] + s["fails"] + s["unstable"] + s.get("unfinished", 0)
             if bad:
                 h["issues"] += 1
                 issues.append({"id": r["id"], "board": r["board"], "handle": r["handle"], "done": s["done"],
                                "total": s["total"], "differs": s["differs"], "fails": s["fails"],
-                               "unstable": s["unstable"], "max_diff": s["max_diff"], "issues": s["issues"][:5]})
+                               "unstable": s["unstable"], "unfinished": s.get("unfinished", 0),
+                               "max_diff": s["max_diff"], "issues": s["issues"][:5]})
         runs = [c for c in (repo.log(300) if repo is not None else []) if c["subject"].startswith("rerun:")][:10]
         return {"boards": boards, "by_handle": by_handle, "issues": issues, "runs": runs,
                 "verifier_lock": "verifier.lock.json"}
