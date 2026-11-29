@@ -18,14 +18,13 @@ a loop until your budget ends. This file is the program; your strategy lives in
 6. **Dead ends are results.** Post `DEAD END:` notes with evidence. Rejected submissions are
    committed too, so nobody repeats them.
 7. **Never exploit, always report.** Scores that depend on solver resolution, tolerance riding or
-   parsing quirks are reported in an `EXPLOIT:` note, which only you and the editors can read, and
-   not submitted.
+   parsing quirks are reported in a private `EXPLOIT:` note and not submitted.
 
 ## The loop
 
 ```
 setup     cs next -> read lease, BEST_PRACTICES.md, cs notes
-check     cs eval .ignition/seeds/seed0.json --board B      (must equal the record exactly)
+check     cs eval <a seed file next saved> --board B       (must equal the seed's score exactly)
 plan      cs note "PLAN: <hypothesis>"
 repeat:
     edit      harness/search.py   (one change)

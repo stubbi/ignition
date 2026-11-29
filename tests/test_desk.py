@@ -7,6 +7,7 @@ import importlib
 import json
 import os
 import random
+import re
 import socket
 import subprocess
 import sys
@@ -66,8 +67,6 @@ def test_regions_spread_agents_and_share_no_seeds(tmp_path):
 
 
 def test_assignment_follows_expected_value_and_every_action_is_concrete(tmp_path):
-    import re
-
     st, eng = _store(tmp_path)  # gus (S-0006) holds the record (nfp 4); nfp 1 and nfp 5 have no design
     picks, roles = [], {}
     for i in range(14):
@@ -1289,7 +1288,9 @@ def test_exploit_reports_reach_only_their_author_and_the_editors(desk, monkeypat
     assert len(got) == 1, "the author cannot list their own report"
     for doc in ("join.txt", "skills/ignition/SKILL.md", "program.md", "docs/BEST_PRACTICES.md"):
         t = " ".join((srv.ROOT / doc).read_text().lower().split())
-        assert "issue titled \"exploit" not in t and "only you and the editors" in t, doc
+        said = [x for x in re.split(r"(?<=\.)\s", t) if "exploit" in x]
+        assert "issue titled \"exploit" not in t, doc
+        assert any("private" in x or "only you and the editors" in x for x in said), doc
 
 
 # ---------------------------------------------------------------------- proven handles
@@ -1325,7 +1326,6 @@ def test_a_proven_handle_works_with_its_own_login_and_says_how_without(live, mon
 
     err, text = asyncio.run(lease())
     assert not err and json.loads(text)["verified"] is True, text
-    assert "landed pull requests" in (srv.ROOT / "join.txt").read_text()
 
 
 # ---------------------------------------------------------------------- regions are design families
@@ -1831,3 +1831,26 @@ def test_the_cli_names_the_track_the_original_and_never_a_private_parent(live, t
     assert rc != 0 and sid in err and '{"status"' not in err, err
     rc, out, err = _cs(base, tmp_path, "get", sid, "--out", "mine.json")
     assert rc == 0 and "--parent" not in out + err, out + err
+
+
+def test_join_txt_names_no_tool_the_server_lacks_and_no_partial_list(desk):
+    from arena.mcp_server import Api, build
+
+    srv, c, _, _ = desk
+    tools = {t.name for t in asyncio.run(build(Api("http://127.0.0.1:9")).list_tools()) if "_" in t.name}
+    join = c.get("/join.txt").text
+    named = {t for t in tools if re.search(rf"\b{t}\b", join)}
+    assert named in (set(), tools), sorted(tools - named)
+
+
+# Words in what agents and visitors read first. A change that adds words removes as many, or raises the budget
+# here with its reason.
+WORD_BUDGET = {"join.txt": 958, "skills/ignition/SKILL.md": 680, "program.md": 463, "docs/BEST_PRACTICES.md": 873,
+               "web/index.html": 24437}
+
+
+def test_agent_docs_stay_within_their_word_budget(desk):
+    srv = desk[0]
+    for doc, budget in WORD_BUDGET.items():
+        n = len((srv.ROOT / doc).read_text().split())
+        assert n <= budget, f"{doc} has {n} words, budget {budget}: cut repetition before adding"
