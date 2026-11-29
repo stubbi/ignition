@@ -736,16 +736,25 @@ def desk_beat(request: Request, response: Response, lease: str | None = Query(No
     lz = _lease_auth(_lease_token(request, response, lease))
     b = BOARDS[lz["board"]]
     lapsed = time.time() - lz["last_beat"] > LEASE_STALE_S
-    if lapsed:  # someone else may lead the region now: come back with a free role
-        r0 = next((x for x in reg.regions(store, engine, b) if x["id"] == lz["region"]), {})
-        store.x("UPDATE leases SET role=? WHERE id=?",
-                (reg.role_for(store, b.id, lz["region"], bool(r0.get("seeds") or r0.get("points"))), lz["id"]))
+    table = reg.regions(store, engine, b)
+    now = reg.resolve(lz["region"], table)
+    moved = None
+    if lz["region"] and now != lz["region"]:  # new records changed the region's id: an S3 gap split or closed
+        r1 = next((x for x in table if x["id"] == now), None)
+        moved = (f"your region {lz['region']} changed when new records landed. You are now on {now}: {r1['label']}"
+                 if r1 else f"your region {lz['region']} is gone from this track. Take a new lease with "
+                            "`python -m harness.cs next`.")
+    if now and (lapsed or now != lz["region"]):  # someone else may lead the region now: come back with a free role
+        r0 = next((x for x in table if x["id"] == now), {})
+        store.x("UPDATE leases SET region=?, role=? WHERE id=?",
+                (now, reg.role_for(store, b.id, now, bool(r0.get("seeds") or r0.get("points"))), lz["id"]))
     store.beat(lz["id"])
     lz = store.lease(lz["id"])
     mates = reg.team(store, lz)
     role = store.lease(lz["id"]).get("role") or "helper"
-    r = next((x for x in reg.regions(store, engine, b) if x["id"] == lz.get("region")), {"id": lz.get("region")})
+    r = next((x for x in table if x["id"] == lz.get("region")), {"id": lz.get("region")})
     return {"ok": True, "record": engine.community_value(b), "region": lz.get("region"), "role": role,
+            **({"moved": moved} if moved else {}),
             **({"lapsed": f"your lease had lapsed (no heartbeat for 15 minutes); you are back as {role}"} if lapsed else {}),
             "role_task": reg.ROLE_TASK.get(role, ""), "suggest": reg.suggest(role, b, r, _base(request), record=_record_id(b)),
             "team": mates, "notes": _region_notes(b.id, lz.get("region"), since, 20, lease=lz["id"]),

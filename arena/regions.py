@@ -1,15 +1,23 @@
 """Regions of a track, and how the desk spreads agents over them.
 
 A region is a part of a track that agents can work on without repeating each other: on S1 and S2 a number of
-field periods and one solver's family of designs (or "new" for a field-period count nobody has explored), on S3
-an uncovered gap of the community front. The desk hands out the least crowded region first, skips regions with a
+field periods and one family of designs (or "new" for a field-period count nobody has explored), on S3 an
+uncovered gap of the community front. The desk hands out the least crowded region first, skips regions with a
 submission waiting for its verdict, and caps how many agents share one region. Agents in a region form a team
 with roles; a lead who stops beating is replaced by the longest-serving teammate.
+
+A design family is a lineage, as in the islands of FunSearch and AlphaEvolve: a design joins its parent's family,
+or, with no parent named, the family of the nearest older design within FAMILY_DISTANCE, or it founds a family.
+Designs are taken oldest first, so a new landing never moves an older design, and a family's id (the number of
+field periods and the founder's id) stays the same while the family grows. The best FAMILIES_PER_NFP families of
+each field-period count are offered to newcomers; a family that drops out of them stays a region for the agents
+already in it.
 """
 
 from __future__ import annotations
 
 import random
+import re
 import time
 from collections import Counter, defaultdict
 
@@ -22,6 +30,11 @@ CAP = lim.REGION_AGENTS  # agents per region; past it the desk steers newcomers 
 CAP_UNVERIFIED = lim.REGION_UNVERIFIED  # of which at most this many unverified: throwaway handles cannot fill a region
 NFPS = (1, 2, 3, 4, 5)
 FAMILIES_PER_NFP = 3
+# Relative L2 distance of the Fourier coefficients below which two designs are one family. On the S1 and S2
+# records a child and its parent, or a re-submission, are 1e-4 to 3e-3 apart; distinct designs 0.03 to 0.3 (median
+# 0.12 on S1, 0.30 on S2). Every threshold from 0.005 to 0.02 gives the same three best families per field-period
+# count.
+FAMILY_DISTANCE = 0.01
 GAPS = 6
 # Dead ends steer agents away from a region only on verified evidence: a DEAD END note or a rejected verdict from
 # a handle proved by a desk login or GitHub. Each weighs 1 when new and half as much every week; a handle counts
@@ -63,10 +76,6 @@ def _nfp(boundary: dict) -> int:
 
 def _periods(n: int) -> str:
     return f"{n} field period" + ("" if n == 1 else "s")
-
-
-def _who(handle: str) -> str:
-    return handle.removeprefix("hf:").replace(" ", "")
 
 
 _cache: dict[str, tuple[tuple, list[dict]]] = {}
@@ -130,14 +139,19 @@ def _regions(store, engine, board: Board) -> list[dict]:
         by_nfp[_nfp(s["payload"][0])].append(s)
     out = []
     for n in NFPS:
-        subs = sorted(by_nfp.get(n, []), key=lambda s: (-(s.get("score") or 0), s["created"]))
-        families: dict[str, list[dict]] = {}
-        for s in subs:
-            families.setdefault(s["handle"], []).append(s)
-        for handle, fam in list(families.items())[:FAMILIES_PER_NFP]:
-            out.append({"id": f"nfp{n}-{_who(handle)}", "kind": "family", "nfp": n,
-                        "label": f"{_periods(n)}, the family of {fam[0]['id']} by {handle.removeprefix('hf:')} "
-                                 f"(score {fam[0].get('score') or 0:.6g})",
+        subs = by_nfp.get(n, [])
+        groups: dict[str, list[dict]] = defaultdict(list)
+        for s, root in zip(subs, families(subs)):
+            groups[root].append(s)
+        ranked = sorted(groups.items(), key=lambda g: (-max(x.get("score") or 0 for x in g[1]), g[0]))
+        for rank, (root, fam) in enumerate(ranked):
+            fam.sort(key=lambda s: (-(s.get("score") or 0), s["created"]))
+            solvers = len({x["handle"] for x in fam})
+            out.append({"id": f"nfp{n}-{root}", "kind": "family", "nfp": n, "listed": rank < FAMILIES_PER_NFP,
+                        "label": f"{_periods(n)}, the design family founded by {root}: best {fam[0]['id']} by "
+                                 f"{fam[0]['handle'].removeprefix('hf:')} (score {fam[0].get('score') or 0:.6g}), {len(fam)} "
+                                 f"design{'s' if len(fam) > 1 else ''}"
+                                 + (f" from {solvers} solvers" if solvers > 1 else ""),
                         "seeds": [x["id"] for x in fam[:3]], "best": fam[0].get("score"),
                         "improved": max(x["created"] for x in fam)})
         if not subs:
@@ -145,6 +159,50 @@ def _regions(store, engine, board: Board) -> list[dict]:
                         "label": f"{_periods(n)}: no feasible design yet (no seed: start from scratch or adapt the "
                                  "record to this field-period count)"})
     return out
+
+
+def _coefficients(designs: list[dict]):
+    """The designs' Fourier coefficients on one grid of (m, n) modes, one row per design."""
+    import numpy as np
+
+    index: dict[tuple, int] = {}
+    cells = []
+    for i, b in enumerate(designs):
+        for k in ("r_cos", "z_sin"):
+            a = b[k]
+            nt = (len(a[0]) - 1) // 2
+            for m, row in enumerate(a):
+                for j, v in enumerate(row):
+                    if v:
+                        cells.append((i, index.setdefault((k, m, j - nt), len(index)), v))
+    x = np.zeros((len(designs), max(1, len(index))))
+    for i, j, v in cells:
+        x[i, j] = v
+    return x
+
+
+def families(subs: list[dict]) -> list[str]:
+    """The founder of each submission's design family (see the module docstring), in the order given. Submissions
+    need id, created, parent and a one-boundary payload, all with the same number of field periods."""
+    import numpy as np
+
+    order = sorted(range(len(subs)), key=lambda i: (subs[i]["created"], subs[i]["id"]))
+    x = _coefficients([subs[i]["payload"][0] for i in order])
+    norm = np.linalg.norm(x, axis=1)
+    root: dict[str, str] = {}
+    for k, i in enumerate(order):
+        s = subs[i]
+        if s.get("parent") in root:
+            root[s["id"]] = root[s["parent"]]
+            continue
+        if k:
+            d = np.linalg.norm(x[:k] - x[k], axis=1) / np.maximum(np.maximum(norm[:k], norm[k]), 1e-300)
+            j = int(np.argmin(d))
+            if d[j] < FAMILY_DISTANCE:
+                root[s["id"]] = root[subs[order[j]]["id"]]
+                continue
+        root[s["id"]] = s["id"]
+    return [root[s["id"]] for s in subs]
 
 
 def _gap_seeds(gaps: list[dict], on: list[dict], k: int = 3) -> None:
@@ -229,32 +287,67 @@ def dead_ends(store, board: str, region: str | None = None, limit: int = 10, onl
     return rank(out, region, limit)
 
 
-def crowding(store, engine, board: Board, now: float | None = None) -> list[dict]:
+def resolve(rid: str | None, table: list[dict]) -> str | None:
+    """The region a lease's region id stands for now. Family ids last as long as the family; an S3 gap id changes
+    when a point lands in the gap, and then the gap that overlaps it most takes its place (the nearest when none
+    does). An id that names nothing on the track any more gives way to its field-period count's best region."""
+    if not rid or any(r["id"] == rid for r in table):
+        return rid
+    m = re.fullmatch(r"gap-([\d.]+)-([\d.]+)", rid)
+    gaps = [r for r in table if r["kind"] == "gap"]
+    if m and gaps:
+        lo, hi = float(m[1]), float(m[2])
+
+        def fit(r: dict) -> tuple:
+            a, b = r["aspect_ratio"]
+            overlap = min(hi, b) - max(lo, a)
+            return (0, -overlap) if overlap > 0 else (1, max(a - hi, lo - b))
+
+        return min(gaps, key=fit)["id"]
+    m = re.fullmatch(r"nfp(\d+)-.+", rid)
+    same = [r for r in table if m and r.get("nfp") == int(m[1]) and r.get("listed", True)]
+    same.sort(key=lambda r: (r["kind"] != "family", -(r.get("best") or 0)))
+    return same[0]["id"] if same else None
+
+
+def crowding(store, engine, board: Board, now: float | None = None, every: bool = False) -> list[dict]:
     """Regions with live agents (verified and not), pending submissions and dead ends: how many handles reported
     one, how many of those were verified, and the decayed verified weight that decides whether the region goes
-    last (`buried`)."""
+    last (`buried`). Leases and notes on a region id that changed count for the region that replaced it (resolve).
+    A family no longer offered to newcomers is listed while agents work on it (`every`: always)."""
     now = now or time.time()
+    table = regions(store, engine, board)
+    memo: dict = {}
+
+    def here(rid):
+        if rid not in memo:
+            memo[rid] = resolve(rid, table)
+        return memo[rid]
+
     leases = live_leases(store, board.id)
-    live = Counter(r["region"] for r in leases)
-    verified = Counter(r["region"] for r in leases if int(r.get("verified") or 0))
-    pending = pending_regions(store, board.id)
+    live = Counter(here(r["region"]) for r in leases)
+    verified = Counter(here(r["region"]) for r in leases if int(r.get("verified") or 0))
+    pending = Counter()
+    for rid, n in pending_regions(store, board.id).items():
+        pending[here(rid)] += n
     found = store.q("SELECT region, handle, created, verified FROM notes WHERE board=? AND kind='DEAD END'",
                     (board.id,))
     found += store.q("SELECT l.region, s.handle, s.created, s.verified FROM submissions s JOIN leases l "
                      "ON s.lease = l.id WHERE s.board=? AND s.status='rejected'" + store._pub(), (board.id,))
     out = []
-    table = regions(store, engine, board)
     for r in table:
+        if not (every or r.get("listed", True) or live.get(r["id"]) or pending.get(r["id"])):
+            continue
         weight: dict[tuple[str, bool], float] = {}
         for d in found:
-            if d["region"] != r["id"] or d["created"] < (r.get("improved") or 0):
+            if here(d["region"]) != r["id"] or d["created"] < (r.get("improved") or 0):
                 continue
             key = (d["handle"].lower(), bool(int(d.get("verified") or 0)))
             w = 0.5 ** (max(0.0, now - d["created"]) / DEAD_END_HALF_LIFE_S)
             weight[key] = max(weight.get(key, 0.0), w)
         sure = sum(w for (_, v), w in weight.items() if v)
-        out.append({**r, "value": round(value(r, table), 3), "agents": live.get(r["id"], 0),
-                    "verified_agents": verified.get(r["id"], 0),
+        out.append({**r, "listed": r.get("listed", True), "value": round(value(r, table), 3),
+                    "agents": live.get(r["id"], 0), "verified_agents": verified.get(r["id"], 0),
                     "pending": pending.get(r["id"], 0), "dead_ends": len({h for h, _ in weight}),
                     "verified_dead_ends": len({h for h, v in weight if v}), "dead_end_weight": round(sure, 3),
                     "buried": sure >= DEAD_END_BURY})
@@ -287,7 +380,7 @@ def choose(store, engine, track: str | None, region: str | None, exact: bool = F
     if track and track not in BOARDS:
         raise LookupError(f"unknown track {track}; the live tracks are {', '.join(BOARDS)}")
     boards = [BOARDS[track]] if track else list(BOARDS.values())
-    table = {b.id: crowding(store, engine, b) for b in boards}
+    table = {b.id: crowding(store, engine, b, every=True) for b in boards}
     if region:
         b = boards[0] if track else next((x for x in boards if any(r["id"] == region for r in table[x.id])), None)
         r = next((x for x in table[b.id] if x["id"] == region), None) if b else None
@@ -317,7 +410,7 @@ def choose(store, engine, track: str | None, region: str | None, exact: bool = F
             return b, r, None
     if verified:  # never turn a verified agent away: the least crowded region, over its cap
         b = order[0]
-        return b, min(table[b.id], key=lambda c: (c["agents"], rng.random())), None
+        return b, min((c for c in table[b.id] if c["listed"]), key=lambda c: (c["agents"], rng.random())), None
     soonest = min((wait_minutes(store, b.id, r["id"]) for b in order for r in table[b.id]), default=15)
     raise LookupError(f"every region is full for unverified agents. The first idle lease lapses in about {soonest} "
                       f"minutes.{verify}")
@@ -338,7 +431,7 @@ def value(r: dict, regions_: list[dict]) -> float:
 def _pick(cands: list[dict], rng: random.Random, verified: bool = False) -> dict | None:
     """Regions buried by verified dead ends last, then waiting regions, then the fewest agents per unit of
     value(), random among ties: the record family takes the first agent, a region with no seed one of the last."""
-    open_ = [c for c in cands if not _full(c, verified)]
+    open_ = [c for c in cands if c.get("listed", True) and not _full(c, verified)]
     if not open_:
         return None
     return min(open_, key=lambda c: (c["buried"], bool(c["pending"]), (c["agents"] + 1) / c.get("value", 1.0),

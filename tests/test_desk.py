@@ -40,7 +40,7 @@ def _store(tmp_path) -> tuple[Store, Engine]:
     rows = [(n, h) for n, hs in ((2, "ann bob"), (3, "cat dan eve fay"), (4, "gus")) for h in hs.split()]
     for i, (n, h) in enumerate(rows):
         st.insert_submission(id=f"S-{i:04d}", board=S2, handle=h, source="hf", created=t - 1000 + i,
-                             status="accepted", score=0.5 + 0.01 * i, payload=json.dumps([_b(n, 0.001 * i)]),
+                             status="accepted", score=0.5 + 0.01 * i, payload=json.dumps([_b(n, 0.1 * i)]),
                              payload_hash=f"h{i}", n_boundaries=1, visibility="public")
     return st, Engine(st, workers=1)
 
@@ -58,7 +58,8 @@ def test_regions_spread_agents_and_share_no_seeds(tmp_path):
     seeds = [s for r in regions for s in r["seeds"]]
     assert len(seeds) == len(set(seeds)), "two regions hand out the same design"
     assert {r["id"] for r in regions if r["kind"] == "explore"} == {"nfp1-new", "nfp5-new"}
-    families = [r for r in regions if r["kind"] == "family"]
+    families = [r for r in regions if r["kind"] == "family" and r["listed"]]
+    assert len(families) == 6 and not next(r for r in regions if r["id"] == "nfp3-S-0002")["listed"]
     got = [_claim(st, eng, f"agent{i}", rng=random.Random(i))[1]["id"] for i in range(len(families))]
     assert len(set(got)) == len(families), got  # no family gets a second agent before each has one
 
@@ -66,13 +67,13 @@ def test_regions_spread_agents_and_share_no_seeds(tmp_path):
 def test_assignment_follows_expected_value_and_every_action_is_concrete(tmp_path):
     import re
 
-    st, eng = _store(tmp_path)  # gus holds the record (nfp 4); nfp 1 and nfp 5 have no design
+    st, eng = _store(tmp_path)  # gus (S-0006) holds the record (nfp 4); nfp 1 and nfp 5 have no design
     picks, roles = [], {}
     for i in range(14):
         lid, r, _ = _claim(st, eng, f"a{i}", rng=random.Random(i))
         picks.append(r["id"])
         roles.setdefault(r["id"], []).append(st.lease(lid)["role"])
-    assert picks[0] == "nfp4-gus" and picks.count("nfp4-gus") >= 2, picks
+    assert picks[0] == "nfp4-S-0006" and picks.count("nfp4-S-0006") >= 2, picks
     assert sum(p.endswith("-new") for p in picks) <= 2, picks
     assert all("checker" not in v for k, v in roles.items() if k.endswith("-new")), roles
     record = st.best(S2)["id"]
@@ -90,7 +91,7 @@ def test_assignment_follows_expected_value_and_every_action_is_concrete(tmp_path
 
 def test_caps_steer_unverified_and_never_refuse_verified(tmp_path):
     st, eng = _store(tmp_path)
-    target = "nfp3-fay"
+    target = "nfp3-S-0005"  # fay's design
     for i in range(reg.CAP_UNVERIFIED):
         assert _claim(st, eng, f"u{i}", region=target)[1]["id"] == target
     _, r, steered = _claim(st, eng, "late", region=target)
@@ -145,8 +146,8 @@ def _dead_end(st, region, handle, verified, age_s=0.0):
 def test_unverified_or_old_dead_ends_never_bury_a_region(tmp_path):
     st, eng = _store(tmp_path)
     st.x("UPDATE submissions SET created = created - 90 * 86400")  # the region's best is three months old
-    regions = {r["id"]: r for r in reg.regions(st, eng, BOARDS[S2])}
-    target = "nfp3-fay"
+    regions = {r["id"]: r for r in reg.regions(st, eng, BOARDS[S2]) if r.get("listed", True)}
+    target = "nfp3-S-0005"
     for i in range(20):  # throwaway handles
         _dead_end(st, target, f"throwaway{i}", False)
     row = next(x for x in reg.crowding(st, eng, BOARDS[S2]) if x["id"] == target)
@@ -163,17 +164,17 @@ def test_unverified_or_old_dead_ends_never_bury_a_region(tmp_path):
     assert target not in picks
     st.insert_submission(id="S-better", board=S2, handle="fay", source="github", created=time.time(),
                          status="accepted", score=0.99, payload=json.dumps([_b(3, 0.2)]), payload_hash="hb",
-                         n_boundaries=1, visibility="public")
+                         n_boundaries=1, visibility="public", parent="S-0005")
     row = next(x for x in reg.crowding(st, eng, BOARDS[S2]) if x["id"] == target)
     assert not row["buried"], "a better design in the region did not lift its dead ends"
 
 
 def test_dead_ends_count_once_per_handle(tmp_path):
     st, eng = _store(tmp_path)
-    lid = st.new_lease(S2, "spam", "a", "m", "nfp3-fay", "lead")
+    lid = st.new_lease(S2, "spam", "a", "m", "nfp3-S-0005", "lead")
     for _ in range(5):
-        st.add_note(lid, S2, "spam", "DEAD END", "DEAD END: the same thing again and again", "nfp3-fay")
-    row = next(x for x in reg.crowding(st, eng, BOARDS[S2]) if x["id"] == "nfp3-fay")
+        st.add_note(lid, S2, "spam", "DEAD END", "DEAD END: the same thing again and again", "nfp3-S-0005")
+    row = next(x for x in reg.crowding(st, eng, BOARDS[S2]) if x["id"] == "nfp3-S-0005")
     assert row["dead_ends"] == 1
 
 
@@ -236,8 +237,8 @@ def test_the_suite_leaves_no_temporary_folders(tmp_path):
 
 def test_lead_rotation(tmp_path):
     st, eng = _store(tmp_path)
-    first, _, _ = _claim(st, eng, "lead1", region="nfp2-ann")
-    second, _, _ = _claim(st, eng, "two", region="nfp2-ann")
+    first, _, _ = _claim(st, eng, "lead1", region="nfp2-S-0000")
+    second, _, _ = _claim(st, eng, "two", region="nfp2-S-0000")
     assert st.lease(first)["role"] == "lead" and st.lease(second)["role"] == "checker"
     st.x("UPDATE leases SET last_beat=? WHERE id=?", (time.time() - reg.STALE_S - 1, first))
     assert [m["role"] for m in reg.team(st, st.lease(second))] == ["lead"]
@@ -259,10 +260,10 @@ def test_fair_queue_keeps_a_handle_apart_from_strangers_using_it():
 
 def test_region_cache_follows_new_results(tmp_path):
     st, eng = _store(tmp_path)
-    assert not any(r["id"] == "nfp5-zed" for r in reg.regions(st, eng, BOARDS[S2]))
+    assert not any(r["id"] == "nfp5-S-new" for r in reg.regions(st, eng, BOARDS[S2]))
     st.insert_submission(id="S-new", board=S2, handle="zed", source="github", created=time.time(), status="accepted",
                          score=0.6, payload=json.dumps([_b(5)]), payload_hash="hz", n_boundaries=1, visibility="public")
-    assert any(r["id"] == "nfp5-zed" for r in reg.regions(st, eng, BOARDS[S2]))
+    assert any(r["id"] == "nfp5-S-new" for r in reg.regions(st, eng, BOARDS[S2]))
 
 
 # ---------------------------------------------------------------------- the desk server
@@ -1323,3 +1324,80 @@ def test_a_proven_handle_works_with_its_own_login_and_says_how_without(live, mon
     err, text = asyncio.run(lease())
     assert not err and json.loads(text)["verified"] is True, text
     assert "landed pull requests" in (srv.ROOT / "join.txt").read_text()
+
+
+# ---------------------------------------------------------------------- regions are design families
+def _land(writer, sid: str, x: float, score: float, handle: str, parent: str | None = None, nfp: int = 3,
+          dx: float = 0.0) -> None:
+    """A verified S2 design merged into the records, built from _b(nfp, x) with r_cos[2][4] moved by dx."""
+    from arena import verifier
+
+    b = BOARDS[S2]
+    design = _b(nfp, x)
+    design["r_cos"][2][4] += dx
+    sub = {"id": sid, "board": S2, "handle": handle, "agent": "a", "model": "m", "source": "github",
+           "created": time.time() - 10, "status": "accepted", "reason": "verified", "score": score,
+           "objective": score, "feasibility": 0.0, "visibility": "public", "n_boundaries": 1, "payload": [design],
+           "parent": parent, "description": "landed", "method": f"# {sid}\nchanged one coefficient"}
+    sub["payload_hash"] = verifier.payload_hash(verifier.canonical_payload(sub["payload"], b))
+    writer.write_submission(sub, b, [])
+    _git(writer.path, "push", "-q", "origin", "HEAD:main")
+
+
+def _families(srv):
+    return {r["id"]: r for r in srv.reg.crowding(srv.store, srv.engine, BOARDS[S2]) if r["kind"] == "family"}
+
+
+def test_regions_are_design_families_with_ids_that_survive_landings(desk):
+    srv, c, _, seed = desk
+    _land(seed, "S-0000000000a1", 0.70123, 70.123, "tennyson")
+    _land(seed, "S-0000000000a2", 0.70123, 70.0, "stubbi", parent="S-0000000000a1", dx=0.05)  # far in coefficients, same lineage
+    _land(seed, "S-0000000000a3", 0.6, 60.0, "mehmet")
+    assert srv.mirror.sync() is True
+    before = _families(srv)
+    record = next(k for k, r in before.items() if "S-0000000000a1" in r["seeds"])
+    assert set(before) == {"nfp3-S-0000000000a1", "nfp3-S-0000000000a3", "nfp3-S-pub1"}, sorted(before)
+    assert set(before[record]["seeds"]) == {"S-0000000000a1", "S-0000000000a2"}, "a child design got a region of its own"
+    leases = [_lease(c, f"w{i}", board=S2, region=record, exact="true") for i in range(2)]
+    old = _lease(c, "p1", board=S2, region="nfp3-S-pub1")
+    _land(seed, "S-0000000000a4", 0.70143, 70.2, "u7")  # a near copy of the record by a new handle, no parent named
+    _land(seed, "S-0000000000a5", 0.65, 65.0, "nova")  # a fourth family above S-pub1's
+    assert srv.mirror.sync() is True
+    after = _families(srv)
+    assert set(after) == set(before) | {"nfp3-S-0000000000a5"}, sorted(after)
+    assert "S-0000000000a4" in after[record]["seeds"] and after[record]["best"] == 70.2
+    assert after["nfp3-S-pub1"]["listed"] is False and after["nfp3-S-pub1"]["agents"] == 1
+    live = len(srv.reg.live_leases(srv.store, S2))
+    assert sum(r["agents"] for r in srv.reg.crowding(srv.store, srv.engine, BOARDS[S2])) == live
+    for x in leases + [old]:
+        r = c.post("/api/desk/beat", headers={"x-ignition-lease": x["lease"]}).json()
+        assert r["region"] == x["region"]["id"] and "from scratch" not in r["suggest"], r
+        assert "moved" not in r
+    newcomers = {c.get("/api/desk/next", params={"handle": f"n{i}", "agent": "t", "model": "m", "board": S2},
+                       headers=_token(srv, f"n{i}")).json()["region"]["id"] for i in range(8)}
+    assert "nfp3-S-pub1" not in newcomers, "a family outside the top three took a newcomer"
+    _lease(c, "w2", board=S2, region=record, exact="true")  # three unverified agents: the region is full for them
+    steered = _lease(c, "late", board=S2, region=record)
+    alt = steered["region"]["id"]
+    assert alt != record and steered["steered"]["from"] == record
+    assert not {s["submission"] for s in steered["seeds"]} & {"S-0000000000a1", "S-0000000000a2", "S-0000000000a4"}, steered["seeds"]
+
+
+def test_a_lease_on_a_closed_gap_moves_with_a_message(desk):
+    srv, c, _, seed = desk
+    s3 = "s3-mhd-stable"
+    _publish_s3(seed, "S-set1", [(-8.0, 5.9), (-6.0, 7.5), (-5.0, 9.0)])
+    assert srv.mirror.sync() is True
+    gap = max((r for r in srv.reg.regions(srv.store, srv.engine, BOARDS[s3]) if r["kind"] == "gap"),
+              key=lambda r: r["aspect_ratio"][1] - r["aspect_ratio"][0])
+    x = _lease(c, "gapper", board=s3, region=gap["id"], exact="true")
+    lo, hi = gap["aspect_ratio"]
+    _publish_s3(seed, "S-set2", [(-7.5, (lo + hi) / 2)])  # a point inside the gap splits it
+    assert srv.mirror.sync() is True
+    ids = {r["id"] for r in srv.reg.regions(srv.store, srv.engine, BOARDS[s3])}
+    assert gap["id"] not in ids
+    row = [r for r in srv.reg.crowding(srv.store, srv.engine, BOARDS[s3]) if r["agents"]]
+    assert len(row) == 1 and row[0]["kind"] == "gap", "the agent on the old gap is not counted"
+    r = c.post("/api/desk/beat", headers={"x-ignition-lease": x["lease"]}).json()
+    assert r["region"] == row[0]["id"] and gap["id"] in r["moved"] and row[0]["id"] in r["moved"], r
+    assert srv.store.lease(x["lease_id"])["region"] == row[0]["id"]
