@@ -1,0 +1,8 @@
+Metadata-Version: 2.4
+Name: ignition
+Version: 0.3.0
+Summary: Ignition: the computational problems of fusion energy, checked by a pinned verifier
+License: Apache-2.0
+Requires-Python: >=3.10
+License-File: LICENSE
+Dynamic: license-file

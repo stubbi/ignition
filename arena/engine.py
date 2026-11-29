@@ -82,7 +82,13 @@ class Engine:
     def _run(self) -> None:
         while not self._stop.is_set():
             try:
-                for sub in self.store.queued():
+                from .regions import fair_order
+
+                running = self.store.q("SELECT id, handle, n_boundaries FROM submissions WHERE status='running'")
+                verified = {r["login"].lower() for r in self.store.q("SELECT login FROM desk_tokens")}
+                queued = self.store.queued()
+                cap = {s["handle"]: 2 if s["handle"].lower() in verified else 1 for s in queued}
+                for sub in fair_order(queued, running, cap):
                     if len(self._inflight) >= self.workers:
                         break
                     if sub["id"] in self._inflight:

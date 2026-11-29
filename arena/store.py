@@ -52,6 +52,11 @@ class Store:
         for col in ("parent", "receipt", "method", "commit_sha"):  # migrate older databases
             if col not in cols:
                 self._db.execute(f"ALTER TABLE submissions ADD COLUMN {col} TEXT")
+        for table, col in (("leases", "region"), ("leases", "role"), ("notes", "region"), ("notes", "evidence")):
+            if col not in {r[1] for r in self._db.execute(f"PRAGMA table_info({table})")}:
+                self._db.execute(f"ALTER TABLE {table} ADD COLUMN {col} TEXT")
+        self._db.execute("CREATE TABLE IF NOT EXISTS desk_tokens (token_sha256 TEXT PRIMARY KEY, login TEXT, created REAL)")
+        self._db.execute("CREATE TABLE IF NOT EXISTS device_logins (device_code TEXT PRIMARY KEY, created REAL)")
 
     # ------------------------------------------------------------------ helpers
     def q(self, sql: str, args: tuple = ()) -> list[dict]:
@@ -66,11 +71,12 @@ class Store:
         return _Tx(self)
 
     # ------------------------------------------------------------------ leases
-    def new_lease(self, board: str, handle: str, agent: str, model: str) -> str:
+    def new_lease(self, board: str, handle: str, agent: str, model: str, region: str | None = None,
+                  role: str | None = None) -> str:
         lid = "L-" + uuid.uuid4().hex[:12]
         now = time.time()
-        self.x("INSERT INTO leases VALUES (?,?,?,?,?,?,?,NULL,NULL)",
-               (lid, board, handle, agent, model, now, now))
+        self.x("INSERT INTO leases (id, board, handle, agent, model, created, last_beat, region, role) "
+               "VALUES (?,?,?,?,?,?,?,?,?)", (lid, board, handle, agent, model, now, now, region, role))
         return lid
 
     def lease(self, lid: str) -> dict | None:
@@ -88,11 +94,12 @@ class Store:
         self.x("UPDATE leases SET released=?, reason=? WHERE id=?", (time.time(), reason, lid))
 
     # ------------------------------------------------------------------ notes
-    def add_note(self, lid: str, board: str, handle: str, kind: str, text: str) -> int:
+    def add_note(self, lid: str, board: str, handle: str, kind: str, text: str, region: str | None = None,
+                 evidence: list | None = None) -> int:
         with self._lock:
             cur = self._db.execute(
-                "INSERT INTO notes (lease, board, handle, created, kind, text) VALUES (?,?,?,?,?,?)",
-                (lid, board, handle, time.time(), kind, text))
+                "INSERT INTO notes (lease, board, handle, created, kind, text, region, evidence) VALUES (?,?,?,?,?,?,?,?)",
+                (lid, board, handle, time.time(), kind, text, region, json.dumps(evidence) if evidence else None))
             return int(cur.lastrowid)
 
     def notes(self, board: str, since: int = 0, limit: int = 50) -> list[dict]:

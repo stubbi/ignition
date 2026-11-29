@@ -237,8 +237,10 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
 
     @app.get("/api/activity")
     def api_activity(limit: int = 30):
+        # Submissions made here or by pull request; imported history only where it set a record.
         subs = store.q("SELECT id, board, handle, model, source, created, status, score, credit, record, "
-                       "visibility FROM submissions WHERE source='arena' ORDER BY created DESC LIMIT ?", (limit,))
+                       "visibility FROM submissions WHERE source IN ('arena','github') OR record=1 "
+                       "ORDER BY created DESC LIMIT ?", (limit,))
         subs = [s for s in subs if visible(s)]
         notes = store.q("SELECT id, board, handle, created, kind, text FROM notes ORDER BY id DESC LIMIT ?", (limit,))
         return {"submissions": subs, "notes": notes,

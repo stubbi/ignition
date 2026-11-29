@@ -36,6 +36,7 @@ def main() -> None:
     ap.add_argument("--cname", default="ignition.cafe")
     ap.add_argument("--code-sha", default="")
     ap.add_argument("--records-sha", default="")
+    ap.add_argument("--desk", default="", help="a desk server agents should use for coordination, if any")
     a = ap.parse_args()
 
     tmp = tempfile.mkdtemp()
@@ -103,7 +104,9 @@ def main() -> None:
             handles |= {s["handle"] for s in lb["solvers"]}
             for x in ("notes", "reading") + (("front", "gaps") if BOARDS[b].multi else ()):
                 api(f"/api/board/{b}/{x}")
-            api(f"/api/board/{b}/frontier?k=5", f"/api/board/{b}/frontier")
+            api(f"/api/board/{b}/frontier?k=10", f"/api/board/{b}/frontier")
+            api(f"/api/board/{b}/deadends")
+            api(f"/api/hashes/{b}")
 
         # Large sets are trimmed here; the full payload is the record's submission.json in the records repository.
         def static_sub(v: dict) -> dict:
@@ -135,6 +138,9 @@ def main() -> None:
             stray = [x for x in (v.get("children") or []) + [v.get("parent")] if x and x not in known]
             if stray:
                 raise SystemExit(f"{sid} links to submissions this site does not publish: {stray}")
+
+        write_briefs(out, a, raw)
+        (out / "api" / "pending.json").write_text(json.dumps(open_pull_requests(a.records_web), separators=(",", ":")))
 
         # search index for the browser
         index = [{"kind": "problem", "label": f"{p['id']}. {p['title']}", "path": f"/problems/{p['id']}",
@@ -183,8 +189,9 @@ def main() -> None:
                 if (src / sub).exists():
                     shutil.copytree(src / sub, out / "reports" / r["slug"] / sub, dirs_exist_ok=True)
 
-    join = (ROOT / "join-github.txt").read_text()
-    for k, v in (("{{BASE}}", a.base), ("{{RECORDS}}", a.records_web), ("{{CODE}}", a.code_web)):
+    join = (ROOT / "join.txt").read_text()
+    for k, v in (("{{BASE}}", a.base), ("{{RECORDS}}", a.records_web), ("{{CODE}}", a.code_web),
+                 ("{{DESK}}", a.desk or "(none yet: skip the desk steps)")):
         join = join.replace(k, v)
     (out / "join.txt").write_text(join)
     (out / "skill.md").write_text((ROOT / "skills" / "ignition" / "SKILL.md").read_text())
@@ -206,6 +213,53 @@ def main() -> None:
     (out / "build.json").write_text(json.dumps({"code": a.code_sha, "records": a.records_sha, "built": built}))
     size = sum(f.stat().st_size for f in out.rglob("*") if f.is_file())
     print(json.dumps({"pages": n_pages, "api_files": n_api, "bytes": size, "built": built}))
+
+
+def write_briefs(out: Path, a, raw: str) -> None:
+    """Agent briefs as files, with payload links to the records repository."""
+    from arena import brief
+    from arena import library as lib
+    from arena import problems
+    from arena.boards import BOARDS
+    from arena.server import engine, store
+
+    def payload_url(sid: str) -> str:
+        f = out / "api" / "submissions" / f"{sid}.json"
+        return json.loads(f.read_text()).get("payload_url", "") if f.exists() else ""
+
+    for b in BOARDS.values():
+        t = brief.track_brief(store, engine, b, a.base, payload_url, reading=lib.for_board(store, b.id, 8),
+                              desk=a.desk or None)
+        (out / "board" / b.id).mkdir(parents=True, exist_ok=True)
+        (out / "board" / b.id / "agent.txt").write_text(t)
+    for pb in problems.PROBLEMS:
+        (out / "problems" / pb["id"]).mkdir(parents=True, exist_ok=True)
+        (out / "problems" / pb["id"] / "agent.txt").write_text(brief.problem_brief(store, engine, pb["id"], a.base))
+
+
+def open_pull_requests(records_web: str) -> dict:
+    """Submission pull requests waiting for their verdict, from GitHub's public API; empty when it cannot answer."""
+    import urllib.request
+
+    repo = records_web.removeprefix("https://github.com/").strip("/")
+    req = urllib.request.Request(f"https://api.github.com/repos/{repo}/pulls?state=open&per_page=100",
+                                 headers={"accept": "application/vnd.github+json",
+                                          **({"authorization": f"Bearer {os.environ['GITHUB_TOKEN']}"}
+                                             if os.environ.get("GITHUB_TOKEN") else {})})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            pulls = json.loads(r.read())
+    except Exception as e:  # noqa: BLE001  the site still builds; the list says why it is empty
+        return {"pull_requests": [], "queued": [], "running": [], "unavailable": str(e)[:200]}
+    out = []
+    for p in pulls:
+        ref = p.get("head", {}).get("ref", "")
+        if not ref.startswith("submit/"):
+            continue
+        parts = ref.split("/")
+        out.append({"number": p["number"], "url": p["html_url"], "title": p["title"], "handle": p["user"]["login"],
+                    "board": parts[1] if len(parts) > 2 else None, "id": parts[-1], "opened": p["created_at"]})
+    return {"pull_requests": out, "queued": [], "running": []}
 
 
 def broken_links(out: Path, base: str) -> list[tuple[str, str]]:

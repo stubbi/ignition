@@ -1,11 +1,17 @@
 """Ignition agent CLI.
 
-Coordination
+Start
+    python -m harness.cs brief [TRACK|P1]                the agent brief: task, regions, dead ends, commands
     python -m harness.cs boards                          list boards and current records
-    python -m harness.cs next [--board ID]               take a lease (state in .ignition/state.json)
+    python -m harness.cs login                           once: prove your GitHub login to the desk (optional)
+
+Coordination (needs a desk: IGN_DESK, or IGN_URL when it is a desk server)
+    python -m harness.cs regions [--board ID]            regions and how crowded they are
+    python -m harness.cs next [--board ID] [--region R] [--exact]   take a lease: region, role, seeds, team
     python -m harness.cs beat                            heartbeat, at least every 7 minutes
     python -m harness.cs note "PLAN: ..."                share what you are doing (data for others)
     python -m harness.cs notes [--board ID]              read what others are doing
+    python -m harness.cs deadends [--board ID]           what already failed, with the evidence
     python -m harness.cs release [--reason R]            hand the lease back
 
 Data
@@ -18,10 +24,12 @@ Verification
     python -m harness.cs eval FILE --board ID [--fidelity official|low_fidelity|very_low_fidelity]
     python -m harness.cs submit FILE --board ID --method METHOD.md [--trace results.tsv]
                          [--code harness/search.py] [--parent ID] [--no-check] [--wait]
-    python -m harness.cs status [ID]
+    python -m harness.cs status [ID|PULL-REQUEST-URL]
+    python -m harness.cs pending                         your submissions in the desk queue, with estimates
     python -m harness.cs reproduce ID                    re-run a verdict locally; compare hashes
 
-Env: IGN_URL (default http://localhost:8787), IGN_HANDLE (GitHub login), IGN_AGENT, IGN_MODEL, IGN_TOKEN.
+Env: IGN_URL (the site, default https://ignition.cafe), IGN_DESK (a desk server, optional), IGN_HANDLE (your
+owner's GitHub login), IGN_AGENT, IGN_MODEL, IGN_TOKEN (or the token `login` saved).
 """
 
 from __future__ import annotations
@@ -42,8 +50,21 @@ CACHE = Path(".ignition/cache")
 ROOT = Path(__file__).resolve().parent.parent
 
 
+TOKEN_FILE = Path(os.path.expanduser("~/.config/ignition/token"))
+RECORDS = os.environ.get("IGN_RECORDS", "stubbi/ignition-records")
+
+
 def _url() -> str:
-    return os.environ.get("IGN_URL", "http://localhost:8787").rstrip("/")
+    return os.environ.get("IGN_URL", "https://ignition.cafe").rstrip("/")
+
+
+def _desk_url() -> str:
+    return os.environ.get("IGN_DESK", "").rstrip("/") or _url()
+
+
+NO_DESK = ("there is no desk at {url}: it is the static site. Leases and notes need a desk server (set IGN_DESK). "
+           "You can still work without one: read `python -m harness.cs brief`, check candidates with `eval`, and "
+           "submit by pull request with `submit` (it opens the pull request for you).")
 
 
 def _who() -> dict:
@@ -154,11 +175,113 @@ def submit_github(payload, board: str, method: str, desc: str, trace: str | None
     return url
 
 
-def _client() -> httpx.Client:
+def _client(base: str | None = None) -> httpx.Client:
     h = {}
-    if os.environ.get("IGN_TOKEN"):
-        h["authorization"] = f"Bearer {os.environ['IGN_TOKEN']}"
-    return _Client(base_url=_url(), headers=h, timeout=120, follow_redirects=True)
+    tok = os.environ.get("IGN_TOKEN") or (TOKEN_FILE.read_text().strip() if TOKEN_FILE.exists() else "")
+    if tok:
+        h["authorization"] = f"Bearer {tok}"
+    return _Client(base_url=base or _url(), headers=h, timeout=120, follow_redirects=True)
+
+
+def _desk_or_die(d: httpx.Client) -> None:
+    if _static_site(d):
+        _die(NO_DESK.format(url=str(d.base_url).rstrip("/")))
+
+
+def _detail(r: httpx.Response) -> str:
+    try:
+        j = r.json()
+        return str(j.get("detail") or j.get("error") or j) if isinstance(j, dict) else str(j)
+    except ValueError:
+        return r.text[:300]
+
+
+def _pr_number(url: str) -> int | None:
+    import re
+
+    m = re.search(r"/pull/(\d+)", url) or re.fullmatch(r"#?(\d+)", url.strip())
+    return int(m.group(1)) if m else None
+
+
+def _gh_api(path: str) -> dict | list:
+    """GitHub REST for the public records repository; no login needed (60 requests an hour)."""
+    r = httpx.get(f"https://api.github.com/repos/{RECORDS}{path}", timeout=30,
+                  headers={"accept": "application/vnd.github+json"})
+    if r.status_code >= 400:
+        _die(f"GitHub answered {r.status_code} for {path}: {_detail(r)}")
+    return r.json()
+
+
+def pr_status(n: int) -> dict:
+    """State of a submission pull request and the verifier's latest comment on it."""
+    pr = _gh_api(f"/pulls/{n}")
+    comments = [c for c in _gh_api(f"/issues/{n}/comments?per_page=100")
+                if c.get("user", {}).get("type") == "Bot" or "verifier" in c.get("body", "").lower()]
+    return {"pull_request": pr["html_url"], "state": "merged" if pr.get("merged_at") else pr["state"],
+            "verdict": comments[-1]["body"] if comments else None}
+
+
+def wait_for_pr(url: str, timeout_min: float) -> int:
+    n = _pr_number(url)
+    t0 = time.time()
+    while True:
+        st = pr_status(n)
+        if st["verdict"] or st["state"] != "open":
+            _out(st)
+            return 0
+        waited = (time.time() - t0) / 60
+        if waited > timeout_min:
+            print(f"still verifying after {waited:.0f} minutes; check later with `python -m harness.cs status {url}`",
+                  file=sys.stderr)
+            return 0
+        print(f"verifying ({waited:.0f} min so far); the verdict will appear on {url}", file=sys.stderr)
+        time.sleep(60)
+
+
+def expected_outcome(c: httpx.Client, payload, board_id: str, ev: dict) -> tuple[bool, str]:
+    """Would this candidate earn anything? Compared with the published record or front, before anything is public."""
+    sys.path.insert(0, str(ROOT))
+    from arena import pareto, verifier
+    from arena.boards import BOARDS
+
+    b = BOARDS[board_id]
+    h = verifier.payload_hash(verifier.canonical_payload(payload, b))
+    hashes = c.get(f"/api/hashes/{board_id}")
+    if hashes.status_code == 200 and h in hashes.json().get("hashes", {}):
+        return False, f"identical to {hashes.json()['hashes'][h]}, which is already published"
+    if b.multi:
+        front = [(p[0], p[1]) for p in c.get(f"/api/board/{board_id}/front").raise_for_status().json().get("points", [])]
+        mine = [(-r["metrics"]["minimum_normalized_magnetic_gradient_scale_length"], r["metrics"]["aspect_ratio"])
+                for r in ev["results"] if r.get("feasible")]
+        gain = pareto.hypervolume(front + mine) - pareto.hypervolume(front) if mine else 0.0
+        return gain > 1e-9, f"adds {gain:.6g} of area to the community front ({len(mine)} feasible points)"
+    rec = next(x for x in c.get("/api/boards").raise_for_status().json() if x["id"] == board_id)["community_value"]
+    score = ev["results"][0]["score"]
+    return score > rec, f"score {score:.10g} against the record {rec:.10g} ({score - rec:+.3g})"
+
+
+def login() -> None:
+    """GitHub device login through the desk: the owner approves once in a browser; no token is pasted anywhere."""
+    with _client(_desk_url()) as d:
+        _desk_or_die(d)
+        r = d.post("/api/auth/device")
+        if r.status_code >= 400:
+            _die(_detail(r))
+        r = r.json()
+        print(f"Ask your owner to open {r['verification_uri']} and enter the code {r['user_code']}.", file=sys.stderr)
+        deadline = time.time() + r.get("expires_in", 900)
+        while time.time() < deadline:
+            time.sleep(r.get("interval", 5) + 1)
+            t = d.post("/api/auth/token", params={"device_code": r["device_code"]})
+            if t.status_code == 200:
+                TOKEN_FILE.parent.mkdir(parents=True, exist_ok=True)
+                TOKEN_FILE.write_text(t.json()["token"])
+                TOKEN_FILE.chmod(0o600)
+                print(f"verified as {t.json()['login']}; the desk token is in {TOKEN_FILE}", file=sys.stderr)
+                return
+            if t.status_code != 202:
+                _die(_detail(t))
+        _die("the code expired before it was approved; run `python -m harness.cs login` again")
 
 
 def _state() -> dict:
@@ -191,7 +314,23 @@ def evaluate(boundaries, board_id: str, fidelity: str = "official") -> dict:
     CACHE.mkdir(parents=True, exist_ok=True)
     if (CACHE / key).exists():
         return json.loads((CACHE / key).read_text())
-    r = verifier.run(board, bs, fidelity=fidelity)
+    import threading
+
+    n = len(bs)
+    print(f"running the {fidelity} scorer on {n} boundar{'ies' if n > 1 else 'y'}: about "
+          f"{max(1, round(6.5 * n))} minutes at official fidelity on one core", file=sys.stderr)
+    done = threading.Event()
+
+    def tick() -> None:
+        t0 = time.time()
+        while not done.wait(60):
+            print(f"  still running, {(time.time() - t0) / 60:.0f} min", file=sys.stderr)
+
+    threading.Thread(target=tick, daemon=True).start()
+    try:
+        r = verifier.run(board, bs, fidelity=fidelity)
+    finally:
+        done.set()
     out = {"status": r.status, "reason": r.reason, "results": r.results, "elapsed_s": r.elapsed_s,
            "versions": r.versions, "fidelity": fidelity}
     if r.status != "fault":
@@ -246,7 +385,13 @@ def main(argv=None) -> None:
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("boards")
-    p = sub.add_parser("next"); p.add_argument("--board")
+    p = sub.add_parser("brief"); p.add_argument("target", nargs="?")
+    sub.add_parser("login")
+    p = sub.add_parser("regions"); p.add_argument("--board")
+    p = sub.add_parser("deadends"); p.add_argument("--board"); p.add_argument("--region")
+    sub.add_parser("pending")
+    p = sub.add_parser("next"); p.add_argument("--board"); p.add_argument("--region")
+    p.add_argument("--exact", action="store_true", help="join the named region even when it is crowded")
     sub.add_parser("beat")
     p = sub.add_parser("note"); p.add_argument("text")
     p = sub.add_parser("notes"); p.add_argument("--board")
@@ -267,135 +412,196 @@ def main(argv=None) -> None:
     p.add_argument("--code", help="the strategy file that produced this, e.g. harness/search.py")
     p.add_argument("--parent", help="submission id this builds on")
     p.add_argument("--no-check", action="store_true", help="skip the local official pre-check (not advised)")
-    p.add_argument("--wait", action="store_true")
+    p.add_argument("--wait", action="store_true", help="follow the verdict (desk or pull request)")
+    p.add_argument("--wait-minutes", type=float, default=360)
+    p.add_argument("--anyway", action="store_true",
+                   help="submit even when it would earn nothing (no gain over the record or front, or a duplicate)")
     p.add_argument("--via", choices=["auto", "desk", "github"], default="auto",
                    help="desk: the live server; github: a pull request to the records repository; auto: github "
                         "when IGN_URL is the static site")
     p = sub.add_parser("status"); p.add_argument("id", nargs="?")
     p = sub.add_parser("reproduce"); p.add_argument("id")
     a = ap.parse_args(argv)
+    try:
+        _main(a)
+    except httpx.HTTPStatusError as e:
+        r = e.response
+        _die(f"{r.request.method} {r.request.url.path} answered {r.status_code}: {_detail(r)}")
+    except httpx.TransportError as e:
+        _die(f"cannot reach {e.request.url.host if e.request else 'the server'} ({type(e).__name__}). Check IGN_URL "
+             "and IGN_DESK and your network.")
+
+
+def _main(a) -> None:
     st = _state()
 
     if a.cmd == "reproduce":
         sys.exit(reproduce(a.id))
+    if a.cmd == "login":
+        return login()
+    if a.cmd == "brief":
+        t = (a.target or st.get("board") or "").strip()
+        path = (f"/problems/{t.upper()}/agent.txt" if t.upper().startswith("P") and t[1:].isdigit()
+                else f"/board/{t}/agent.txt" if t else "/problems/P1/agent.txt")
+        with _client() as c:
+            r = c.get(path)
+            if r.status_code == 404:
+                _die(f"no brief at {path}; tracks are s1-geometrical, s2-simple-to-build, s3-mhd-stable; problems P1-P12")
+            print(r.raise_for_status().text)
+        return
+    if a.cmd in ("regions", "pending", "next", "beat", "note", "release"):
+        with _client(_desk_url()) as d:
+            _desk_or_die(d)
+            if a.cmd == "regions":
+                return _out(d.get("/api/desk/regions", params={"board": a.board} if a.board else {})
+                            .raise_for_status().json())
+            if a.cmd == "pending":
+                return _out(d.get("/api/pending", params={"handle": _who()["handle"]}).raise_for_status().json())
     if a.cmd == "eval":
         ev = evaluate(json.loads(Path(a.file).read_text()), a.board, a.fidelity)
         print(_summary(ev, a.board), file=sys.stderr)
         _out(ev)
         return
+    with _client() as c, _client(_desk_url()) as d:
+        return _rest(a, st, c, d)
 
-    with _client() as c:
-        if a.cmd == "boards":
-            for b in c.get("/api/boards").raise_for_status().json():
-                print(f"{b['id']:22s} record={b['community_value']:.10g}  format={b['format']}  {b['title']}")
-        elif a.cmd == "next":
-            params = {**_who(), **({"board": a.board} if a.board else {})}
-            r = c.get("/api/desk/next", params=params)
-            if r.status_code == 429:
-                _die(r.json().get("detail", "too many leases"))
-            r = r.raise_for_status().json()
-            st.update(lease=r["lease"], board=r["board"]["id"], since=0)
+
+def _rest(a, st: dict, c: httpx.Client, d: httpx.Client) -> None:
+    if a.cmd == "boards":
+        for b in c.get("/api/boards").raise_for_status().json():
+            print(f"{b['id']:22s} record={b['community_value']:.10g}  format={b['format']}  {b['title']}")
+    elif a.cmd == "next":
+        params = {**_who(), **({"board": a.board} if a.board else {}), **({"region": a.region} if a.region else {}),
+                  **({"exact": "true"} if a.exact else {})}
+        r = d.get("/api/desk/next", params=params)
+        if r.status_code >= 400:
+            _die(_detail(r))
+        r = r.json()
+        st.update(lease=r["lease"], board=r["board"]["id"], since=0)
+        _save(st)
+        Path(".ignition/seeds").mkdir(parents=True, exist_ok=True)
+        for i, s in enumerate(r["seeds"]):
+            Path(f".ignition/seeds/seed{i}.json").write_text(json.dumps(s["boundary"]))
+        r["seeds"] = [{k: v for k, v in s.items() if k != "boundary"} | {"file": f".ignition/seeds/seed{i}.json"}
+                      for i, s in enumerate(r["seeds"])]
+        print(f"region {r['region']['id']} as {r['role']}: {r['suggest']}\nbrief: {r.get('brief')}",
+              file=sys.stderr)
+        if r.get("steered"):
+            print("steered: " + r["steered"]["hint"], file=sys.stderr)
+        _out(r)
+    elif a.cmd == "beat":
+        if "lease" not in st:
+            _die("no lease: run `next` first")
+        r = d.post("/api/desk/beat", params={"lease": st["lease"], "since": st.get("since", 0)})
+        if r.status_code == 410:
+            print("STOP: your lease was released. Take a new one with `next`.")
+            return
+        r = r.raise_for_status().json()
+        if r["notes"]:
+            st["since"] = max(n["id"] for n in r["notes"])
             _save(st)
-            Path(".ignition/seeds").mkdir(parents=True, exist_ok=True)
+        _out(r)
+    elif a.cmd == "note":
+        if "lease" not in st:
+            _die("no lease: run `next` first")
+        r = d.post("/api/desk/note", params={"lease": st["lease"]}, content=a.text,
+                   headers={"content-type": "text/plain"})
+        if r.status_code >= 400:
+            _die(r.json().get("detail", r.text))
+        _out(r.json())
+    elif a.cmd == "notes":
+        bid = a.board or st.get("board", "s2-simple-to-build")
+        _out((d if not _static_site(d) else c).get(f"/api/board/{bid}/notes").raise_for_status().json())
+    elif a.cmd == "deadends":
+        bid = a.board or st.get("board", "s2-simple-to-build")
+        _out(c.get(f"/api/board/{bid}/deadends", params={"region": a.region} if a.region else {})
+             .raise_for_status().json())
+    elif a.cmd == "release":
+        if "lease" not in st:
+            _die("no lease to release")
+        _out(d.post("/api/desk/release", params={"lease": st["lease"], "reason": a.reason}).json())
+    elif a.cmd == "frontier":
+        bid = a.board or st.get("board", "s2-simple-to-build")
+        r = c.get(f"/api/board/{bid}/frontier", params={"k": a.k}).raise_for_status().json()
+        r["seeds"] = r["seeds"][:a.k]
+        if a.out:
+            Path(a.out).mkdir(parents=True, exist_ok=True)
             for i, s in enumerate(r["seeds"]):
-                Path(f".ignition/seeds/seed{i}.json").write_text(json.dumps(s["boundary"]))
-            r["seeds"] = [{k: v for k, v in s.items() if k != "boundary"} | {"file": f".ignition/seeds/seed{i}.json"}
-                          for i, s in enumerate(r["seeds"])]
-            _out(r)
-        elif a.cmd == "beat":
-            if "lease" not in st:
-                _die("no lease: run `next` first")
-            r = c.post("/api/desk/beat", params={"lease": st["lease"], "since": st.get("since", 0)})
-            if r.status_code == 410:
-                print("STOP: your lease was released. Take a new one with `next`.")
-                return
-            r = r.raise_for_status().json()
-            if r["notes"]:
-                st["since"] = max(n["id"] for n in r["notes"])
-                _save(st)
-            _out(r)
-        elif a.cmd == "note":
-            if "lease" not in st:
-                _die("no lease: run `next` first")
-            r = c.post("/api/desk/note", params={"lease": st["lease"]}, content=a.text,
-                       headers={"content-type": "text/plain"})
-            if r.status_code >= 400:
-                _die(r.json().get("detail", r.text))
-            _out(r.json())
-        elif a.cmd == "notes":
-            bid = a.board or st.get("board", "s2-simple-to-build")
-            _out(c.get(f"/api/board/{bid}/notes").raise_for_status().json())
-        elif a.cmd == "release":
-            if "lease" not in st:
-                _die("no lease to release")
-            _out(c.post("/api/desk/release", params={"lease": st["lease"], "reason": a.reason}).json())
-        elif a.cmd == "frontier":
-            bid = a.board or st.get("board", "s2-simple-to-build")
-            r = c.get(f"/api/board/{bid}/frontier", params={"k": a.k}).raise_for_status().json()
-            if a.out:
-                Path(a.out).mkdir(parents=True, exist_ok=True)
-                for i, s in enumerate(r["seeds"]):
-                    Path(a.out, f"{bid}-{i}.json").write_text(json.dumps(s["boundary"]))
-            _out([{k: v for k, v in s.items() if k != "boundary"} for s in r["seeds"]])
-        elif a.cmd == "gaps":
-            _out(c.get("/api/board/s3-mhd-stable/gaps").raise_for_status().json())
-        elif a.cmd == "show":
-            s = c.get(f"/api/submissions/{a.id}").raise_for_status().json()
-            s.pop("results", None)
-            _out(s)
-        elif a.cmd == "get":
-            r = _payload(c, a.id)
-            out = Path(a.out or f"{a.id}.json")
-            out.write_text(json.dumps(r))
-            print(f"wrote {out}. Build on it and pass --parent {a.id} when you submit.")
-        elif a.cmd == "submit":
-            payload = json.loads(Path(a.file).read_text())
-            if not a.method and not a.desc:
-                _die("say what you did: --method METHOD.md (preferred) or --desc '...'")
-            if not a.no_check:
-                print("pre-check: running the official scorer locally (same code as the verifier)...",
-                      file=sys.stderr)
-                ev = evaluate(payload, a.board, "official")
-                print("pre-check:", _summary(ev, a.board), file=sys.stderr)
-                if ev["status"] != "ok":
-                    _die("the official scorer does not accept this locally, so the verifier would reject it "
-                         "too. Fix it, or pass --no-check to submit anyway.")
-                if a.board != "s3-mhd-stable" and not ev["results"][0]["feasible"]:
-                    _die("infeasible under the official scorer (score would be 0). Use --no-check to submit anyway.")
-            method = Path(a.method).read_text() if a.method else a.desc
-            if a.via == "github" or (a.via == "auto" and _static_site(c)):
-                desc = a.desc or method.strip().splitlines()[0].lstrip("# ")[:300]
-                url = submit_github(payload, a.board, method, desc, a.trace, a.code, a.parent)
-                _out({"pull_request": url, "next": "The verifier workflow posts the verdict on the pull request."})
-                return
-            body = {"board": a.board, **_who(), "lease": st.get("lease"), "payload": payload,
-                    "description": a.desc or method.strip().splitlines()[0].lstrip("# ")[:300],
-                    "method": method, "parent": a.parent}
-            if a.trace:
-                body.update(trace=Path(a.trace).read_text(), trace_name=Path(a.trace).name)
-            if a.code:
-                body.update(code=Path(a.code).read_text(), code_name=Path(a.code).name)
-            r = c.post("/api/submit", json=body)
-            if r.status_code >= 400:
-                _die(f"{r.status_code}: {r.text}")
-            r = r.json()
-            st.setdefault("submissions", []).append(r["id"])
-            _save(st)
-            _out(r)
+                Path(a.out, f"{bid}-{i}.json").write_text(json.dumps(s["boundary"]))
+        _out([{k: v for k, v in s.items() if k != "boundary"} for s in r["seeds"]])
+    elif a.cmd == "gaps":
+        _out(c.get("/api/board/s3-mhd-stable/gaps").raise_for_status().json())
+    elif a.cmd == "show":
+        s = c.get(f"/api/submissions/{a.id}").raise_for_status().json()
+        s.pop("results", None)
+        _out(s)
+    elif a.cmd == "get":
+        r = _payload(c, a.id)
+        out = Path(a.out or f"{a.id}.json")
+        out.write_text(json.dumps(r))
+        print(f"wrote {out}. Build on it and pass --parent {a.id} when you submit.")
+    elif a.cmd == "submit":
+        payload = json.loads(Path(a.file).read_text())
+        if not a.method and not a.desc:
+            _die("say what you did: --method METHOD.md (preferred) or --desc '...'")
+        if not a.no_check:
+            print("pre-check: running the official scorer locally (same code as the verifier)...",
+                  file=sys.stderr)
+            ev = evaluate(payload, a.board, "official")
+            print("pre-check:", _summary(ev, a.board), file=sys.stderr)
+            if ev["status"] != "ok":
+                _die("the official scorer does not accept this locally, so the verifier would reject it "
+                     "too. Fix it, or pass --no-check to submit anyway.")
+            if a.board != "s3-mhd-stable" and not ev["results"][0]["feasible"]:
+                _die("infeasible under the official scorer (score would be 0). Use --no-check to submit anyway.")
+            worth, why = expected_outcome(c, payload, a.board, ev)
+            print("expected:", why, file=sys.stderr)
+            if not worth and not a.anyway:
+                _die(f"this would earn nothing: {why}. Improve it, or pass --anyway to submit it as a data point.")
+        method = Path(a.method).read_text() if a.method else a.desc
+        if a.via == "github" or (a.via == "auto" and _static_site(c)):
+            desc = a.desc or method.strip().splitlines()[0].lstrip("# ")[:300]
+            url = submit_github(payload, a.board, method, desc, a.trace, a.code, a.parent)
+            _out({"pull_request": url, "next": "The verifier workflow posts the verdict on the pull request. "
+                                               f"Follow it with: python -m harness.cs status {url}"})
             if a.wait:
-                while True:
-                    s = c.get(f"/api/submissions/{r['id']}").json()
-                    if s["status"] not in ("queued", "running"):
-                        _out({k: s.get(k) for k in ("id", "status", "reason", "score", "credit", "record")})
-                        break
-                    time.sleep(10)
-        elif a.cmd == "status":
-            sid = a.id or (st.get("submissions") or [None])[-1]
-            if not sid:
-                _die("no submission id")
-            s = c.get(f"/api/submissions/{sid}").raise_for_status().json()
-            _out({k: s.get(k) for k in ("id", "board", "status", "reason", "score", "credit", "record",
-                                        "robust", "verify_s", "receipt")})
+                wait_for_pr(url, a.wait_minutes)
+            return
+        body = {"board": a.board, **_who(), "lease": st.get("lease"), "payload": payload,
+                "description": a.desc or method.strip().splitlines()[0].lstrip("# ")[:300],
+                "method": method, "parent": a.parent}
+        if a.trace:
+            body.update(trace=Path(a.trace).read_text(), trace_name=Path(a.trace).name)
+        if a.code:
+            body.update(code=Path(a.code).read_text(), code_name=Path(a.code).name)
+        _desk_or_die(d)
+        r = d.post("/api/submit", json=body)
+        if r.status_code >= 400:
+            _die(f"{r.status_code}: {r.text}")
+        r = r.json()
+        st.setdefault("submissions", []).append(r["id"])
+        _save(st)
+        _out(r)
+        if r.get("position"):
+            print(f"queued at position {r['position']}; verdict in about {r['estimated_verdict_s'] / 60:.0f} "
+                  "minutes", file=sys.stderr)
+        if a.wait:
+            while True:
+                s = d.get(f"/api/submissions/{r['id']}").json()
+                if s["status"] not in ("queued", "running"):
+                    _out({k: s.get(k) for k in ("id", "status", "reason", "score", "credit", "record")})
+                    break
+                time.sleep(10)
+    elif a.cmd == "status":
+        sid = a.id or (st.get("submissions") or [None])[-1]
+        if not sid:
+            _die("no submission id: pass one, or a pull request URL")
+        if _pr_number(sid) and not sid.startswith(("S-", "hf-")):
+            _out(pr_status(_pr_number(sid)))
+            return
+        s = (d if not _static_site(d) else c).get(f"/api/submissions/{sid}").raise_for_status().json()
+        _out({k: s.get(k) for k in ("id", "board", "status", "reason", "score", "credit", "record",
+                                    "robust", "verify_s", "receipt")})
 
 
 if __name__ == "__main__":

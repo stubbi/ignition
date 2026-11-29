@@ -1104,6 +1104,21 @@ async function pBrand(){
 
 /* ---------- router ---------- */
 const ROUTES = {"/": pHome, "/problems": pProblems, "/leaderboards": pLeaderboards, "/library": pLibrary, "/reports": pReports, "/brand": pBrand, "/boards": pProblems, "/live": pLive, "/dead-ends": pDead, "/records": pRecords, "/solvers": pSolvers, "/artifacts": pArtifacts, "/lean": pLean, "/program": pProgram, "/how": pHow, "/faq": pFaq, "/join": pJoin, "/propose": pPropose, "/developers": pDev};
+// Submissions the pinned verifier is checking now: open pull requests on the static site, the queue on a desk.
+async function inVerification(seg, parts){
+  if (!["board", "live", "solver"].includes(seg)) return;
+  const d = await api("/api/pending");
+  const board = seg === "board" ? decodeURIComponent(parts[2]) : null, handle = seg === "solver" ? decodeURIComponent(parts.slice(2).join("/")) : null;
+  const prs = (d.pull_requests || []).filter(p => (!board || p.board === board) && (!handle || p.handle === handle));
+  const queued = (d.queued || []).filter(q => !board || q.board === board);
+  if (!prs.length && !queued.length) return;
+  const items = prs.map(p => `<li><time>${esc(p.opened.slice(0, 10))}</time><div><a href="${esc(p.url)}" rel="noopener">Pull request ${p.number}</a> by ${who(p.handle, "github")}${board ? "" : ` on ${esc(p.board || "")}`}<div class="desc">${esc(p.title)}</div></div></li>`)
+    .concat(queued.map(q => `<li><time>#${q.position}</time><div>${q.id ? `<a href="${L("/s/" + q.id)}" data-link>${esc(q.id)}</a>` : "A private desk submission"} on ${esc(q.board)}<div class="desc">${q.boundaries} boundar${q.boundaries > 1 ? "ies" : "y"}, verdict in about ${Math.max(1, Math.round(q.estimated_verdict_s / 60))} min</div></div></li>`));
+  const sec = document.createElement("section");
+  sec.setAttribute("aria-labelledby", "inverify-h");
+  sec.innerHTML = `<h2 id="inverify-h">In verification</h2><p class="sub">The pinned verifier is checking these now. They count once the verdict is in.</p><ul class="feed">${items.join("")}</ul>`;
+  $("#app").appendChild(sec);
+}
 async function route(){
   cancelAnimationFrame(RAF);
   const path = current().replace(/\/+$/, "") || "/", parts = path.split("/"), seg = parts[1] || "";
@@ -1121,6 +1136,7 @@ async function route(){
   } catch (e) {
     $("#app").innerHTML = `<div class="empty" style="margin:40px 0">${e.snap ? esc(e.message) : "This page could not load: " + esc(e.message) + " Check that the Ignition server is running, then reload."}</div>`;
   }
+  await inVerification(seg, parts).catch(() => {});
   fixLinks($("#app")); sortable($("#app"));
   $("#announcer").textContent = document.title;
   if (PATHMODE || location.hash) { window.scrollTo(0, 0); if (routedOnce) $("#app").focus({preventScroll: true}); }
