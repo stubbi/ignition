@@ -167,6 +167,47 @@ def shape_hash(bs: list[dict]) -> str:
     return payload_hash([{k: b[k] for k in SHAPE} for b in bs])
 
 
+GB = 1 << 30
+RUN_PEAK = 5 * GB  # one official run on the 15 x 29 S2 record shape peaks near 4.8 GB in its QI step (2026-11-29)
+RUN_PEAK_SHAPE = 15 * 29
+
+
+def run_memory(boundaries: list[dict]) -> int:
+    """Bytes one official run of the largest of these boundaries may take: RUN_PEAK up to the record shape it was
+    measured on, and in proportion to the Fourier coefficients above it, where nothing was measured. S1 skips the
+    QI step; its peak was not measured, so it gets the same budget."""
+    n = max((len(b["r_cos"]) * len(b["r_cos"][0]) for b in boundaries), default=RUN_PEAK_SHAPE)
+    return int(RUN_PEAK * max(1.0, n / RUN_PEAK_SHAPE))
+
+
+def free_memory() -> int:
+    """MemAvailable from /proc/meminfo, or the physical memory where there is none."""
+    try:
+        with open("/proc/meminfo") as f:
+            for line in f:
+                if line.startswith("MemAvailable:"):
+                    return int(line.split()[1]) * 1024
+    except (OSError, ValueError, IndexError):
+        pass
+    return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+
+
+def workers(boundaries: list[dict], requested: int, memory: int | None = None, cores: int | None = None) -> int:
+    """How many official runs of these boundaries to start at once: no more than requested and the cores, and as
+    many as fit in the free memory, but at least one."""
+    memory = free_memory() if memory is None else memory
+    cores = cores or os.cpu_count() or 1
+    return max(1, min(requested, cores, memory // run_memory(boundaries)))
+
+
+def sized(boundaries: list[dict], requested: int) -> int:
+    """workers() on this machine, said on stderr so a job's log shows why it ran fewer than requested."""
+    n = workers(boundaries, requested)
+    print(f"{n} worker{'s' if n != 1 else ''}: {free_memory() / GB:.1f} GB free, {run_memory(boundaries) / GB:.1f} GB "
+          "per run", file=sys.stderr)
+    return n
+
+
 @dataclass
 class RunResult:
     status: str  # "ok" | "rejected" | "fault"

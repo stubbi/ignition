@@ -36,6 +36,7 @@ PART = 16  # boundaries per verifier job; a full S3 set of 64 runs as four jobs 
 MAX_JOBS = 8  # verifier jobs one pull request may start; two full S3 sets
 PARALLEL = 4  # max-parallel of the verify job in verify.yml: one pull request holds at most 4 of the 20 runners
 SECONDS_PER_BOUNDARY = 120  # one official evaluation on a GitHub-hosted runner, for estimates only
+RUNNER_MEMORY = 15 << 30  # free memory of a standard GitHub-hosted runner (16 GB), for estimates only
 # Fixed first lines, so tools (harness.cs submit --wait) can follow a pull request. Documented in the records README.
 MARKERS = {"queued": "<!-- ignition-status queued v1 -->", "started": "<!-- ignition-status started v1 -->",
            "finished": "<!-- ignition-status finished v1 -->", "done": "<!-- ignition-verdict v1 -->",
@@ -294,6 +295,7 @@ def run_dir(d: str, board_id: str, out: str, part: int = 0, parts: int = 1, work
               "second": None, "payload_sha256": None, "part": part, "parts": parts, "indices": [], "runner": runner}
     else:
         idx = list(_part(len(payload), part, parts))
+        workers = verifier.sized([payload[i] for i in idx], workers)
         with cf.ThreadPoolExecutor(workers) as pool:
             firsts = list(pool.map(lambda i: verifier.run(board, [payload[i]]), idx))
             seconds = list(pool.map(lambda i: verifier.run(board, [payload[i]]), idx))
@@ -610,7 +612,10 @@ def _gh(*args: str) -> str:
 
 
 def _minutes(gate_doc: dict, ahead: int) -> int:
-    per_job = [-(-min(PART, j["boundaries"]) // 4) * 2 * SECONDS_PER_BOUNDARY + 300 for j in gate_doc["jobs"]]
+    from . import verifier
+
+    at_once = verifier.workers([], 4, memory=RUNNER_MEMORY, cores=4)
+    per_job = [-(-min(PART, j["boundaries"]) // at_once) * 2 * SECONDS_PER_BOUNDARY + 300 for j in gate_doc["jobs"]]
     waves = -(-len(per_job) // PARALLEL) if per_job else 0
     return round((waves * max(per_job or [0]) + ahead * 900) / 60)
 

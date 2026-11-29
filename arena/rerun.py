@@ -288,10 +288,15 @@ def run(repo_path: str, plan_doc: dict, shard: int, out: str, workers: int = 4, 
               "run_id": os.environ.get("GITHUB_RUN_ID"), "workflow_ref": os.environ.get("GITHUB_WORKFLOW_REF")}
     stats = {"done": 0, "faults": 0, "skipped": 0}
     units = plan_doc["shards"][shard]
+    payloads = {}
+    for u in units:
+        payload = json.loads((repo / u["dir"] / "submission.json").read_text())
+        payloads[u["dir"]] = payload if BOARDS[u["board"]].multi else [payload]
+    todo = [payloads[u["dir"]][i] for u in units for i in u["indices"] if i < len(payloads[u["dir"]])]
+    workers = verifier.sized(todo, workers)
     with cf.ThreadPoolExecutor(workers) as pool:
         for n, u in enumerate(units):
-            payload = json.loads((repo / u["dir"] / "submission.json").read_text())
-            payload = payload if BOARDS[u["board"]].multi else [payload]
+            payload = payloads[u["dir"]]
             started = time.time()
             futs = {}
             for i in u["indices"]:

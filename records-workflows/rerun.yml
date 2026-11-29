@@ -2,7 +2,7 @@
 # verdict. Each run plans from what main already holds, so a run that stops halfway loses nothing and no
 # boundary is done twice. Records and the S3 community front go first and run twice; the rest runs once.
 #   plan    list what is still missing and pack it into shards of about 300 boundary runs
-#   verify  one job per shard, 4 workers each, at most 12 jobs at a time: the account has 20 concurrent jobs, and
+#   verify  one job per shard, up to 4 workers as memory allows, at most 12 jobs at a time: the account has 20 jobs, and
 #           site builds, pull request verification and the audit must never wait behind this backfill
 #   land    the only writer: sign the output files, copy them into submissions/.../rerun/, commit once
 name: Re-run imported history

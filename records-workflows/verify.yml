@@ -100,7 +100,9 @@ jobs:
     needs: gate
     if: needs.gate.outputs.matrix != '[]'
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    # 16 boundaries, each run twice; the 16 GB of a runner hold three runs at once (arena.verifier.workers), and a
+    # run where VMEC++ does not converge took 11 minutes.
+    timeout-minutes: 240
     permissions: {contents: read}
     # The gate sizes the matrix from the validated payload and allows at most 8 jobs (arena.github_verify.MAX_JOBS);
     # 4 at a time, so one pull request never holds more than 4 of the account's 20 runners.

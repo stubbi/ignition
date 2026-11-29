@@ -243,3 +243,35 @@ def test_only_proved_accounts_have_photos_and_the_desk_cannot_claim_them(tmp_pat
         assert c.get("/api/desk/next", params={"handle": "bob", "agent": "t", "model": "m"}).status_code == 200
     monkeypatch.setenv("ARENA_REPO", os.path.join(_TMP, "records"))
     importlib.reload(srv)
+
+
+def _shape(rows: int, cols: int) -> dict:
+    return {"r_cos": [[0.0] * cols for _ in range(rows)], "z_sin": [[0.0] * cols for _ in range(rows)]}
+
+
+def test_workers_fit_the_memory_of_the_largest_boundary():
+    """An official run on the 15 x 29 S2 record shape peaks near 4.8 GB in the QI step; a GitHub runner has 16 GB."""
+    gb = verifier.GB
+    record, largest = _shape(15, 29), _shape(21, 41)  # the record shape, and max_mode 20
+    assert verifier.workers([record], 4, memory=15 * gb, cores=4) == 3
+    assert verifier.workers([_shape(5, 9), record], 4, memory=15 * gb, cores=4) == 3
+    assert verifier.workers([_shape(5, 9)], 4, memory=15 * gb, cores=4) == 3, "no shape was measured below 5 GB"
+    assert verifier.workers([largest], 4, memory=15 * gb, cores=4) == 1
+    assert verifier.workers([record], 4, memory=64 * gb, cores=4) == 4
+    assert verifier.workers([record], 4, memory=64 * gb, cores=2) == 2
+    assert verifier.workers([record], 4, memory=2 * gb, cores=4) == 1, "one run is still tried"
+    assert verifier.run_memory([largest]) > 1.9 * verifier.run_memory([record])
+
+
+def test_the_verifier_jobs_size_their_workers_from_free_memory(tmp_path, monkeypatch):
+    import concurrent.futures as cf
+
+    from arena import github_verify as gv
+
+    sizes = []
+    real = cf.ThreadPoolExecutor
+    monkeypatch.setattr(cf, "ThreadPoolExecutor", lambda n, *a, **k: sizes.append(n) or real(n, *a, **k))
+    monkeypatch.setattr(verifier, "free_memory", lambda: 11 * verifier.GB)
+    (tmp_path / "submission.json").write_text(json.dumps(_boundary()))
+    gv.run_dir(str(tmp_path), "s2-simple-to-build", str(tmp_path / "out" / "part-000.json"), workers=4)
+    assert sizes == [min(2, os.cpu_count() or 1)], sizes

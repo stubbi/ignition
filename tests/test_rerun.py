@@ -261,3 +261,14 @@ def test_a_rerun_that_did_not_complete_keeps_the_imported_record(tmp_path):
     assert store.submission("hf-fails")["score"] == by["hf-fails"]["receipt"]["score"]
     f = rerun.reverify_field(by["hf-unstab"]["rerun"], by["hf-unstab"]["rel"], None, [])
     assert f["status"] == "unstable" and f["replaced"] == 0
+
+
+def test_a_shard_runs_as_many_workers_as_the_free_memory_holds(tmp_path, monkeypatch, capsys):
+    repo = _repo(tmp_path)
+    sizes = []
+    real = rerun.cf.ThreadPoolExecutor
+    monkeypatch.setattr(rerun.cf, "ThreadPoolExecutor", lambda n, *a, **k: sizes.append(n) or real(n, *a, **k))
+    monkeypatch.setattr(rerun.verifier, "free_memory", lambda: 6 * rerun.verifier.GB)
+    doc = rerun.plan(str(repo.path), shards=1, budget=6)
+    rerun.run(str(repo.path), doc, 0, str(tmp_path / "out"), workers=4)
+    assert sizes == [1] and "1 worker: 6.0 GB free, 5.0 GB per run" in capsys.readouterr().err
