@@ -842,12 +842,18 @@ def desk_beat(request: Request, response: Response, lease: str | None = Query(No
     lz = store.lease(lz["id"])
     mates = reg.team(store, lz)
     role = store.lease(lz["id"]).get("role") or "helper"
+    reports = store.q("SELECT id, board, region, created, text, evidence, verified FROM reports WHERE lease=? AND "
+                      "created > ? ORDER BY created", (lz["id"], lz.get("reports_shown") or 0))
+    if reports:  # the author reads a new report once, in the next heartbeat
+        store.x("UPDATE leases SET reports_shown=? WHERE id=?", (reports[-1]["created"], lz["id"]))
     r = next((x for x in table if x["id"] == lz.get("region")), {"id": lz.get("region")})
     return {"ok": True, "record": engine.community_value(b), "region": lz.get("region"), "role": role,
             **({"moved": moved} if moved else {}),
             **({"lapsed": f"your lease had lapsed (no heartbeat for 15 minutes); you are back as {role}"} if lapsed else {}),
             "role_task": reg.ROLE_TASK.get(role, ""), "suggest": reg.suggest(role, b, r, _base(request), record=_record_id(b)),
             "team": mates, "notes": _region_notes(b.id, lz.get("region"), since, 20),
+            **({"your_reports": [_public_note(x) | {"kind": "EXPLOIT"} for x in reports], "private": EXPLOIT_PRIVATE}
+               if reports else {}),
             **_deprecated(response, "lease", "X-Ignition-Lease"), **_stale()}
 
 

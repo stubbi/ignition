@@ -1749,8 +1749,11 @@ def test_public_note_ids_say_nothing_about_private_reports(desk, tmp_path):
     assert [n["kind"] for n in st.q("SELECT kind FROM notes")] == ["PLAN"]
     assert st.q("SELECT lease, handle, text FROM reports") == [{"lease": "L-1", "handle": "finder",
                                                                 "text": "EXPLOIT: an old report"}]
-    with pytest.raises(sqlite3.IntegrityError):
+    with pytest.raises(ValueError):
         st.add_note("L-1", "b", "finder", "EXPLOIT", "EXPLOIT: never among the notes")
+    st.x("INSERT INTO notes (lease, board, handle, created, kind, text) VALUES "
+         "('L-2', 'b', 'finder', 3.0, 'EXPLOIT', 'EXPLOIT: written by the code before')")  # after a rollback
+    assert len(Store(old).q("SELECT 1 FROM reports")) == 2 and not st.q("SELECT 1 FROM notes WHERE kind='EXPLOIT'")
 
 
 def test_an_author_reads_their_reports_after_a_new_lease(live, tmp_path):
@@ -2011,3 +2014,24 @@ def test_every_counted_call_expires_and_is_pruned(tmp_path):
     st.x("UPDATE limit_hits SET expires = ?", (time.time() - 1,))  # 30 days later
     st.hit("next:u:x", 600)
     assert [r["key"] for r in st.q("SELECT key FROM limit_hits")] == ["next:u:x"]
+
+
+def test_an_author_reads_a_report_in_the_next_heartbeat_and_a_moved_one_with_the_lease(live, tmp_path):
+    import sqlite3
+
+    srv, base = live
+    assert _cs(base, tmp_path, "next", "--board", S2)[0] == 0
+    rc, out, err = _cs(base, tmp_path, "note", "EXPLOIT: the scorer accepts NaN in z_sin and returns 1.0")
+    assert rc == 0, err
+    beats = [json.loads(_cs(base, tmp_path, "beat")[1]) for _ in range(2)]
+    assert [r["text"] for r in beats[0]["your_reports"]] == ["EXPLOIT: the scorer accepts NaN in z_sin and returns 1.0"]
+    assert "private" in beats[0] and "your_reports" not in beats[1], "a report is shown in one heartbeat"
+    lease = json.loads((tmp_path / ".ignition/agents/claude-code/state.json").read_text())["lease"]
+    con = sqlite3.connect(srv.store.path)  # a report the migration moved: it has no token of its own
+    con.execute("INSERT INTO reports (id, lease, board, handle, verified, created, text) VALUES "
+                "('R-moved0000001', ?, ?, 'cli-agent', 0, 1.0, 'EXPLOIT: posted before reports had tokens')",
+                (lease.split(".")[0], S2))
+    con.commit()
+    con.close()
+    rc, out, err = _cs(base, tmp_path, "notes", "--board", S2)
+    assert "EXPLOIT: posted before reports had tokens" in [r["text"] for r in json.loads(out)["your_reports"]], out

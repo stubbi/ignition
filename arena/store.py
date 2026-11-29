@@ -64,17 +64,17 @@ CREATE INDEX IF NOT EXISTS limit_hits_expires ON limit_hits(expires);
 """
 
 # EXPLOIT reports live apart from the notes, with ids of their own, so the notes' public ids show no gap where a
-# report was posted. Older databases kept them among the notes: they move once, and the trigger keeps them out.
+# report was posted. Code from before kept them among the notes, and still does if a desk is rolled back to it:
+# every start moves them here. A moved report has no token of its own; the token of the lease it was posted
+# under proves it.
 REPORTS = """
+DROP TRIGGER IF EXISTS notes_never_reports;
 BEGIN;
 INSERT INTO reports (id, lease, board, region, handle, verified, created, text, evidence)
   SELECT 'R-' || lower(hex(randomblob(6))), lease, board, region, handle, verified, created, text, evidence
   FROM notes WHERE kind = 'EXPLOIT';
 DELETE FROM notes WHERE kind = 'EXPLOIT';
 COMMIT;
-CREATE TRIGGER IF NOT EXISTS notes_never_reports BEFORE INSERT ON notes WHEN NEW.kind = 'EXPLOIT' BEGIN
-  SELECT RAISE(ABORT, 'an EXPLOIT report goes to the reports table');
-END;
 """
 
 # A counter that every write to the results or the front points moves, whichever code makes the write (the index,
@@ -132,6 +132,8 @@ class Store:
             if col not in {r[1] for r in self._db.execute(f"PRAGMA table_info({table})")}:
                 kind = "INTEGER DEFAULT 0" if col == "verified" else "TEXT"
                 self._db.execute(f"ALTER TABLE {table} ADD COLUMN {col} {kind}")
+        if "reports_shown" not in {r[1] for r in self._db.execute("PRAGMA table_info(leases)")}:
+            self._db.execute("ALTER TABLE leases ADD COLUMN reports_shown REAL")
         self._db.executescript(CHANGES)
         self._db.executescript(REPORTS)
         self._db.execute("CREATE INDEX IF NOT EXISTS sub_queue ON submissions(status, handle COLLATE NOCASE, verified)")
@@ -227,6 +229,8 @@ class Store:
     # ------------------------------------------------------------------ notes
     def add_note(self, lid: str, board: str, handle: str, kind: str, text: str, region: str | None = None,
                  evidence: list | None = None, verified: bool = False) -> int:
+        if kind == "EXPLOIT":
+            raise ValueError("an EXPLOIT report goes to add_report, never among the notes")
         with self._lock:
             cur = self._db.execute(
                 "INSERT INTO notes (lease, board, handle, created, kind, text, region, evidence, verified) "

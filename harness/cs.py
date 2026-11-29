@@ -713,10 +713,10 @@ def _rest(a, st: dict, c: httpx.Client, d: httpx.Client) -> None:
     elif a.cmd == "notes":
         bid = a.board or st.get("board", "s2-simple-to-build")
         out = _read(d, c, f"/api/board/{bid}/notes").raise_for_status().json()
-        mine = _proofs(st, "R-")
+        mine = _proofs(st)  # report tokens, and the lease's for reports that have none of their own
         if mine:
             r = d.get("/api/desk/exploits", headers=mine)
-            if r.status_code == 200:
+            if r.status_code == 200 and r.json()["reports"]:
                 out["your_reports"] = r.json()["reports"]
         _out(out)
     elif a.cmd == "deadends":
