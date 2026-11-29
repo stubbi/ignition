@@ -1,18 +1,20 @@
 """Generate the Ignition brand assets from one palette (scripts/brand_check.py).
 
-The mark is a cup of coffee seen from above. Its latte art is a stellarator seen from above: a
-torus with five field periods, whose elliptical cross-section turns half a turn per period, so the
-ring is thick where the ellipse lies flat and thin where it stands up. The outline keeps the first
-harmonic of that five-fold shape, which keeps the curves smooth at every size. Five periods give it the
-outline of a soft five-pointed star, which is the name: Spitzer called it a stellarator, a star
-machine. The ring is Balmer-alpha pink, the colour a deuterium plasma glows. In the interface it
-turns slowly, as if stirred; one turn of a fifth is the same shape again, so the loop has no seam.
+The mark is a cup of coffee in side view, and its steam is plasma. Each of the three wisps is a
+cross-section of a stellarator plasma, the median boundary of the S3 entries with three field
+periods in the records (scripts/brand_plasma.json). A stellarator's cross-section changes shape as
+you go round the machine; a tokamak's does not. The wisps are cuts at three toroidal angles, and
+because a stellarator is symmetric under phi -> -phi with z -> -z, the outer two are mirror images:
+the steam opens upward. In the interface the cutting planes move a little way round the machine and
+back, so the wisps lean, bend and straighten like steam in a draught. They never turn a full circle.
 The signature element is the emission spectrum of a D-T plasma and its helium ash: four lines at
-their true positions between 400 and 700 nm. Every interface colour is one of them.
+their true positions between 400 and 700 nm. The four accent colours are named after those lines;
+their hues are chosen for contrast on our grounds, not measured from the lines.
 
     python scripts/make_brand.py                    # favicon, marks, lockups, spectrum, palette files
     python scripts/make_brand.py --og               # also renders web/og.png and the touch icon
     python scripts/make_brand.py --og --boards URL  # also renders web/og/<board>.png from a live server
+    python scripts/make_brand.py --plasma RECORDS   # re-derives scripts/brand_plasma.json from the records
 """
 
 from __future__ import annotations
@@ -21,6 +23,7 @@ import argparse
 import json
 import math
 import re
+import statistics
 import subprocess
 import sys
 import tempfile
@@ -35,19 +38,79 @@ from brand_check import NEUTRAL, PLASMA, SPECTRUM  # noqa: E402
 
 L, D = NEUTRAL["light"], NEUTRAL["dark"]
 INK, PAPER = L["ink"], L["paper"]
-# The cup takes the ink of its ground; the plasma takes the Balmer-alpha shade that reads on the cup.
 CUP = {"light": L["ink"], "dark": D["ink"]}
-PLASMA_RING = {"light": SPECTRUM["d-alpha"]["dark"], "dark": SPECTRUM["d-alpha"]["light"]}
+STEAM = {"light": SPECTRUM["d-alpha"]["light"], "dark": SPECTRUM["d-alpha"]["dark"]}
 
-# 64-unit grid. Cup disc centred left of the box so that cup and handle together sit on the centre.
-CX, CY, R_CUP = 28.0, 32.0, 21.0
-HANDLE = (48.0, 32.0, 8.75, 4.25)          # centre x, centre y, outer and inner radius
-NFP = 5
-# First harmonic of the n = NFP mode: mean half-width W0 of the ring, excursion E of the magnetic
-# axis, and W1, how much wider the ring is where the cross-section lies flat (at the tips).
-SHAPE = {"w0": 0.175, "e": 0.13, "w1": 0.045}
-SHAPE_SMALL = {"w0": 0.26, "e": 0.11, "w1": 0.06}  # heavier, for 16 to 32 px
-R_RING = 15.5                                       # outer radius of the ring at its five tips
+# ------------------------------------------------------------------ the plasma
+PLASMA_FILE = ROOT / "scripts" / "brand_plasma.json"
+PLASMA_BOARD, PLASMA_NFP, KEEP_M, KEEP_N = "s3-mhd-stable", 3, 4, 3
+
+
+def derive_plasma(records: Path) -> dict:
+    """Median Fourier coefficients of the accepted entries on PLASMA_BOARD with PLASMA_NFP field
+    periods, truncated to m <= KEEP_M and |n| <= KEEP_N. A median of many entries is nobody's design."""
+    groups: dict[tuple[int, int], list[tuple[list, list]]] = {}
+    entries: dict[tuple[int, int], set[str]] = {}
+    for sub in sorted((records / "submissions" / PLASMA_BOARD).glob("*/*/*/submission.json")):
+        receipt = sub.with_name("receipt.json")
+        if not receipt.exists() or json.loads(receipt.read_text()).get("status") != "accepted":
+            continue
+        data = json.loads(sub.read_text())
+        for b in data if isinstance(data, list) else [data]:
+            if b.get("n_field_periods") == PLASMA_NFP:
+                key = (len(b["r_cos"]), len(b["r_cos"][0]))
+                groups.setdefault(key, []).append((b["r_cos"], b["z_sin"]))
+                entries.setdefault(key, set()).add(sub.parent.name)
+    (m_count, j_count), group = max(groups.items(), key=lambda kv: len(kv[1]))
+    n_max = (j_count - 1) // 2
+
+    def med(k: int, m: int, n: int) -> float:
+        if m >= m_count or abs(n) > n_max:
+            return 0.0
+        return round(statistics.median(g[k][m][n + n_max] for g in group), 6)
+
+    n_entries = len(entries[(m_count, j_count)])
+    words = {3: "three", 4: "four", 5: "five"}
+    return {"source": f"median of {len(group):,} boundaries with {words.get(PLASMA_NFP, PLASMA_NFP)} field periods "
+                      f"from {n_entries} accepted entries on track S3",
+            "n_field_periods": PLASMA_NFP,
+            "r_cos": [[med(0, m, n) for n in range(-KEEP_N, KEEP_N + 1)] for m in range(KEEP_M + 1)],
+            "z_sin": [[med(1, m, n) for n in range(-KEEP_N, KEEP_N + 1)] for m in range(KEEP_M + 1)]}
+
+
+REF = json.loads(PLASMA_FILE.read_text()) if PLASMA_FILE.exists() else None
+
+
+def section(frac: float, n: int = 32, ref: dict | None = None) -> list[tuple[float, float]]:
+    """Boundary cross-section at toroidal angle frac * one field period, relative to the magnetic
+    axis (the m = 0 terms), with z up."""
+    ref = ref or REF
+    rc, zs, nfp = ref["r_cos"], ref["z_sin"], ref["n_field_periods"]
+    nn = (len(rc[0]) - 1) // 2
+    ph = 2 * math.pi * frac / nfp
+    r0 = sum(rc[0][j] * math.cos((j - nn) * nfp * ph) for j in range(len(rc[0])))
+    z0 = -sum(zs[0][j] * math.sin((j - nn) * nfp * ph) for j in range(len(zs[0])))
+    out = []
+    for i in range(n):
+        th = 2 * math.pi * i / n
+        r = z = 0.0
+        for m in range(len(rc)):
+            for j in range(len(rc[0])):
+                a = m * th - (j - nn) * nfp * ph
+                r += rc[m][j] * math.cos(a)
+                z += zs[m][j] * math.sin(a)
+        out.append((r - r0, z - z0))
+    return out
+
+
+# ------------------------------------------------------------------ the mark, on a 64-unit grid
+# Cup: a body with a rounded base and a ring handle joined to it by tangent fillets.
+MUG = {"x0": 9, "x1": 43, "top": 32, "bottom": 58, "rb": 7, "hx": 44, "hy": 42, "ro": 7.2, "ri": 3.6, "rf": 1.6}
+MUG_SMALL = {"x0": 7, "x1": 42, "top": 30, "bottom": 58, "rb": 6, "hx": 43.5, "hy": 41, "ro": 8.2, "ri": 4.6, "rf": 1.6}
+# Steam: three wisps over the cup. At rest the outer two sit SPREAD of a field period either side
+# of the middle one; in motion all three move SWAY either way, once every PERIOD_S seconds.
+WISP_X, WISP_Y = (15, 26, 37), (18, 16, 18)
+WISP_SIZE, SPREAD, SWAY, PERIOD_S = 12.0, 0.12, 0.18, 7
 
 
 def _f(v: float) -> str:
@@ -64,47 +127,52 @@ def _spline(pts: list[tuple[float, float]]) -> str:
     return "".join(d) + "Z"
 
 
-def plasma_path(cx: float = CX, cy: float = CY, radius: float = R_RING, w0: float = SHAPE["w0"],
-                e: float = SHAPE["e"], w1: float = SHAPE["w1"], samples: int = 10) -> str:
-    """Top view of the five-period torus: outer and inner edge (even-odd), one tip pointing up.
-    At toroidal angle phi the magnetic axis sits at 1 + e cos(5 phi) and the turned cross-section
-    reaches w0 + w1 cos(5 phi) either side of it."""
-    n, out, inn = NFP * samples, [], []
-    for i in range(n):
-        ph = 2 * math.pi * i / n
-        c = math.cos(NFP * ph)
-        out.append((1 + w0 + (e + w1) * c, ph))
-        inn.append((1 - w0 + (e - w1) * c, ph))
-    k = radius / (1 + w0 + e + w1)
-    pt = lambda r, ph: (cx + k * r * math.cos(ph + math.pi / 2), cy - k * r * math.sin(ph + math.pi / 2))
-    return _spline([pt(*q) for q in out]) + _spline([pt(*q) for q in inn[::-1]])
+def _extent() -> float:
+    """Largest distance of the boundary from the magnetic axis over a field period, so every wisp
+    has the same scale."""
+    return max(math.hypot(x, z) for k in range(60) for x, z in section(k / 60, 32))
 
 
-def cup_body(fill: str, handle=HANDLE, r_cup: float = R_CUP) -> str:
-    hx, hy, ro, ri = handle
-    return (f'<circle cx="{_f(CX)}" cy="{_f(CY)}" r="{_f(r_cup)}" fill="{fill}"/>'
-            f'<path d="M{_f(hx - ro)} {_f(hy)}a{_f(ro)} {_f(ro)} 0 1 0 {_f(2 * ro)} 0a{_f(ro)} {_f(ro)} 0 1 0 '
-            f'{_f(-2 * ro)} 0zM{_f(hx - ri)} {_f(hy)}a{_f(ri)} {_f(ri)} 0 1 1 {_f(2 * ri)} 0a{_f(ri)} {_f(ri)} '
-            f'0 1 1 {_f(-2 * ri)} 0z" fill="{fill}" fill-rule="evenodd"/>')
+EXTENT = _extent() if REF else 1.0
 
 
-def inline_defs() -> str:
-    """The shapes web/index.html draws the nav and footer marks from; colours come from CSS."""
-    return (f'<defs><g id="ign-cup">{cup_body("currentColor")}</g>'
-            f'<path id="ign-p" d="{plasma_path()}" fill-rule="evenodd"/></defs>')
+def wisp_fracs(t: float) -> tuple[float, float, float]:
+    """Toroidal angles of the three cuts, in field periods, at time t in cycles (0 is the rest pose).
+    The left and right cuts are -phi and +phi of each other at rest; the steam opens upward."""
+    s = SWAY * math.sin(2 * math.pi * t)
+    return SPREAD + s, s, -SPREAD + s
 
 
-def write_inline(index: Path) -> None:
-    html = index.read_text()
-    new, n = re.subn(r'<defs><g id="ign-cup">.*?</defs>', lambda _: inline_defs(), html, count=1, flags=re.S)
-    if n != 1:
-        raise SystemExit(f"{index}: the nav mark's <defs> block is missing")
-    index.write_text(new)
+def wisp_path(frac: float, i: int, n: int = 32) -> str:
+    k = WISP_SIZE / EXTENT
+    return _spline([(WISP_X[i] + k * x, WISP_Y[i] - k * z) for x, z in section(frac, n)])
 
 
-def mark_body(mode: str = "light", ring_class: str = "") -> str:
-    cls = f' class="{ring_class}"' if ring_class else ""
-    return f'{cup_body(CUP[mode])}<path{cls} d="{plasma_path()}" fill="{PLASMA_RING[mode]}" fill-rule="evenodd"/>'
+def mug_path(g: dict = MUG) -> str:
+    """Body and handle as one outline, the handle's hole as a second subpath (even-odd)."""
+    x0, x1, top, bottom, rb = g["x0"], g["x1"], g["top"], g["bottom"], g["rb"]
+    hx, hy, ro, ri, rf = g["hx"], g["hy"], g["ro"], g["ri"], g["rf"]
+    dx = x1 + rf - hx
+    dy = math.sqrt((ro + rf) ** 2 - dx * dx)
+    if not (hy - dy >= top + 0.5 and hy + dy <= bottom - rb):
+        raise ValueError("the handle's fillets must meet the straight part of the cup's side")
+    k = ro / (ro + rf)
+    u1 = (hx + dx * k, hy - dy * k)
+    u2 = (hx + dx * k, hy + dy * k)
+    body = (f"M{_f(x0)} {_f(top)}H{_f(x1)}V{_f(hy - dy)}"
+            f"A{_f(rf)} {_f(rf)} 0 0 0 {_f(u1[0])} {_f(u1[1])}"
+            f"A{_f(ro)} {_f(ro)} 0 1 1 {_f(u2[0])} {_f(u2[1])}"
+            f"A{_f(rf)} {_f(rf)} 0 0 0 {_f(x1)} {_f(hy + dy)}"
+            f"V{_f(bottom - rb)}A{_f(rb)} {_f(rb)} 0 0 1 {_f(x1 - rb)} {_f(bottom)}H{_f(x0 + rb)}"
+            f"A{_f(rb)} {_f(rb)} 0 0 1 {_f(x0)} {_f(bottom - rb)}Z")
+    hh = math.sqrt(ri * ri - (x1 - hx) ** 2)  # where the hole's circle crosses the cup's side
+    hole = f"M{_f(x1)} {_f(hy - hh)}A{_f(ri)} {_f(ri)} 0 {1 if hx > x1 else 0} 1 {_f(x1)} {_f(hy + hh)}Z"
+    return body + hole
+
+
+def mark_body(mode: str = "light", t: float = 0.0) -> str:
+    wisps = "".join(f'<path d="{wisp_path(f, i)}" fill="{STEAM[mode]}"/>' for i, f in enumerate(wisp_fracs(t)))
+    return f'<path d="{mug_path()}" fill="{CUP[mode]}" fill-rule="evenodd"/>{wisps}'
 
 
 def mark(size: int = 64, mode: str = "light") -> str:
@@ -112,26 +180,52 @@ def mark(size: int = 64, mode: str = "light") -> str:
             f'<title>Ignition</title>{mark_body(mode)}</svg>')
 
 
-SPIN = ("@keyframes ign-stir{to{transform:rotate(360deg)}}"
-        ".ign-plasma{transform-box:view-box;transform-origin:43.75% 50%;animation:ign-stir 30s linear infinite}"
-        "@media (prefers-reduced-motion:reduce){.ign-plasma{animation:none}}")
-
-
-def mark_animated(mode: str = "light") -> str:
-    """For the brand page and anyone embedding the moving mark as an image."""
+def mark_animated(mode: str = "light", frames: int = 12, points: int = 24) -> str:
+    """The moving mark as a standalone file. Browsers that animate the d property (Chrome, Firefox)
+    play it; others, and anyone who asks for less motion, see the rest pose."""
+    keys, wisps = [], []
+    for i in range(3):
+        steps = "".join(f'{100 * k / frames:.4g}%{{d:path("{wisp_path(wisp_fracs(k / frames)[i], i, points)}")}}'
+                        for k in range(frames + 1))
+        keys.append(f"@keyframes w{i}{{{steps}}}")
+        wisps.append(f'<path class="w{i}" d="{wisp_path(wisp_fracs(0)[i], i, points)}" fill="{STEAM[mode]}"/>')
+    css = ("".join(keys) + "".join(f".w{i}{{animation:w{i} {PERIOD_S}s linear infinite}}" for i in range(3))
+           + "@media (prefers-reduced-motion:reduce){.w0,.w1,.w2{animation:none}}")
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">'
-            f'<title>Ignition</title><style>{SPIN}</style>{mark_body(mode, "ign-plasma")}</svg>')
+            f'<title>Ignition</title><style>{css}</style>'
+            f'<path d="{mug_path()}" fill="{CUP[mode]}" fill-rule="evenodd"/>{"".join(wisps)}</svg>')
 
 
 def favicon() -> str:
-    """16 to 32 px: a fuller cup and a thicker ring so both survive the pixel grid; follows the
-    browser's colour scheme so it reads on light and dark tab bars."""
-    ring = plasma_path(radius=16, samples=8, **SHAPE_SMALL)
-    hx, hy = HANDLE[0] + 0.5, HANDLE[1]
-    cup = cup_body("var(--c)", handle=(hx, hy, 9.5, 4.5), r_cup=22.5)
-    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><style>svg{{--c:{L["ink"]};--p:{PLASMA_RING["light"]}}}'
-            f'@media (prefers-color-scheme:dark){{svg{{--c:{D["ink"]};--p:{PLASMA_RING["dark"]}}}}}</style>'
-            f'{cup}<path d="{ring}" fill="var(--p)" fill-rule="evenodd"/></svg>')
+    """16 to 32 px: the mark on an ink tile, so it reads on light and dark tab bars alike, with a
+    bigger handle and hole."""
+    wisps = "".join(f'<path d="{wisp_path(f, i)}" fill="{STEAM["dark"]}"/>' for i, f in enumerate(wisp_fracs(0)))
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="13" '
+            f'fill="{INK}"/><g transform="translate(4 1) scale(.9)"><path d="{mug_path(MUG_SMALL)}" '
+            f'fill="{D["ink"]}" fill-rule="evenodd"/>{wisps}</g></svg>')
+
+
+def inline_data() -> dict:
+    """What the interface needs to draw the moving wisps: the same plasma, layout and timing."""
+    return {"src": REF["source"], "rc": REF["r_cos"], "zs": REF["z_sin"], "nfp": REF["n_field_periods"],
+            "k": round(WISP_SIZE / EXTENT, 6),
+            "x": WISP_X, "y": WISP_Y, "spread": SPREAD, "sway": SWAY, "period": PERIOD_S}
+
+
+def inline_defs() -> str:
+    """The shapes and data web/index.html draws the nav, footer and Brand page marks from."""
+    wisps = "".join(f'<path id="ign-w{i}" d="{wisp_path(f, i)}"/>' for i, f in enumerate(wisp_fracs(0)))
+    data = json.dumps(inline_data(), separators=(",", ":"))
+    return (f'<defs><path id="ign-cup" d="{mug_path()}" fill-rule="evenodd"/>{wisps}</defs>'
+            f'<script type="application/json" id="ign-plasma">{data}</script>')
+
+
+def write_inline(index: Path) -> None:
+    html = index.read_text()
+    new, n = re.subn(r'<defs><path id="ign-cup".*?</script>', lambda _: inline_defs(), html, count=1, flags=re.S)
+    if n != 1:
+        raise SystemExit(f"{index}: the nav mark's <defs> block is missing")
+    index.write_text(new)
 
 
 def lockup(mode: str = "light") -> str:
@@ -168,7 +262,9 @@ def spectrum(width: int = 1200, height: int = 56, labels: bool = True, ground: s
 
 def palette_files(web: Path) -> None:
     """tokens.css and palette.json for anyone building on the brand (press kit, plots, slides)."""
-    css = [":root{"]
+    css = ["/* Ignition brand tokens, generated by scripts/make_brand.py. The four accents are named after",
+           "   emission lines of a D-T plasma and its helium ash; their hues are chosen for contrast on",
+           "   these grounds, not measured from the lines (Balmer-alpha itself is a deep red). */", ":root{"]
     for k, v in SPECTRUM.items():
         css.append(f"  --{k}:{v['light']};")
     css.append(f"  --he-d3-mark:{SPECTRUM['he-d3']['mark_light']}; --he-d3-text:{SPECTRUM['he-d3']['text_light']};")
@@ -184,7 +280,7 @@ def palette_files(web: Path) -> None:
     (web / "brand").mkdir(exist_ok=True)
     (web / "brand" / "tokens.css").write_text("\n".join(css) + "\n")
     (web / "brand" / "palette.json").write_text(json.dumps(
-        {"spectrum": SPECTRUM, "neutral": NEUTRAL, "plasma": PLASMA, "mark": {"cup": CUP, "plasma": PLASMA_RING}}, indent=1,
+        {"spectrum": SPECTRUM, "neutral": NEUTRAL, "plasma": PLASMA, "mark": {"cup": CUP, "steam": STEAM}}, indent=1,
         ensure_ascii=False))
 
 
@@ -198,7 +294,7 @@ font-family:"IBM Plex Sans",sans-serif}}
 .dom b{{font-weight:800}} .dom span{{color:{D['muted']};font-weight:600}}
 h1{{font:800 92px/.94 Archivo,sans-serif;font-stretch:112%;letter-spacing:-.028em;margin:64px 0 26px;max-width:7.6em}}
 p{{font-size:28px;line-height:1.38;margin:0;color:{D['body-ink']};max-width:21em}}
-.big{{position:absolute;right:-92px;top:36px}}
+.big{{position:absolute;right:-30px;top:6px}}
 .sp{{position:absolute;left:0;right:0;bottom:0;height:56px}}
 .k{{font:600 22px "IBM Plex Sans";color:{SPECTRUM['d-alpha']['dark']};margin:56px 0 0}}
 .v{{font:800 104px/1 Archivo,sans-serif;font-stretch:112%;letter-spacing:-.02em;margin:10px 0 14px}}
@@ -207,9 +303,11 @@ h2{{font:800 60px/1 Archivo,sans-serif;font-stretch:112%;letter-spacing:-.02em;m
 
 
 def touch_icon() -> str:
-    """180 px PNG for iOS home screens, which do not take SVG: the mark on a paper tile."""
-    return (f'<!DOCTYPE html><html><head><style>html,body{{margin:0;width:180px;height:180px;background:{PAPER};'
-            f'display:grid;place-items:center}}</style></head><body>{mark(128)}</body></html>')
+    """180 px PNG for iOS home screens, which do not take SVG. Full bleed: iOS rounds the corners."""
+    tile = favicon().replace('<rect width="64" height="64" rx="13"', '<rect width="64" height="64"')
+    tile = tile.replace("<svg ", '<svg width="180" height="180" ', 1)
+    return (f'<!DOCTYPE html><html><head><style>html,body{{margin:0;width:180px;height:180px}}svg{{display:block}}'
+            f'</style></head><body>{tile}</body></html>')
 
 
 def _shot(html: str, out: Path, width: int = 1200, height: int = 630) -> None:
@@ -220,13 +318,11 @@ def _shot(html: str, out: Path, width: int = 1200, height: int = 630) -> None:
                    check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def big_ring(opacity: float = 1.0) -> str:
-    """The plasma ring alone, for the right edge of the social cards: both edges drawn as thin lines
-    over a faint fill, so the headline keeps the attention."""
-    c = PLASMA_RING["light"]
-    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="560" height="560">'
-            f'<g opacity="{opacity}"><path d="{plasma_path(32, 32, 30)}" fill="{c}" fill-opacity=".13" '
-            f'fill-rule="evenodd" stroke="{c}" stroke-width=".55"/></g></svg>')
+def big_mark(size: int = 520) -> str:
+    """The mark for the social cards: the cup in a quiet tone, so the steam and the headline lead."""
+    wisps = "".join(f'<path d="{wisp_path(f, i, 48)}" fill="{STEAM["dark"]}"/>' for i, f in enumerate(wisp_fracs(0)))
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="{size}" height="{size}">'
+            f'<path d="{mug_path()}" fill="{D["rule"]}" fill-rule="evenodd"/>{wisps}</svg>')
 
 
 def og_home() -> str:
@@ -235,16 +331,16 @@ def og_home() -> str:
             f'<h1>Point your agent at a star.</h1>'
             f'<p>Open leaderboards for fusion energy research. A pinned verifier re-runs every submission, '
             f'and the records live in a public git repository.</p></div>'
-            f'<div class="big">{big_ring()}</div><div class="sp">{spectrum()}</div></body></html>')
+            f'<div class="big">{big_mark()}</div><div class="sp">{spectrum()}</div></body></html>')
 
 
 def og_board(title: str, value: str, label: str, solver: str, when: str) -> str:
     return (f'<!DOCTYPE html><html><head><meta charset="utf-8">{FONTS}<style>{CARD_CSS}'
-            f'.big{{right:-250px;top:70px}}</style></head><body>'
+            f'.big{{right:-40px;top:40px}}</style></head><body>'
             f'<div class="c"><div class="dom">{mark(50, "dark")}<b>ignition<span>.cafe</span></b></div>'
             f'<h2>{escape(title)}</h2><div class="k">{escape(label)}</div><div class="v">{escape(value)}</div>'
             f'<div class="m">Set by {escape(solver)}, {escape(when)}. <b>Re-run by the pinned verifier.</b></div></div>'
-            f'<div class="big">{big_ring(0.8)}</div><div class="sp">{spectrum()}</div></body></html>')
+            f'<div class="big">{big_mark(470)}</div><div class="sp">{spectrum()}</div></body></html>')
 
 
 def _api(base: str, path: str):
@@ -260,8 +356,13 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--og", action="store_true")
     ap.add_argument("--boards", metavar="URL", help="render one card per live board from this server")
+    ap.add_argument("--plasma", metavar="RECORDS", help="re-derive scripts/brand_plasma.json from a records checkout")
     a = ap.parse_args()
     web = ROOT / "web"
+    if a.plasma:
+        PLASMA_FILE.write_text(json.dumps(derive_plasma(Path(a.plasma)), indent=1) + "\n")
+        print(f"wrote {PLASMA_FILE}; run again without --plasma to redraw the assets")
+        return
     (web / "favicon.svg").write_text(favicon())
     (web / "mark.svg").write_text(mark(64))
     (web / "mark-dark.svg").write_text(mark(64, "dark"))

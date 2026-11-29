@@ -66,9 +66,9 @@
    "light": "#13203A",
    "dark": "#E8EDF5"
   },
-  "plasma": {
-   "light": "#F2618F",
-   "dark": "#C4245C"
+  "steam": {
+   "light": "#C4245C",
+   "dark": "#F2618F"
   }
  }
 }

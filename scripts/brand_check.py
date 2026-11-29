@@ -13,7 +13,8 @@ import math
 import sys
 
 # ------------------------------------------------------------------ the palette (single source of truth)
-# Every hue is an emission line seen in a deuterium-tritium plasma or its ash; the ground is vessel steel.
+# Each accent is named after an emission line of a deuterium-tritium plasma or its helium ash; the hues are
+# chosen for contrast on our grounds, not measured from the lines. The ground is vessel steel.
 SPECTRUM = {
     "d-alpha": {"nm": 656.1, "line": "Deuterium Balmer-alpha", "role": "Live, frontier, focus, primary action",
                 "light": "#C4245C", "dark": "#F2618F"},
