@@ -206,6 +206,20 @@ def test_a_drop_passes_a_new_entry_fails_and_a_reviewed_one_passes():
     assert clarity.ratchet(now, BASE)["layout"] == ["b"]
 
 
+def test_a_reviewed_entry_can_raise_a_style_count_with_a_reason(tmp_path):
+    now = {"layout": ["a", "b", "x"], "duplicates": [], "parity": [], "footer_words": 40, "style_counts": {"b": 3}}
+    reviewed = {"style_counts": {"b": {"count": 3, "why": "the home page lists one more avatar now"}}}
+    new, _, problems = clarity.compare(now, BASE, reviewed)
+    assert new["style_counts"] == [] and problems == []
+    new, _, problems = clarity.compare(now, BASE, {"style_counts": {"b": {"count": 3, "why": "ok"}}})
+    assert new["style_counts"] == ["b: 2 -> 3 on one route"]
+    assert problems == ["style_counts: b: a reason of five words or more is needed"]
+    base, head = clarity.Files(tmp_path / "base"), clarity.Files(tmp_path / "head")
+    head.reviewed = reviewed
+    assert clarity.additions(base, head) == ["style_counts: b: 3 on one route (why: the home page lists one more "
+                                             "avatar now)"]
+
+
 def test_a_baseline_without_a_key_fails_instead_of_switching_the_gate_off():
     now = {"layout": [], "duplicates": [], "parity": [], "footer_words": 500, "style_counts": {}}
     _, _, problems = clarity.compare(now, {k: v for k, v in BASE.items() if k != "footer_words"})
@@ -269,7 +283,9 @@ def test_a_page_that_says_two_things_that_cannot_both_be_true_is_reported():
 
 
 def test_propose_writes_a_table_a_person_can_read(tmp_path):
-    rep = {"now": {"layout": ["k1"], "duplicates": [], "parity": [], "footer_words": 3, "style_counts": {}},
+    (tmp_path / "baseline.json").write_text(json.dumps({"style_counts": {"inline-style | / | p | {margin}": 2}}))
+    rep = {"now": {"layout": ["k1"], "duplicates": [], "parity": [], "footer_words": 3,
+                   "style_counts": {"inline-style | / | p | {margin}": 3}},
            "words": {"/new/ § whole page": {"words": 7, "route": "/new/"}},
            "layout": [{"key": "k1", "kind": "small-target", "el": "nav > a", "detail": "12 x 12 px", "gate": True,
                        "page_type": "/new/", "routes": ["/new/"], "views": ["390-light"]}],
@@ -279,6 +295,8 @@ def test_propose_writes_a_table_a_person_can_read(tmp_path):
     assert reviewed["layout"] == [{"key": "k1", "why": "", "check": "small-target", "page_type": "/new/",
                                    "what": "nav > a: 12 x 12 px", "example": "/new/"}]
     assert "| small-target | /new/ | nav > a: 12 x 12 px | /new/ |" in md and "| word budget | /new/ |" in md
+    assert reviewed["style_counts"] == {"inline-style | / | p | {margin}": {"count": 3, "why": ""}}
+    assert "| style count | / |" in md
 
 
 # --------------------------------------------------------------------------------------- synthetic pages

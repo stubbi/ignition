@@ -954,14 +954,17 @@ def compare(now: dict, base: dict, reviewed: dict | None = None) -> tuple[dict, 
         new[k] = sorted(set(now.get(k, [])) - ok)
         fixed[k] = sorted(set(base.get(k, [])) - set(now.get(k, [])))
     counts, known = now.get("style_counts", {}), base.get("style_counts", {})
+    raised = {k: e["count"] for k, e in (reviewed.get("style_counts") or {}).items() if explained(e)}
     new["style_counts"] = sorted(f"{k}: {known[k]} -> {n} on one route" for k, n in counts.items()
-                                 if k in known and n > known[k])
+                                 if k in known and n > max(known[k], raised.get(k, 0)))
     n, b = now.get("footer_words", 0), base.get("footer_words")
     new["footer_words"] = [f"{b} -> {n}"] if b is not None and n > b else []
     fixed["footer_words"] = [n] if b is not None and n < b else []
     problems = [f"baseline.json has no {k}, which would switch its gate off" for k in REQUIRED if k not in base]
     problems += [f"{k}: {e['key']}: a reason of five words or more is needed" for k in LISTS
                  for e in reviewed.get(k, []) if not explained(e)]
+    problems += [f"style_counts: {k}: a reason of five words or more is needed"
+                 for k, e in sorted((reviewed.get("style_counts") or {}).items()) if not explained(e)]
     return new, fixed, problems
 
 
@@ -1027,8 +1030,9 @@ class Files:
         elif mode == "ratchet":
             self.baseline = ratchet(now, self.baseline)
             self.budget = {k: min(v, words_now[k]) for k, v in self.budget.items() if k in words_now}
+            keep = {"budget": words_now, "style_counts": now.get("style_counts", {})}
             self.reviewed = {k: [e for e in v if e["key"] in set(now.get(k, []))] if k in LISTS else
-                             {b: e for b, e in v.items() if b in words_now} for k, v in self.reviewed.items()}
+                             {b: e for b, e in v.items() if b in keep.get(k, {})} for k, v in self.reviewed.items()}
         elif mode == "propose":
             new, _, _ = compare(now, self.baseline, self.reviewed)
             info = describe(rep)
@@ -1037,6 +1041,11 @@ class Files:
                 for key in new[k]:
                     self.reviewed.setdefault(k, []).append({"key": key, "why": "", **info.get(key, {})})
                     rows.append(info.get(key, {"check": k, "page_type": "", "what": key, "example": ""}))
+            for line in new["style_counts"]:
+                key = line.rsplit(": ", 1)[0]
+                n = now["style_counts"][key]
+                self.reviewed.setdefault("style_counts", {})[key] = {"count": n, "why": ""}
+                rows.append({"check": "style count", "page_type": key.split(" | ")[1], "what": line, "example": ""})
             over, _ = budget_check(rep["words"], self.budget, self.reviewed.get("budget", {}))
             for line in over:
                 key = line.split(": ", 1)[0]
@@ -1064,6 +1073,9 @@ def additions(base: Files | None, head: Files) -> list[str]:
         old = {e["key"] for e in accepted.get(k, [])}
         out += [f"{k}: {e['key']} (why: {e.get('why') or 'none given'})" for e in head.reviewed.get(k, [])
                 if e["key"] not in old]
+    for k, e in sorted((head.reviewed.get("style_counts") or {}).items()):
+        if (accepted.get("style_counts") or {}).get(k) != e:
+            out.append(f"style_counts: {k}: {e.get('count')} on one route (why: {e.get('why') or 'none given'})")
     for k, e in sorted((head.reviewed.get("budget") or {}).items()):
         if (accepted.get("budget") or {}).get(k) != e:
             out.append(f"budget: {k}: {e.get('words')} words (why: {e.get('why') or 'none given'})")
@@ -1140,7 +1152,8 @@ def judge(site: Path, files: Path, head: Path, summary: str = "") -> int:
     b, h = Files(files), Files(head)
     rv = {k: b.reviewed.get(k, []) + [e for e in h.reviewed.get(k, [])
                                       if e["key"] not in {x["key"] for x in b.reviewed.get(k, [])}] for k in LISTS}
-    rv["budget"] = {**b.reviewed.get("budget", {}), **h.reviewed.get("budget", {})}
+    for k in ("budget", "style_counts"):
+        rv[k] = {**b.reviewed.get(k, {}), **h.reviewed.get(k, {})}
     new, _, problems = compare(rep["now"], b.baseline, rv)
     over, _ = budget_check(rep["words"], b.budget, rv["budget"])
     info = describe(rep)
