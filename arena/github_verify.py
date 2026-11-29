@@ -27,7 +27,13 @@ from .boards import BOARDS
 SID = re.compile(r"^S-[0-9a-f]{12}$")
 LIMITS = {"submission.json": 8_000_000, "meta.json": 20_000, "METHOD.md": 64_000, "trace.tsv": 2_000_000}
 CODE_LIMIT = 256_000
+CODE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
+MAX_CODE_FILES = 8
+SUBMISSION_LIMIT = 10_000_000  # bytes of one submission directory, all files together
+TEXT = ("METHOD.md", "trace.tsv")  # land stores these and code/* as text
 PART = 16  # boundaries per verifier job; a full S3 set of 64 runs as four jobs of about 15 minutes
+MAX_JOBS = 8  # verifier jobs one pull request may start; two full S3 sets
+PARALLEL = 4  # max-parallel of the verify job in verify.yml: one pull request holds at most 4 of the 20 runners
 SECONDS_PER_BOUNDARY = 120  # one official evaluation on a GitHub-hosted runner, for estimates only
 # Fixed first lines, so tools (harness.cs submit --wait) can follow a pull request. Documented in the records README.
 MARKERS = {"queued": "<!-- ignition-status queued v1 -->", "started": "<!-- ignition-status started v1 -->",
@@ -40,6 +46,13 @@ def _git(repo: str, *args: str) -> str:
     p = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True)
     if p.returncode:
         raise SystemExit(f"git {' '.join(args)}: {p.stderr.strip()}")
+    return p.stdout
+
+
+def _blob(repo: str, sha: str) -> bytes:
+    p = subprocess.run(["git", "-C", repo, "cat-file", "blob", sha], capture_output=True)
+    if p.returncode:
+        raise SystemExit(f"git cat-file blob {sha}: {p.stderr.decode(errors='replace').strip()}")
     return p.stdout
 
 
@@ -118,10 +131,11 @@ def _known_hashes(repo: str) -> dict[str, str]:
 def gate(repo: str, base: str, head: str, author: str, active: int = 0, author_id: int | None = None) -> dict:
     """Every changed path must be a new file inside one new submissions/<board>/<yyyy>/<mm>/<id>/ directory
     (or a new library entry); the meta must name the pull request's author; no payload may repeat one already in
-    the records; an author may have at most MAX_ACTIVE pull requests in verification."""
+    the records; an author may have at most MAX_ACTIVE pull requests in verification. "files" lists every approved
+    submission file with its blob: exactly what land may put on main."""
     out = _git(repo, "diff", "--name-status", "--no-renames", f"{base}...{head}")
     dirs: dict[str, dict] = {}
-    library, errors = [], []
+    library, errors, files = [], [], []
     for line in out.splitlines():
         status, path = line.split("\t", 1)
         if status != "A":
@@ -147,17 +161,31 @@ def gate(repo: str, base: str, head: str, author: str, active: int = 0, author_i
         if name in LIMITS:
             if size > LIMITS[name]:
                 errors.append(f"{path}: {size} bytes, limit {LIMITS[name]}")
-        elif name.startswith("code/") and name.count("/") == 1:
+        elif name.startswith("code/") and name.count("/") == 1 and CODE_NAME.match(name[5:]):
             if size > CODE_LIMIT:
                 errors.append(f"{path}: {size} bytes, limit {CODE_LIMIT}")
         else:
             errors.append(f"{path}: not an allowed file name")
             continue
-        dirs.setdefault("/".join(parts[:5]), {"dir": "/".join(parts[:5]), "board": board, "id": sid})
+        d = dirs.setdefault("/".join(parts[:5]), {"dir": "/".join(parts[:5]), "board": board, "id": sid})
+        d["bytes"] = d.get("bytes", 0) + size
+        d["code"] = d.get("code", 0) + name.startswith("code/")
+        if (name in TEXT or name.startswith("code/")) and size <= LIMITS.get(name, CODE_LIMIT):
+            try:
+                _blob(repo, entry[2]).decode("utf-8")
+            except UnicodeDecodeError:
+                errors.append(f"{path}: must be UTF-8 text")
+        files.append({"path": path, "blob": entry[2]})
     from . import verifier
 
     known = _known_hashes(repo) if dirs else {}
     for d in dirs.values():
+        size, ncode = d.pop("bytes"), d.pop("code")
+        d["boundaries"] = 1  # the verifier rejects a payload that fails the schema, in one job
+        if size > SUBMISSION_LIMIT:
+            errors.append(f"{d['dir']}: {size} bytes in all, limit {SUBMISSION_LIMIT}")
+        if ncode > MAX_CODE_FILES:
+            errors.append(f"{d['dir']}: {ncode} files under code/; at most {MAX_CODE_FILES} files under code/")
         if _git(repo, "ls-tree", base, d["dir"]).strip():
             errors.append(f"{d['dir']}: already exists")
         try:
@@ -170,9 +198,11 @@ def gate(repo: str, base: str, head: str, author: str, active: int = 0, author_i
         n = len(raw) if board.multi and isinstance(raw, list) else 1
         errors += check_meta(meta, d, author, n)
         try:
-            h = verifier.payload_hash(verifier.canonical_payload(raw, board))
+            payload = verifier.canonical_payload(raw, board)
         except verifier.SchemaError:
-            continue  # the verifier rejects it with the reason
+            continue
+        d["boundaries"] = len(payload)
+        h = verifier.payload_hash(payload)
         if h in known:
             errors.append(f"{d['dir']}: the same payload is already in the records as {known[h]}; "
                           "submit something new, or build on it and say so with parent")
@@ -188,15 +218,13 @@ def gate(repo: str, base: str, head: str, author: str, active: int = 0, author_i
                       "When one has its verdict, push a commit or close and reopen this pull request to queue it")
     jobs = []
     for d in dirs.values():
-        try:
-            raw = json.loads(_git(repo, "show", f"{head}:{d['dir']}/submission.json"))
-        except (SystemExit, json.JSONDecodeError):
-            raw = None
-        n = len(raw) if BOARDS[d["board"]].multi and isinstance(raw, list) and raw else 1
-        d["boundaries"] = n
-        parts = -(-n // PART)
+        parts = -(-d["boundaries"] // PART)
         jobs += [{**d, "part": k, "parts": parts} for k in range(parts)]
-    return {"ok": not errors, "errors": errors, "submissions": list(dirs.values()), "jobs": jobs, "library": library}
+    if len(jobs) > MAX_JOBS:
+        errors.append(f"these submissions need {len(jobs)} verifier jobs of {PART} boundaries; at most {MAX_JOBS} per "
+                      "pull request. Send the other submissions in another pull request")
+    return {"ok": not errors, "errors": errors, "submissions": list(dirs.values()), "jobs": jobs if not errors else [],
+            "library": library, "files": files}
 
 
 def _part(n: int, part: int, parts: int) -> range:
@@ -393,7 +421,7 @@ def _gh(*args: str) -> str:
 
 def _minutes(gate_doc: dict, ahead: int) -> int:
     per_job = [-(-min(PART, j["boundaries"]) // 4) * 2 * SECONDS_PER_BOUNDARY + 300 for j in gate_doc["jobs"]]
-    waves = -(-len(per_job) // 20) if per_job else 0
+    waves = -(-len(per_job) // PARALLEL) if per_job else 0
     return round((waves * max(per_job or [0]) + ahead * 900) / 60)
 
 

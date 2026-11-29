@@ -98,9 +98,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     permissions: {contents: read}
+    # The gate sizes the matrix from the validated payload and allows at most 8 jobs (arena.github_verify.MAX_JOBS);
+    # 4 at a time, so one pull request never holds more than 4 of the account's 20 runners.
     strategy:
       fail-fast: false
-      max-parallel: 20
+      max-parallel: 4
       matrix:
         sub: ${{ fromJSON(needs.gate.outputs.matrix) }}
     steps:

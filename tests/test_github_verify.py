@@ -346,3 +346,84 @@ def test_gate_accepts_only_plain_files(tmp_path):
     res = gv.gate(str(repo.path), base, head, "alice")
     assert not res["ok"]
     assert any("must be a plain file" in e for e in res["errors"]), res["errors"]
+
+
+def _s3_set(k: int, n: int = 64) -> list[dict]:
+    out = []
+    for i in range(n):
+        rc = [[0.0] * 9 for _ in range(5)]
+        zs = [[0.0] * 9 for _ in range(5)]
+        rc[0][4], rc[1][4], zs[1][4] = 1.0, 0.15, 0.15
+        rc[2][4] = 0.0001 * i + 0.01 * k
+        out.append({"r_cos": rc, "z_sin": zs, "n_field_periods": 3, "is_stellarator_symmetric": True})
+    return out
+
+
+def make_pr_dirs(tmp: Path, subs, files=None, handle="alice"):
+    """A pull request adding one directory per (board, id, payload) and any extra files under the first one."""
+    repo = RecordsRepo(tmp / "records")
+    base = repo.git("rev-parse", "HEAD").strip()
+    sh(repo.path, "git", "checkout", "-q", "-b", "pr")
+    rels = []
+    for board, sid, payload in subs:
+        d = repo.path / "submissions" / board / "2026" / "11" / sid
+        d.mkdir(parents=True)
+        (d / "meta.json").write_text(json.dumps({"id": sid, "board": board, "handle": handle, "agent": "claude-code",
+                                                 "model": "m", "created": 1795900000.0, "description": "test"}))
+        (d / "submission.json").write_text(json.dumps(payload))
+        rels.append(d.relative_to(repo.path))
+    for name, body in (files or {}).items():
+        f = repo.path / rels[0] / name
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(body if isinstance(body, bytes) else body.encode())
+    sh(repo.path, "git", "add", "-A")
+    sh(repo.path, "git", "-c", "user.name=alice", "-c", "user.email=a@x", "commit", "-q", "-m", "submit")
+    head = repo.git("rev-parse", "HEAD").strip()
+    sh(repo.path, "git", "checkout", "-q", "main")
+    return repo, base, head, rels
+
+
+def test_jobs_are_sized_from_a_payload_that_passed_the_schema(tmp_path):
+    """1000 entries is not an S3 set (at most 64): it takes one job, which records the schema rejection."""
+    repo, base, head, _ = make_pr_dirs(tmp_path, [("s3-mhd-stable", "S-0000000000a1", [BOUNDARY] * 1000)])
+    res = gv.gate(str(repo.path), base, head, "alice")
+    assert res["ok"], res["errors"]
+    assert len(res["jobs"]) == 1 and res["submissions"][0]["boundaries"] == 1
+
+
+def test_a_pull_request_gets_at_most_max_jobs(tmp_path):
+    import yaml
+
+    subs = [("s3-mhd-stable", f"S-0000000000b{k}", _s3_set(k)) for k in range(3)]
+    repo, base, head, _ = make_pr_dirs(tmp_path, subs)
+    res = gv.gate(str(repo.path), base, head, "alice")
+    assert not res["ok"] and res["jobs"] == []
+    assert any(f"at most {gv.MAX_JOBS} per pull request" in e for e in res["errors"]), res["errors"]
+    two = make_pr_dirs(tmp_path / "two", subs[:2])
+    res = gv.gate(str(two[0].path), two[1], two[2], "alice")
+    assert res["ok"] and len(res["jobs"]) == 8 == gv.MAX_JOBS
+    wf = yaml.safe_load((Path(gv.__file__).parent.parent / "records-workflows" / "verify.yml").read_text())
+    assert wf["jobs"]["verify"]["strategy"]["max-parallel"] == gv.PARALLEL < gv.MAX_JOBS
+
+
+def test_gate_caps_bytes_per_submission_and_files_under_code(tmp_path, monkeypatch):
+    code = {f"code/step{i}.py": "print(1)\n" for i in range(gv.MAX_CODE_FILES + 1)}
+    repo, base, head, rels = make_pr_dirs(tmp_path, [("s2-simple-to-build", "S-0000000000c1", BOUNDARY)], code)
+    res = gv.gate(str(repo.path), base, head, "alice")
+    assert not res["ok"] and any(f"at most {gv.MAX_CODE_FILES} files under code/" in e for e in res["errors"])
+    monkeypatch.setattr(gv, "SUBMISSION_LIMIT", 600)
+    repo, base, head, rels = make_pr_dirs(tmp_path / "big", [("s2-simple-to-build", "S-0000000000c2", BOUNDARY)],
+                                          {"trace.tsv": "x" * 500})
+    res = gv.gate(str(repo.path), base, head, "alice")
+    assert not res["ok"] and any("bytes in all, limit 600" in e for e in res["errors"]), res["errors"]
+
+
+@pytest.mark.parametrize("name,body,why", [
+    ("code/..x", "x", "not an allowed file name"),
+    ("code/.hidden", "x", "not an allowed file name"),
+    ("trace.tsv", b"\xff\xfe binary", "UTF-8 text"),
+])
+def test_gate_refuses_files_land_could_not_write_or_read(tmp_path, name, body, why):
+    repo, base, head, _ = make_pr_dirs(tmp_path, [("s2-simple-to-build", "S-0000000000d1", BOUNDARY)], {name: body})
+    res = gv.gate(str(repo.path), base, head, "alice")
+    assert not res["ok"] and any(why in e for e in res["errors"]), res["errors"]
