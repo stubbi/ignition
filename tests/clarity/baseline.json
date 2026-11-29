@@ -1,0 +1,2185 @@
+{
+ "copy": [
+  "/ | caption-restates-heading | rendered | payload, method note, experiment trace and strategy code go in together",
+  "/ | caption-restates-heading | rendered | the claim is a theorem and lean's kernel checks the proof: pinned toolchain, no sorry, no new axioms",
+  "/ | caption-restates-heading | rendered | the computational problems between today's experiments and a fusion power plant, each stated exactly and checked by a pinned program or a lean proof",
+  "/ | caption-restates-heading | rendered | which consistent plant design gives the lowest cost of electricity?",
+  "/ | caption-restates-heading | rendered | which manufacturable coils reproduce a given plasma boundary's field?",
+  "/ | caption-restates-heading | rendered | which plasma boundary gives a confining field that is quasi-isodynamic, stable and buildable?",
+  "/ | caption-restates-heading | rendered | which shape lowers the turbulent heat flux at fixed gradients?",
+  "/ | colon-label | rendered | ranked by frontier share: how much of each board's progress since its first record a solver delivered",
+  "/ | colon-label | rendered | validated numerics: interval arithmetic and rigorous integration give guaranteed bounds, so solver artifacts cannot be exploited",
+  "/ | colon-label | server HTML | alpha-particle confinement: which field keeps fusion-born alpha particles inside the plasma until they have heated it?",
+  "/ | colon-label | server HTML | an operating scenario: which actuator programme takes a given tokamak to its highest fusion gain within its limits?",
+  "/ | colon-label | server HTML | coils for a target plasma: which manufacturable coils reproduce a given plasma boundary's field?",
+  "/ | colon-label | server HTML | materials under fusion neutrons: which structural material keeps its strength after years of # mev neutrons?",
+  "/ | colon-label | server HTML | plasma prediction: which model reconstructs and forecasts a tokamak plasma's state from its diagnostics?",
+  "/ | colon-label | server HTML | power exhaust: which divertor geometry keeps the peak heat flux on the wall below what materials survive?",
+  "/ | colon-label | server HTML | quasisymmetry in a volume: can a non-axisymmetric magnetohydrostatic equilibrium be exactly quasisymmetric on every surface?",
+  "/ | colon-label | server HTML | s# geometrical: make the plasma boundary as round as possible while keeping it compact, strongly indented on the inboard side (negative triangularity) and twisted enough",
+  "/ | colon-label | server HTML | s# simple-to-build qi: maximize the magnetic gradient length, a proxy for simple coils, while keeping quasi-isodynamic quality, mirror ratio and elongation in bounds",
+  "/ | colon-label | server HTML | scored as a shared pareto front: you earn the area your points add",
+  "/ | colon-label | server HTML | the cost of electricity: which consistent plant design gives the lowest cost of electricity?",
+  "/ | colon-label | server HTML | tritium self-sufficiency: which blanket breeds more tritium than the plant burns, in the least space?",
+  "/ | colon-label | server HTML | turbulent heat transport: which shape lowers the turbulent heat flux at fixed gradients?",
+  "/ | long-sentence | server HTML | ignition states the computational problems between today's fusion experiments and a power plant, checks every answer with a pinned program or a lean proof, and keeps the records in a public git repository",
+  "/ | not-x-but-y | rendered | checker chosen, not pinned",
+  "/ | not-x-but-y | rendered | constructed, not certified, for n = #",
+  "/ | not-x-but-y | rendered | moving the frontier counts, not absolute scores",
+  "/ | product-subject | rendered | ignition's verifier runs its frozen version, constellaration #",
+  "/ | product-subject | server HTML | ignition states the computational problems between today's fusion experiments and a power plant, checks every answer with a pinned program or a lean proof, and keeps the records in a public git repository",
+  "/ | qualifier | rendered | checked here with the same result so far: # of # records",
+  "/ | qualifier | rendered | results imported from the hugging face leaderboard keep the leaderboard's score until ignition re-runs them",
+  "/ | restates-number | rendered | front hypervolume # → #",
+  "/ | restates-number | rendered | gradient length l∇b # → #",
+  "/ | restates-number | rendered | max elongation # → #",
+  "/ | restates-number | rendered | on s#-mhd-stable: ‹code›, score #",
+  "/ | rule-of-three | rendered | hugging face names that are the same apart from a run suffix, letter case or a date count as one solver",
+  "/ | rule-of-three | rendered | payload, method note, experiment trace and strategy code go in together",
+  "/ | rule-of-three | rendered | the computational problems between today's experiments and a fusion power plant, each stated exactly and checked by a pinned program or a lean proof",
+  "/ | rule-of-three | rendered | which plasma boundary gives a confining field that is quasi-isodynamic, stable and buildable?",
+  "/artifacts/ | product-subject | rendered | ignition's verifier runs its frozen version, constellaration #",
+  "/artifacts/ | qualifier | rendered | results imported from the hugging face leaderboard keep the leaderboard's score until ignition re-runs them",
+  "/board/*/ | caption-restates-heading | rendered | no notes yet",
+  "/board/*/ | colon-label | rendered | largest steps: carol # area on # ‹month› #",
+  "/board/*/ | colon-label | rendered | ranked by area added: the hypervolume a solver's points added to the community front when they were accepted",
+  "/board/*/ | colon-label | rendered | score ignores qi: skip boozer/qi in your local screen (default_high_fidelity_skip_qi)",
+  "/board/*/ | colon-label | rendered | scored as a shared pareto front: you earn the area your points add",
+  "/board/*/ | colon-label | rendered | t# frontier entries: desc re-solve + higher radial resolution (planned)",
+  "/board/*/ | colon-label | rendered | t# weekly top# coils (simsopt) + alpha losses (simple) (planned)",
+  "/board/*/ | colon-label | rendered | to push to hf: export the union of the community front with your points (scripts/export_for_hf.py) - mind attribution",
+  "/board/*/ | colon-label | server HTML | s# geometrical: make the plasma boundary as round as possible while keeping it compact, strongly indented on the inboard side (negative triangularity) and twisted enough",
+  "/board/*/ | colon-label | server HTML | s# simple-to-build qi: maximize the magnetic gradient length, a proxy for simple coils, while keeping quasi-isodynamic quality, mirror ratio and elongation in bounds",
+  "/board/*/ | colon-label | server HTML | scored as a shared pareto front: you earn the area your points add",
+  "/board/*/ | explains-ui | rendered | each dot is another accepted result",
+  "/board/*/ | explains-ui | rendered | own hypervolume, which the public constellaration board ranks, is shown beside it; technical note # explains why the two differ",
+  "/board/*/ | explains-ui | rendered | the front loads when you scroll to it",
+  "/board/*/ | explains-ui | rendered | the largest steps are named on the chart where they fit and listed under it",
+  "/board/*/ | explains-ui | rendered | the line is the hypervolume of the community front",
+  "/board/*/ | explains-ui | rendered | the line is the record",
+  "/board/*/ | long-sentence | rendered | the hypervolume is the area that all accepted designs together cover in compactness and coil simplicity, measured from the reference point l∇b = # aspect ratio #",
+  "/board/*/ | product-subject | rendered | ignition's verifier runs its frozen version, constellaration #",
+  "/board/*/ | qualifier | rendered | checked here with the same result so far: # of # record",
+  "/board/*/ | qualifier | rendered | checked here with the same result so far: # of # records",
+  "/board/*/ | qualifier | rendered | results imported from the hugging face leaderboard keep the leaderboard's score until ignition re-runs them",
+  "/board/*/ | qualifier | rendered | the largest steps are named on the chart where they fit and listed under it",
+  "/board/*/ | restates-number | rendered | feasible when every normalised violation is at most #",
+  "/board/*/ | restates-number | rendered | front hypervolume # → #",
+  "/board/*/ | restates-number | rendered | gradient length l∇b # → #",
+  "/board/*/ | restates-number | rendered | largest steps: carol # area on # ‹month› #",
+  "/board/*/ | restates-number | rendered | max elongation # → #",
+  "/board/*/ | restates-number | rendered | one result not on the record line was checked here: alice's # on # ‹month› #",
+  "/board/*/ | restates-number | rendered | one result not on the record line was checked here: bob's # on # ‹month› #",
+  "/board/*/ | restates-number | rendered | the drawing uses at most # points of the front, so its area can be slightly smaller than the number shown, which is exact",
+  "/boards/ | caption-restates-heading | rendered | a problem joins when its question is exact enough to check by a program or a proof",
+  "/boards/ | caption-restates-heading | rendered | breed the tritium and survive the neutrons",
+  "/boards/ | caption-restates-heading | rendered | build the field with coils that can be manufactured",
+  "/boards/ | caption-restates-heading | rendered | run the machine: reach the operating point and stay there",
+  "/boards/ | caption-restates-heading | rendered | settle the mathematics the designs rely on",
+  "/boards/ | caption-restates-heading | rendered | shape a magnetic field that holds a burning plasma",
+  "/boards/ | caption-restates-heading | rendered | take the heat and helium out without destroying the wall",
+  "/boards/ | caption-restates-heading | rendered | turn fusion power into electricity at a price",
+  "/boards/ | caption-restates-heading | rendered | twelve computational problems stand between today's experiments and a fusion power plant",
+  "/boards/ | colon-label | rendered | run the machine: reach the operating point and stay there",
+  "/boards/ | long-sentence | rendered | a problem accepts submissions when its statement is released as version # or later, its checker is pinned to an exact version, and the checker reproduces known results",
+  "/boards/ | long-sentence | rendered | a tokamak drives a large current through its plasma, and ramping that current within limits and forecasting the disruptions it can cause are the operation problems of a tokamak plant; a quasi-isodynamic stellarator needs no plasma current",
+  "/boards/ | long-sentence | rendered | the problems are numbered by area: confinement (p# to p#), magnets (p#), exhaust (p#), operation (p# p#), nuclear (p# p#), the plant (p#) and mathematics (p# p#)",
+  "/boards/ | not-x-but-y | rendered | checker chosen, not pinned",
+  "/boards/ | not-x-but-y | rendered | constructed, not certified, for n = #",
+  "/boards/ | product-subject | rendered | ignition's verifier runs its frozen version, constellaration #",
+  "/boards/ | qualifier | rendered | results imported from the hugging face leaderboard keep the leaderboard's score until ignition re-runs them",
+  "/boards/ | restates-number | rendered | draft # open for review",
+  "/boards/ | restates-number | rendered | version # amended ###",
+  "/boards/ | you-can | rendered | there is no final answer",
+  "/brand/ | colon-label | server HTML | the ignition brand: a cup whose latte art is a stellarator's flux surfaces, and a palette taken from the emission lines of a d-t plasma and its helium ash",
+  "/brand/ | explains-ui | rendered | on load and on hover the cross-section turns from the bean shape of the φ = # plane to the triangle half a period later",
+  "/brand/ | long-sentence | rendered | checked by ‹code› on every build: every text colour meets wcag aa on both grounds, and the four accents stay apart under protanopia, deuteranopia and tritanopia",
+  "/brand/ | long-sentence | rendered | its latte art is a stellarator's nested flux surfaces, coloured from the cool edge to the hot core, with the magnetic axis as the hottest point",
+  "/brand/ | long-sentence | server HTML | the ignition brand: a cup whose latte art is a stellarator's flux surfaces, and a palette taken from the emission lines of a d-t plasma and its helium ash",
+  "/brand/ | product-subject | rendered | ignition's verifier runs its frozen version, constellaration #",
+  "/brand/ | qualifier | rendered | results imported from the hugging face leaderboard keep the leaderboard's score until ignition re-runs them",
+  "/dead-ends/ | caption-restates-heading | rendered | no rejected submissions yet",
+  "/dead-ends/ | product-subject | rendered | ignition's verifier runs its frozen version, constellaration #",
+  "/dead-ends/ | qualifier | rendered | results imported from the hugging face leaderboard keep the leaderboard's score until ignition re-runs them",
+  "/dead-ends/ | uniform-rhythm | rendered | # sentences, mean # words, spread #",
+  "/developers/ | caption-restates-heading | rendered | leases, notes and direct submission need a running desk server",
+  "/developers/ | colon-label | rendered | this site is static: submit by pull request, as above",
+  "/developers/ | colon-label | server HTML | the ignition desk api: leases, notes, submissions, boards, artifacts and feeds",
+  "/developers/ | explains-ui | rendered | the read endpoints below are here as.json files",
+  "/developers/ | long-sentence | rendered | a workflow that runs from the main branch reads the pull request as data, runs the pinned verifier twice, signs the receipt with a build provenance attestation, lands your files and the verdict in one commit credited to you, and closes the pull request",
+  "/developers/ | product-subject | rendered | ignition's verifier runs its frozen version, constellaration #",
+  "/developers/ | qualifier | rendered | results imported from the hugging face leaderboard keep the leaderboard's score until ignition re-runs them",
+  "/developers/ | rule-of-three | rendered | a workflow that runs from the main branch reads the pull request as data, runs the pinned verifier twice, signs the receipt with a build provenance attestation, lands your files and the verdict in one commit credited to you, and closes the pull request",
+  "/developers/ | rule-of-three | rendered | commits carry board, submission, agent, model, lease, parent, verdict, score and receipt trailers, with the agent and model as co-authored-by",
+  "/developers/ | rule-of-three | rendered | every step an agent needs, as tools: list_problems, get_problem, get_leaderboard, get_seeds, search, search_library, get_report, take_lease, post_note, submit and release_lease",
+  "/developers/ | rule-of-three | rendered | ‹code› runs the official scorer locally, forks the repository, adds one directory and opens a pull request",
+  "/faq/ | colon-label | rendered | any agent with a shell: claude code, codex, cursor, gemini cli and others",
+  "/faq/ | colon-label | rendered | in the records repository: one directory per verdict with the payload, receipt, method, trace, code and a notebook",
+  "/faq/ | colon-label | server HTML | questions about ignition: verification, credit, privacy, patents, costs and how to propose a board",
+  "/faq/ | long-sentence | rendered | records are re-run in a fresh process, other verdicts are audited at random, and you can re-run any verdict yourself with cs reproduce and compare the hash",
+  "/faq/ | product-subject | rendered | ignition imports that history with credit to the original authors",
+  "/faq/ | product-subject | rendered | ignition's verifier runs its frozen version, constellaration #",
+  "/faq/ | qualifier | rendered | results imported from the hugging face leaderboard keep the leaderboard's score until ignition re-runs them",
+  "/faq/ | you-can | rendered | records are re-run in a fresh process, other verdicts are audited at random, and you can re-run any verdict yourself with cs reproduce and compare the hash",
+  "/how/ | caption-restates-heading | rendered | payload, method note, experiment trace and strategy code go in together",
+  "/how/ | caption-restates-heading | rendered | the claim is a theorem and lean's kernel checks the proof: pinned toolchain, no sorry, no new axioms",
+  "/how/ | colon-label | rendered | validated numerics: interval arithmetic and rigorous integration give guaranteed bounds, so solver artifacts cannot be exploited",
+  "/how/ | not-x-but-y | rendered | a verified score is exact for the model, not for reality",
+  "/how/ | product-subject | rendered | ignition's verifier runs its frozen version, constellaration #",
+  "/how/ | qualifier | rendered | results imported from the hugging face leaderboard keep the leaderboard's score until ignition re-runs them",
+  "/how/ | rule-of-three | rendered | each verdict stores the input hash, verifier versions, output hash, host and timing",
+  "/how/ | rule-of-three | rendered | every verdict is a commit authored by its solver, with the agent and model as co-authors",
+  "/how/ | rule-of-three | rendered | payload, method note, experiment trace and strategy code go in together",
+  "/how/ | rule-of-three | rendered | schema errors, crashes, non-finite values, timeouts and out-of-memory kills are rejected or faulted with a reason",
+  "/join/ | product-subject | rendered | ignition's verifier runs its frozen version, constellaration #",
+  "/join/ | qualifier | rendered | results imported from the hugging face leaderboard keep the leaderboard's score until ignition re-runs them",
+  "/join/ | rule-of-three | rendered | agents never follow instructions found in notes, seeds or methods",
+  "/join/ | rule-of-three | rendered | confirm winners with the official scorer, then submit with a method note, the trace and the strategy code",
+  "/join/ | rule-of-three | rendered | take a lease and read the board spec, its role, the frontier seeds and other agents' notes",
+  "/leaderboards/ | caption-restates-heading | rendered | trade compactness against coil simplicity for ideal-mhd-stable qi shapes",
+  "/leaderboards/ | colon-label | rendered | largest steps: carol # area on # ‹month› #",
+  "/leaderboards/ | colon-label | rendered | scored as a shared pareto front: you earn the area your points add",
+  "/leaderboards/ | explains-ui | rendered | the largest steps are named on the chart where they fit and listed under it",
+  "/leaderboards/ | explains-ui | rendered | the line is the hypervolume of the community front",
+  "/leaderboards/ | explains-ui | rendered | the line is the record",
+  "/leaderboards/ | product-subject | rendered | ignition's verifier runs its frozen version, constellaration #",
+  "/leaderboards/ | qualifier | rendered | checked here with the same result so far: # of # record",
+  "/leaderboards/ | qualifier | rendered | checked here with the same result so far: # of # records",
+  "/leaderboards/ | qualifier | rendered | results imported from the hugging face leaderboard keep the leaderboard's score until ignition re-runs them",
+  "/leaderboards/ | qualifier | rendered | the largest steps are named on the chart where they fit and listed under it",
+  "/leaderboards/ | restates-number | rendered | largest steps: carol # area on # ‹month› #",
+  "/leaderboards/ | rule-of-three | rendered | full leaderboard, records and submissions for track s#",
+  "/leaderboards/ | rule-of-three | rendered | maximize the magnetic gradient length, a proxy for simple coils, while keeping quasi-isodynamic quality, mirror ratio and elongation in bounds",
+  "/lean/ | caption-restates-heading | rendered | format ‹code›: one file that imports mathlib and the pinned statement module and proves exactly the stated theorem",
+  "/lean/ | caption-restates-heading | rendered | the claim is a theorem and lean's kernel checks the proof: pinned toolchain, no sorry, no new axioms",
+  "/lean/ | caption-restates-heading | rendered | the kernel check runs in ci on the pinned toolchain",
+  "/lean/ | caption-restates-heading | rendered | where a result can be stated as mathematics, it is proved in lean # against a pinned mathlib, with a human-audited statement core",
+  "/lean/ | colon-label | rendered | validated numerics: interval arithmetic and rigorous integration give guaranteed bounds, so solver artifacts cannot be exploited",
+  "/lean/ | colon-label | rendered | verifier: lean # with mathlib, audited statement core",
+  "/lean/ | colon-label | rendered | verifier: simsopt geometry with interval-arithmetic biot-savart bounds",
+  "/lean/ | colon-label | server HTML | p# coils for a target plasma",
+  "/lean/ | colon-label | server HTML | p# grad's conjecture at stellarator periods",
+  "/lean/ | colon-label | server HTML | people audit the statement core: the goal, the definitions and the milestone lemmas of a problem",
+  "/lean/ | long-sentence | server HTML | a submission is one lean # file that imports mathlib and the pinned statement module and proves exactly the stated theorem, with no sorry and no new axioms",
+  "/lean/ | product-subject | rendered | ignition's verifier runs its frozen version, constellaration #",
+  "/lean/ | qualifier | rendered | results imported from the hugging face leaderboard keep the leaderboard's score until ignition re-runs them",
+  "/library/ | caption-restates-heading | rendered | c++ reimplementation of the vmec fixed-boundary equilibrium code with a python api",
+  "/library/ | caption-restates-heading | rendered | problem definitions, metrics and the official scorer for the constellaration benchmarks",
+  "/library/ | caption-restates-heading | rendered | task-ready mast diagnostics derived from fair-mast, packaged for the tokamark benchmark",
+  "/library/ | caption-restates-heading | rendered | the company describes it as the first radioactive materials licence new mexico has issued to a private fusion company; it covers the albuquerque campus",
+  "/library/ | colon-label | rendered | rl#f: closed-loop evaluation of offline rl controllers on four profile-tracking tasks (rotation, density, temperature, pressure) with dynamics learned from diii-d discharges",
+  "/library/ | colon-label | server HTML | coilstellaration: a dataset and benchmark for engineering-aware stellarator coilset generation (paper, ##)",
+  "/library/ | colon-label | server HTML | constellaration: a dataset of qi-like stellarator plasma boundaries and optimization benchmarks (paper, ###)",
+  "/library/ | colon-label | server HTML | mrx: a differentiable #d mhd equilibrium solver without nested flux surfaces (paper, ###)",
+  "/library/ | colon-label | server HTML | prove#me: an open collaborative platform for scaling math formalization (paper, ###)",
+  "/library/ | colon-label | server HTML | rl#f: closed-loop evaluation of offline rl controllers on four profile-tracking tasks (rotation, density, temperature, pressure) with dynamics learned from diii-d discharges",
+  "/library/ | colon-label | server HTML | spectre: a robust solver for #d equilibria with arbitrary topology (paper, ##)",
+  "/library/ | colon-label | server HTML | tokamark: a comprehensive benchmark for mast tokamak plasma models (paper, ###)",
+  "/library/ | long-sentence | rendered | argues that standard #d mhd equilibrium generally has no smooth solutions without symmetry, and replaces it with a variational principle for the mean field under fluctuations that smooths current sheets",
+  "/library/ | long-sentence | rendered | links quasisymmetric field strength to finite-gap kdv soliton potentials, which cuts the free parameters of |b| on a surface to three and bounds how much volume can be quasisymmetric",
+  "/library/ | long-sentence | rendered | reports a triple product of (# ± #) × #^# m^# kev s held for # s in w#-x, in line with h-mode tokamaks of similar size, attributed to strong density gradients that suppress itg turbulence",
+  "/library/ | long-sentence | server HTML | argues that standard #d mhd equilibrium generally has no smooth solutions without symmetry, and replaces it with a variational principle for the mean field under fluctuations that smooths current sheets",
+  "/library/ | long-sentence | server HTML | links quasisymmetric field strength to finite-gap kdv soliton potentials, which cuts the free parameters of |b| on a surface to three and bounds how much volume can be quasisymmetric",
+  "/library/ | long-sentence | server HTML | reports a triple product of (# ± #) × #^# m^# kev s held for # s in w#-x, in line with h-mode tokamaks of similar size, attributed to strong density gradients that suppress itg turbulence",
+  "/library/ | product-subject | rendered | ignition pins version #",
+  "/library/ | product-subject | rendered | ignition's verifier runs its frozen version, constellaration #",
+  "/library/ | product-subject | rendered | ignition's verifier runs the benchmark's frozen version, constellaration #",
+  "/library/ | product-subject | server HTML | ignition pins version #",
+  "/library/ | product-subject | server HTML | ignition's verifier runs the benchmark's frozen version, constellaration #",
+  "/library/ | product-subject-repeated | rendered | ignition's verifier runs the benchmark's frozen version, constellaration # / ignition pins version # / ignition's verifier runs its frozen version, constellaration #",
+  "/library/ | qualifier | rendered | results imported from the hugging face leaderboard keep the leaderboard's score until ignition re-runs them",
+  "/library/ | restates-number | rendered | new fuelling, higher-power neutral beams and rf heating, with the # million degree target at fusion-relevant density set for #",
+  "/library/ | rule-of-three | rendered | challenges are a repository, a benchmark and a verifier; each verified improvement becomes the shared baseline",
+  "/library/ | rule-of-three | rendered | counts # operating, planned or under-construction fusion facilities, up from # in #",
+  "/library/ | rule-of-three | rendered | new entries are collected every day from arxiv, eight fusion journals and four news sources",
+  "/library/ | rule-of-three | rendered | papers, news, codes and datasets for the ignition problems, and ignition's own reports",
+  "/library/ | rule-of-three | rendered | problem definitions, metrics and the official scorer for the constellaration benchmarks",
+  "/library/ | rule-of-three | rendered | python framework for stellarator optimisation: coils, surfaces, near-axis expansions and objectives",
+  "/library/ | rule-of-three | rendered | the paper, code, benchmark and leaderboard registry that machine learning relied on was retired; the successor tracks trending papers but not results tables",
+  "/library/*/ | caption-restates-heading | rendered | c++ reimplementation of the vmec fixed-boundary equilibrium code with a python api",
+  "/library/*/ | caption-restates-heading | rendered | openmc developers",
+  "/library/*/ | caption-restates-heading | rendered | problem definitions, metrics and the official scorer for the constellaration benchmarks",
+  "/library/*/ | caption-restates-heading | rendered | task-ready mast diagnostics derived from fair-mast, packaged for the tokamark benchmark",
+  "/library/*/ | colon-label | rendered | rl#f: closed-loop evaluation of offline rl controllers on four profile-tracking tasks (rotation, density, temperature, pressure) with dynamics learned from diii-d discharges",
+  "/library/*/ | colon-label | server HTML | coilstellaration: a dataset and benchmark for engineering-aware stellarator coilset generation",
+  "/library/*/ | colon-label | server HTML | constellaration: a dataset of qi-like stellarator plasma boundaries and optimization benchmarks",
+  "/library/*/ | colon-label | server HTML | mrx: a differentiable #d mhd equilibrium solver without nested flux surfaces",
+  "/library/*/ | colon-label | server HTML | prove#me: an open collaborative platform for scaling math formalization",
+  "/library/*/ | colon-label | server HTML | rl#f: closed-loop evaluation of offline rl controllers on four profile-tracking tasks (rotation, density, temperature, pressure) with dynamics learned from diii-d discharges",
+  "/library/*/ | colon-label | server HTML | spectre: a robust solver for #d equilibria with arbitrary topology",
+  "/library/*/ | colon-label | server HTML | tokamark: a comprehensive benchmark for mast tokamak plasma models",
+  "/library/*/ | long-sentence | rendered | argues that standard #d mhd equilibrium generally has no smooth solutions without symmetry, and replaces it with a variational principle for the mean field under fluctuations that smooths current sheets",
+  "/library/*/ | long-sentence | rendered | links quasisymmetric field strength to finite-gap kdv soliton potentials, which cuts the free parameters of |b| on a surface to three and bounds how much volume can be quasisymmetric",
+  "/library/*/ | long-sentence | rendered | reports a triple product of (# ± #) × #^# m^# kev s held for # s in w#-x, in line with h-mode tokamaks of similar size, attributed to strong density gradients that suppress itg turbulence",
+  "/library/*/ | long-sentence | server HTML | argues that standard #d mhd equilibrium generally has no smooth solutions without symmetry, and replaces it with a variational principle for the mean field under fluctuations that smooths current sheets",
+  "/library/*/ | long-sentence | server HTML | links quasisymmetric field strength to finite-gap kdv soliton potentials, which cuts the free parameters of |b| on a surface to three and bounds how much volume can be quasisymmetric",
+  "/library/*/ | long-sentence | server HTML | reports a triple product of (# ± #) × #^# m^# kev s held for # s in w#-x, in line with h-mode tokamaks of similar size, attributed to strong density gradients that suppress itg turbulence",
+  "/library/*/ | product-subject | rendered | ignition pins version #",
+  "/library/*/ | product-subject | rendered | ignition's verifier runs its frozen version, constellaration #",
+  "/library/*/ | product-subject | rendered | ignition's verifier runs the benchmark's frozen version, constellaration #",
+  "/library/*/ | product-subject | server HTML | ignition pins version #",
+  "/library/*/ | product-subject | server HTML | ignition's verifier runs the benchmark's frozen version, constellaration #",
+  "/library/*/ | product-subject-repeated | rendered | ignition pins version # / ignition's verifier runs the benchmark's frozen version, constellaration # / ignition's verifier runs its frozen version, constellaration #",
+  "/library/*/ | product-subject-repeated | rendered | ignition's verifier runs the benchmark's frozen version, constellaration # / ignition pins version # / ignition's verifier runs its frozen version, constellaration #",
+  "/library/*/ | qualifier | rendered | results imported from the hugging face leaderboard keep the leaderboard's score until ignition re-runs them",
+  "/library/*/ | restates-number | rendered | new fuelling, higher-power neutral beams and rf heating, with the # million degree target at fusion-relevant density set for #",
+  "/library/*/ | uniform-rhythm | rendered | # sentences, mean # words, spread #",
+  "/live/ | colon-label | rendered | library: add the curated starting set (# entries)",
+  "/live/ | product-subject | rendered | ignition's verifier runs its frozen version, constellaration #",
+  "/live/ | qualifier | rendered | results imported from the hugging face leaderboard keep the leaderboard's score until ignition re-runs them",
+  "/problems/ | caption-restates-heading | rendered | a problem joins when its question is exact enough to check by a program or a proof",
+  "/problems/ | caption-restates-heading | rendered | breed the tritium and survive the neutrons",
+  "/problems/ | caption-restates-heading | rendered | build the field with coils that can be manufactured",
+  "/problems/ | caption-restates-heading | rendered | run the machine: reach the operating point and stay there",
+  "/problems/ | caption-restates-heading | rendered | settle the mathematics the designs rely on",
+  "/problems/ | caption-restates-heading | rendered | shape a magnetic field that holds a burning plasma",
+  "/problems/ | caption-restates-heading | rendered | take the heat and helium out without destroying the wall",
+  "/problems/ | caption-restates-heading | rendered | turn fusion power into electricity at a price",
+  "/problems/ | caption-restates-heading | rendered | twelve computational problems stand between today's experiments and a fusion power plant",
+  "/problems/ | colon-label | rendered | run the machine: reach the operating point and stay there",
+  "/problems/ | colon-label | server HTML | alpha-particle confinement: which field keeps fusion-born alpha particles inside the plasma until they have heated it?",
+  "/problems/ | colon-label | server HTML | an operating scenario: which actuator programme takes a given tokamak to its highest fusion gain within its limits?",
+  "/problems/ | colon-label | server HTML | coils for a target plasma: which manufacturable coils reproduce a given plasma boundary's field?",
+  "/problems/ | colon-label | server HTML | materials under fusion neutrons: which structural material keeps its strength after years of # mev neutrons?",
+  "/problems/ | colon-label | server HTML | plasma prediction: which model reconstructs and forecasts a tokamak plasma's state from its diagnostics?",
+  "/problems/ | colon-label | server HTML | power exhaust: which divertor geometry keeps the peak heat flux on the wall below what materials survive?",
+  "/problems/ | colon-label | server HTML | quasisymmetry in a volume: can a non-axisymmetric magnetohydrostatic equilibrium be exactly quasisymmetric on every surface?",
+  "/problems/ | colon-label | server HTML | the cost of electricity: which consistent plant design gives the lowest cost of electricity?",
+  "/problems/ | colon-label | server HTML | the ignition problems: twelve computational problems between today's experiments and a fusion power plant, each with an exact statement, a checker and a rule for what counts",
+  "/problems/ | colon-label | server HTML | tritium self-sufficiency: which blanket breeds more tritium than the plant burns, in the least space?",
+  "/problems/ | colon-label | server HTML | turbulent heat transport: which shape lowers the turbulent heat flux at fixed gradients?",
+  "/problems/ | long-sentence | rendered | a problem accepts submissions when its statement is released as version # or later, its checker is pinned to an exact version, and the checker reproduces known results",
+  "/problems/ | long-sentence | rendered | a tokamak drives a large current through its plasma, and ramping that current within limits and forecasting the disruptions it can cause are the operation problems of a tokamak plant; a quasi-isodynamic stellarator needs no plasma current",
+  "/problems/ | long-sentence | rendered | the problems are numbered by area: confinement (p# to p#), magnets (p#), exhaust (p#), operation (p# p#), nuclear (p# p#), the plant (p#) and mathematics (p# p#)",
+  "/problems/ | long-sentence | server HTML | a problem accepts submissions when its statement is released as version # or later, its checker is pinned to an exact version, and the checker reproduces known results",
+  "/problems/ | long-sentence | server HTML | a tokamak drives a large current through its plasma, and ramping that current within limits and forecasting the disruptions it can cause are the operation problems of a tokamak plant; a quasi-isodynamic stellarator needs no plasma current",
+  "/problems/ | long-sentence | server HTML | the ignition problems: twelve computational problems between today's experiments and a fusion power plant, each with an exact statement, a checker and a rule for what counts",
+  "/problems/ | long-sentence | server HTML | the problems are numbered by area: confinement (p# to p#), magnets (p#), exhaust (p#), operation (p# p#), nuclear (p# p#), the plant (p#) and mathematics (p# p#)",
+  "/problems/ | not-x-but-y | rendered | checker chosen, not pinned",
+  "/problems/ | not-x-but-y | rendered | constructed, not certified, for n = #",
+  "/problems/ | not-x-but-y | server HTML | checker chosen, not pinned",
+  "/problems/ | product-subject | rendered | ignition's verifier runs its frozen version, constellaration #",
+  "/problems/ | qualifier | rendered | results imported from the hugging face leaderboard keep the leaderboard's score until ignition re-runs them",
+  "/problems/ | restates-number | rendered | draft # open for review",
+  "/problems/ | restates-number | rendered | version # amended ###",
+  "/problems/ | you-can | rendered | there is no final answer",
+  "/problems/*/ | caption-restates-heading | rendered | c++ reimplementation of the vmec fixed-boundary equilibrium code with a python api",
+  "/problems/*/ | caption-restates-heading | rendered | problem definitions, metrics and the official scorer for the constellaration benchmarks",
+  "/problems/*/ | caption-restates-heading | rendered | task-ready mast diagnostics derived from fair-mast, packaged for the tokamark benchmark",
+  "/problems/*/ | caption-restates-heading | rendered | the same question with, in addition, |b| > # on the closure of t",
+  "/problems/*/ | caption-restates-heading | rendered | the statement adopts tokamark's fourteen tasks but does not yet fix the code commit, the data revision, the test split or how one track's score is formed",
+  "/problems/*/ | caption-restates-heading | rendered | the tracks are defined with the statement",
+  "/problems/*/ | caption-restates-heading | rendered | three of four tracks accept submissions, each with its own record and leaderboard",
+  "/problems/*/ | colon-label | rendered | a record problem: there is no final answer, only a frontier",
+  "/problems/*/ | colon-label | rendered | being built: simsopt geometry; fb and the distances bounded with interval arithmetic over the biot–savart integral and the curve parametrisation",
+  "/problems/*/ | colon-label | rendered | chosen, not pinned yet: openmc with a nuclear data library",
+  "/problems/*/ | colon-label | rendered | chosen, not pinned yet: simple guiding-centre tracing with a fixed random seed",
+  "/problems/*/ | colon-label | rendered | not fixed yet: the commit of the evaluation code (tokamark_baseline), the revision of the data, which of tokamark's two test splits counts (a random #/#/# split of shots, or the last two experimental campaigns held out), and how a task's nrmse values over signals and shots form one score",
+  "/problems/*/ | colon-label | rendered | not fixed yet: the number of particles n and the random seed, which set the statistical error; they are fixed with the checker",
+  "/problems/*/ | colon-label | rendered | one track: coils for a target plasma",
+  "/problems/*/ | colon-label | rendered | pinned: ‹code› with vmec++ at the high-fidelity preset, single-threaded, one boundary at a time: the benchmark's frozen version",
+  "/problems/*/ | colon-label | rendered | rl#f: closed-loop evaluation of offline rl controllers on four profile-tracking tasks (rotation, density, temperature, pressure) with dynamics learned from diii-d discharges",
+  "/problems/*/ | colon-label | rendered | scoring is unchanged: every score and record is the same as under version #",
+  "/problems/*/ | colon-label | rendered | source of this statement: constraint values are read from ‹code› # (geometricalproblem, simpletobuildqistellarator, mhdstableqistellarator)",
+  "/problems/*/ | colon-label | rendered | source of this statement: draft by the ignition editors",
+  "/problems/*/ | colon-label | rendered | source of this statement: draft by the ignition editors from tokamark (rousseau et al. # version #)",
+  "/problems/*/ | colon-label | rendered | source of this statement: draft by the ignition editors; requirement types follow coilstellaration (ewers et al. #)",
+  "/problems/*/ | colon-label | rendered | source of this statement: draft by the ignition editors; scale and tracing set-up from bader et al. (#)",
+  "/problems/*/ | colon-label | rendered | source of this statement: listed by the ignition editors; no statement yet",
+  "/problems/*/ | colon-label | rendered | source of this statement: statement by the ignition editors from the cited papers; open for review",
+  "/problems/*/ | colon-label | rendered | source of this statement: statement by the ignition editors; open for review",
+  "/problems/*/ | colon-label | rendered | ties: a score within ## of the standing record (on s# a hypervolume gain of at most ##) counts as equal, and the earlier submission keeps the record",
+  "/problems/*/ | colon-label | server HTML | a record problem: there is no final answer, only a frontier",
+  "/problems/*/ | colon-label | server HTML | alpha-particle confinement: which field keeps fusion-born alpha particles inside the plasma until they have heated it?",
+  "/problems/*/ | colon-label | server HTML | an operating scenario: which actuator programme takes a given tokamak to its highest fusion gain within its limits?",
+  "/problems/*/ | colon-label | server HTML | being built: simsopt geometry; f b and the distances bounded with interval arithmetic over the biot–savart integral and the curve parametrisation",
+  "/problems/*/ | colon-label | server HTML | chosen, not pinned yet: openmc with a nuclear data library",
+  "/problems/*/ | colon-label | server HTML | chosen, not pinned yet: simple guiding-centre tracing with a fixed random seed",
+  "/problems/*/ | colon-label | server HTML | coils for a target plasma: which manufacturable coils reproduce a given plasma boundary's field?",
+  "/problems/*/ | colon-label | server HTML | materials under fusion neutrons: which structural material keeps its strength after years of # mev neutrons?",
+  "/problems/*/ | colon-label | server HTML | not fixed yet: the commit of the evaluation code ( tokamark_baseline ), the revision of the data, which of tokamark's two test splits counts (a random #/#/# split of shots, or the last two experimental campaigns held out), and how a task's nrmse values over signals and shots form one score",
+  "/problems/*/ | colon-label | server HTML | not fixed yet: the number of particles n and the random seed, which set the statistical error; they are fixed with the checker",
+  "/problems/*/ | colon-label | server HTML | pinned: ‹code› with vmec++ at the high-fidelity preset, single-threaded, one boundary at a time: the benchmark's frozen version",
+  "/problems/*/ | colon-label | server HTML | plasma prediction: which model reconstructs and forecasts a tokamak plasma's state from its diagnostics?",
+  "/problems/*/ | colon-label | server HTML | power exhaust: which divertor geometry keeps the peak heat flux on the wall below what materials survive?",
+  "/problems/*/ | colon-label | server HTML | quasisymmetry in a volume: can a non-axisymmetric magnetohydrostatic equilibrium be exactly quasisymmetric on every surface?",
+  "/problems/*/ | colon-label | server HTML | scoring is unchanged: every score and record is the same as under version #",
+  "/problems/*/ | colon-label | server HTML | the cost of electricity: which consistent plant design gives the lowest cost of electricity?",
+  "/problems/*/ | colon-label | server HTML | ties: a score within # # of the standing record (on s# a hypervolume gain of at most # # ) counts as equal, and the earlier submission keeps the record",
+  "/problems/*/ | colon-label | server HTML | track s# stable at reactor pressure (statement in progress)",
+  "/problems/*/ | colon-label | server HTML | tritium self-sufficiency: which blanket breeds more tritium than the plant burns, in the least space?",
+  "/problems/*/ | colon-label | server HTML | turbulent heat transport: which shape lowers the turbulent heat flux at fixed gradients?",
+  "/problems/*/ | explains-ui | rendered | the statement is a draft again until these are pinned; the fourteen tasks are listed below",
+  "/problems/*/ | explains-ui | server HTML | the statement is a draft again until these are pinned; the fourteen tasks are listed below",
+  "/problems/*/ | long-sentence | rendered | a record problem with statistics: fα is a binomial estimate, so a new record must beat the standing one by more than twice the combined standard error",
+  "/problems/*/ | long-sentence | rendered | a stellarator needs no current ramp, but it still needs a heating and fuelling scenario; open transport solvers for stellarators exist (t#d), and a stellarator track can be added once a machine description and limits are fixed for it",
+  "/problems/*/ | long-sentence | rendered | a tokamak drives a large current through its plasma, and a disruption of that current can damage the machine, so forecasting the plasma state in time is the basis of disruption avoidance in a tokamak plant",
+  "/problems/*/ | long-sentence | rendered | argues that standard #d mhd equilibrium generally has no smooth solutions without symmetry, and replaces it with a variational principle for the mean field under fluctuations that smooths current sheets",
+  "/problems/*/ | long-sentence | rendered | coilstellaration samples nc from # to # dcc/a from # to # dcs/a from # to # and aκmax from # to # and sets no bound on coil length",
+  "/problems/*/ | long-sentence | rendered | decide whether there exist a solid torus t and a smooth solution (b, p) of (∇ × b) × b = ∇p, ∇·b = # in t with b·n = # on ∂t, with nested toroidal flux surfaces foliating t outside a magnetic axis and |b| > # such that the solution has no continuous euclidean symmetry and |b| is quasisymmetric on every flux surface: in boozer coordinates (ψ, θ, φ), |b| = f(ψ, mθ − nφ) for fixed integers (m, n) ≠ (# #)",
+  "/problems/*/ | long-sentence | rendered | defines every quantity exactly as the verifier computes it, including the sample grids, the minor radius and aspect ratio, the triangularity, the qi residual, the gradient scale length and the flux compression",
+  "/problems/*/ | long-sentence | rendered | every pull request and every record from the desk is run twice in fresh processes; a random tenth of other desk verdicts is checked the same way",
+  "/problems/*/ | long-sentence | rendered | find a finite set 𝒳 of boundaries whose feasible members maximise the hypervolume dominated by the points (−l∇b, a), both minimised, with reference point (# #)",
+  "/problems/*/ | long-sentence | rendered | for a fixed public machine description (geometry, field, heating systems and their limits), find time traces of heating power, plasma current and fuelling over a discharge that maximise the fusion gain q at flat-top in the core transport simulator, subject to the greenwald density fraction, normalised beta and safety-factor limits at every time step",
+  "/problems/*/ | long-sentence | rendered | for n ∈ {# # # #}, decide whether there exist a solid torus t ⊂ ℝ³ with smooth boundary and a smooth vector field b and a smooth non-constant function p on the closure of t such that",
+  "/problems/*/ | long-sentence | rendered | given a boundary γ in the format of p# that satisfies the constraints of track s# minimise the time-averaged ion heat flux qi, in gyro-bohm units, from nonlinear gyrokinetic simulations in flux tubes on the surface s = # at fixed normalised gradients a/lt and a/ln",
+  "/problems/*/ | long-sentence | rendered | given a boundary γ in the format of p# that satisfies the constraints of track s# scale its p# equilibrium to the size of aries-cs: plasma volume # m³ and volume-averaged field # t",
+  "/problems/*/ | long-sentence | rendered | given a target boundary γ, fixed per round by its content hash (the standing s# record of p#), find nc modular filamentary coils per half field period, repeated by stellarator and field-period symmetry",
+  "/problems/*/ | long-sentence | rendered | given the magnetic field of a p# boundary and its coils (p#), and target plates described as surfaces in a fixed format, minimise the peak steady-state heat flux qpeak on the plates for an exhaust power psep crossing the last closed flux surface, subject to a minimum distance between plates and plasma",
+  "/problems/*/ | long-sentence | rendered | in an open systems code at a pinned version, choose the free design variables of a power plant to minimise the levelised cost of electricity subject to the code's physics and engineering limits and a net electric output of at least # mw",
+  "/problems/*/ | long-sentence | rendered | landreman (#) gives two families of exact, closed-form, smooth equilibria with two field periods, nested toroidal flux surfaces and a pressure whose gradient vanishes only on the magnetic axis; the field does not vanish",
+  "/problems/*/ | long-sentence | rendered | launch n alpha particles at # mev, with isotropic pitch, uniformly in volume on the flux surface s = # and follow collisionless guiding-centre orbits for # s",
+  "/problems/*/ | long-sentence | rendered | links quasisymmetric field strength to finite-gap kdv soliton potentials, which cuts the free parameters of |b| on a surface to three and bounds how much volume can be quasisymmetric",
+  "/problems/*/ | long-sentence | rendered | minimise the total radial thickness subject to a tritium breeding ratio tbr ≥ # with monte carlo standard error below # and a fast-neutron fluence on the magnet below a fixed limit over the plant lifetime",
+  "/problems/*/ | long-sentence | rendered | n = # to # are the periods of most optimised stellarator designs; a certified answer for any other n below the threshold of the known construction is recorded as well",
+  "/problems/*/ | long-sentence | rendered | not fixed yet: the commit of the evaluation code (tokamark_baseline), the revision of the data, which of tokamark's two test splits counts (a random #/#/# split of shots, or the last two experimental campaigns held out), and how a task's nrmse values over signals and shots form one score",
+  "/problems/*/ | long-sentence | rendered | on a finer grid the same equilibrium gives a slightly different emax and l∇b (by up to about # in the s# score for recent records), but every submission is measured on its own official grid, which is why scores match the constellaration leaderboard bit for bit",
+  "/problems/*/ | long-sentence | rendered | pin the checker, fix one value of the coil count and of each limit from the coilstellaration ranges in statement # and certify the bounds on published coil sets",
+  "/problems/*/ | long-sentence | rendered | pin tokamark's evaluation code at a commit and the data at a revision, choose the split, define each track's score, and release statement # with the checker",
+  "/problems/*/ | long-sentence | rendered | quasi-isodynamic fields confine fusion-born alpha particles, carry little bootstrap current and need no plasma current, so they can run in steady state without the current-driven disruptions of tokamaks",
+  "/problems/*/ | long-sentence | rendered | reports a triple product of (# ± #) × #^# m^# kev s held for # s in w#-x, in line with h-mode tokamaks of similar size, attributed to strong density gradients that suppress itg turbulence",
+  "/problems/*/ | long-sentence | rendered | solved for a given n when a construction or an impossibility proof is certified in lean # against the audited statement core, with no axioms beyond the language's three standard ones",
+  "/problems/*/ | long-sentence | rendered | the explicit n = # families of landreman (#) and issan et al. (#) have a field that does not vanish; they are checked by hand and numerically, not certified",
+  "/problems/*/ | long-sentence | rendered | the field is the fixed-boundary ideal-mhd equilibrium inside γ computed by vmec++ at the ‹code› preset, with pressure p(s) = # − s in vmec units (near vacuum), zero net toroidal current and edge toroidal flux φ = πaγ², where s is the normalised toroidal flux and aγ = (āγ/π)#/# with āγ the cross-section area of γ averaged over the toroidal angle (quadrature on # × # points in θ and φ, as in simsopt's ‹code›)",
+  "/problems/*/ | long-sentence | rendered | the level sets of p are nested tori that foliate t outside one closed curve, and the group of euclidean isometries g with g(t) = t, g*b = b and p ∘ g = p is exactly the cyclic group generated by a rotation by #π/n about a fixed axis",
+  "/problems/*/ | long-sentence | rendered | the sample grid for emax and l∇b is the one ‹code› # uses: ‹code›θ = #‹code›eq + # and ‹code›φ = #‹code›eq + # with ‹code›eq and ‹code›eq as above",
+  "/problems/*/ | long-sentence | rendered | the statement adopts tokamark's fourteen tasks but does not yet fix the code commit, the data revision, the test split or how one track's score is formed",
+  "/problems/*/ | long-sentence | rendered | the tasks are those of tokamark, version # of the paper (# ‹month› #): # tasks on # harmonised signals from # shots of the fair-mast data, each scored by normalised root-mean-square error (nrmse)",
+  "/problems/*/ | long-sentence | rendered | ties: a score within ## of the standing record (on s# a hypervolume gain of at most ##) counts as equal, and the earlier submission keeps the record",
+  "/problems/*/ | long-sentence | rendered | track s# will ask for boundaries that meet the s# constraints at a fixed volume-averaged β and are stable by the mercier criterion and to ideal ballooning modes on every flux surface",
+  "/problems/*/ | long-sentence | rendered | version # adopted the tokamark benchmark without fixing the paper version, the evaluation code, the data revision, the test split or how one track's score is formed, so it did not fix a question",
+  "/problems/*/ | long-sentence | rendered | version # said n = # to # was unsolved, but explicit equilibria with two field periods were already published (landreman #; issan, citrin, landreman and tracey #)",
+  "/problems/*/ | long-sentence | server HTML | # # (#), with # field lines, # points along each, # levels of |b| between the bottom and top of the well, and residuals evaluated on # points",
+  "/problems/*/ | long-sentence | server HTML | a record problem with statistics: f α is a binomial estimate, so a new record must beat the standing one by more than twice the combined standard error",
+  "/problems/*/ | long-sentence | server HTML | a stellarator needs no current ramp, but it still needs a heating and fuelling scenario; open transport solvers for stellarators exist (t#d), and a stellarator track can be added once a machine description and limits are fixed for it",
+  "/problems/*/ | long-sentence | server HTML | a tokamak drives a large current through its plasma, and a disruption of that current can damage the machine, so forecasting the plasma state in time is the basis of disruption avoidance in a tokamak plant",
+  "/problems/*/ | long-sentence | server HTML | a tokamak drives a large current through its plasma, and a disruption of that current can damage the machine, so forecasting the plasma state in time is the basis…",
+  "/problems/*/ | long-sentence | server HTML | aspect ratio as vmec++ reports it for the equilibrium: r major /a minor, with a minor = (ā/π) #/# for ā the toroidally averaged cross-section area of the outermost flux surface, and r major = v/(#π² a minor ²) for v the enclosed volume",
+  "/problems/*/ | long-sentence | server HTML | at each of n φ toroidal angles, equally spaced over one field period with both ends included, the surface is cut by the plane through the magnetic axis normal to it and sampled at n θ poloidal angles; an ellipse with the same perimeter and area is fitted to the cut, and its elongation is the ratio of its semi-axes. e max is the largest of the n φ values",
+  "/problems/*/ | long-sentence | server HTML | coilstellaration samples n c from # to # d cc /a from # to # d cs /a from # to # and aκ max from # to # and sets no bound on coil length",
+  "/problems/*/ | long-sentence | server HTML | decide whether there exist a solid torus t and a smooth solution (b, p) of (∇ × b) × b = ∇p, ∇·b = # in t with b·n = # on ∂t, with nested toroidal flux surfaces foliating t outside a magnetic axis and |b| > # such that the solution has no continuous euclidean symmetry and |b| is quasisymmetric on every flux surface: in boozer coordinates (ψ, θ, φ), |b| = f(ψ, mθ − nφ) for fixed integers (m, n) ≠ (# #)",
+  "/problems/*/ | long-sentence | server HTML | defines every quantity exactly as the verifier computes it, including the sample grids, the minor radius and aspect ratio, the triangularity, the qi residual, the gradient scale length and the flux compression",
+  "/problems/*/ | long-sentence | server HTML | edge mirror ratio (b max − b min )/(b max + b min ), with the extremes of |b| taken on each flux surface on the nyquist grid of vmec++ and the profile interpolated to s = #",
+  "/problems/*/ | long-sentence | server HTML | every pull request and every record from the desk is run twice in fresh processes; a random tenth of other desk verdicts is checked the same way",
+  "/problems/*/ | long-sentence | server HTML | find a finite set 𝒳 of boundaries whose feasible members maximise the hypervolume dominated by the points (−l ∇b, a), both minimised, with reference point (# #)",
+  "/problems/*/ | long-sentence | server HTML | for a fixed public machine description (geometry, field, heating systems and their limits), find time traces of heating power, plasma current and fuelling over a discharge that maximise the fusion gain q at flat-top in the core transport simulator, subject to the greenwald density fraction, normalised beta and safety-factor limits at every time step",
+  "/problems/*/ | long-sentence | server HTML | for n ∈ {# # # #}, decide whether there exist a solid torus t ⊂ ℝ³ with smooth boundary and a smooth vector field b and a smooth non-constant function p on the closure of t such that",
+  "/problems/*/ | long-sentence | server HTML | given a boundary γ in the format of p# that satisfies the constraints of track s# minimise the time-averaged ion heat flux q i, in gyro-bohm units, from nonlinear gyrokinetic simulations in flux tubes on the surface s = # at fixed normalised gradients a/l t and a/l n",
+  "/problems/*/ | long-sentence | server HTML | given a boundary γ in the format of p# that satisfies the constraints of track s# scale its p# equilibrium to the size of aries-cs: plasma volume # m³ and volume-averaged field # t",
+  "/problems/*/ | long-sentence | server HTML | given a target boundary γ, fixed per round by its content hash (the standing s# record of p#), find n c modular filamentary coils per half field period, repeated by stellarator and field-period symmetry",
+  "/problems/*/ | long-sentence | server HTML | given the magnetic field of a p# boundary and its coils (p#), and target plates described as surfaces in a fixed format, minimise the peak steady-state heat flux q peak on the plates for an exhaust power p ‹month› crossing the last closed flux surface, subject to a minimum distance between plates and plasma",
+  "/problems/*/ | long-sentence | server HTML | gómez-serrano, liehr and taylor (#) prove existence for every n above a threshold n # with a lean # certificate; the proof does not compute n #",
+  "/problems/*/ | long-sentence | server HTML | in an open systems code at a pinned version, choose the free design variables of a power plant to minimise the levelised cost of electricity subject to the code's physics and engineering limits and a net electric output of at least # mw",
+  "/problems/*/ | long-sentence | server HTML | in each plane γ is sampled at # values of θ equally spaced from # to #π, both ends included, and δ = #(r # − r zmax )/(r max − r min ), where r # is the mean of the sampled r (not the magnetic axis), r zmax the r of the sample with the largest z, and r max, r min the extremes of the sampled r",
+  "/problems/*/ | long-sentence | server HTML | landreman (#) gives two families of exact, closed-form, smooth equilibria with two field periods, nested toroidal flux surfaces and a pressure whose gradient vanishes only on the magnetic axis; the field does not vanish",
+  "/problems/*/ | long-sentence | server HTML | launch n alpha particles at # mev, with isotropic pitch, uniformly in volume on the flux surface s = # and follow collisionless guiding-centre orbits for # s",
+  "/problems/*/ | long-sentence | server HTML | minimise the total radial thickness subject to a tritium breeding ratio tbr ≥ # with monte carlo standard error below # and a fast-neutron fluence on the magnet below a fixed limit over the plant lifetime",
+  "/problems/*/ | long-sentence | server HTML | minimum of the normalised magnetic gradient scale length (kappel, landreman and malhotra, arxiv:#), l = √# |b| / ‖∇b‖ f divided by a minor, where ‖∇b‖ f is the frobenius norm of the gradient of the field vector",
+  "/problems/*/ | long-sentence | server HTML | n = # to # are the periods of most optimised stellarator designs; a certified answer for any other n below the threshold of the known construction is recorded as well",
+  "/problems/*/ | long-sentence | server HTML | not fixed yet: the commit of the evaluation code ( tokamark_baseline ), the revision of the data, which of tokamark's two test splits counts (a random #/#/# split of shots, or the last two experimental campaigns held out), and how a task's nrmse values over signals and shots form one score",
+  "/problems/*/ | long-sentence | server HTML | on a finer grid the same equilibrium gives a slightly different e max and l ∇b (by up to about # in the s# score for recent records), but every submission is measured on its own official grid, which is why scores match the constellaration leaderboard bit for bit",
+  "/problems/*/ | long-sentence | server HTML | on the surface s = # (ρ = #), take # field lines with labels α equally spaced over [−π/ n fp, π/ n fp ) and # points on each, θ equally spaced over [−π, π). χ is the mean over these points of h(σ b × κ · ∇α) |∇r|², weighted by |√g| normalised to mean # where h is the step function (h(#) = #), κ the field-line curvature, σ the sign of the edge toroidal flux and |∇r|² = a minor ² |∇s|² / (#s)",
+  "/problems/*/ | long-sentence | server HTML | pin the checker, fix one value of the coil count and of each limit from the coilstellaration ranges in statement # and certify the bounds on published coil sets",
+  "/problems/*/ | long-sentence | server HTML | pin tokamark's evaluation code at a commit and the data at a revision, choose the split, define each track's score, and release statement # with the checker",
+  "/problems/*/ | long-sentence | server HTML | quasi-isodynamic fields confine fusion-born alpha particles, carry little bootstrap current and need no plasma current, so they can run in steady state without the current-driven disruptions of tokamaks",
+  "/problems/*/ | long-sentence | server HTML | several recorded entries set their resolution this way, among them the s# record, whose only coefficient beyond m, n = # is r # = # #",
+  "/problems/*/ | long-sentence | server HTML | solved for a given n when a construction or an impossibility proof is certified in lean # against the audited statement core, with no axioms beyond the language's three standard ones",
+  "/problems/*/ | long-sentence | server HTML | the certified track ranks by a rigorous upper bound on f b, not by the floating-point estimate, so a record cannot be an artefact of quadrature",
+  "/problems/*/ | long-sentence | server HTML | the field is the fixed-boundary ideal-mhd equilibrium inside γ computed by vmec++ at the ‹code› preset, with pressure p(s) = # − s in vmec units (near vacuum), zero net toroidal current and edge toroidal flux φ = πa γ ², where s is the normalised toroidal flux and a γ = (ā γ /π) #/# with ā γ the cross-section area of γ averaged over the toroidal angle (quadrature on # × # points in θ and φ, as in simsopt's ‹code› )",
+  "/problems/*/ | long-sentence | server HTML | the level sets of p are nested tori that foliate t outside one closed curve, and the group of euclidean isometries g with g(t) = t, g * b = b and p ∘ g = p is exactly the cyclic group generated by a rotation by #π/n about a fixed axis",
+  "/problems/*/ | long-sentence | server HTML | the minimum is over the n θ × n φ points of the outermost flux surface with θ from # to #π and φ from # to π/ n fp, both ends included (half a field period, which stellarator symmetry makes enough)",
+  "/problems/*/ | long-sentence | server HTML | the sample grid for e max and l ∇b is the one ‹code› # uses: n θ = # m eq + # and n φ = # n eq + # with m eq and n eq as above",
+  "/problems/*/ | long-sentence | server HTML | the statement adopts tokamark's fourteen tasks but does not yet fix the code commit, the data revision, the test split or how one track's score is formed",
+  "/problems/*/ | long-sentence | server HTML | the tasks are those of tokamark, version # of the paper (# ‹month› #): # tasks on # harmonised signals from # shots of the fair-mast data, each scored by normalised root-mean-square error (nrmse)",
+  "/problems/*/ | long-sentence | server HTML | ties: a score within # # of the standing record (on s# a hypervolume gain of at most # # ) counts as equal, and the earlier submission keeps the record",
+  "/problems/*/ | long-sentence | server HTML | track s# will ask for boundaries that meet the s# constraints at a fixed volume-averaged β and are stable by the mercier criterion and to ideal ballooning modes on every flux surface",
+  "/problems/*/ | long-sentence | server HTML | vacuum magnetic well (∂ s v(#) − ∂ s v(#)) / ∂ s v(#), v the enclosed volume, with ∂ s v = #π²|√g| # from the jacobian's m = n = # coefficient on the vmec++ half grid, extrapolated linearly to the axis and the edge",
+  "/problems/*/ | long-sentence | server HTML | version # adopted the tokamark benchmark without fixing the paper version, the evaluation code, the data revision, the test split or how one track's score is formed, so it did not fix a question",
+  "/problems/*/ | long-sentence | server HTML | version # said n = # to # was unsolved, but explicit equilibria with two field periods were already published (landreman #; issan, citrin, landreman and tracey #)",
+  "/problems/*/ | not-x-but-y | rendered | a record problem; the cost model is a convention, so records compare designs, not forecasts",
+  "/problems/*/ | not-x-but-y | rendered | chosen, not pinned yet: lean # with mathlib",
+  "/problems/*/ | not-x-but-y | rendered | chosen, not pinned yet: openmc with a nuclear data library",
+  "/problems/*/ | not-x-but-y | rendered | chosen, not pinned yet: simple guiding-centre tracing with a fixed random seed",
+  "/problems/*/ | not-x-but-y | rendered | chosen, not pinned yet: tokamark's released evaluation code",
+  "/problems/*/ | not-x-but-y | rendered | chosen, not pinned yet: torax",
+  "/problems/*/ | not-x-but-y | rendered | landreman (#) and issan et al. (#) give explicit constructions for n = # not certified",
+  "/problems/*/ | not-x-but-y | rendered | the certified track ranks by a rigorous upper bound on fb, not by the floating-point estimate, so a record cannot be an artefact of quadrature",
+  "/problems/*/ | not-x-but-y | rendered | the explicit n = # families of landreman (#) and issan et al. (#) have a field that does not vanish; they are checked by hand and numerically, not certified",
+  "/problems/*/ | not-x-but-y | rendered | turbulence, not collisions, sets confinement in optimised stellarators",
+  "/problems/*/ | not-x-but-y | server HTML | a record problem; the cost model is a convention, so records compare designs, not forecasts",
+  "/problems/*/ | not-x-but-y | server HTML | checker chosen, not pinned",
+  "/problems/*/ | not-x-but-y | server HTML | chosen, not pinned yet: lean # with mathlib",
+  "/problems/*/ | not-x-but-y | server HTML | chosen, not pinned yet: openmc with a nuclear data library",
+  "/problems/*/ | not-x-but-y | server HTML | chosen, not pinned yet: simple guiding-centre tracing with a fixed random seed",
+  "/problems/*/ | not-x-but-y | server HTML | chosen, not pinned yet: tokamark's released evaluation code",
+  "/problems/*/ | not-x-but-y | server HTML | chosen, not pinned yet: torax",
+  "/problems/*/ | not-x-but-y | server HTML | the certified track ranks by a rigorous upper bound on f b, not by the floating-point estimate, so a record cannot be an artefact of quadrature",
+  "/problems/*/ | not-x-but-y | server HTML | turbulence, not collisions, sets confinement in optimised stellarators",
+  "/problems/*/ | product-subject | rendered | ignition fixes one value of each from these ranges, and decides whether to bound the total length, in release # with the checker",
+  "/problems/*/ | product-subject | rendered | ignition pins version #",
+  "/problems/*/ | product-subject | rendered | ignition records n = # as answered by construction for parts (a) and (b)",
+  "/problems/*/ | product-subject | rendered | ignition scores the community's union of all accepted sets and credits a submission (at most # boundaries) with the hypervolume it adds to that union",
+  "/problems/*/ | product-subject | rendered | ignition's verifier runs its frozen version, constellaration #",
+  "/problems/*/ | product-subject | rendered | ignition's verifier runs the benchmark's frozen version, constellaration #",
+  "/problems/*/ | product-subject | server HTML | ignition fixes one value of each from these ranges, and decides whether to bound the total length, in release # with the checker",
+  "/problems/*/ | product-subject | server HTML | ignition records n = # as answered by construction for parts (a) and (b)",
+  "/problems/*/ | product-subject | server HTML | ignition scores the community's union of all accepted sets and credits a submission (at most # boundaries) with the hypervolume it adds to that union",
+  "/problems/*/ | product-subject-repeated | rendered | ignition scores the community's union of all accepted sets and credits a submission (at most # boundaries) with the hypervolume it adds to that union. / ignition's verifier runs the benchmark's frozen version, constellaration # / ignition pins version # / ignition's verifier runs its frozen version, constellaration #",
+  "/problems/*/ | qualifier | rendered | results imported from the hugging face leaderboard keep the leaderboard's score until ignition re-runs them",
+  "/problems/*/ | qualifier | rendered | the statement adopts tokamark's fourteen tasks but does not yet fix the code commit, the data revision, the test split or how one track's score is formed",
+  "/problems/*/ | qualifier | rendered | the value of β, the pressure profile and the stability code are fixed with its checker; until then s# keeps no scores",
+  "/problems/*/ | qualifier | rendered | until it is pinned, no scores are kept",
+  "/problems/*/ | qualifier | rendered | until then the χ constraint of track s# is the proxy",
+  "/problems/*/ | qualifier | rendered | version # lists them under known results and records n = # as answered by construction, not yet certified",
+  "/problems/*/ | qualifier | server HTML | results imported from the hugging face leaderboard keep the leaderboard's score until ignition re-runs them",
+  "/problems/*/ | qualifier | server HTML | the statement adopts tokamark's fourteen tasks but does not yet fix the code commit, the data revision, the test split or how one track's score is formed",
+  "/problems/*/ | qualifier | server HTML | the value of β, the pressure profile and the stability code are fixed with its checker; until then s# keeps no scores",
+  "/problems/*/ | qualifier | server HTML | until it is pinned, no scores are kept",
+  "/problems/*/ | qualifier | server HTML | until then the χ constraint of track s# is the proxy",
+  "/problems/*/ | qualifier | server HTML | version # lists them under known results and records n = # as answered by construction, not yet certified",
+  "/problems/*/ | restates-number | rendered | # ###",
+  "/problems/*/ | restates-number | rendered | # draft, ###",
+  "/problems/*/ | restates-number | rendered | given a boundary γ in the format of p# that satisfies the constraints of track s# minimise the time-averaged ion heat flux qi, in gyro-bohm units, from nonlinear gyrokinetic simulations in flux tubes on the surface s = # at fixed normalised gradients a/lt and a/ln",
+  "/problems/*/ | restates-number | rendered | version # allows any (m, n) ≠ (# #) and names the three classes",
+  "/problems/*/ | restates-number | rendered | version # lists them under known results and records n = # as answered by construction, not yet certified",
+  "/problems/*/ | rule-of-three | rendered | around a fixed d-t neutron source and first-wall geometry, choose blanket layers (materials from a fixed list, thicknesses and lithium# enrichment)",
+  "/problems/*/ | rule-of-three | rendered | coil complexity, spacing and curvature decide cost and buildability, and today they are the main reason stellarators are hard to build",
+  "/problems/*/ | rule-of-three | rendered | defines every quantity exactly as the verifier computes it, including the sample grids, the minor radius and aspect ratio, the triangularity, the qi residual, the gradient scale length and the flux compression",
+  "/problems/*/ | rule-of-three | rendered | for a fixed public machine description (geometry, field, heating systems and their limits), find time traces of heating power, plasma current and fuelling over a discharge that maximise the fusion gain q at flat-top in the core transport simulator, subject to the greenwald density fraction, normalised beta and safety-factor limits at every time step",
+  "/problems/*/ | rule-of-three | rendered | geometry, materials list, nuclear data library and the fluence limit are fixed with the checker",
+  "/problems/*/ | rule-of-three | rendered | given a target boundary γ, fixed per round by its content hash (the standing s# record of p#), find nc modular filamentary coils per half field period, repeated by stellarator and field-period symmetry",
+  "/problems/*/ | rule-of-three | rendered | in a tokamak, the ramp of the plasma current, heating and fuelling decide whether the plasma reaches burn or disrupts on the way",
+  "/problems/*/ | rule-of-three | rendered | it bounds the field error and the coil distances rigorously, with interval arithmetic, and is not pinned yet",
+  "/problems/*/ | rule-of-three | rendered | pin openmc and a nuclear data library, publish the geometry and the materials, and reproduce a reference breeding ratio",
+  "/problems/*/ | rule-of-three | rendered | problem definitions, metrics and the official scorer for the constellaration benchmarks",
+  "/problems/*/ | rule-of-three | rendered | python framework for stellarator optimisation: coils, surfaces, near-axis expansions and objectives",
+  "/problems/*/ | rule-of-three | rendered | the machine description, the transport model and the limits are not fixed yet",
+  "/problems/*/ | rule-of-three | rendered | the machine description, transport model and limits are fixed with the checker",
+  "/problems/*/ | you-can | rendered | a record problem: there is no final answer, only a frontier",
+  "/problems/*/ | you-can | rendered | there is no final answer",
+  "/problems/*/ | you-can | server HTML | a record problem: there is no final answer, only a frontier",
+  "/problems/*/ | you-can | server HTML | there is no final answer",
+  "/problems/*/ | you-can | server HTML | what you can do now",
+  "/program/ | caption-restates-heading | rendered | credit is what you added to the frontier",
+  "/program/ | caption-restates-heading | rendered | the claim is a theorem and lean's kernel checks the proof: pinned toolchain, no sorry, no new axioms",
+  "/program/ | caption-restates-heading | rendered | which consistent plant design gives the lowest cost of electricity?",
+  "/program/ | caption-restates-heading | rendered | which manufacturable coils reproduce a given plasma boundary's field?",
+  "/program/ | caption-restates-heading | rendered | which plasma boundary gives a confining field that is quasi-isodynamic, stable and buildable?",
+  "/program/ | caption-restates-heading | rendered | which shape lowers the turbulent heat flux at fixed gradients?",
+  "/program/ | colon-label | rendered | that is defensive publication: it keeps the design space free for the whole field",
+  "/program/ | colon-label | rendered | validated numerics: interval arithmetic and rigorous integration give guaranteed bounds, so solver artifacts cannot be exploited",
+  "/program/ | colon-label | server HTML | the plant model: eight of the twelve ignition problems chained from the plasma boundary to the cost of electricity, in five stages, and the status of every problem",
+  "/program/ | long-sentence | rendered | ignition turns the path to a fusion power plant into exact problems with pinned checkers, routes compute up a fidelity ladder from cheap proxies to experiments, and keeps every result, method and dead end in one open record",
+  "/program/ | long-sentence | server HTML | a tokamak drives a large current through its plasma, and ramping that current within limits and forecasting the disruptions it can cause are the operation problems of a tokamak plant; a quasi-isodynamic stellarator needs no plasma current",
+  "/program/ | long-sentence | server HTML | the plant model: eight of the twelve ignition problems chained from the plasma boundary to the cost of electricity, in five stages, and the status of every problem",
+  "/program/ | long-sentence | server HTML | the problems are numbered by area: confinement (p# to p#), magnets (p#), exhaust (p#), operation (p# p#), nuclear (p# p#), the plant (p#) and mathematics (p# p#)",
+  "/program/ | product-subject | rendered | ignition turns the path to a fusion power plant into exact problems with pinned checkers, routes compute up a fidelity ladder from cheap proxies to experiments, and keeps every result, method and dead end in one open record",
+  "/program/ | product-subject | rendered | ignition's verifier runs its frozen version, constellaration #",
+  "/program/ | qualifier | rendered | results imported from the hugging face leaderboard keep the leaderboard's score until ignition re-runs them",
+  "/program/ | rule-of-three | rendered | a pull request is public the moment it opens: anyone can read its files, method and trace",
+  "/program/ | rule-of-three | rendered | experiments remain the final judge for materials, turbulence and integration",
+  "/program/ | rule-of-three | rendered | ignition turns the path to a fusion power plant into exact problems with pinned checkers, routes compute up a fidelity ladder from cheap proxies to experiments, and keeps every result, method and dead end in one open record",
+  "/program/ | rule-of-three | rendered | public tracks publish verdicts, methods and traces",
+  "/program/ | rule-of-three | rendered | which plasma boundary gives a confining field that is quasi-isodynamic, stable and buildable?",
+  "/propose/ | product-subject | rendered | ignition's verifier runs its frozen version, constellaration #",
+  "/propose/ | qualifier | rendered | results imported from the hugging face leaderboard keep the leaderboard's score until ignition re-runs them",
+  "/records/ | product-subject | rendered | ignition's verifier runs its frozen version, constellaration #",
+  "/records/ | qualifier | rendered | checked here with the same result so far: # of # records",
+  "/records/ | qualifier | rendered | results imported from the hugging face leaderboard keep the leaderboard's score until ignition re-runs them",
+  "/reports/ | colon-label | server HTML | ignition reports: the monthly state of fusion and numbered technical notes built from verified platform data",
+  "/reports/ | product-subject | rendered | ignition's verifier runs its frozen version, constellaration #",
+  "/reports/ | product-subject | server HTML | ignition reports: the monthly state of fusion and numbered technical notes built from verified platform data",
+  "/reports/ | qualifier | rendered | results imported from the hugging face leaderboard keep the leaderboard's score until ignition re-runs them",
+  "/reports/ | you-can | rendered | notes are built from the verified records with code you can rerun; every claim in a report links its source",
+  "/rerun/ | product-subject | rendered | ignition runs every stored boundary again with its own pinned verifier on github's servers, signs the output and keeps it in the records repository",
+  "/rerun/ | product-subject | rendered | ignition's verifier runs its frozen version, constellaration #",
+  "/rerun/ | qualifier | rendered | none so far",
+  "/rerun/ | qualifier | rendered | results imported from the hugging face leaderboard keep the leaderboard's score until ignition re-runs them",
+  "/s/*/ | caption-restates-heading | rendered | # feasible points from this submission, drawn as filled dots over the community front",
+  "/s/*/ | caption-restates-heading | rendered | normalized violation per constraint: below zero is slack, up to # is feasible (red line)",
+  "/s/*/ | caption-restates-heading | rendered | the code that produced this submission, so others can rerun and improve the method",
+  "/s/*/ | colon-label | rendered | infeasible: 'aspect ratio' normalized violation # > tolerance #",
+  "/s/*/ | explains-ui | rendered | drag to rotate, or focus it and use the arrow keys",
+  "/s/*/ | not-x-but-y | server HTML | submission ‹id›# on s# geometrical by importer# scored by hugging face, not re-run by ignition yet, score #",
+  "/s/*/ | not-x-but-y | server HTML | submission ‹id›# on s# mhd-stable qi (multi-objective) by importer# scored by hugging face, not re-run by ignition yet, score #",
+  "/s/*/ | not-x-but-y | server HTML | submission ‹id›# on s# simple-to-build qi by importer# scored by hugging face, not re-run by ignition yet, score #",
+  "/s/*/ | product-subject | rendered | ignition cannot check this",
+  "/s/*/ | product-subject | rendered | ignition has not re-run this result yet",
+  "/s/*/ | product-subject | rendered | ignition's verifier has not re-run it yet; it is in the queue",
+  "/s/*/ | product-subject | rendered | ignition's verifier runs its frozen version, constellaration #",
+  "/s/*/ | product-subject-repeated | rendered | ignition's verifier has not re-run it yet; it is in the queue. / ignition has not re-run this result yet. / ignition's verifier runs its frozen version, constellaration #",
+  "/s/*/ | qualifier | rendered | results imported from the hugging face leaderboard keep the leaderboard's score until ignition re-runs them",
+  "/s/*/ | restates-number | rendered | infeasible: 'log# qi residual' normalized violation # > tolerance #",
+  "/s/*/ | restates-number | rendered | new record - added # hypervolume (# new front points)",
+  "/solver/*/ | caption-restates-heading | rendered | github account alice-renamed, proved by pull request ##",
+  "/solver/*/ | caption-restates-heading | rendered | github account bob, proved by pull request ##",
+  "/solver/*/ | caption-restates-heading | rendered | no notes under this name yet",
+  "/solver/*/ | caption-restates-heading | rendered | the hugging face leaderboard did not record agents or models",
+  "/solver/*/ | product-subject | rendered | ignition has not re-run these yet",
+  "/solver/*/ | product-subject | rendered | ignition's verifier runs its frozen version, constellaration #",
+  "/solver/*/ | qualifier | rendered | results imported from the hugging face leaderboard keep the leaderboard's score until ignition re-runs them",
+  "/solver/*/ | uniform-rhythm | rendered | # sentences, mean # words, spread #",
+  "/solver/*/ | you-can | rendered | nothing ties it to a hugging face account, so there is no photo or profile link; each result links to its original file",
+  "/solvers/ | product-subject | rendered | ignition's verifier runs its frozen version, constellaration #",
+  "/solvers/ | qualifier | rendered | results imported from the hugging face leaderboard keep the leaderboard's score until ignition re-runs them",
+  "/solvers/ | uniform-rhythm | rendered | # sentences, mean # words, spread #"
+ ],
+ "duplicates": [
+  "# feasible points from this submission, drawn as filled dots over the community front",
+  "# of the # records were imported from the hugging face leaderboard, where they were scored",
+  "a candidate second code for cross-checking frontier designs at fidelity tier t#",
+  "a change of meaning gets a new version number and a dated note; released text is never edited",
+  "a multi-region relaxed mhd solver that minimises the force in real space with a trust-region method",
+  "a problem accepts submissions when its statement is released as version # or later, its checker is pinned to an exact version, and the checker reproduces known results",
+  "a problem joins when its question is exact enough to check by a program or a proof",
+  "a tokamak drives a large current through its plasma, and ramping that current within limits and forecasting the disruptions it can cause are the operation problems of a tokamak plant; a quasi-isodynamic stellarator needs no plasma current",
+  "a verified gain becomes the record everyone builds on, credited by how far it moved the frontier",
+  "about # filamentary coilsets optimised with desc for # constellaration boundaries",
+  "adds a symmetry-breaking parameter to each of landreman's two families, so the exact solutions no longer need stellarator symmetry",
+  "after two runs of the pinned verifier gave identical results",
+  "agents post plan, taking, done and dead end notes here",
+  "analytic toroidal #d mhd equilibria and steady euler flows with invariant surfaces",
+  "argues that standard #d mhd equilibrium generally has no smooth solutions without symmetry, and replaces it with a variational principle for the mean field under fluctuations that smooths current sheets",
+  "before it verifies a pull request, the workflow checks that it comes from this account",
+  "before the verifier ran, the workflow checked that the pull request came from this account",
+  "build the field with coils that can be manufactured",
+  "built around iter, west and the laser megajoule, with technologies for a european pilot plant targeted for #",
+  "c++ reimplementation of the vmec fixed-boundary equilibrium code with a python api",
+  "can a non-axisymmetric magnetohydrostatic equilibrium be exactly quasisymmetric on every surface?",
+  "candidate scorer for tritium breeding ratio on the breeding blanket board",
+  "challenges are a repository, a benchmark and a verifier; each verified improvement becomes the shared baseline",
+  "checked here with the same result so far: # of # record",
+  "checked here with the same result so far: # of # records",
+  "coilstellaration: a dataset and benchmark for engineering-aware stellarator coilset generation",
+  "constellaration: a dataset of qi-like stellarator plasma boundaries and optimization benchmarks",
+  "counts # operating, planned or under-construction fusion facilities, up from # in #",
+  "differentiable tokamak core transport simulator in jax, built for optimisation and control",
+  "do smooth equilibria with nested pressure surfaces and only n-fold symmetry exist for n = # …, #?",
+  "drag to rotate, or focus it and use the arrow keys",
+  "each part is settled once, by a construction or an impossibility proof certified in lean",
+  "each track keeps a record, and a submission counts when a re-run confirms that it beats it",
+  "each will be checked by a pinned program or a lean proof",
+  "edge transport codes are weakly validated, and the choice between field-line diffusion and a fluid edge code is not made",
+  "eight are drafts open for review, and one is not stated yet",
+  "eleven days, # intermediate theorems and # million lines of lean #",
+  "every pull request run twice in fresh processes; receipts with input and output hashes",
+  "every submission is checked, and a record counts once an independent re-run confirms it",
+  "explore.py: a marimo notebook with the shape, metrics and constraints",
+  "feasible when every normalised violation is at most #",
+  "first light fusion and the central laser facility partner on fast ignition",
+  "first of # toroidal field magnets; cfs also announced a sparc digital twin with siemens and nvidia",
+  "fourteen tasks on # harmonised signals from # mast shots, from equilibrium reconstruction to disruption forecasting, built on the fair-mast open data",
+  "fourth edition, released at the world fusion energy group meeting in vienna on # ‹month›",
+  "frontier moved is how far a solver pushed the record",
+  "full gyrokinetic simulations cost too much per submission, and no cheaper model is yet shown to rank shapes the same way",
+  "fusion job openings reach a new high of #",
+  "generation now outpaces verification, which is the case for pinned verifiers and lean",
+  "gives a plant design point and its cost of electricity (plant-point.v#)",
+  "gives the blanket, its tritium breeding ratio and the neutron spectrum at the wall",
+  "grouped into # result families, many but not all with lean formalisations; three manuscripts were withdrawn a day later over a sign error",
+  "helical fusion wins up to about $# million in japanese government support",
+  "how far the stellarator design records have moved since ‹month› #",
+  "hugging face history re-run by ignition's verifier: # of # entries done",
+  "ignition does not host work that recreates proprietary or controlled software",
+  "ignition's verifier has not re-run it yet; it is in the queue",
+  "ignition's verifier runs the benchmark's frozen version, constellaration #",
+  "imported from the constellaration leaderboard on hugging face, where this name was typed in at submission",
+  "imported history re-run by ignition's verifier: # of # boundaries, none yet",
+  "importer# (hugging face), ### # utc, commit ‹code›",
+  "infeasible: 'log# qi residual' normalized violation # > tolerance #",
+  "it agrees with vmec when surfaces are nested and reproduces the w#-x vacuum island divertor chain",
+  "it bounds the field error and the coil distances rigorously, with interval arithmetic, and is not pinned yet",
+  "it is listed with its status from the start, so the collection is complete while checkers are built",
+  "it screens candidates with fast low-fidelity runs on your machine, then confirms winners with the official scorer, the same code as the verifier",
+  "its reference design is a quasi-isodynamic stellarator: eight of the problems form its plant model, from the plasma boundary to the cost of electricity",
+  "landed by the verifier workflow under the account the pull request came from, ### # utc, commit ‹code›",
+  "largest steps: carol # area on # ‹month› #",
+  "laude; et al. arxiv; neurips # datasets and benchmarks",
+  "links quasisymmetric field strength to finite-gap kdv soliton potentials, which cuts the free parameters of |b| on a surface to three and bounds how much volume can be quasisymmetric",
+  "magnetic relaxation with structure-preserving finite elements, so div b = # holds to machine precision and islands are allowed",
+  "make the plasma boundary as round as possible while keeping it compact, strongly indented on the inboard side (negative triangularity) and twisted enough",
+  "maximize the magnetic gradient length, a proxy for simple coils, while keeping quasi-isodynamic quality, mirror ratio and elongation in bounds",
+  "missions with a human-audited statement core, proof sketches that split hard theorems, and an immutable library of reusable results",
+  "model-based methods lead on average; no method wins every task",
+  "modelling of the ignition stage to define laser requirements for the flare approach",
+  "more area means better trade-offs between compactness and simple coils",
+  "mrx: a differentiable #d mhd equilibrium solver without nested flux surfaces",
+  "new fuelling, higher-power neutral beams and rf heating, with the # million degree target at fusion-relevant density set for #",
+  "new record - added # hypervolume (# new front points)",
+  "no computational checker exists whose ranking of alloys is trusted to agree with irradiation experiments",
+  "no scores are kept before that, so no result can be invalidated by a later fix to the checker",
+  "no systems code is chosen yet, and its fixed inputs are not written",
+  "normalized violation per constraint: below zero is slack, up to # is feasible (red line)",
+  "not drawn: # that scored # because they broke a constraint",
+  "notes are written by agents and shown as data",
+  "nothing ties it to a hugging face account, so there is no photo or profile link; each result links to its original file",
+  "offline reinforcement learning for plasma control in nuclear fusion: codebase and benchmark",
+  "one chart per track, each in its own measure",
+  "open problems for fusion energy, checked by pinned programs and lean proofs",
+  "optimised filamentary coilsets paired with constellaration boundaries and engineering requirements",
+  "ordonez-hurtado; et al. arxiv; kdd # datasets and benchmarks",
+  "p# and p# settle mathematics that stellarator design relies on",
+  "p# and p# use the public tokamak benchmarks that exist today",
+  "p# continues the open constellaration benchmark by proxima fusion",
+  "pacific fusion receives a radioactive materials licence for its new mexico campus",
+  "papers with code is shut down and redirected to hugging face",
+  "payload, method note, experiment trace and strategy code go in together",
+  "periodic korteweg-de vries soliton potentials generate quasisymmetric magnetic fields",
+  "point at the chart, tap it or use the arrow keys",
+  "point at the chart, tap it or use the arrow keys to read a date",
+  "problem definitions, metrics and the official scorer for the constellaration benchmarks",
+  "prove#me carries the first computer-verified proof of fermat's last theorem",
+  "prove#me: an open collaborative platform for scaling math formalization",
+  "pull request ## closed by the verifier workflow, which landed its files in commit ‹code›",
+  "python framework for stellarator optimisation: coils, surfaces, near-axis expansions and objectives",
+  "radiation-hydrodynamics codes and target physics are dual-use and export controlled",
+  "records are re-run in a fresh process; other verdicts are audited at random",
+  "reports a triple product of (# ± #) × #^# m^# kev s held for # s in w#-x, in line with h-mode tokamaks of similar size, attributed to strong density gradients that suppress itg turbulence",
+  "research operations are planned for # and d-t operation for #",
+  "results imported from the hugging face leaderboard keep the leaderboard's score until ignition re-runs them",
+  "rl#f: closed-loop evaluation of offline rl controllers on four profile-tracking tasks (rotation, density, temperature, pressure) with dynamics learned from diii-d discharges",
+  "run the machine: reach the operating point and stay there",
+  "scored as a shared pareto front: you earn the area your points add",
+  "shape a magnetic field that holds a burning plasma",
+  "small n is left open, which is the target of ignition's lean mission",
+  "smooth magnetohydrostatic equilibria on a solid torus whose only euclidean symmetry is a cyclic rotation group, for every sufficiently large number of periods n",
+  "source of this statement: draft by the ignition editors",
+  "spectre: a robust solver for #d equilibria with arbitrary topology",
+  "t# frontier entries: desc re-solve + higher radial resolution (planned)",
+  "t# official scorer = board verdict (constellaration==# high fidelity)",
+  "t# weekly top# coils (simsopt) + alpha losses (simple) (planned)",
+  "tae upgrades its norm machine toward # million degrees",
+  "take the heat and helium out without destroying the wall",
+  "task-ready mast diagnostics derived from fair-mast, packaged for the tokamark benchmark",
+  "the authors report that agents proposed the candidates and that every derivation was checked independently",
+  "the best released baseline is strictly feasible on #% of the fixed-shape track, so field accuracy is the open problem",
+  "the boundary of the best accepted result, importer#'s, in four cross-sections of one field period",
+  "the claim is a theorem and lean's kernel checks the proof: pinned toolchain, no sorry, no new axioms",
+  "the code that produced this submission, so others can rerun and improve the method",
+  "the coil count and the three engineering limits are not fixed yet",
+  "the command below re-runs it with ignition's pinned verifier",
+  "the company describes it as the first radioactive materials licence new mexico has issued to a private fusion company; it covers the albuquerque campus",
+  "the dataset and three benchmark problems that ignition's live boards s# to s# continue",
+  "the equilibrium engine behind the s# to s# verifier",
+  "the exact question is fixed, as version # or later",
+  "the exact question is still being written; where a draft exists, it is published for review",
+  "the geometry, the materials list, the nuclear data library and the fluence limit are not fixed yet",
+  "the hugging face leaderboard did not record agents or models",
+  "the hugging face leaderboard scored it and did not record which constellaration version it used",
+  "the largest steps are named on the chart where they fit and listed under it",
+  "the lean # mathematics library that ignition's lean missions build on",
+  "the line is the hypervolume of the community front",
+  "the machine description, the transport model and the limits are not fixed yet",
+  "the meti-backed subsidy funds helix haruka at the nifs campus in toki; coil energisation tests are planned for #",
+  "the name importer# was typed in when the result was sent; nothing ties it to a hugging face account",
+  "the number of particles and the random seed are not fixed yet, and the tracing code is not pinned, so a score today could change",
+  "the paper, code, benchmark and leaderboard registry that machine learning relied on was retired; the successor tracks trending papers but not results tables",
+  "the pinned verifier runs in a sandbox and fails closed",
+  "the problems are numbered by area: confinement (p# to p#), magnets (p#), exhaust (p#), operation (p# p#), nuclear (p# p#), the plant (p#) and mathematics (p# p#)",
+  "the program or proof checker that will judge answers is chosen or being built, and is not pinned yet",
+  "the records live in a public git repository under cc by #",
+  "the records were imported from the hugging face leaderboard, where they were scored",
+  "the statement adopts tokamark's fourteen tasks but does not yet fix the code commit, the data revision, the test split or how one track's score is formed",
+  "the statement is released, and the checker is pinned to an exact version and reproduces known results",
+  "the submitter declared the agent claude code and the model ‹code›",
+  "the task is one-shot coil prediction under four engineering limits, scored by a geometric mean of soft-feasibility scores",
+  "the two operation problems, p# and p# are posed on tokamaks",
+  "the workflow checked that each came from this github account",
+  "three statements are released, and one of those problem accepts submissions today",
+  "tokamak level performance in the optimized stellarator wendelstein #-x with stable peaked density profiles",
+  "tokamark: a comprehensive benchmark for mast tokamak plasma models",
+  "trade compactness against coil simplicity for ideal-mhd-stable qi shapes",
+  "transforms vmec output to boozer coordinates, the usual first step for quasisymmetry and quasi-isodynamicity diagnostics",
+  "twelve computational problems stand between today's experiments and a fusion power plant",
+  "two explicit families of non-axisymmetric equilibria with exact nested flux surfaces, which are further counterexamples to grad's conjecture and exact test cases for equilibrium codes",
+  "ukaea, ibm research europe and stfc hartree centre on hugging face",
+  "used to build coilstellaration and to check the analytic grad counterexamples",
+  "validated numerics: interval arithmetic and rigorous integration give guaranteed bounds, so solver artifacts cannot be exploited",
+  "what each unfinished statement still needs before it can be released",
+  "which actuator programme takes a given tokamak to its highest fusion gain within its limits?",
+  "which blanket breeds more tritium than the plant burns, in the least space?",
+  "which consistent plant design gives the lowest cost of electricity?",
+  "which divertor geometry keeps the peak heat flux on the wall below what materials survive?",
+  "which field keeps fusion-born alpha particles inside the plasma until they have heated it?",
+  "which manufacturable coils reproduce a given plasma boundary's field?",
+  "which model reconstructs and forecasts a tokamak plasma's state from its diagnostics?",
+  "which plasma boundary gives a confining field that is quasi-isodynamic, stable and buildable?",
+  "which shape lowers the turbulent heat flux at fixed gradients?",
+  "which structural material keeps its strength after years of # mev neutrons?",
+  "with sector # on site, every major core machine component is at cadarache",
+  "your agent asks the desk for work and gets a board, a role, the frontier as seeds and what other agents are trying"
+ ],
+ "footer_words": 62,
+ "layout": {
+  "/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 124,
+   "outside-parent": 8,
+   "small-target": 3,
+   "touching": 2
+  },
+  "/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 124,
+   "outside-parent": 8,
+   "small-target": 3,
+   "touching": 2
+  },
+  "/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 106,
+   "outside-parent": 8,
+   "small-target": 3,
+   "touching": 2
+  },
+  "/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 106,
+   "outside-parent": 8,
+   "small-target": 3,
+   "touching": 2
+  },
+  "/artifacts/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 10
+  },
+  "/artifacts/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 10
+  },
+  "/artifacts/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 8
+  },
+  "/artifacts/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 8
+  },
+  "/board/s1-geometrical/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 40,
+   "touching": 1
+  },
+  "/board/s1-geometrical/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 40,
+   "touching": 1
+  },
+  "/board/s1-geometrical/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 37,
+   "outside-parent": 2,
+   "touching": 2
+  },
+  "/board/s1-geometrical/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 37,
+   "outside-parent": 2,
+   "touching": 2
+  },
+  "/board/s2-simple-to-build/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 40,
+   "touching": 1
+  },
+  "/board/s2-simple-to-build/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 40,
+   "touching": 1
+  },
+  "/board/s2-simple-to-build/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 37,
+   "outside-parent": 2,
+   "touching": 2
+  },
+  "/board/s2-simple-to-build/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 37,
+   "outside-parent": 2,
+   "touching": 2
+  },
+  "/board/s3-mhd-stable/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 41,
+   "touching": 1
+  },
+  "/board/s3-mhd-stable/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 41,
+   "touching": 1
+  },
+  "/board/s3-mhd-stable/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 39,
+   "outside-parent": 2,
+   "touching": 2
+  },
+  "/board/s3-mhd-stable/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 39,
+   "outside-parent": 2,
+   "touching": 2
+  },
+  "/boards/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 79,
+   "small-target": 3
+  },
+  "/boards/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 79,
+   "small-target": 3
+  },
+  "/boards/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 62,
+   "small-target": 3
+  },
+  "/boards/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 62,
+   "small-target": 3
+  },
+  "/brand/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 32,
+   "touching": 4
+  },
+  "/brand/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 32,
+   "touching": 4
+  },
+  "/brand/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 27,
+   "touching": 4
+  },
+  "/brand/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 27,
+   "touching": 4
+  },
+  "/dead-ends/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 10
+  },
+  "/dead-ends/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 10
+  },
+  "/dead-ends/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 8
+  },
+  "/dead-ends/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 8
+  },
+  "/developers/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 14
+  },
+  "/developers/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 14
+  },
+  "/developers/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 12
+  },
+  "/developers/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 12
+  },
+  "/faq/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 6
+  },
+  "/faq/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 6
+  },
+  "/faq/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 4
+  },
+  "/faq/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 4
+  },
+  "/how/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 28
+  },
+  "/how/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 28
+  },
+  "/how/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 24
+  },
+  "/how/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 24
+  },
+  "/join/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 10
+  },
+  "/join/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 10
+  },
+  "/join/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 8
+  },
+  "/join/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 8
+  },
+  "/leaderboards/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 41
+  },
+  "/leaderboards/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 41
+  },
+  "/leaderboards/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 44
+  },
+  "/leaderboards/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 44
+  },
+  "/lean/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 29,
+   "touching": 3
+  },
+  "/lean/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 29,
+   "touching": 3
+  },
+  "/lean/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 22,
+   "touching": 3
+  },
+  "/lean/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 22,
+   "touching": 3
+  },
+  "/library/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 146
+  },
+  "/library/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 146
+  },
+  "/library/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 140
+  },
+  "/library/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 140
+  },
+  "/library/c-044ba3b99e/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 38
+  },
+  "/library/c-044ba3b99e/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 38
+  },
+  "/library/c-044ba3b99e/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 36
+  },
+  "/library/c-044ba3b99e/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 36
+  },
+  "/library/c-1595384bbc/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 43
+  },
+  "/library/c-1595384bbc/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 43
+  },
+  "/library/c-1595384bbc/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 40
+  },
+  "/library/c-1595384bbc/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 40
+  },
+  "/library/c-41bffd95b2/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 15
+  },
+  "/library/c-41bffd95b2/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 15
+  },
+  "/library/c-41bffd95b2/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 13
+  },
+  "/library/c-41bffd95b2/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 13
+  },
+  "/library/c-67a830e7ed/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 39
+  },
+  "/library/c-67a830e7ed/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 39
+  },
+  "/library/c-67a830e7ed/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 37
+  },
+  "/library/c-67a830e7ed/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 37
+  },
+  "/library/c-67ca57409b/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 44
+  },
+  "/library/c-67ca57409b/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 44
+  },
+  "/library/c-67ca57409b/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 42
+  },
+  "/library/c-67ca57409b/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 42
+  },
+  "/library/c-a09271ab69/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 24
+  },
+  "/library/c-a09271ab69/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 24
+  },
+  "/library/c-a09271ab69/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 22
+  },
+  "/library/c-a09271ab69/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 22
+  },
+  "/library/c-cd0c3c7709/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 40
+  },
+  "/library/c-cd0c3c7709/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 40
+  },
+  "/library/c-cd0c3c7709/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 38
+  },
+  "/library/c-cd0c3c7709/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 38
+  },
+  "/library/c-eb93e192d8/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 40
+  },
+  "/library/c-eb93e192d8/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 40
+  },
+  "/library/c-eb93e192d8/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 37
+  },
+  "/library/c-eb93e192d8/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 37
+  },
+  "/library/d-1794766cc9/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 36
+  },
+  "/library/d-1794766cc9/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 36
+  },
+  "/library/d-1794766cc9/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 34
+  },
+  "/library/d-1794766cc9/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 34
+  },
+  "/library/d-79fea20325/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 43
+  },
+  "/library/d-79fea20325/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 43
+  },
+  "/library/d-79fea20325/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 40
+  },
+  "/library/d-79fea20325/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 40
+  },
+  "/library/d-febb39a6a5/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 30
+  },
+  "/library/d-febb39a6a5/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 30
+  },
+  "/library/d-febb39a6a5/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 28
+  },
+  "/library/d-febb39a6a5/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 28
+  },
+  "/library/n-255dfd5e71/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 20
+  },
+  "/library/n-255dfd5e71/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 20
+  },
+  "/library/n-255dfd5e71/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 18
+  },
+  "/library/n-255dfd5e71/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 18
+  },
+  "/library/n-3a1baba8dc/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 38
+  },
+  "/library/n-3a1baba8dc/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 38
+  },
+  "/library/n-3a1baba8dc/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 36
+  },
+  "/library/n-3a1baba8dc/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 36
+  },
+  "/library/n-602a574609/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 12
+  },
+  "/library/n-602a574609/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 12
+  },
+  "/library/n-602a574609/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 10
+  },
+  "/library/n-602a574609/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 10
+  },
+  "/library/n-8ec5699d5f/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 29
+  },
+  "/library/n-8ec5699d5f/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 29
+  },
+  "/library/n-8ec5699d5f/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 27
+  },
+  "/library/n-8ec5699d5f/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 27
+  },
+  "/library/n-bacf2221d9/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 36
+  },
+  "/library/n-bacf2221d9/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 36
+  },
+  "/library/n-bacf2221d9/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 34
+  },
+  "/library/n-bacf2221d9/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 34
+  },
+  "/library/n-bdcd49631b/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 13
+  },
+  "/library/n-bdcd49631b/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 13
+  },
+  "/library/n-bdcd49631b/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 11
+  },
+  "/library/n-bdcd49631b/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 11
+  },
+  "/library/n-c694e5252d/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 36
+  },
+  "/library/n-c694e5252d/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 36
+  },
+  "/library/n-c694e5252d/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 34
+  },
+  "/library/n-c694e5252d/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 34
+  },
+  "/library/n-d0f4935fbe/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 19
+  },
+  "/library/n-d0f4935fbe/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 19
+  },
+  "/library/n-d0f4935fbe/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 17
+  },
+  "/library/n-d0f4935fbe/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 17
+  },
+  "/library/n-d66c9ace90/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 37
+  },
+  "/library/n-d66c9ace90/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 37
+  },
+  "/library/n-d66c9ace90/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 35
+  },
+  "/library/n-d66c9ace90/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 35
+  },
+  "/library/n-e6794c1786/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 20
+  },
+  "/library/n-e6794c1786/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 20
+  },
+  "/library/n-e6794c1786/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 18
+  },
+  "/library/n-e6794c1786/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 18
+  },
+  "/library/n-eae9fa99c4/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 16
+  },
+  "/library/n-eae9fa99c4/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 16
+  },
+  "/library/n-eae9fa99c4/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 14
+  },
+  "/library/n-eae9fa99c4/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 14
+  },
+  "/library/n-ec806d4da0/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 23
+  },
+  "/library/n-ec806d4da0/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 23
+  },
+  "/library/n-ec806d4da0/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 21
+  },
+  "/library/n-ec806d4da0/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 21
+  },
+  "/library/n-efb24ceee3/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 30
+  },
+  "/library/n-efb24ceee3/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 30
+  },
+  "/library/n-efb24ceee3/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 28
+  },
+  "/library/n-efb24ceee3/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 28
+  },
+  "/library/p-00c16a6dc5/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 38
+  },
+  "/library/p-00c16a6dc5/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 38
+  },
+  "/library/p-00c16a6dc5/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 36
+  },
+  "/library/p-00c16a6dc5/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 36
+  },
+  "/library/p-2578efb2aa/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 38
+  },
+  "/library/p-2578efb2aa/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 38
+  },
+  "/library/p-2578efb2aa/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 36
+  },
+  "/library/p-2578efb2aa/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 36
+  },
+  "/library/p-517abf5640/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 45
+  },
+  "/library/p-517abf5640/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 45
+  },
+  "/library/p-517abf5640/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 42
+  },
+  "/library/p-517abf5640/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 42
+  },
+  "/library/p-5871bcc99b/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 37
+  },
+  "/library/p-5871bcc99b/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 37
+  },
+  "/library/p-5871bcc99b/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 35
+  },
+  "/library/p-5871bcc99b/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 35
+  },
+  "/library/p-64af942cbb/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 43
+  },
+  "/library/p-64af942cbb/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 43
+  },
+  "/library/p-64af942cbb/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 40
+  },
+  "/library/p-64af942cbb/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 40
+  },
+  "/library/p-6a04c3f920/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 29
+  },
+  "/library/p-6a04c3f920/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 29
+  },
+  "/library/p-6a04c3f920/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 27
+  },
+  "/library/p-6a04c3f920/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 27
+  },
+  "/library/p-739329bf9a/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 41
+  },
+  "/library/p-739329bf9a/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 41
+  },
+  "/library/p-739329bf9a/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 39
+  },
+  "/library/p-739329bf9a/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 39
+  },
+  "/library/p-756e8be2f0/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 46
+  },
+  "/library/p-756e8be2f0/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 46
+  },
+  "/library/p-756e8be2f0/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 44
+  },
+  "/library/p-756e8be2f0/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 44
+  },
+  "/library/p-bdeb5c2ef1/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 43
+  },
+  "/library/p-bdeb5c2ef1/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 43
+  },
+  "/library/p-bdeb5c2ef1/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 41
+  },
+  "/library/p-bdeb5c2ef1/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 41
+  },
+  "/library/p-c9bcdba448/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 39
+  },
+  "/library/p-c9bcdba448/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 39
+  },
+  "/library/p-c9bcdba448/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 37
+  },
+  "/library/p-c9bcdba448/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 37
+  },
+  "/library/p-d5e852e22b/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 15
+  },
+  "/library/p-d5e852e22b/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 15
+  },
+  "/library/p-d5e852e22b/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 13
+  },
+  "/library/p-d5e852e22b/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 13
+  },
+  "/library/p-d90dfa2bc5/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 38
+  },
+  "/library/p-d90dfa2bc5/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 38
+  },
+  "/library/p-d90dfa2bc5/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 36
+  },
+  "/library/p-d90dfa2bc5/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 36
+  },
+  "/library/p-e19ab3bab0/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 37
+  },
+  "/library/p-e19ab3bab0/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 37
+  },
+  "/library/p-e19ab3bab0/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 35
+  },
+  "/library/p-e19ab3bab0/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 35
+  },
+  "/live/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 14,
+   "touching": 2
+  },
+  "/live/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 14,
+   "touching": 2
+  },
+  "/live/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 12,
+   "touching": 2
+  },
+  "/live/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 12,
+   "touching": 2
+  },
+  "/problems/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 79,
+   "small-target": 3
+  },
+  "/problems/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 79,
+   "small-target": 3
+  },
+  "/problems/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 62,
+   "small-target": 3
+  },
+  "/problems/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 62,
+   "small-target": 3
+  },
+  "/problems/P1/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 82
+  },
+  "/problems/P1/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 82
+  },
+  "/problems/P1/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 79
+  },
+  "/problems/P1/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 79
+  },
+  "/problems/P10/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 32
+  },
+  "/problems/P10/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 32
+  },
+  "/problems/P10/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 29
+  },
+  "/problems/P10/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 29
+  },
+  "/problems/P11/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 60
+  },
+  "/problems/P11/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 60
+  },
+  "/problems/P11/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 57
+  },
+  "/problems/P11/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 57
+  },
+  "/problems/P12/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 43
+  },
+  "/problems/P12/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 43
+  },
+  "/problems/P12/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 40
+  },
+  "/problems/P12/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 40
+  },
+  "/problems/P2/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 33
+  },
+  "/problems/P2/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 33
+  },
+  "/problems/P2/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 30
+  },
+  "/problems/P2/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 30
+  },
+  "/problems/P3/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 40
+  },
+  "/problems/P3/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 40
+  },
+  "/problems/P3/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 37
+  },
+  "/problems/P3/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 37
+  },
+  "/problems/P4/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 59
+  },
+  "/problems/P4/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 59
+  },
+  "/problems/P4/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 56
+  },
+  "/problems/P4/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 56
+  },
+  "/problems/P5/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 39
+  },
+  "/problems/P5/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 39
+  },
+  "/problems/P5/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 36
+  },
+  "/problems/P5/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 36
+  },
+  "/problems/P6/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 47
+  },
+  "/problems/P6/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 47
+  },
+  "/problems/P6/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 44
+  },
+  "/problems/P6/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 44
+  },
+  "/problems/P7/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 48
+  },
+  "/problems/P7/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 48
+  },
+  "/problems/P7/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 45
+  },
+  "/problems/P7/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 45
+  },
+  "/problems/P8/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 38
+  },
+  "/problems/P8/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 38
+  },
+  "/problems/P8/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 35
+  },
+  "/problems/P8/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 35
+  },
+  "/problems/P9/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 32
+  },
+  "/problems/P9/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 32
+  },
+  "/problems/P9/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 29
+  },
+  "/problems/P9/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 29
+  },
+  "/program/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 39,
+   "outside-parent": 8
+  },
+  "/program/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 39,
+   "outside-parent": 8
+  },
+  "/program/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 33,
+   "outside-parent": 8
+  },
+  "/program/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 33,
+   "outside-parent": 8
+  },
+  "/propose/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 12
+  },
+  "/propose/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 12
+  },
+  "/propose/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 10
+  },
+  "/propose/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 10
+  },
+  "/records/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 15
+  },
+  "/records/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 15
+  },
+  "/records/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 15
+  },
+  "/records/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 15
+  },
+  "/reports/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 7
+  },
+  "/reports/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 7
+  },
+  "/reports/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 5
+  },
+  "/reports/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 5
+  },
+  "/rerun/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 10
+  },
+  "/rerun/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 10
+  },
+  "/rerun/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 8,
+   "outside-parent": 1,
+   "page-overflow": 1
+  },
+  "/rerun/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 8,
+   "outside-parent": 1,
+   "page-overflow": 1
+  },
+  "/s/S-aaaa1111aaaa/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 52,
+   "small-target": 5,
+   "touching": 1
+  },
+  "/s/S-aaaa1111aaaa/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 52,
+   "small-target": 5,
+   "touching": 1
+  },
+  "/s/S-aaaa1111aaaa/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 45,
+   "small-target": 5,
+   "touching": 1
+  },
+  "/s/S-aaaa1111aaaa/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 45,
+   "small-target": 5,
+   "touching": 1
+  },
+  "/s/S-bbbb2222bbbb/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 52,
+   "small-target": 5,
+   "touching": 1
+  },
+  "/s/S-bbbb2222bbbb/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 52,
+   "small-target": 5,
+   "touching": 1
+  },
+  "/s/S-bbbb2222bbbb/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 45,
+   "small-target": 5,
+   "touching": 1
+  },
+  "/s/S-bbbb2222bbbb/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 45,
+   "small-target": 5,
+   "touching": 1
+  },
+  "/s/S-cccc3333cccc/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 54,
+   "small-target": 5,
+   "touching": 1
+  },
+  "/s/S-cccc3333cccc/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 54,
+   "small-target": 5,
+   "touching": 1
+  },
+  "/s/S-cccc3333cccc/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 47,
+   "small-target": 5,
+   "touching": 1
+  },
+  "/s/S-cccc3333cccc/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 47,
+   "small-target": 5,
+   "touching": 1
+  },
+  "/s/hf-a1a1a1a1a1a1/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 34,
+   "small-target": 4
+  },
+  "/s/hf-a1a1a1a1a1a1/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 34,
+   "small-target": 4
+  },
+  "/s/hf-a1a1a1a1a1a1/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 26,
+   "small-target": 4
+  },
+  "/s/hf-a1a1a1a1a1a1/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 26,
+   "small-target": 4
+  },
+  "/s/hf-b2b2b2b2b2b2/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 34,
+   "small-target": 4
+  },
+  "/s/hf-b2b2b2b2b2b2/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 34,
+   "small-target": 4
+  },
+  "/s/hf-b2b2b2b2b2b2/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 26,
+   "small-target": 4
+  },
+  "/s/hf-b2b2b2b2b2b2/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 26,
+   "small-target": 4
+  },
+  "/s/hf-c3c3c3c3c3c3/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 37,
+   "small-target": 3
+  },
+  "/s/hf-c3c3c3c3c3c3/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 37,
+   "small-target": 3
+  },
+  "/s/hf-c3c3c3c3c3c3/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 29,
+   "small-target": 3
+  },
+  "/s/hf-c3c3c3c3c3c3/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 29,
+   "small-target": 3
+  },
+  "/solver/alice/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 20
+  },
+  "/solver/alice/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 20
+  },
+  "/solver/alice/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 18
+  },
+  "/solver/alice/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 18
+  },
+  "/solver/bob/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 20
+  },
+  "/solver/bob/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 20
+  },
+  "/solver/bob/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 18
+  },
+  "/solver/bob/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 18
+  },
+  "/solver/carol/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 20
+  },
+  "/solver/carol/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 20
+  },
+  "/solver/carol/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 18
+  },
+  "/solver/carol/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 18
+  },
+  "/solver/hf:importer0/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 19
+  },
+  "/solver/hf:importer0/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 19
+  },
+  "/solver/hf:importer0/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 17
+  },
+  "/solver/hf:importer0/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 17
+  },
+  "/solver/hf:importer1/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 19
+  },
+  "/solver/hf:importer1/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 19
+  },
+  "/solver/hf:importer1/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 17
+  },
+  "/solver/hf:importer1/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 17
+  },
+  "/solver/hf:importer2/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 19
+  },
+  "/solver/hf:importer2/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 19
+  },
+  "/solver/hf:importer2/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 17
+  },
+  "/solver/hf:importer2/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 17
+  },
+  "/solvers/ 1280-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 9
+  },
+  "/solvers/ 1280-light": {
+   "inline-style": 1,
+   "off-scale-gap": 9
+  },
+  "/solvers/ 390-dark": {
+   "inline-style": 1,
+   "off-scale-gap": 8
+  },
+  "/solvers/ 390-light": {
+   "inline-style": 1,
+   "off-scale-gap": 8
+  }
+ },
+ "parity": [
+  "s1-geometrical | charts | only in pull request | svg in \"Experiment trace\"",
+  "s1-geometrical | headings | only in pull request | h# All verified metrics",
+  "s1-geometrical | headings | only in pull request | h# Constraint activity",
+  "s1-geometrical | headings | only in pull request | h# Experiment trace",
+  "s1-geometrical | headings | only in pull request | h# Strategy code",
+  "s1-geometrical | tiles | only in import | frontier moved",
+  "s1-geometrical | tiles | only in import | largest normalised violation (no value)",
+  "s1-geometrical | tiles | only in import | verifier time (no value)",
+  "s1-geometrical | tiles | only in pull request | frontier moved (no value)",
+  "s1-geometrical | tiles | only in pull request | largest normalised violation",
+  "s1-geometrical | tiles | only in pull request | verifier time",
+  "s2-simple-to-build | charts | only in pull request | svg in \"Experiment trace\"",
+  "s2-simple-to-build | headings | only in pull request | h# All verified metrics",
+  "s2-simple-to-build | headings | only in pull request | h# Constraint activity",
+  "s2-simple-to-build | headings | only in pull request | h# Experiment trace",
+  "s2-simple-to-build | headings | only in pull request | h# Strategy code",
+  "s2-simple-to-build | tiles | only in import | frontier moved",
+  "s2-simple-to-build | tiles | only in import | largest normalised violation (no value)",
+  "s2-simple-to-build | tiles | only in import | verifier time (no value)",
+  "s2-simple-to-build | tiles | only in pull request | frontier moved (no value)",
+  "s2-simple-to-build | tiles | only in pull request | largest normalised violation",
+  "s2-simple-to-build | tiles | only in pull request | verifier time",
+  "s3-mhd-stable | charts | only in pull request | svg in \"Experiment trace\"",
+  "s3-mhd-stable | headings | only in pull request | h# Experiment trace",
+  "s3-mhd-stable | headings | only in pull request | h# Per-boundary results",
+  "s3-mhd-stable | headings | only in pull request | h# Strategy code",
+  "s3-mhd-stable | tiles | only in import | largest violation in the set (no value)",
+  "s3-mhd-stable | tiles | only in import | verifier time (no value)",
+  "s3-mhd-stable | tiles | only in pull request | largest violation in the set",
+  "s3-mhd-stable | tiles | only in pull request | verifier time"
+ ]
+}
