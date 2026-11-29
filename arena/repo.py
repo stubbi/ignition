@@ -437,7 +437,8 @@ def replay(entries: list[dict]) -> None:
     The engine's record rule (engine.single_record, engine.multi_record), in landing order, so a tie stays with
     the entry that landed first: S1/S2 credit = score - previous record; S3 credit = hypervolume added to the
     community front. Mutates each entry, adding a 'derived' dict.
-    Where our verifier has re-run an imported boundary, its numbers replace the imported ones.
+    Where our verifier completed a re-run of an imported boundary (matched or differs), its numbers replace the
+    imported ones; any other outcome keeps the imported numbers.
     """
     best: dict[str, float] = {}
     fronts: dict[str, list[tuple[float, float]]] = {}
@@ -452,7 +453,7 @@ def replay(entries: list[dict]) -> None:
         if not b.multi:
             score = float(rc.get("score") or 0.0)
             if 0 in ov:
-                score = ov[0][2] if ov[0] is not None else 0.0
+                score = ov[0][2]
             der["score"] = score
             prev = best.get(b.id, 0.0)
             der["prev_record"] = prev
@@ -466,7 +467,7 @@ def replay(entries: list[dict]) -> None:
                 for x, y, f, i in e["objectives"]:
                     i = int(i)
                     if i in ov:
-                        if ov[i] is not None and ov[i][3]:
+                        if ov[i][3]:
                             pts.append(((ov[i][0], ov[i][1]), i))
                     elif f <= b.tolerance:
                         pts.append(((float(x), float(y)), i))
@@ -519,7 +520,7 @@ def _index(repo: RecordsRepo, store, e: dict) -> None:
     score, objective, feasibility = rc.get("score"), rc.get("objective"), rc.get("feasibility")
     ours = (e.get("rerun_overrides") or {}).get(0, False)
     if not b.multi and ours is not False:
-        score, objective, feasibility = (ours[2], ours[0], ours[1]) if ours is not None else (0.0, None, None)
+        score, objective, feasibility = ours[2], ours[0], ours[1]
     store.x(
         "INSERT OR REPLACE INTO submissions (id, board, handle, agent, model, lease, source, created, finished, "
         "status, reason, payload, payload_hash, n_boundaries, description, compute, score, objective, "
