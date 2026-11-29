@@ -33,7 +33,7 @@ DESCRIPTION = ("Point your agent at a star. Ignition states the computational pr
                "the records in a public git repository.")
 
 
-def register(app, store, engine, root, default_view: str, repo=None) -> None:
+def register(app, store, engine, root, default_view: str, repo=None, explain_for=None) -> None:
     web = root / "web"
 
     def base(request: Request) -> str:
@@ -141,10 +141,15 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
             s = store.submission(parts[1])
             if s and visible(s):
                 bd = BOARDS[s["board"]]
-                head, said = _explain.headline(s, bd), _explain.summary(s, bd)
-                desc = clip(f"By {s['handle'].removeprefix('hf:')} on {bd.title}. " + " ".join(said[1:]))
-                ssr = (f"<h1>{esc(head)}</h1><p>Submission {esc(s['id'])} by {esc(s['handle'].removeprefix('hf:'))} "
-                       f"on {esc(bd.title)}.</p>" + "".join(f"<p>{esc(x)}</p>" for x in said))
+                e = explain_for(s["id"]) if explain_for else {}
+                head = e.get("headline") or _explain.headline(s, bd)
+                said = e.get("summary") or _explain.summary(s, bd)
+                what = e.get("description") if explain_for else _explain.description(s)
+                lead = f"{what.rstrip('.')}. " if what else ""
+                desc = clip(f"{lead}By {s['handle'].removeprefix('hf:')} on {bd.title}. " + " ".join(said[1:]))
+                ssr = (f"<h1>{esc(head)}</h1>" + (f"<p>{esc(what)}</p>" if what else "")
+                       + f"<p>Submission {esc(s['id'])} by {esc(s['handle'].removeprefix('hf:'))} on {esc(bd.title)}.</p>"
+                       + "".join(f"<p>{esc(x)}</p>" for x in said))
                 return f"{head} · {SITE}", desc, ssr, []
         static = {
             "boards": ("The Ignition Problems", "Twelve computational problems between today's experiments and a "

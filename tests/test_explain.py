@@ -102,16 +102,47 @@ def test_every_single_boundary_summary_matches_its_files(sample):
         text = " ".join(e["summary"])
         assert not BAD.search(text), (sid, text)
         assert e["summary"][0] == ex.TRACK_ASK[b.id]
-        assert "scored on the Hugging Face leaderboard" in text and "not been checked here" in text
+        if meta["source"] == "hf":
+            assert "scored on the Hugging Face leaderboard" in text and "not been checked here" in text
+        else:
+            assert "Checked here: the pinned verifier scored it" in text
         if b.multi:
             continue
         infeasible = s["feasibility"] is not None and s["feasibility"] > b.tolerance
-        assert ("scores 0" in text) == infeasible, sid
+        assert ("so it scores 0." in text) == infeasible, sid
         assert ("not feasible" in e["headline"]) == infeasible, sid
         if not infeasible:
             assert ex.sig(s["objective"]) in text and ex.sig(s["score"]) in text
         m, n = _modes(d / "submission.json")
         assert f"m = {m}, n = {n}" in text, sid
+
+
+def test_robust_means_no_violation_above_the_margin(sample):
+    """S-2e741a5aca27 is robust while three constraints are over their bound, inside the tolerance."""
+    s = get(sample, "S-2e741a5aca27")
+    e = s["explain"]
+    assert s["robust"] and 0 < max(s["results"][0]["violations"]) <= S2.robust_margin
+    assert [c["state"] for c in e["checks"]].count("within tolerance") == 3
+    assert "It is robust: every normalised violation is at most 0.008." in e["summary"]
+    meaning = next(t["meaning"] for t in e["terms"] if t["term"] == "Robust")
+    assert "0.008" in meaning and "room to spare" not in meaning and "holds" not in meaning
+    assert all("within the 0.01 tolerance" in c["sentence"] for c in e["checks"] if c["state"] == "within tolerance")
+
+
+def test_what_was_tried_and_the_parent_come_from_the_record(sample):
+    s = get(sample, "S-d4bb65522d70")
+    e = s["explain"]
+    meta = json.loads((_files(SAMPLE)["S-d4bb65522d70"] / "meta.json").read_text())
+    assert e["description"] == meta["description"]
+    par = e["context"]["parent"]
+    assert par["id"] == meta["parent"] == "hf-78bac4a2c875"
+    assert ex.delta(s["score"] - par["score"]) == "0.0000536"
+    assert any("a score 0.0000536 below its parent" in x and "hf-78bac4a2c875" in x for x in e["summary"])
+    page = sample.get("/s/S-d4bb65522d70").text
+    desc = unescape(re.search(r'<meta name="description" content="([^"]*)"', page).group(1))
+    assert desc.startswith(meta["description"] + ".")
+    assert get(sample, "hf-ce3dcfd9032e")["explain"]["description"] is None
+    assert [ex.delta(v) for v in (0.0019786, -0.36531, 0.012655)] == ["0.00198", "0.3653", "0.0127"]
 
 
 def test_record_today_is_given_as_a_physical_quantity(sample):
@@ -188,7 +219,7 @@ def check_s3_counting(c, root: Path) -> None:
         if n_out:
             assert f"{n_out:,} {'has' if n_out == 1 else 'have'} an aspect ratio of 20 or more" in text, sid
         if s.get("robust") and n_count:
-            assert f"The {n_count:,} that count would still count" in text, sid
+            assert f"The {n_count:,} that count are robust" in text, sid
 
 
 def check_descriptions(c, root: Path) -> None:

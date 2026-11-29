@@ -1,0 +1,65 @@
+{
+ "status": "accepted",
+ "reason": "verified",
+ "score": 0.3303107068760219,
+ "objective": 6.606214137520437,
+ "feasibility": 0.009167794436525378,
+ "robust": 0,
+ "verify_s": 73.097,
+ "versions": {
+  "constellaration": "0.2.6",
+  "vmecpp": "0.4.11"
+ },
+ "finished": 1795928125.6109624,
+ "results": [
+  {
+   "metrics": {
+    "aspect_ratio": 9.998319999999996,
+    "aspect_ratio_over_edge_rotational_transform": 10.770448354509083,
+    "max_elongation": 4.420934510374591,
+    "axis_rotational_transform_over_n_field_periods": 0.44171807047933226,
+    "edge_rotational_transform_over_n_field_periods": 0.4641552362030577,
+    "axis_magnetic_mirror_ratio": 0.17245934570339527,
+    "edge_magnetic_mirror_ratio": 0.20097182332081326,
+    "average_triangularity": 0.057562914296733714,
+    "vacuum_well": -0.03695399196582765,
+    "minimum_normalized_magnetic_gradient_scale_length": 6.606214137520437,
+    "qi": 0.00010881059315168085,
+    "flux_compression_in_regions_of_bad_curvature": 1.0252875578045846
+   },
+   "violations": [
+    -0.00016800000000039006,
+    -0.8566209448122308,
+    0.009167794436525378,
+    0.004859116604066238,
+    -0.11581309792508172
+   ],
+   "feasibility": 0.009167794436525378,
+   "feasible": true,
+   "objective": 6.606214137520437,
+   "score": 0.3303107068760219,
+   "point": null
+  }
+ ],
+ "receipt": {
+  "payload_sha256": "f2e5dc28eea592753e6ec3c3e0b171af2c3414393521ea7816c0034d46532b66",
+  "results_sha256": "291415593d9cdf5cbe778c22807a1007c2d772d714e31cc28b2f5e7aa9f63a9f",
+  "verifier": {
+   "constellaration": "0.2.6",
+   "vmecpp": "0.4.11"
+  },
+  "fidelity": "official",
+  "elapsed_s": 73.097,
+  "host": "ip-10-0-141-240",
+  "verified_at": 1795928125.6109073,
+  "second_run": {
+   "why": "random audit",
+   "status": "ok",
+   "results_sha256": "291415593d9cdf5cbe778c22807a1007c2d772d714e31cc28b2f5e7aa9f63a9f",
+   "match": true,
+   "elapsed_s": 72.542,
+   "host": "ip-10-0-141-240"
+  }
+ },
+ "payload_sha256": "f2e5dc28eea592753e6ec3c3e0b171af2c3414393521ea7816c0034d46532b66"
+}

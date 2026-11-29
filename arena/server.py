@@ -638,6 +638,10 @@ def _explain_context(s: dict, b, rel: str) -> dict:
         r = recs[-1]
         ctx["record_today"] = {"id": r["id"], "handle": r["handle"], "objective": None if b.multi else r["objective"],
                                "value": engine.community_value(b) if b.multi else r["score"]}
+    p = store.submission(s["parent"]) if s.get("parent") else None
+    if p and not _hidden(p) and p["board"] == b.id:
+        ctx["parent"] = {"id": p["id"], "handle": p["handle"], "score": p["score"], "status": p["status"],
+                         "objective": None if b.multi else p["objective"], "feasibility": p["feasibility"]}
     if b.multi:
         fr = _fronts_around(b, s["id"], s["created"])
         ctx["points_on_front_then"] = len(fr["then"])
@@ -771,7 +775,8 @@ def publish(sid: str, authorization: str | None = Header(None)):
 # ---------------------------------------------------------------------- web surface
 from . import site as _site  # noqa: E402
 
-_site.register(app, store, engine, ROOT, DEFAULT_VIEW, repo)
+_site.register(app, store, engine, ROOT, DEFAULT_VIEW, repo,
+               explain_for=lambda sid: get_submission(sid)["explain"])
 
 # MCP over streamable HTTP at /mcp, calling this same app in-process.
 

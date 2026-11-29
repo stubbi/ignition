@@ -1,0 +1,88 @@
+{
+ "status": "ok",
+ "reason": "",
+ "results": [
+  {
+   "metrics": {
+    "aspect_ratio": 10.077000003834229,
+    "aspect_ratio_over_edge_rotational_transform": 11.263898097533518,
+    "max_elongation": 5.033055896222726,
+    "axis_rotational_transform_over_n_field_periods": 0.35173321588980905,
+    "edge_rotational_transform_over_n_field_periods": 0.298209374072161,
+    "axis_magnetic_mirror_ratio": 0.16376809307342685,
+    "edge_magnetic_mirror_ratio": 0.2010570225481572,
+    "average_triangularity": -0.09750178754852855,
+    "vacuum_well": -0.029136230765856707,
+    "minimum_normalized_magnetic_gradient_scale_length": 13.872008200171722,
+    "qi": 9.924130901392235e-05,
+    "flux_compression_in_regions_of_bad_curvature": 1.2089187141134325
+   },
+   "violations": [
+    0.007700000383422889,
+    -0.1928374962886441,
+    -0.0008268789814214195,
+    0.0052851127407858856,
+    0.0066111792445452625
+   ],
+   "feasibility": 0.007700000383422889,
+   "feasible": true,
+   "objective": 13.872008200171722,
+   "score": 0.6936004100085861,
+   "point": null
+  }
+ ],
+ "elapsed_s": 143.351,
+ "versions": {
+  "constellaration": "0.2.6",
+  "vmecpp": "0.4.11"
+ },
+ "payload_sha256": "f51904bc88eb35ed0e195947ccf31f0b0ef4bf3be7563707b0e705a8b32173c5",
+ "part": 0,
+ "parts": 1,
+ "indices": [
+  0
+ ],
+ "results_sha256": "f18abde9b099ca6a2ccaa375e3ddcd41f8ab8aa954d163c7e514fbda67aecb67",
+ "second": {
+  "status": "ok",
+  "results": [
+   {
+    "metrics": {
+     "aspect_ratio": 10.077000003834229,
+     "aspect_ratio_over_edge_rotational_transform": 11.263898097533518,
+     "max_elongation": 5.033055896222726,
+     "axis_rotational_transform_over_n_field_periods": 0.35173321588980905,
+     "edge_rotational_transform_over_n_field_periods": 0.298209374072161,
+     "axis_magnetic_mirror_ratio": 0.16376809307342685,
+     "edge_magnetic_mirror_ratio": 0.2010570225481572,
+     "average_triangularity": -0.09750178754852855,
+     "vacuum_well": -0.029136230765856707,
+     "minimum_normalized_magnetic_gradient_scale_length": 13.872008200171722,
+     "qi": 9.924130901392235e-05,
+     "flux_compression_in_regions_of_bad_curvature": 1.2089187141134325
+    },
+    "violations": [
+     0.007700000383422889,
+     -0.1928374962886441,
+     -0.0008268789814214195,
+     0.0052851127407858856,
+     0.0066111792445452625
+    ],
+    "feasibility": 0.007700000383422889,
+    "feasible": true,
+    "objective": 13.872008200171722,
+    "score": 0.6936004100085861,
+    "point": null
+   }
+  ],
+  "elapsed_s": 142.186,
+  "results_sha256": "f18abde9b099ca6a2ccaa375e3ddcd41f8ab8aa954d163c7e514fbda67aecb67",
+  "match": true
+ },
+ "runner": {
+  "os": "Linux",
+  "image": "ubuntu26",
+  "run_id": "46210404781",
+  "workflow_ref": "stubbi/ignition-records/.github/workflows/verify.yml@refs/heads/main"
+ }
+}

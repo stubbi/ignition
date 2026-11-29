@@ -1,0 +1,17 @@
+{
+  "id": "S-d4bb65522d70",
+  "board": "s2-simple-to-build",
+  "format": "stellarator-boundary.v1",
+  "source": "github",
+  "handle": "stubbi",
+  "agent": "claude-code",
+  "model": "claude-opus-5-5",
+  "lease": null,
+  "parent": "hf-78bac4a2c875",
+  "created": 1795928125.6093788,
+  "created_iso": "2026-11-29T04:55:25+00:00",
+  "description": "Pipeline test: a two-field-period S2 design, one low-fidelity screen that did not transfer",
+  "compute": {},
+  "visibility": "public",
+  "n_boundaries": 1
+}

@@ -50,8 +50,7 @@ TERMS = {
                "can make."),
     "violation": ("Normalised violation", "How far a value lies past its bound, as a fraction of the bound. Up to "
                   "0.01 is tolerated; past that the entry is not feasible and scores 0."),
-    "robust": ("Robust", "Every constraint holds with room to spare: it would still pass if only 0.008 of violation "
-               "were allowed."),
+    "robust": ("Robust", "Every normalised violation is at most 0.008, below the 0.01 tolerance."),
     "periods": ("Field periods", "A stellarator repeats its shape this many times around the torus."),
     "modes": ("Fourier modes m, n", "The boundary is written as a sum of waves: m counts waves the short way round, "
               "n the long way round within one field period. Higher modes mean finer detail."),
@@ -99,6 +98,22 @@ def num_pair(a: float, b: float, digits: int = 4) -> tuple[str, str]:
         if x != y or a == b:
             break
     return x.replace("-", "−"), y.replace("-", "−")
+
+
+def delta(v: float) -> str:
+    """A small difference with three significant digits and no exponent: 0.0000536, 0.00198, 0.3653."""
+    if v == 0:
+        return "0"
+    s = f"{abs(v):.{max(4, 2 - math.floor(math.log10(abs(v))))}f}"
+    return s.rstrip("0").rstrip(".") if "." in s else s
+
+
+def description(s: dict) -> str | None:
+    """What the submitter said they tried, in their words; imports carry only their file name."""
+    d = " ".join((s.get("description") or "").split())
+    if not d or (s.get("source") == "hf" and d.startswith("Hugging Face submission ")):
+        return None
+    return d
 
 
 def sig(v: float | None, n: int = 6) -> str:
@@ -160,12 +175,10 @@ def checks(board: Board, result: dict | None) -> list[dict]:
             state, verdict = "holds", f"holds, {num(slack)} to spare"
         elif viol is not None and viol <= board.tolerance:
             state = "within tolerance"
-            verdict = (f"over by {num(-slack)}, which is within the tolerance "
-                       f"({num(viol)} of the bound; up to {num(board.tolerance)} is allowed)")
+            verdict = f"over by {num(-slack)}, normalised violation {num(viol)}, within the {num(board.tolerance)} tolerance"
         else:
             state = "broken"
-            verdict = (f"over by {num(-slack)} ({num(viol)} of the bound; only {num(board.tolerance)} "
-                       "is allowed)")
+            verdict = f"over by {num(-slack)}, normalised violation {num(viol)}, above the {num(board.tolerance)} tolerance"
         out.append({"label": c.name, "metric": c.metric, "value": v, "bound": c.target, "sense": c.sense,
                     "slack": slack, "violation": viol, "state": state,
                     "sentence": f"{c.name[0].upper() + c.name[1:]} {num(v)}, must be {word} {num(c.target)}: "
@@ -335,7 +348,8 @@ def summary(s: dict, board: Board, ctx: dict | None = None) -> list[str]:
             out.append("None of its points are on the community front today." if now == 0 else
                        f"{now:,} of its points {'is' if now == 1 else 'are'} on the community front today.")
         if s.get("robust") and nc:
-            out.append(f"The {nc:,} that count would still count if the tolerance were {num(board.robust_margin)}.")
+            out.append(f"The {nc:,} that count are robust: every normalised violation among them is at most "
+                       f"{num(board.robust_margin)}.")
         out.append(evidence(s)["text"])
         return out
 
@@ -360,7 +374,14 @@ def summary(s: dict, board: Board, ctx: dict | None = None) -> list[str]:
         out.append(f"Its largest normalised constraint violation is {num(fv)}; up to {num(board.tolerance)} is "
                    "allowed, so it counts.")
     if s.get("robust") and not infeasible:
-        out.append(f"It is robust: it would still pass if the tolerance were {num(board.robust_margin)}.")
+        out.append(f"It is robust: every normalised violation is at most {num(board.robust_margin)}.")
+
+    par = ctx.get("parent")
+    if par and par.get("score") is not None and s.get("score") is not None:
+        d = (s.get("score") or 0) - par["score"]
+        how = "the same score as" if d == 0 else f"a score {delta(d)} {'above' if d > 0 else 'below'}"
+        out.append(f"It has {how} its parent, {_value(board, {'objective': par.get('objective'), 'value': par['score']})} "
+                   f"by {_name(par.get('handle'))} ({par['id']}).")
 
     before, today = ctx.get("record_before"), ctx.get("record_today")
     if s.get("record"):
@@ -667,9 +688,10 @@ def explain(s: dict, board: Board, ctx: dict | None = None, base_url: str = "htt
     head = headline(s, board)
     cs = ctx.get("checks") or []
     b = binding(cs)
-    return {"headline": head, "summary": summary(s, board, ctx), "evidence": evidence(s), "kind": verdicts.kind(s),
+    return {"headline": head, "description": description(s), "summary": summary(s, board, ctx),
+            "evidence": evidence(s), "kind": verdicts.kind(s),
             "checks": cs, "binding": b["label"] if b else None, "shape": ctx.get("shape"),
-            "context": {k: ctx.get(k) for k in ("record_before", "record_today", "n_feasible", "n_counting",
+            "context": {k: ctx.get(k) for k in ("record_before", "record_today", "parent", "n_feasible", "n_counting",
                                                 "n_outside_box", "points_on_front_then", "points_already_on_front",
                                                 "points_on_front_now") if ctx.get(k) is not None},
             "terms": terms(board), "method": method_sections(s.get("method")),

@@ -1,0 +1,17 @@
+{
+  "id": "S-2e741a5aca27",
+  "board": "s2-simple-to-build",
+  "format": "stellarator-boundary.v1",
+  "source": "github",
+  "handle": "stubbi",
+  "agent": "codex",
+  "model": "gpt-6.2-sol",
+  "lease": null,
+  "parent": "hf-ce3dcfd9032e",
+  "created": 1795917200.6724072,
+  "created_iso": "2026-11-29T01:53:20+00:00",
+  "description": "S2 boundary with a tighter aspect-ratio margin",
+  "compute": {},
+  "visibility": "public",
+  "n_boundaries": 1
+}
