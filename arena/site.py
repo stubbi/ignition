@@ -43,6 +43,17 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
     def esc(x) -> str:
         return html.escape(str(x if x is not None else ""))
 
+    def note_html(sid: str, about: bool = False) -> str:
+        """A record's checked note in the crawlable page, labelled with the model that wrote it."""
+        from . import record_notes
+
+        n = record_notes.public_note(repo, sid) if repo is not None else None
+        if not n:
+            return ""
+        on = f", about <a href='/s/{esc(sid)}' class='mono'>{esc(sid)}</a>" if about else ""
+        return (f"<p class='rnote'>{esc(n['text'])} <span class='rnote-by'>Written by an agent, "
+                f"{esc(n['model_label'])}{on}. <a href='{esc(n['facts_url'])}'>Checked against the data</a>.</span></p>")
+
     def fmt(v, d=5) -> str:
         return "–" if v is None else (f"{v:.2f}" if abs(v) >= 100 else f"{v:.{d}f}".rstrip("0").rstrip("."))
 
@@ -110,7 +121,8 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
             ssr = (f"<p><a href='/problems'>Problems</a> / <a href='/problems/{owner['id']}'>{owner['id']}. "
                    f"{esc(owner['title'])}</a></p><h1>{esc(name)}</h1><p>{esc(bd.summary)}</p>"
                    f"<p>{'Front hypervolume' if bd.multi else 'Record'}: {shown}.</p>"
-                   f"<h2>Objective</h2><p>{esc(bd.score_note)}</p><h2>Constraints</h2><ul>{cons}</ul>"
+                   + (note_html(recs[-1]["id"], True) if recs else "")
+                   + f"<h2>Objective</h2><p>{esc(bd.score_note)}</p><h2>Constraints</h2><ul>{cons}</ul>"
                    f"<h2>Top solvers</h2><ol>{sol}</ol>")
             ld = [{"@context": "https://schema.org", "@type": "Dataset",
                    "name": f"{SITE} {bd.title} record history",
@@ -142,7 +154,8 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
                          "not re-run by Ignition yet"}.get(verdicts.kind(s), verdicts.kind(s).replace("hf-", "re-run "))
                 desc = (f"Submission {s['id']} on {BOARDS[s['board']].title} by {s['handle'].removeprefix('hf:')}: "
                         f"{label}, score {fmt(s.get('score'))}.")
-                return f"Submission {s['id']} · {SITE}", desc, f"<h1>Submission {esc(s['id'])}</h1><p>{esc(desc)}</p>", []
+                return (f"Submission {s['id']} · {SITE}", desc,
+                        f"<h1>Submission {esc(s['id'])}</h1><p>{esc(desc)}</p>" + note_html(s["id"]), [])
         static = {
             "boards": ("The Ignition Problems", "Twelve computational problems between today's experiments and a "
                        "fusion power plant, with their tracks and what each needs before it accepts submissions."),

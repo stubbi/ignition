@@ -333,3 +333,72 @@ def test_the_sheet_command_shows_the_prompt_without_calling_a_model(world, tmp_p
                        cwd=tmp_path, env={k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"})
     assert p.returncode == 0, p.stderr
     assert "TennysonM" in p.stdout and "claude-sonnet-5-5" in p.stdout and "x-api-key" not in p.stdout
+
+
+# ---------------------------------------------------------------------------------------------- what the site shows
+def test_a_note_whose_facts_no_longer_hold_is_withheld(world):
+    rn.write(world, "S-0000000000b1", Fake(GOOD))
+    f = world.path / "notes" / S2 / "S-0000000000b1.md"
+    f.write_text(f.read_text().replace("0.7180<!--", "0.7181<!--"))
+    n = rn.load(world)["S-0000000000b1"]
+    assert not n["ok"] and any("0.7181" in e for e in n["errors"])
+    assert rn.public_note(world, "S-0000000000b1") is None
+
+
+def test_the_api_serves_the_note_beside_the_submission_and_the_track(world, tmp_path, monkeypatch):
+    rn.write(world, "S-0000000000b1", Fake(GOOD))
+    monkeypatch.setenv("ARENA_DB", str(tmp_path / "ix.db"))
+    monkeypatch.setenv("ARENA_REPO", str(world.path))
+    monkeypatch.setenv("ARENA_VIEW", "public")
+    import importlib
+
+    import arena.server as srv
+
+    importlib.reload(srv)
+    from fastapi.testclient import TestClient
+
+    from arena.repo import reindex
+
+    try:
+        with TestClient(srv.app) as c:
+            reindex(srv.repo, srv.store)
+            s = c.get("/api/submissions/S-0000000000b1").json()
+            assert s["note"]["text"] == GOOD and s["note"]["model_label"] == "Claude Sonnet 5.5"
+            assert s["note"]["facts_url"] == "/api/notes/S-0000000000b1.json"
+            assert "<!--" not in json.dumps(s["note"])
+            assert c.get(f"/api/board/{S2}/progress").json()["note"]["submission"] == "S-0000000000b1"
+            n = c.get("/api/notes/S-0000000000b1.json").json()
+            assert n["facts"]["record"]["solver"] == "stubbi" and n["check"]["ok"] is True
+            assert "note" not in c.get("/api/submissions/hf-000000000002").json()
+            assert c.get("/api/notes/hf-000000000002").status_code == 404
+            assert "note" not in c.get(f"/api/board/{S1}/progress").json()
+            page = c.get("/s/S-0000000000b1").text  # what a crawler reads before the script runs
+            assert "TennysonM&#x27;s boundary toward the runner-up" in page and "Written by an agent, Claude Sonnet 5.5" in page
+            assert "href='/s/S-0000000000b1'" in c.get(f"/board/{S2}").text
+    finally:
+        monkeypatch.setenv("ARENA_REPO", os.path.join(os.environ.get("TMPDIR", "/tmp"), "unused-records"))
+        importlib.reload(srv)
+
+
+def test_the_page_shows_the_note_in_place_of_the_chart_explanation():
+    import shutil
+
+    if shutil.which("node") is None:
+        pytest.skip("needs node")
+    html = (ROOT / "web" / "index.html").read_text()
+    i = html.index("function noteHTML(")
+    fn = html[i:html.index("\n}", i) + 2]
+    stubs = ('const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '
+             '\'"\': "&quot;"}[c])); const L = p => p;\n')
+    note = {"text": "stubbi raised it <b>.", "model_label": "Claude Sonnet 5.5", "submission": "S-0000000000b1",
+            "facts_url": "/api/notes/S-0000000000b1.json"}
+    code = stubs + fn + f"\nconsole.log(noteHTML({json.dumps(note)}, true)); console.log(noteHTML({json.dumps(note)}, false));"
+    out = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=30)
+    assert out.returncode == 0, out.stderr
+    track, sub = out.stdout.strip().split("\n")
+    assert "stubbi raised it &lt;b&gt;." in track and "Claude Sonnet 5.5" in track and "an agent" in track
+    assert 'href="/api/notes/S-0000000000b1.json"' in track and 'href="/s/S-0000000000b1"' in track
+    assert 'href="/s/S-0000000000b1"' not in sub
+    assert "style=" not in track + sub
+    rb = html[html.index("function recordBlock("):html.index("function mountRecord(")]
+    assert "noteHTML(note" in rb and "The line is the record." in rb, "the explanation stays only without a note"

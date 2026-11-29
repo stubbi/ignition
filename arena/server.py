@@ -34,7 +34,7 @@ import httpx as _httpx
 from fastapi import Body, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, Response
 
-from . import aliases, fields, problems, verdicts, verifier
+from . import aliases, fields, problems, record_notes, verdicts, verifier
 from .boards import BOARDS, CATALOG
 from .engine import Engine
 from .formats import FORMATS
@@ -242,8 +242,13 @@ def alias_groups():
 
 @app.get("/api/board/{bid}/progress")
 def progress(bid: str, view: str = DEFAULT_VIEW):
-    """The record over time, every verified result, and the share of progress each solver delivered."""
-    return engine.progress(_board(bid), view)
+    """The record over time, every verified result, and the share of progress each solver delivered. "note" is the
+    checked note on the latest record, when it has one."""
+    out = engine.progress(_board(bid), view)
+    note = record_notes.public_note(repo, out["records"][-1]["id"]) if out["records"] else None
+    if note:
+        out["note"] = note
+    return out
 
 
 @app.get("/api/board/{bid}/front-history")
@@ -543,7 +548,22 @@ def get_submission(sid: str, payload: bool = False):
     if s["source"] == "hf":
         s["reverify"] = _rerun.reverify_field(s.get("rerun"), rel, repo.web_url,
                                               _rerun.read_provenance(repo.path / rel / "rerun"))
+    note = record_notes.public_note(repo, sid)
+    if note:
+        s["note"] = note
     return s
+
+
+@app.get("/api/notes/{sid}")
+def get_note(sid: str):
+    """The note on a record, the fact sheet it was checked against (computed from the records now) and the check."""
+    _visible_or_404(sid)
+    n = record_notes.load_cached(repo).get(sid)
+    if not n or not n["ok"]:
+        raise HTTPException(404, "no published note on this submission")
+    return {"note": record_notes.public_note(repo, sid), "facts": n["facts"],
+            "check": {"ok": True, "checker": n["checker"], "facts_sha256": n["facts_sha256"],
+                      "facts_current": n["facts_current"]}}
 
 
 @app.get("/api/submissions/{sid}/payload")

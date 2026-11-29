@@ -143,6 +143,13 @@ def main() -> None:
             handles.add(row["handle"])
         for h in sorted(handles):
             api(f"/api/solver/{quote(h, safe=SAFE)}")
+        from arena import record_notes
+        from arena.server import repo as _records
+
+        # The checked notes on records, with the fact sheet each page links to.
+        for sid in sids:
+            if record_notes.public_note(_records, sid):
+                api(f"/api/notes/{sid}")
         known = set(sids)
         for sid in sids:
             v = json.loads((out / "api" / "submissions" / f"{sid}.json").read_text())
