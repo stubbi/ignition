@@ -814,6 +814,36 @@ def test_cli_against_a_live_desk(live, tmp_path):
     assert rc == 0 and S2 in out, err
 
 
+def test_agents_in_one_clone_keep_their_own_lease(live, tmp_path):
+    srv, base = live
+    leases = {}
+    for agent in ("agent-a", "agent-b"):
+        rc, out, err = _cs(base, tmp_path, "next", "--board", S2, IGN_AGENT=agent)
+        assert rc == 0, err
+        leases[agent] = json.loads(out)["lease_id"]
+        assert all(s["file"].startswith(f".ignition/agents/{agent}/") for s in json.loads(out)["seeds"])
+    rc, _, err = _cs(base, tmp_path, "note", "plan: agent a keeps working on its own lease", IGN_AGENT="agent-a")
+    assert rc == 0, err
+    assert srv.store.q("SELECT lease FROM notes ORDER BY id DESC LIMIT 1")[0]["lease"] == leases["agent-a"], \
+        "agent a's note went on agent b's lease"
+    rc, _, err = _cs(base, tmp_path, "next", "--board", S2, IGN_AGENT="agent-a")
+    assert rc == 0 and "IGN_SESSION" in err
+
+
+def test_join_txt_states_the_limits_the_desk_enforces(desk):
+    srv, c, _, _ = desk
+    join, lim = c.get("/join.txt").text, c.get("/api/desk/limits").json()
+    per = lim["leases_per_handle"]
+    assert f"{per['verified']} verified, {per['unverified']} unverified" in join
+    assert f"{lim['unverified_leases_per_address']}, for all handles together" in join
+    assert f"{lim['agents_per_region']['all']}, of them at most {lim['agents_per_region']['unverified']} unverified" in join
+    for _ in range(per["unverified"]):
+        _lease(c, "same")
+    r = c.get("/api/desk/next", params={"handle": "same", "agent": "t", "model": "m"})
+    assert r.status_code == 429 and f"the limit is {per['unverified']}" in r.json()["detail"]
+    assert _lease(c, "fresh")["beat_every_s"] == lim["beat_every_s"]
+
+
 def test_mcp_submit_says_why_the_pull_request_failed(live, tmp_path, monkeypatch):
     from mcp.client import Client
 

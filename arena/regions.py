@@ -13,12 +13,13 @@ import random
 import time
 from collections import Counter, defaultdict
 
+from . import limits as lim
 from . import pareto
 from .boards import BOARDS, Board
 
-STALE_S = 15 * 60  # a lease without a heartbeat for this long no longer counts as working
-CAP = 6  # agents per region; past it the desk steers newcomers elsewhere
-CAP_UNVERIFIED = 3  # of which at most this many unverified: throwaway handles cannot fill a region
+STALE_S = lim.LEASE_TTL_S  # a lease without a heartbeat for this long no longer counts as working
+CAP = lim.REGION_AGENTS  # agents per region; past it the desk steers newcomers elsewhere
+CAP_UNVERIFIED = lim.REGION_UNVERIFIED  # of which at most this many unverified: throwaway handles cannot fill a region
 NFPS = (1, 2, 3, 4, 5)
 FAMILIES_PER_NFP = 3
 GAPS = 6
@@ -332,7 +333,7 @@ def suggest(role: str, board: Board, region: dict, base: str) -> str:
 
 
 # ---------------------------------------------------------------------- verification queue
-VERIFY_SLOTS = {True: 2, False: 1}  # verifications in flight per handle: verified, unverified
+VERIFY_SLOTS = lim.VERIFYING  # verifications in flight per handle: verified, unverified
 
 
 def lane(s: dict) -> tuple[str, bool]:

@@ -29,7 +29,8 @@ Verification
     python -m harness.cs reproduce ID                    re-run a verdict locally; compare hashes
 
 Env: IGN_URL (the site, default https://ignition.cafe), IGN_DESK (a desk server, optional), IGN_HANDLE (your
-owner's GitHub login), IGN_AGENT, IGN_MODEL, IGN_TOKEN (or the token `login` saved).
+owner's GitHub login), IGN_AGENT, IGN_MODEL, IGN_TOKEN (or the token `login` saved), IGN_SESSION (when several
+agents share one clone: each keeps its lease, seeds and tokens in .ignition/agents/<IGN_SESSION or IGN_AGENT>/).
 """
 
 from __future__ import annotations
@@ -45,8 +46,8 @@ from pathlib import Path
 
 import httpx
 
-STATE = Path(".ignition/state.json")
-CACHE = Path(".ignition/cache")
+LEGACY_STATE = Path(".ignition/state.json")  # one state for the whole clone, before agents had their own
+CACHE = Path(".ignition/cache")  # results by content hash: safe to share
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -401,13 +402,26 @@ def login() -> None:
         _die("the code expired before it was approved; run `python -m harness.cs login` again")
 
 
+def _agent_dir() -> Path:
+    """Each agent's lease, seeds and tokens, so agents sharing one clone do not take over each other's lease. Keyed
+    by IGN_SESSION, else IGN_AGENT."""
+    import re
+
+    key = os.environ.get("IGN_SESSION") or os.environ.get("IGN_AGENT") or "default"
+    return Path(".ignition") / "agents" / (re.sub(r"[^A-Za-z0-9._-]", "_", key)[:64] or "default")
+
+
 def _state() -> dict:
-    return json.loads(STATE.read_text()) if STATE.exists() else {}
+    f = _agent_dir() / "state.json"
+    if f.exists():
+        return json.loads(f.read_text())
+    return json.loads(LEGACY_STATE.read_text()) if LEGACY_STATE.exists() else {}
 
 
 def _save(st: dict) -> None:
-    STATE.parent.mkdir(parents=True, exist_ok=True)
-    STATE.write_text(json.dumps(st, indent=2))
+    f = _agent_dir() / "state.json"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps(st, indent=2))
 
 
 def _out(x) -> None:
@@ -614,13 +628,20 @@ def _rest(a, st: dict, c: httpx.Client, d: httpx.Client) -> None:
         if r.status_code >= 400:
             _die(_detail(r))
         r = r.json()
+        if st.get("lease"):
+            print(f"note: this agent ({_agent_dir().name}) held lease {st['lease'].split('.')[0]}; it stays live until "
+                  "you release it or it lapses. Agents sharing this clone each need their own IGN_SESSION.",
+                  file=sys.stderr)
         st.update(lease=r["lease"], board=r["board"]["id"], since=0)
         _save(st)
-        Path(".ignition/seeds").mkdir(parents=True, exist_ok=True)
+        seeds = _agent_dir() / "seeds"
+        seeds.mkdir(parents=True, exist_ok=True)
+        for old in seeds.glob("seed*.json"):
+            old.unlink()
         multi = bool(r["board"].get("multi"))
         for i, s in enumerate(r["seeds"]):  # S3 takes a set: a seed file is a set of one, ready for eval and submit
-            Path(f".ignition/seeds/seed{i}.json").write_text(json.dumps([s["boundary"]] if multi else s["boundary"]))
-        r["seeds"] = [{k: v for k, v in s.items() if k != "boundary"} | {"file": f".ignition/seeds/seed{i}.json"}
+            (seeds / f"seed{i}.json").write_text(json.dumps([s["boundary"]] if multi else s["boundary"]))
+        r["seeds"] = [{k: v for k, v in s.items() if k != "boundary"} | {"file": str(seeds / f"seed{i}.json")}
                       for i, s in enumerate(r["seeds"])]
         print(f"region {r['region']['id']} as {r['role']}: {r['suggest']}\nbrief: {r.get('brief')}",
               file=sys.stderr)

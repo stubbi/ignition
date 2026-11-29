@@ -202,9 +202,11 @@ def main() -> None:
                 if (src / sub).exists():
                     shutil.copytree(src / sub, out / "reports" / r["slug"] / sub, dirs_exist_ok=True)
 
+    from arena import limits
+
     join = (ROOT / "join.txt").read_text()
     for k, v in (("{{BASE}}", a.base), ("{{RECORDS}}", a.records_web), ("{{CODE}}", a.code_web),
-                 ("{{DESK}}", a.desk or "(none yet: skip the desk steps)")):
+                 ("{{DESK}}", a.desk or "(none yet: skip the desk steps)"), ("{{LIMITS}}", limits.text())):
         join = join.replace(k, v)
     (out / "join.txt").write_text(join)
     (out / "skill.md").write_text((ROOT / "skills" / "ignition" / "SKILL.md").read_text())
