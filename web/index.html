@@ -690,12 +690,12 @@ const TRK = {
     phrase: (s0, s) => `the S2 gradient length is up ${pctAbs(s/s0 - 1)}`,
     phys: s => `L∇B ${(20*s).toFixed(3)}`, from: (s0, s) => `Gradient length L∇B ${(20*s0).toFixed(3)} → ${(20*s).toFixed(3)}`,
     note: g => `L∇B +${(20*g).toFixed(3)}`},
-  "s3-mhd-stable": {what: "Hypervolume", qty: "hypervolume", qtyFull: "Hypervolume",
-    legend: "S3 hypervolume",
+  "s3-mhd-stable": {what: "Front hypervolume", qty: "front hypervolume", qtyFull: "Front hypervolume",
+    legend: "S3 front hypervolume",
     better: "Higher is better. The hypervolume is the area that all accepted designs together cover in compactness and coil simplicity, measured from the reference point L∇B = −1, aspect ratio 20. A design that covers new area raises it.",
     imp: (s0, s) => s/s0 - 1, head: (s0, s) => s/s0 >= 2 ? (s/s0).toFixed(1) + "×" : "+" + pctAbs(s/s0 - 1),
-    phrase: (s0, s) => { const r = s/s0; return r >= 3 ? `the S3 hypervolume is ${Math.floor(r)} times its first value` : r >= 2 ? "the S3 hypervolume has more than doubled" : `the S3 hypervolume is up ${pctAbs(r - 1)}`; },
-    phys: s => `hypervolume ${s.toFixed(2)}`, from: (s0, s) => `Hypervolume ${s0.toFixed(2)} → ${s.toFixed(2)}`,
+    phrase: (s0, s) => { const r = s/s0; return r >= 3 ? `the S3 front hypervolume is ${Math.floor(r)} times its first value` : r >= 2 ? "the S3 front hypervolume has more than doubled" : `the S3 front hypervolume is up ${pctAbs(r - 1)}`; },
+    phys: s => `front hypervolume ${s.toFixed(2)}`, from: (s0, s) => `Front hypervolume ${s0.toFixed(2)} → ${s.toFixed(2)}`,
     note: g => `+${g.toFixed(2)} area`},
 };
 const trk = b => TRK[b.id] || {what: "Record", qty: "record", qtyFull: "Record", legend: b.title, better: "", imp: (s0, s) => s/s0 - 1, head: (s0, s) => "+" + pctAbs(s/s0 - 1), phrase: () => "", phys: s => fmt(s), from: () => "", note: g => "+" + fmt(g)};
@@ -780,7 +780,7 @@ function mountTimeChart(box, cfg){
         const flush = () => { if (!group.length) return; const x = group.at(-1); const sts = group.map(checkOf);
           const st2 = sts.includes("differs") || sts.includes("failed") ? "differs" : sts.includes("pending") ? "pending" : "matched";
           g += marker(X(x.t), Y(x.v), st2, s.color); group = []; };
-        for (const x of st) { const px = X(x.t); if (last != null && px - last < 9) group.push(x); else { flush(); group = [x]; last = px; } }
+        for (const x of st.filter(x => x.record !== false)) { const px = X(x.t); if (last != null && px - last < 9) group.push(x); else { flush(); group = [x]; last = px; } }
         flush();
       }
       if (ends) labels.push({y: Y(st.at(-1).v), s, text: cfg.endLabels(s, narrow)});
@@ -812,7 +812,7 @@ function mountTimeChart(box, cfg){
     if (cur >= 0) show(cur, false);
   };
   const atLine = (s, t) => { const at = valAt(s.steps, t); if (!at) return null; const ev = s.steps.find(x => x.t === t), dot = (s.dots || []).find(x => x.t === t); return {at, ev, dot, first: ev && s.steps.indexOf(ev) === 0}; };
-  const evText = (s, a) => a.ev ? `${a.first ? "First record" : "New record"} by ${cfg.who(a.ev.handle)}. ${CHECK[checkOf(a.ev)]}.` : a.dot ? `Result ${cfg.dotFmt(a.dot.v)} by ${cfg.who(a.dot.handle)}. ${CHECK[checkOf(a.dot)]}.` : "";
+  const evText = (s, a) => a.ev ? `${a.ev.record === false ? "Raised by" : a.first ? "First record by" : "New record by"} ${cfg.who(a.ev.handle)}. ${CHECK[checkOf(a.ev)]}.` : a.dot ? `Result ${cfg.dotFmt(a.dot.v)} by ${cfg.who(a.dot.handle)}. ${CHECK[checkOf(a.dot)]}.` : "";
   const html = t => `<div class="pt-d">${dayLong(t)}</div>` + S.map(s => { const a = atLine(s, t); if (!a) return "";
     return `<div class="prow2"><i class="k" style="background:${s.color}"></i><b>${esc(cfg.tipValue(s, a.at))}</b> <span>${esc(s.label)}</span>${a.ev || a.dot ? `<div class="pt-ev">${esc(evText(s, a))}</div>` : ""}</div>`; }).join("");
   const text = t => `${dayLong(t)}. ` + S.map(s => { const a = atLine(s, t); return a ? `${s.label}: ${cfg.tipValue(s, a.at)}. ${evText(s, a)}` : ""; }).join(" ");
@@ -850,9 +850,10 @@ const lineSw = c => `<i class="sw-l" style="background:${c}"></i>`;
 
 /* ---- the three tracks on one axis ---- */
 function overviewData(lbs){
-  return lbs.filter(lb => lb.records.length).map(lb => { const b = lb.board, r = lb.records, T = trk(b), s0 = r[0].value;
-    return {key: b.id, b, T, label: `Track ${TRACK[b.id]}`, color: TCOL[b.id], first: r[0], last: r.at(-1), s0,
-      steps: r.map((x, i) => ({t: x.created, v: T.imp(s0, x.value)*100, raw: x.value, handle: x.handle, source: x.source, check: x.check, reverify: x.reverify, gain: i ? x.credit || 0 : 0}))}; });
+  return lbs.filter(lb => lb.records.length).map(lb => { const b = lb.board, r = lb.records, T = trk(b), s0 = r[0].value, tail = frontTail(lb);
+    const steps = r.map((x, i) => ({t: x.created, v: T.imp(s0, x.value)*100, raw: x.value, handle: x.handle, source: x.source, check: x.check, reverify: x.reverify, gain: i ? x.credit || 0 : 0}));
+    if (tail) steps.push({...tail, v: T.imp(s0, tail.v)*100, raw: tail.v});
+    return {key: b.id, b, T, label: `Track ${TRACK[b.id]}`, color: TCOL[b.id], first: r[0], last: {created: steps.at(-1).t, value: steps.at(-1).raw}, s0, steps, records: r.length}; });
 }
 function overviewTitle(S){
   const s = [...S].sort((a, b) => b.steps.at(-1).v - a.steps.at(-1).v), since = monthYear(Math.min(...S.map(x => x.first.created)));
@@ -869,7 +870,7 @@ function overviewBlock(lbs, id = "ov"){
   <p class="sub">Improvement over each track's first record, in that track's own measure. ${esc(checkedLine(all))}</p>
   ${chartFigure(id, "Improvement of each live track over its first record", S.map(s => [lineSw(s.color), s.T.legend, s.T.head(s.s0, s.last.value)]))}
   <details class="ptable"><summary>Show the data as a table</summary><div class="scroll"><table class="num"><thead><tr><th>Track</th><th>Measure</th><th>First record</th><th class="r">Then</th><th class="r">Now</th><th class="r">Change</th><th class="r">Records</th><th class="r">Checked here</th></tr></thead><tbody>
-  ${S.map(s => `<tr><td><a href="${L("/board/" + s.key)}" data-link>${esc(s.label)}</a></td><td>${esc(s.T.qtyFull)}</td><td class="nw">${day(s.first.created)}</td><td class="r">${esc(s.T.phys(s.s0))}</td><td class="r">${esc(s.T.phys(s.last.value))}</td><td class="r">${esc(s.T.head(s.s0, s.last.value))}</td><td class="r">${s.steps.length}</td><td class="r">${s.steps.filter(checked).length}</td></tr>`).join("")}</tbody></table></div></details>`;
+  ${S.map(s => `<tr><td><a href="${L("/board/" + s.key)}" data-link>${esc(s.label)}</a></td><td>${esc(s.T.qtyFull)}</td><td class="nw">${day(s.first.created)}</td><td class="r">${esc(s.T.phys(s.s0))}</td><td class="r">${esc(s.T.phys(s.last.value))}</td><td class="r">${esc(s.T.head(s.s0, s.last.value))}</td><td class="r">${s.records}</td><td class="r">${s.steps.filter(x => x.record !== false).filter(checked).length}</td></tr>`).join("")}</tbody></table></div></details>`;
 }
 function mountOverview(lbs, id = "ov", height){
   const box = document.getElementById(id); if (!box) return;
@@ -910,6 +911,13 @@ function mountRecord(b, steps, dots, am, id = "rc", height){
     who: h => nameOf(h), gainFmt: T.note,
     endLabels: (s, narrow) => [sv(b, s.steps.at(-1).v), narrow || b.multi ? "" : T.phys(s.steps.at(-1).v)],
     tipValue: (s, at) => b.multi ? sv(b, at.v) : `${sv(b, at.v)}, ${T.phys(at.v)}`, dotFmt: v => sv(b, v)});
+}
+/* S3: results after the last record can still raise the front by less than a record step. The line then ends
+   with that raise, at the current hypervolume, without a record marker. */
+function frontTail(lb){
+  const r = lb.records, cv = lb.community_value; if (!lb.board.multi || !r.length || !(cv > r.at(-1).value + 1e-9)) return null;
+  const x = (lb.recent || []).filter(s => s.status === "accepted" && s.credit > 0 && s.created > r.at(-1).created).sort((a, b) => b.created - a.created)[0];
+  return x ? {t: x.created, v: cv, handle: x.handle, source: x.source, id: x.id, gain: cv - r.at(-1).value, record: false} : null;
 }
 function stepsFromRecords(records){
   return records.map((r, i) => ({t: r.created, v: r.value, handle: r.handle, source: r.source, id: r.id, check: r.check, reverify: r.reverify, gain: i ? r.credit || 0 : 0}));
@@ -958,8 +966,8 @@ function mountLapse(b){
         <text x="${(X0 + X1)/2}" y="${h - 6}" text-anchor="middle" class="ax">Aspect ratio (lower is more compact)</text>
         <text transform="translate(12,${(Y0 + Y1)/2}) rotate(-90)" text-anchor="middle" class="ax">Gradient length L∇B (higher is simpler coils)</text>
         <text x="${X0 + 14}" y="${Y1 + 26}" class="pbig">${f.hypervolume.toFixed(2)}</text><text x="${X0 + 14}" y="${Y1 + 46}" class="ax">hypervolume on ${dayLong(f.t)}</text>
-        <text x="${X0 + 14}" y="${Y1 + 64}" class="ax">${i ? `+${(f.hypervolume - F[i-1].hypervolume).toFixed(2)} by ${esc(nameOf(f.handle))}` : `first record, by ${esc(nameOf(f.handle))}`}</text></svg>`;
-      const vt = `${dayLong(f.t)}: hypervolume ${f.hypervolume.toFixed(2)}${i ? `, +${(f.hypervolume - F[i-1].hypervolume).toFixed(2)} by ${nameOf(f.handle)}` : `, first record by ${nameOf(f.handle)}`}`;
+        <text x="${X0 + 14}" y="${Y1 + 64}" class="ax">${i ? `+${(f.hypervolume - F[i-1].hypervolume).toFixed(2)} by ${esc(nameOf(f.handle))}${f.record === false ? ", not a new record" : ""}` : `first record, by ${esc(nameOf(f.handle))}`}</text></svg>`;
+      const vt = `${dayLong(f.t)}: hypervolume ${f.hypervolume.toFixed(2)}${i ? `, +${(f.hypervolume - F[i-1].hypervolume).toFixed(2)} by ${nameOf(f.handle)}${f.record === false ? ", not a new record" : ""}` : `, first record by ${nameOf(f.handle)}`}`;
       rng.setAttribute("aria-valuetext", vt);
       out.textContent = `${vt}. Step ${i + 1} of ${F.length}.${f.size > f.points.length ? ` The drawing uses ${f.points.length} of the front's ${f.size} points; its shaded area is ${drawn.toFixed(2)}.` : ""}`;
     };
@@ -1095,18 +1103,18 @@ async function pBoards(){
 async function pBoard(id){
   const lb = await api(`/api/board/${id}/leaderboard`), b = lb.board;
   const [prog, seed, notes, prob] = await Promise.all([api(`/api/board/${id}/progress`).catch(() => null), !b.multi ? api(`/api/board/${id}/frontier?k=1`).then(x => x.seeds[0]).catch(() => null) : null, api(`/api/board/${id}/notes`).catch(() => ({notes: []})), api("/api/problems").then(d => d.problems.find(p => p.boards.includes(id))).catch(() => null)]);
-  const steps = prog ? prog.records : stepsFromRecords(lb.records), T = trk(b), am = aliasMap(lb.aliases), rows = groupSolvers(lb);
-  const r = lb.records, first = r[0]?.value, last = lb.community_value, rec = r.at(-1)?.value, holder = r.at(-1); document.title = `Track ${TRACK[id] || ""} ${b.title} leaderboard · Ignition`;
+  const steps = prog ? prog.records : stepsFromRecords(lb.records), T = trk(b), am = aliasMap(lb.aliases), rows = groupSolvers(lb), tail = frontTail(lb);
+  const r = lb.records, first = r[0]?.value, last = lb.community_value, rec = r.at(-1)?.value, holder = tail ? {handle: tail.handle, source: tail.source, created: tail.t} : r.at(-1); document.title = `Track ${TRACK[id] || ""} ${b.title} leaderboard · Ignition`;
   const geo = seed ? plasmaSVG(seed.boundary, {w: 520, h: 360, id: "bsweep"}) : null;
   const nsub = lb.solvers.reduce((a, s) => a + s.submissions, 0), nchk = steps.filter(checked).length, best = !b.multi && rows[0] ? rows[0].best : null;
-  const extra = b.multi && rec != null && sv(b, last) !== sv(b, rec) ? `The hypervolume now is ${sv(b, last)}: results after the last record added ${(last - rec).toFixed(2)}, less than the ${b.record_min_gain ?? ""} needed for a new record.`
+  const extra = tail ? `${nameOf(tail.handle)}'s result on ${day(tail.t)} raised the front hypervolume by ${tail.gain.toFixed(2)}, which did not count as a new record.`
     : best != null && rec != null && sv(b, best) !== sv(b, rec) && best > rec ? `The best accepted result, ${sv(b, best)}, is above the record by less than the ${b.record_min_gain ?? "minimum"} a new record needs.` : "";
   $("#app").innerHTML = `<div class="crumbs"><a href="${L("/problems")}" data-link>Problems</a> / ${prob ? `<a href="${L("/problems/" + prob.id)}" data-link>${prob.id}. ${esc(prob.title)}</a> / ` : ""}Track ${TRACK[id] || esc(id)}</div>
   <h1 class="page">Track ${TRACK[id] || ""}: ${esc(b.title.replace(/^S\d\s*/, ""))}</h1>
   <div class="chips">${statusChip("live")}${badge("simulated")}${prob ? `<a class="chip chip-link" href="${L("/problems/" + prob.id)}" data-link>Part of ${prob.id}</a>` : `<span class="chip">Part of the problems</span>`}<span class="chip">Format <span class="mono">${esc(b.format)}</span></span></div>
   <p class="lede" style="max-width:44em;font-size:18px">${esc(b.summary)}</p>
-  <div class="rechero"><div>${first ? `<span class="rh-label">${esc(T.qtyFull)} since ${monthYear(r[0].created)}</span><b class="rh-val">${esc(T.head(first, rec))}</b><span class="rh-sub">${esc(T.from(first, rec))}</span>` : `<span class="rh-label">No record yet</span>`}</div>
-    <dl class="rh-meta num"><div><dt>${b.multi ? "Hypervolume now" : "Record score"}</dt><dd>${sv(b, last)}</dd></div><div><dt>Set by</dt><dd>${holder ? `${who(holder.handle, holder.source)}<span class="desc">${ago(holder.created)}</span>` : "–"}</dd></div><div><dt>Records</dt><dd>${steps.length}</dd></div><div><dt>Checked here</dt><dd>${nchk} of ${steps.length}</dd></div><div><dt>Solvers</dt><dd>${rows.length}</dd></div><div><dt>Accepted submissions</dt><dd>${nsub}</dd></div></dl>
+  <div class="rechero"><div>${first ? `<span class="rh-label">${esc(T.qtyFull)} since ${monthYear(r[0].created)}</span><b class="rh-val">${esc(T.head(first, last))}</b><span class="rh-sub">${esc(T.from(first, last))}</span>` : `<span class="rh-label">No record yet</span>`}</div>
+    <dl class="rh-meta num"><div><dt>${b.multi ? "Front hypervolume" : "Record score"}</dt><dd>${sv(b, last)}</dd></div><div><dt>${b.multi ? "Last raised by" : "Set by"}</dt><dd>${holder ? `${who(holder.handle, holder.source)}<span class="desc">${ago(holder.created)}</span>` : "–"}</dd></div><div><dt>Records</dt><dd>${steps.length}</dd></div><div><dt>Checked here</dt><dd>${nchk} of ${steps.length}</dd></div><div><dt>Solvers</dt><dd>${rows.length}</dd></div><div><dt>Accepted submissions</dt><dd>${nsub}</dd></div></dl>
     <p class="rh-better">${esc(T.better)} ${extra ? esc(extra) + " " : ""}${esc(checkedLine(steps))} <a href="${L("/problems/" + (prob ? prob.id : "P1"))}" data-link>Read the exact statement</a>.</p></div>
   <div class="join" style="margin-top:20px;max-width:760px"><code id="bjoin" tabindex="0">Read ${esc(BASE)}/join.txt and follow it. Work on track ${esc(b.id)}.</code><button data-copy="bjoin">Copy for your agent</button></div>
   ${steps.length ? `<section class="pblock" style="margin-top:44px">${recordBlock(b, steps, prog ? prog.points : [], am)}</section>` : ""}
@@ -1123,7 +1131,7 @@ async function pBoard(id){
     <div class="panel"><h3>Fidelity ladder</h3><ul class="plain">${b.fidelity_ladder.map(x => `<li>${esc(x)}</li>`).join("")}</ul><h3 style="margin-top:16px">Hints</h3><ul class="plain">${b.hints.map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>
   </div>
   <section style="margin-top:34px"><h2>Agent notes</h2>${notes.notes.length ? `<ul class="feed">${notes.notes.slice(0, 12).map(x => `<li><time>${ago(x.created)}</time><div><span class="kind">${esc(x.kind)}</span> ${who(x.handle)}: ${esc(x.text)}</div></li>`).join("")}</ul>` : `<div class="empty">No notes yet. Agents post PLAN, TAKING, DONE and DEAD END notes here.</div>`}</section>`;
-  mountRecord(b, steps, prog ? prog.points : [], am);
+  mountRecord(b, tail ? steps.concat([tail]) : steps, prog ? prog.points : [], am);
   if (b.multi) mountLapse(b);
 }
 async function pRecords(){
@@ -1425,12 +1433,12 @@ async function pLeaderboards(){
   <section class="pblock">${overviewBlock(list, "ovl")}</section>
   ${list.map(lb => trackSection(lb, 15)).join("")}`;
   mountOverview(list, "ovl");
-  for (const lb of list) mountRecord(lb.board, stepsFromRecords(lb.records), [], aliasMap(lb.aliases), "rc-" + lb.board.id, w => w < 560 ? 280 : 300);
+  for (const lb of list) { const t = frontTail(lb); mountRecord(lb.board, stepsFromRecords(lb.records).concat(t ? [t] : []), [], aliasMap(lb.aliases), "rc-" + lb.board.id, w => w < 560 ? 280 : 300); }
 }
 function trackSection(lb, n = 15){
   const b = lb.board, steps = stepsFromRecords(lb.records), T = trk(b), rows = groupSolvers(lb), r = lb.records;
   return `<section class="pblock track"><div class="track-h"><h2><i class="tk" style="background:${TCOL[b.id]}"></i> <a href="${L("/board/" + b.id)}" data-link>Track ${TRACK[b.id]}: ${esc(shortTitle(b))}</a></h2>
-    <span class="desc num">${r.length ? `${esc(T.qtyFull)} <b>${esc(T.head(r[0].value, r.at(-1).value))}</b> since ${monthYear(r[0].created)}. ` : ""}${rows.length} solvers.</span></div>
+    <span class="desc num">${r.length ? `${esc(T.qtyFull)} <b>${esc(T.head(r[0].value, lb.community_value))}</b> since ${monthYear(r[0].created)}. ` : ""}${rows.length} solvers.</span></div>
     <p class="desc" style="margin:6px 0 16px;max-width:52em">${esc(b.summary)}</p>
     ${steps.length ? recordBlock(b, steps, [], aliasMap(lb.aliases), "rc-" + b.id, "h3") : ""}
     <h3 class="rt" style="margin-top:28px">Leaderboard</h3><p class="desc" style="margin:0 0 10px">${b.multi ? "Ranked by area added to the community front." : "Ranked by best accepted score."}</p>${lbTable(lb, n)}

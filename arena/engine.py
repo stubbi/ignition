@@ -346,7 +346,21 @@ class Engine:
                                       "ORDER BY s.created", (board.id,))
               if not (view == "public" and r["source"] == "arena" and r["visibility"] != "public")]
         return {"board": board.id, "reference_point": list(pareto.REFERENCE_POINT), "axes": ["aspect_ratio", "L_gradB"],
-                "fronts": [self._front_at(fp, r) for r in self.records(board, view)]}
+                "fronts": self._fronts(board, view, fp)}
+
+    def _fronts(self, board: Board, view: str, fp: list[dict]) -> list[dict]:
+        """One front per record, and a last one for 'now' when results after the last record raised it."""
+        records = self.records(board, view)
+        out = [self._front_at(fp, r) for r in records]
+        now = pareto.hypervolume(pareto.front([(q["x"], q["y"]) for q in fp]))
+        if out and now > out[-1]["hypervolume"] + 1e-9:
+            raised = [r for r in self.store.q(
+                "SELECT id, handle, source, created, visibility FROM submissions WHERE board=? AND status='accepted' "
+                "AND credit > 0 AND created > ? ORDER BY created DESC", (board.id, records[-1]["created"]))
+                if not (view == "public" and r["source"] == "arena" and r["visibility"] != "public")]
+            if raised:
+                out.append({**self._front_at(fp, {**raised[0], "value": now}), "record": False})
+        return out
 
     @staticmethod
     def _front_at(fp: list[dict], r: dict) -> dict:

@@ -148,3 +148,20 @@ def test_drawn_front_keeps_the_area():
 
     assert area(drawn) <= pareto.hypervolume(front) + 1e-9
     assert area(drawn) > 0.99 * pareto.hypervolume(front)
+
+
+def test_front_history_ends_at_the_front_now(tmp_path):
+    """A result below the record step still raises the front; the history ends with it."""
+    store = Store(tmp_path / "n.db")
+    eng = Engine(store, workers=1)
+    b = BOARDS["s3-mhd-stable"]
+    first, small = [(-10.0, 8.0)], [(-10.5, 9.0)]
+    hv1, hv2 = pareto.hypervolume(first), pareto.hypervolume(first + small)
+    _add(store, "r1", b.id, 1, hv1, record=1, prev=0.0, credit=hv1)
+    store.add_front_points(b.id, "r1", [(0, *first[0], {})])
+    _add(store, "s2", b.id, 2, pareto.hypervolume(small), record=0, prev=hv1, credit=hv2 - hv1, handle="bob")
+    store.add_front_points(b.id, "s2", [(0, *small[0], {})])
+    f = eng.front_history(b)["fronts"]
+    assert [x["submission"] for x in f] == ["r1", "s2"]
+    assert f[-1]["record"] is False and f[-1]["handle"] == "bob"
+    assert f[-1]["hypervolume"] == pytest.approx(eng.community_value(b)) == pytest.approx(hv2)
