@@ -1,6 +1,6 @@
 # Minimal single-node deployment. SQLite lives on the PVC, so keep replicas: 1;
 # scale verification with ARENA_WORKERS and the CPU request.
-# Next step for scale-out: Postgres + a separate verifier Deployment (see docs/DESIGN.md).
+# Next step for scale-out: Postgres + a separate verifier Deployment.
 apiVersion: v1
 kind: Namespace
 metadata: {name: ignition}
@@ -12,12 +12,12 @@ spec:
   accessModes: [ReadWriteOnce]
   resources: {requests: {storage: 5Gi}}
 ---
-apiVersion: v1
-kind: Secret
-metadata: {name: ignition-secrets, namespace: ignition}
-type: Opaque
-stringData:
-  ARENA_ADMIN_TOKEN: change-me
+# The tokens are not in this file, so nobody can deploy a placeholder. Create them once, with values only you hold:
+#   kubectl -n ignition create secret generic ignition-secrets \
+#     --from-literal=ARENA_TOKEN="$(openssl rand -hex 32)" \
+#     --from-literal=ARENA_ADMIN_TOKEN="$(openssl rand -hex 32)"
+# ARENA_TOKEN guards every write to the API; ARENA_ADMIN_TOKEN guards publishing. The pod does not start
+# without the secret. Pin the image below by digest (ghcr.io/<owner>/ignition@sha256:...), not by a moving tag.
 ---
 apiVersion: apps/v1
 kind: Deployment

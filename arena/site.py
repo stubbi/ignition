@@ -218,11 +218,13 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
 
     def solver_profile(handle: str, view: str) -> dict:
         rows = store.q("SELECT id, board, model, agent, source, created, status, reason, score, credit, "
-                       "record, robust, description, visibility, prev_record, "
+                       "record, robust, description, visibility, prev_record, rerun, "
                        "receipt LIKE '%results_sha256%' AS reverified FROM submissions "
                        "WHERE handle=? ORDER BY created DESC LIMIT 300", (handle,))
         rows = [r for r in rows if view != "public" or r["source"] == "hf" or r["visibility"] == "public"]
-        rows = [{**r, "kind": verdicts.kind(r)} for r in rows]
+        # `kind` reads the stored re-run summary; the page gets its status and progress, not the raw column.
+        rows = [{**{k: v for k, v in r.items() if k != "rerun"}, "kind": verdicts.kind(r),
+                 "reverify": verdicts.brief(r.get("rerun"))} for r in rows]
         boards = {}
         for r in rows:
             if r["status"] != "accepted":
@@ -410,6 +412,22 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
     @app.get("/robots.txt", include_in_schema=False)
     def robots(request: Request):
         return PlainTextResponse(f"User-agent: *\nAllow: /\nDisallow: /api/desk/\n\nSitemap: {base(request)}/sitemap.xml\n")
+
+    @app.get("/security.txt", include_in_schema=False)
+    @app.get("/.well-known/security.txt", include_in_schema=False)
+    def security_txt(request: Request):
+        """Where to report a flaw in private (RFC 9116). Served only when ARENA_SECURITY_CONTACT names a contact
+        that works (a https: or mailto: address), so the site never publishes a contact that does not answer.
+        The date moves with every build, so it never goes stale."""
+        from .problems import CODE_WEB
+
+        contact = os.environ.get("ARENA_SECURITY_CONTACT", "").strip()
+        if not contact.startswith(("https://", "mailto:")):
+            raise HTTPException(404, "not found")
+        expires = datetime.fromtimestamp(time.time() + 180 * 86400, timezone.utc).strftime("%Y-%m-%dT00:00:00Z")
+        return PlainTextResponse(f"Contact: {contact}\nExpires: {expires}\n"
+                                 f"Policy: {CODE_WEB}/blob/main/SECURITY.md\nPreferred-Languages: en\n"
+                                 f"Canonical: {base(request)}/.well-known/security.txt\n")
 
     def briefs() -> tuple[bool, bool]:
         """Whether agent briefs are served for problems and for tracks (the desk adds /…/agent.txt routes)."""

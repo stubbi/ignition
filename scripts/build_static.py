@@ -135,9 +135,11 @@ def main() -> None:
             v = api(f"/api/submissions/{row['id']}?payload=true", f"/api/submissions/{row['id']}", static_sub)
             sids.append(row["id"])
             # The files the page reads (the trace and the code) are served from this site, not from GitHub.
+            # They are a stranger's files on our origin, so each is published as <name>.txt: GitHub Pages then
+            # answers text/plain, and a browser shows index.html or logo.svg as text instead of running it.
             for f in (v.get("repo") or {}).get("files", []):
                 if f["name"] == "trace.tsv" or f["name"].startswith("code/"):
-                    dst = out / "files" / f["path"]
+                    dst = out / "files" / (f["path"] + ".txt")
                     dst.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy(Path(a.records) / f["path"], dst)
             handles.add(row["handle"])
@@ -188,6 +190,11 @@ def main() -> None:
         for p in ("/robots.txt", "/sitemap.xml", "/llms.txt", "/records.xml", "/reports.xml",
                   "/api/library/export.bib", "/api/library/export.ris", "/api/library/export.csl.json"):
             (out / p.lstrip("/")).write_text(get(p).text)
+        for p in ("/security.txt", "/.well-known/security.txt"):  # only once a working contact is configured
+            r = c.get(p)
+            if r.status_code == 200:
+                (out / p.lstrip("/")).parent.mkdir(parents=True, exist_ok=True)
+                (out / p.lstrip("/")).write_text(r.text)
         (out / "badge").mkdir(exist_ok=True)
         for h in sorted(handles):
             (out / "badge" / f"{h}.svg").write_text(get(f"/badge/{quote(h, safe=SAFE)}.svg").text)
@@ -265,6 +272,12 @@ LINKREL = re.compile(r"""<link\b[^>]*\brel=["']?(?:stylesheet|icon|preload|modul
 SRCSET = re.compile(r"""\bsrcset\s*=\s*["']([^"']*)["']""", re.I)
 
 
+def submitted(out: Path, f: Path) -> bool:
+    """Whether a file under the output is a copy of a submitter's file. The checks below are about the pages this
+    code renders; a submitted file must never be able to fail the build for everyone."""
+    return f.relative_to(out).parts[:1] == ("files",)
+
+
 def third_party_content(out: Path, base: str) -> list[str]:
     """Pages may link anywhere, but everything a page loads by itself comes from this site. A static check;
     tests/test_web_identity.py also reads the requests Chrome makes."""
@@ -275,6 +288,8 @@ def third_party_content(out: Path, base: str) -> list[str]:
         return bool(host) and host != own
 
     for f in [*out.rglob("*.html"), *out.rglob("*.css"), *out.rglob("*.svg")]:
+        if submitted(out, f):
+            continue
         t = f.read_text(errors="replace")
         hits = [m.group(0) for m in CONTENT.finditer(t) if other(m.group(1))]
         hits += [m.group(0) for m in LINKREL.finditer(t)
@@ -299,6 +314,8 @@ def broken_links(out: Path, base: str) -> list[tuple[str, str]]:
 
     found: dict[str, str] = {}
     for html in out.rglob("*.html"):
+        if submitted(out, html):
+            continue
         markup = re.sub(r"<script\b.*?</script>", "", html.read_text(), flags=re.S)
         for m in re.finditer(r'(?:href|src)="(/[^"/][^"]*|/)"', markup):
             found.setdefault(m.group(1).replace("&amp;", "&"), str(html.relative_to(out)))
