@@ -460,3 +460,72 @@ def test_the_sheet_command_shows_the_claims_and_the_request(world, tmp_path):
     out = json.loads(p.stdout)
     assert out["note"] == _note(world, B1) and out["request"]["model"] == "claude-sonnet-5-5"
     assert not [bad for bad in HOSTILE + ["stubbi"] if bad in json.dumps(out["request"])]
+
+
+# ---------------------------------------------------------------------------------------------- what the site shows
+def test_the_submission_carries_the_note_and_the_track_links_to_it(world, tmp_path, monkeypatch):
+    rn.write_many(world, [B1])
+    monkeypatch.setenv("ARENA_DB", str(tmp_path / "ix.db"))
+    monkeypatch.setenv("ARENA_REPO", str(world.path))
+    monkeypatch.setenv("ARENA_VIEW", "public")
+    import importlib
+
+    import arena.server as srv
+
+    importlib.reload(srv)
+    from fastapi.testclient import TestClient
+
+    from arena.repo import reindex
+
+    try:
+        with TestClient(srv.app) as c:
+            reindex(srv.repo, srv.store)
+            n = c.get(f"/api/submissions/{B1}").json()["note"]
+            assert n["text"] == _note(world, B1) and n["label"] == "Computed from the records"
+            assert [f["text"] for f in n["facts"]][:2] == ["stubbi set the 3rd S2 record",
+                                                         "three days after TennysonM's record"]
+            assert all(f["source"] for f in n["facts"]) and "<!--" not in json.dumps(n)
+            assert c.get(f"/api/board/{S2}/progress").json()["latest_note"] == B1
+            assert c.get(f"/api/notes/{B1}.json").json()["check"]["ok"] is True
+            assert "note" not in c.get("/api/submissions/hf-000000000002").json()
+            page = c.get(f"/s/{B1}").text
+            assert _note(world, B1).replace("'", "&#x27;") in page and "Computed from the records" in page
+            board = c.get(f"/board/{S2}").text
+            assert f"href='/s/{B1}#note'" in board and "raising L∇B by 3.2%" not in board
+    finally:
+        monkeypatch.setenv("ARENA_REPO", os.path.join(os.environ.get("TMPDIR", "/tmp"), "unused-records"))
+        importlib.reload(srv)
+
+
+def _js(fn_name: str, call: str) -> str:
+    if shutil.which("node") is None:
+        pytest.skip("needs node")
+    html = (ROOT / "web" / "index.html").read_text()
+    i = html.index(f"function {fn_name}(")
+    fn = html[i:html.index("\n}", i) + 2]
+    stubs = ('const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '
+             '\'"\': "&quot;"}[c])); const L = p => p; const subLink = id => `<a href="/s/${id}">${id}</a>`;\n')
+    out = subprocess.run(["node", "-e", stubs + fn + f"\nconsole.log({call});"], capture_output=True, text=True,
+                         timeout=30)
+    assert out.returncode == 0, out.stderr
+    return out.stdout
+
+
+def test_the_page_shows_the_note_with_each_phrase_and_its_source_collapsed():
+    note = {"text": "stubbi set it <b>.", "label": "Computed from the records", "facts_url": "/api/notes/S-1.json",
+            "history_url": "https://x/h", "facts": [{"label": "Record", "text": "stubbi set the 3rd S2 record",
+                                                    "source": "Counted from the S2 records", "refs": ["hf-000000000002"]}]}
+    html = _js("noteHTML", f"noteHTML({json.dumps(note)})")
+    assert 'id="note"' in html and "stubbi set it &lt;b&gt;." in html and "<details" in html and " open" not in html
+    assert "<summary>Computed from the records</summary>" in html and "<q>stubbi set the 3rd S2 record</q>" in html
+    assert 'href="/s/hf-000000000002"' in html and "<table" not in html and "style=" not in html
+
+
+def test_the_note_sits_after_the_numbers_and_the_track_links_it_from_the_holder():
+    html = (ROOT / "web" / "index.html").read_text()
+    sub = html[html.index("async function pSubmission("):html.index("function torus(")]
+    assert sub.index('class="kpis num"') < sub.index("noteHTML(s.note)")
+    board = html[html.index("async function pBoard("):html.index("function historyHTML(")]
+    assert "latest_note" in board and board.index("Set by") < board.index("#note")
+    rb = html[html.index("function recordBlock("):html.index("function mountRecord(")]
+    assert "The line is the" not in rb and "#note" not in rb

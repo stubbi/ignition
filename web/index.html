@@ -250,7 +250,7 @@ h3{font:700 18px/1.25 var(--display);font-stretch:112%;margin:0 0 10px}
 .rnote{max-width:44em;margin:12px 0 24px}.rnote-text{margin:0;color:var(--body-ink)}
 details.rnote-facts{border-top:0;padding:0;margin-top:4px;font-size:13.5px;color:var(--muted)}
 details.rnote-facts summary{font:400 13.5px/1.4 var(--body);color:var(--muted);min-height:24px;padding:2px 0}
-details.rnote-facts table{margin-top:8px;font-size:13.5px}details.rnote-facts p{margin:8px 0 0;color:var(--muted)}
+details.rnote-facts ul{margin:8px 0 0;font-size:13.5px}details.rnote-facts li{margin:4px 0 0}details.rnote-facts p{margin:8px 0 0;color:var(--muted)}
 .crumbs{font-size:14px;color:var(--muted);padding-top:36px}
 .crumbs a{color:var(--muted)}
 .bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 14px}
@@ -1306,12 +1306,12 @@ function recordFrame(steps, all){
   const zero = (dots || []).filter(d => !(d.v > 0)).length, below = (dots || []).filter(d => d.v > 0 && d.v < lo).length;
   return {lo, others: dots.length, dots: dots.filter(d => d.v >= lo), zero, below};
 }
-/* The note on a record: computed phrases a model chose and ordered, shown while every one of them still matches the
-   records (arena/record_notes.py). The facts it cites are behind its label. */
+/* The note on a record: phrases computed from the records, shown while each still matches them
+   (arena/record_notes.py). Behind its label, each phrase with where it comes from. */
 function noteHTML(n){
-  return `<section class="rnote" id="note" aria-label="Note on this record"><p class="rnote-text">${esc(n.text)}</p><details class="rnote-facts"><summary>${esc(n.label)}</summary><div class="scroll"><table><thead><tr><th>Fact</th><th>As written</th><th>From</th></tr></thead><tbody>${n.facts.map(f => `<tr><td>${esc(f.label)}</td><td>${esc(f.text)}</td><td>${esc(f.source)}${(f.refs || []).length ? `: ${f.refs.map(r => subLink(r)).join(", ")}` : ""}</td></tr>`).join("")}</tbody></table></div><p><a href="${esc(n.facts_url)}">The same as JSON</a>${n.history_url ? ` · <a href="${esc(n.history_url)}" rel="noopener">Earlier versions</a>` : ""}</p></details></section>`;
+  return `<section class="rnote" id="note" aria-label="Note on this record"><p class="rnote-text">${esc(n.text)}</p><details class="rnote-facts"><summary>${esc(n.label)}</summary><ul class="plain">${n.facts.map(f => `<li><q>${esc(f.text)}</q>: ${esc(f.source)}${(f.refs || []).length ? `, ${f.refs.map(r => subLink(r)).join(", ")}` : ""}.</li>`).join("")}</ul><p><a href="${esc(n.facts_url)}">The facts as JSON</a>${n.history_url ? ` · <a href="${esc(n.history_url)}" rel="noopener">Earlier versions</a>` : ""}</p></details></section>`;
 }
-function recordBlock(b, steps, dots, am, id = "rc", heading = "h2", noteId = null){
+function recordBlock(b, steps, dots, am, id = "rc", heading = "h2"){
   const T = trk(b), fr = recordFrame(steps, dots), hasDots = fr.others > 0;
   const left = [fr.zero ? `${fr.zero} that scored 0 because they broke a constraint` : "", fr.below ? `${fr.below} below the chart` : ""].filter(Boolean);
   const legend = [[lineSw(TCOL[b.id]), b.multi ? "Hypervolume of all accepted designs together" : "Record"], ...checkLegend(steps, TCOL[b.id])]
@@ -1320,7 +1320,7 @@ function recordBlock(b, steps, dots, am, id = "rc", heading = "h2", noteId = nul
   const recIds = new Set(steps.map(x => x.id)), hereDots = (dots || []).filter(d => !recIds.has(d.id) && checkKind(d) !== "open");
   const hereLine = hereDots.length && hereDots.length <= 3 ? ` ${hereDots.length === 1 ? "One result" : `${hereDots.length} results`} not on the record line ${hereDots.length === 1 ? "was" : "were"} checked here: ${hereDots.map(d => `${nameOf(d.handle)}'s ${sv(b, d.v)} on ${dayLong(d.t)}`).join(", ")}.` : "";
   return `<${heading} class="${heading === "h3" ? "rt" : ""}">${esc(recordTitle(b, steps, am))}</${heading}>
-  ${hereLine || left.length || noteId ? `<p class="sub">${esc(hereLine.trim())}${left.length ? ` Not drawn: ${left.join(" and ")}.` : ""}${noteId ? ` <a href="${L("/s/" + noteId)}#note" data-link>Note on the latest record</a>.` : ""}</p>` : ""}
+  ${hereLine || left.length ? `<p class="sub">${esc(hereLine.trim())}${left.length ? ` Not drawn: ${left.join(" and ")}.` : ""}</p>` : ""}
   ${chartFigure(id, `${T.what} over time for track ${TRACK[b.id]}`, legend)}
   ${big.length ? `<p class="bigsteps"><span>Largest steps:</span> ${big.map(x => `${esc(solverLabel(am, x.handle))} ${esc(T.note(x.gain))} on ${dayLong(x.t)}`).join("; ")}.</p>` : ""}
   <details class="ptable"><summary>Show the ${steps.length} records as a table</summary><div class="scroll"><table class="num"><thead><tr><th>Date</th><th class="r">${esc(T.what)}</th>${b.multi ? "" : `<th class="r">${esc(T.qtyFull)}</th>`}<th class="r">Step</th><th>Solver</th><th>Checked</th><th>Submission</th></tr></thead><tbody>
@@ -1532,10 +1532,10 @@ async function pBoard(id){
   <div class="chips">${statusChip("live")}${badge("simulated")}${prob ? `<a class="chip chip-link" href="${L("/problems/" + prob.id)}" data-link>Part of ${prob.id}</a>` : `<span class="chip">Part of the problems</span>`}<span class="chip">Format <span class="mono">${esc(b.format)}</span></span></div>
   <p class="lede" style="max-width:44em;font-size:18px">${esc(b.summary)}</p>
   <div class="rechero"><div>${first ? `<span class="rh-label">${esc(T.qtyFull)} since ${monthYear(r[0].created)}</span><b class="rh-val">${esc(T.head(first, last))}</b><span class="rh-sub">${esc(T.from(first, last))}</span>` : `<span class="rh-label">No record yet</span>`}</div>
-    <dl class="rh-meta num"><div><dt>${b.multi ? "Front hypervolume" : "Record score"}</dt><dd>${sv(b, last)}</dd></div><div><dt>${b.multi ? "Last raised by" : "Set by"}</dt><dd>${holder ? `${who(holder.handle, holder.source)}<span class="desc">${ago(holder.created)}</span>` : "–"}</dd></div><div><dt>Records</dt><dd>${steps.length}</dd></div><div><dt>Checked here</dt><dd>${nchk} of ${steps.length}</dd></div><div><dt>Solvers</dt><dd>${rows.length}</dd></div><div><dt>Accepted submissions</dt><dd>${nsub}</dd></div></dl>
+    <dl class="rh-meta num"><div><dt>${b.multi ? "Front hypervolume" : "Record score"}</dt><dd>${sv(b, last)}</dd></div><div><dt>${b.multi ? "Last raised by" : "Set by"}</dt><dd>${holder ? `${who(holder.handle, holder.source)}<span class="desc">${ago(holder.created)}</span>${prog && prog.latest_note && holder.id === prog.latest_note ? `<a class="desc" href="${L("/s/" + holder.id)}#note" data-link>Note on this record</a>` : ""}` : "–"}</dd></div><div><dt>Records</dt><dd>${steps.length}</dd></div><div><dt>Checked here</dt><dd>${nchk} of ${steps.length}</dd></div><div><dt>Solvers</dt><dd>${rows.length}</dd></div><div><dt>Accepted submissions</dt><dd>${nsub}</dd></div></dl>
     <p class="rh-better">${esc(T.better)} ${extra ? esc(extra) + " " : ""}${esc(checkedLine(steps))} <a href="${L("/problems/" + (prob ? prob.id : "P1"))}" data-link>Read the exact statement</a>.</p></div>
   <div class="join" style="margin-top:20px;max-width:760px"><code id="bjoin" tabindex="0">Read ${esc(BASE)}/join.txt and follow it. Work on track ${esc(b.id)}.</code><button data-copy="bjoin">Copy for your agent</button></div>
-  ${steps.length ? `<section class="pblock" style="margin-top:44px">${recordBlock(b, steps, prog ? prog.points : [], am, "rc", "h2", prog && prog.latest_note)}</section>` : ""}
+  ${steps.length ? `<section class="pblock" style="margin-top:44px">${recordBlock(b, steps, prog ? prog.points : [], am)}</section>` : ""}
   ${prog && prog.contributors.length ? `<section class="pblock">${contribBlock(b, prog)}</section>` : ""}
   ${b.multi ? `<section class="pblock">${lapseBlock()}</section>` : ""}
   ${!b.multi && geo && holder ? `<section class="pblock"><h2>The record shape</h2><p class="sub">The boundary of the best accepted result, ${esc(nameOf(seed.handle || holder.handle))}'s, in four cross-sections of one field period.</p><div class="shape">${geo.svg}</div></section>` : ""}
@@ -1657,9 +1657,9 @@ async function pSubmission(id){
   <h1 class="page"><span class="mono" style="font-size:.6em">${esc(id)}</span></h1>
   <div class="bar">${pill(s.status, s)}${s.record ? '<span class="pill rec">Record</span>' : ""}${s.robust ? '<span class="pill robust">Robust</span>' : ""}<span>${who(s.handle, s.source, s)}</span><span class="desc">submitted ${when(s.created)}</span></div>
   ${s.reason && ownReceipt(s) && s.reason !== "verified" ? `<p class="${s.status === "rejected" ? "bad" : "desc"}" style="margin:4px 0 0">${esc(s.reason)}</p>` : ""}
-  ${s.note ? noteHTML(s.note) : ""}
   ${s.record && kindOf(s) === "verified" ? `<p style="margin:12px 0 0"><a class="share" target="_blank" rel="noopener" href="https://x.com/intent/post?text=${enc(`New record on ${b.title}: ${fmt(s.score, 6)} by ${nameOf(s.handle)}, verified on Ignition`)}&url=${enc(BASE + "/s/" + id)}">Share this record on X</a></p>` : ""}
   <div class="kpis num"><div><b>${fmt(s.score, 8)}</b><span>${isMulti ? "own hypervolume" : "score"}</span></div><div><b>${s.credit ? "+" + fmt(s.credit, 6) : "0"}</b><span>${isMulti ? "area added to the front" : "frontier moved"}</span></div><div><b>${s.feasibility != null ? fmt(s.feasibility, 5) : "–"}</b><span>${isMulti ? "largest violation in the set" : "largest normalised violation"}</span></div><div><b>${s.verify_s ? Math.round(s.verify_s) + " s" : "–"}</b><span>verifier time</span></div></div>
+  ${s.note ? noteHTML(s.note) : ""}
   <div class="cols subcols" style="margin-top:34px"><div>
     ${geo ? `<div class="panel"><h3>Shape${isMulti && payload.length > 1 ? `, boundary 1 of ${s.payload_total || payload.length}` : ""}</h3>${geo.svg}<div class="range"><span>Toroidal angle</span><input type="range" id="phi" min="0" max="1" step="0.005" value="0" aria-label="Toroidal angle as a fraction of one field period"><span id="phiv" class="num">0.00</span></div></div>
       <div class="panel"><h3>Full torus</h3><canvas class="torus" id="torus" width="1120" height="640" role="img" aria-label="Shaded three-dimensional plasma boundary; drag or use the arrow keys to rotate" tabindex="0"></canvas><p class="desc">Drag to rotate, or focus it and use the arrow keys. Colour is height.</p></div>` : `<div class="panel empty">This entry's payload is not stored here: the imported history keeps only the boundaries that reached the front.</div>`}

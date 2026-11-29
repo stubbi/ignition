@@ -44,17 +44,15 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
         return html.escape(str(x if x is not None else ""))
 
     def note_html(sid: str) -> str:
-        """A record's checked note in the crawlable page, with the facts it cites."""
+        """A record's checked note in the crawlable page, with each phrase and where it comes from."""
         from . import record_notes
 
         n = record_notes.public_note(repo, sid) if repo is not None else None
         if not n:
             return ""
-        rows = "".join(f"<tr><td>{esc(f['label'])}</td><td>{esc(f['text'])}</td><td>{esc(f['source'])}</td></tr>"
-                       for f in n["facts"])
+        rows = "".join(f"<li><q>{esc(f['text'])}</q>: {esc(f['source'])}.</li>" for f in n["facts"])
         return (f"<section class='rnote' id='note'><p class='rnote-text'>{esc(n['text'])}</p><details "
-                f"class='rnote-facts'><summary>{esc(n['label'])}</summary><table><thead><tr><th>Fact</th><th>As "
-                f"written</th><th>From</th></tr></thead><tbody>{rows}</tbody></table></details></section>")
+                f"class='rnote-facts'><summary>{esc(n['label'])}</summary><ul>{rows}</ul></details></section>")
 
     def note_link(bid_records: list) -> str:
         from . import record_notes
