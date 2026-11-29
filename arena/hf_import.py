@@ -21,7 +21,7 @@ import json
 import os
 from datetime import datetime, timezone
 
-from . import pareto, verifier
+from . import engine, pareto, verifier
 from .boards import BY_HF_TYPE
 from .store import Store
 
@@ -69,7 +69,7 @@ def import_history(store: Store, root: str) -> dict:
         if not board.multi:
             score = float(d.get("score") or 0.0)
             prev = best.get(board.id, 0.0)
-            is_rec = score > prev + 1e-12
+            is_rec, credit = engine.single_record(score, prev)
             try:
                 payload = [verifier.canonical_boundary(d["boundary_json"], board)]
             except verifier.SchemaError:
@@ -80,7 +80,7 @@ def import_history(store: Store, root: str) -> dict:
                     "payload, payload_hash, n_boundaries, score, objective, feasibility, credit, record, "
                     "robust, prev_record) VALUES (" + ",".join("?" * 25) + ")",
                     (*common.values(), json.dumps(payload), h, 1, score, d.get("objective"),
-                     d.get("feasibility"), (score - prev) if is_rec else 0.0, int(is_rec),
+                     d.get("feasibility"), credit, int(is_rec),
                      int(score > 0 and (d.get("feasibility") or 0) <= board.robust_margin), prev))
             if is_rec:
                 best[board.id] = score
@@ -93,7 +93,7 @@ def import_history(store: Store, root: str) -> dict:
                     new.append(((-float(o[0][0]), float(o[1][0])), sid, i, bjs[i]))
             base_pts = [p for p, *_ in s3_front]
             base_hv = pareto.hypervolume(base_pts)
-            gain = pareto.marginal_hypervolume(base_pts, [p for p, *_ in new])
+            is_rec, credit = engine.multi_record(pareto.marginal_hypervolume(base_pts, [p for p, *_ in new]))
             merged = s3_front + new
             f = set(pareto.front([p for p, *_ in merged]))
             seen = set()
@@ -107,7 +107,7 @@ def import_history(store: Store, root: str) -> dict:
                     "payload_hash, n_boundaries, score, feasibility, credit, record, robust, prev_record) "
                     "VALUES (" + ",".join("?" * 23) + ")",
                     (*common.values(), "hf:" + sid, len(objs), float(d.get("score") or 0.0),
-                     max(feas) if feas else None, gain, int(gain > 1e-9),
+                     max(feas) if feas else None, credit, int(is_rec),
                      int(bool(new) and max(fe for fe in feas if fe <= board.tolerance) <= board.robust_margin),
                      base_hv))
         stats[board.id] = stats.get(board.id, 0) + 1

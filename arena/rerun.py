@@ -34,6 +34,7 @@ SLICE = 50  # boundaries per output file
 BOUNDARY_TIMEOUT_S = 1200
 MAX_FAULTS = 3
 REL_TOL = 1e-9  # "match" means the numbers agree to nine significant digits; most agree bit for bit
+COMPLETED = ("match", "differs")  # the only outcomes whose numbers replace the imported ones
 
 
 def _payload(e: dict) -> list[dict]:
@@ -117,7 +118,7 @@ def summary(e: dict, done: dict | None = None) -> dict | None:
     done = load(e["dir"]) if done is None else done
     n = len(_payload(e))
     out = {"total": n, "done": 0, "match": 0, "exact": 0, "differs": 0, "fails": 0, "unstable": 0, "unfinished": 0,
-           "max_diff": 0.0, "files": sorted({r["file"] for r in done.values() if r.get("file")}),
+           "replaced": 0, "not_rerun": n, "max_diff": 0.0, "files": sorted({r["file"] for r in done.values() if r.get("file")}),
            "verifier": next((r["verifier"] for r in done.values() if r.get("verifier")), {}), "issues": []}
     for i in range(n):
         if i not in done:
@@ -126,26 +127,25 @@ def summary(e: dict, done: dict | None = None) -> dict | None:
         out["done"] += 1
         out[c["outcome"]] += 1
         out["exact"] += bool(c.get("exact"))
+        ours = c["outcome"] in COMPLETED
+        out["replaced"] += ours
+        out["not_rerun"] -= ours
         if c.get("diff") is not None:
             out["max_diff"] = max(out["max_diff"], c["diff"])
         if c["outcome"] != "match" and len(out["issues"]) < 50:
-            out["issues"].append({"index": i, **c})
+            out["issues"].append({"index": i, **c, "numbers": "ours" if ours else "imported"})
     out["state"] = ("none" if n == 0 else "pending" if out["done"] == 0 else "partial" if out["done"] < n
                     else "match" if out["match"] == n else "issues")
     return out
 
 
-def overrides(e: dict, done: dict) -> dict[int, tuple[float, ...] | None]:
-    """Our numbers for each re-run boundary (None if our verifier rejects it), for the replay."""
-    out: dict[int, tuple[float, ...] | None] = {}
+def overrides(e: dict, done: dict) -> dict[int, tuple[float, ...]]:
+    """Our numbers, for the replay, for each boundary whose re-run completed: (point or objective, feasibility,
+    score, feasible). A re-run that faulted, was unstable or failed in the forward model is not a completed result:
+    that boundary keeps the imported numbers, so a re-run never removes or lowers a record it did not complete."""
     b = BOARDS[e["meta"]["board"]]
-    for i, r in done.items():
-        if r["status"] == "ok" and not (r.get("second") and not r["second"].get("match")):
-            res = r["result"]
-            out[i] = (_ours(b.id, res) + (bool(res["feasible"]),))
-        else:
-            out[i] = None
-    return out
+    return {i: _ours(b.id, r["result"]) + (bool(r["result"]["feasible"]),)
+            for i, r in done.items() if classify(e, i, r)["outcome"] in COMPLETED}
 
 
 
@@ -186,7 +186,7 @@ def reverify_field(summary_doc: dict | None, rel: str, web: str | None, prov: li
         st = "matched"
     files = [f"{rel}/rerun/{f}" for f in summary_doc.get("files", [])]
     return {"status": st, "done": summary_doc["done"], "total": summary_doc["total"],
-            "matched": summary_doc["match"], "exact": summary_doc["exact"], "delta": summary_doc["max_diff"],
+            "replaced": summary_doc["replaced"], "matched": summary_doc["match"], "exact": summary_doc["exact"], "delta": summary_doc["max_diff"],
             "receipt": files, "receipt_urls": [f"{web}/blob/main/{x}" for x in files] if web else [],
             "runs": sorted({x["run_url"] for x in prov if x.get("run_url")}),
             "attestations": sorted({x["attestation_url"] for x in prov if x.get("attestation_url")})}
@@ -384,7 +384,7 @@ def _current(e: dict, i: int) -> tuple[float, ...] | None:
     """The numbers the boards use today for boundary i: our re-run, else the import, else the receipt."""
     ov = e.get("rerun_overrides") or {}
     if i in ov:
-        return ov[i][:3] if ov[i] is not None else None
+        return ov[i][:3]
     if e["meta"].get("source") == "hf":
         return _reference(e, i)
     res = (e["receipt"].get("results") or [])

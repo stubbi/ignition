@@ -88,3 +88,48 @@ def test_reindex_skips_and_reports_a_record_it_cannot_read(tmp_path, capsys):
     assert "symbolic link" in reasons["S-000000000100"] and "not a plain file" in reasons["S-000000000100"]
     err = capsys.readouterr().err
     assert all(f"skipped {b}" in err for b in bad), err
+
+
+def _feasible_s2() -> dict:
+    """Feasible under the fake verifier: a small z_sin keeps its QI residual below the S2 limit."""
+    rc, zs = [[0.0] * 9 for _ in range(5)], [[0.0] * 9 for _ in range(5)]
+    rc[0][4], rc[1][4], zs[1][4] = 1.0, 0.15, 0.05
+    return {"r_cos": rc, "z_sin": zs, "n_field_periods": 3, "is_stellarator_symmetric": True}
+
+
+def _land_feasible(tmp_path):
+    from tests import test_github_verify as tgv
+
+    repo, base, head, rels = tgv.make_pr_dirs(tmp_path, [("s2-simple-to-build", "S-0000000000a5", _feasible_s2())])
+    return repo, tgv.gv.land(str(repo.path), 7, head, str(tgv._receipts(tmp_path, repo, head, rels[0])), "alice", 4242)
+
+
+def test_land_replay_and_rerun_use_the_one_record_rule_in_the_engine(tmp_path, monkeypatch):
+    """Swap the engine's rule for a stricter one: land, the replay and the re-run's plan all follow it."""
+    from arena import engine, rerun
+
+    repo, landed = _land_feasible(tmp_path / "real")
+    assert landed[0]["score"] > 0 and landed[0]["record"] == 1, "a record under the real rule"
+    real_single, real_multi = engine.single_record, engine.multi_record
+    monkeypatch.setattr(engine, "single_record", lambda s, standing, feasible=True: real_single(s, standing + 10.0, feasible))
+    monkeypatch.setattr(engine, "multi_record", lambda gain: real_multi(gain - 1e6))
+    S2, S3 = "s2-simple-to-build", "s3-mhd-stable"
+    entries = [{"meta": {"board": S2}, "receipt": {"status": "accepted", "score": 0.4}, "objectives": None},
+               {"meta": {"board": S3}, "receipt": {"status": "accepted"}, "objectives": [[-5.0, 10.0, 0.0, 0]]}]
+    repomod.replay(entries)
+    assert [e["derived"]["record"] for e in entries] == [0, 0]
+    repo, landed = _land_feasible(tmp_path / "strict")
+    assert landed[0]["score"] > 0 and landed[0]["record"] == 0 and landed[0]["credit"] == 0.0
+    assert "new record" not in repo.git("log", "-1", "--format=%s")
+    assert rerun.plan(str(repo.path), audit=True)["planned"] == 0, "the audit re-runs records by the same rule"
+    monkeypatch.setattr(engine, "single_record", real_single)
+    assert rerun.plan(str(repo.path), audit=True)["planned"] == 1
+
+
+def test_an_exact_tie_stays_with_the_entry_that_landed_first():
+    S2 = "s2-simple-to-build"
+    entries = [{"meta": {"board": S2, "created": t}, "receipt": {"status": "accepted", "score": s}, "objectives": None}
+               for t, s in ((1.0, 0.5), (2.0, 0.5), (3.0, 0.5 + 5e-13), (4.0, 0.6))]
+    repomod.replay(entries)
+    assert [e["derived"]["record"] for e in entries] == [1, 0, 0, 1]
+    assert abs(entries[3]["derived"]["credit"] - 0.1) < 1e-12

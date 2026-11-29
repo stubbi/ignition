@@ -41,13 +41,12 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import pareto, rerun, verifier
+from . import engine, pareto, rerun, verifier
 from .boards import BOARDS, BY_HF_TYPE, Board
 from .formats import FORMATS
 from .notebooks import make_notebook
 
 BOT_NAME, BOT_EMAIL = "Ignition verifier", "verifier@ignition.cafe"
-EPS = 1e-12
 
 # The workflows a new records repository starts with (copied from records-workflows/ in the code repo).
 WORKFLOWS_DIR = Path(__file__).resolve().parent.parent / "records-workflows"
@@ -76,8 +75,9 @@ every change.
 Open a pull request that adds one directory under `submissions/`; `python -m harness.cs submit --via github`
 from the [code repository](https://github.com/stubbi/ignition) writes it for you. The workflow in
 `.github/workflows/verify.yml` runs from main, reads your pull request as data, runs the verifier pinned in
-`verifier.lock.json` twice, signs the receipt and merges the verdict with your credit. Rejected results are
-merged too: a documented dead end is a result.
+`verifier.lock.json` twice and signs the receipt. It then lands your files and the verdict as one new commit by
+your GitHub account, with your credit, and closes the pull request. Rejected results land too: a documented dead
+end is a result.
 
 ## Check a result yourself
 
@@ -218,7 +218,19 @@ class RecordsRepo:
     def write_submission(self, sub: dict, board: Board, attachments: list[dict], front=None,
                          objectives: list | None = None, frontier: dict | None = None,
                          trailers: list[str] | None = None) -> str:
-        """Write one verdict as one commit. Returns the commit sha."""
+        """Write one verdict as one commit by its solver. Returns the commit sha."""
+        with self.lock:
+            msg = self.stage_submission(sub, board, attachments, front, objectives, frontier, trailers)
+            name, email = author_of(sub["handle"])
+            proved = None if sub["handle"].startswith("hf:") else self.identities().get(sub["handle"].lower())
+            if proved:  # GitHub attributes a commit to an account by this address
+                email = f"{proved['id']}+{proved['login']}@users.noreply.github.com"
+            return self._commit(msg, name, email, sub["created"], sub.get("finished") or sub["created"])
+
+    def stage_submission(self, sub: dict, board: Board, attachments: list[dict], front=None,
+                         objectives: list | None = None, frontier: dict | None = None,
+                         trailers: list[str] | None = None) -> str:
+        """Write and stage one verdict's files without committing. Returns its commit message."""
         with self.lock:
             rel = self.dir_for(board.id, sub["id"], sub["created"])
             d = self.path / rel
@@ -265,10 +277,6 @@ class RecordsRepo:
                 touched.append(f"frontier/{board.id}.json")
             # Only what this call wrote: a CI job keeps checkouts and scratch files in the same working tree.
             self.git("add", "-A", "--", *map(str, touched))
-            name, email = author_of(sub["handle"])
-            proved = None if sub["handle"].startswith("hf:") else self.identities().get(sub["handle"].lower())
-            if proved:  # GitHub attributes a commit to an account by this address
-                email = f"{proved['id']}+{proved['login']}@users.noreply.github.com"
             score = sub.get("score")
             title = (f"{board.id}: {sub['status']}"
                      + (f" {score:.10g}" if isinstance(score, (int, float)) else "")
@@ -294,8 +302,7 @@ class RecordsRepo:
             if meta["agent"] or meta["model"]:
                 who = " ".join(x for x in (meta["model"], f"via {meta['agent']}" if meta["agent"] else "") if x)
                 trailers.append(f"Co-Authored-By: {who} <agents@ignition.cafe>")
-            msg = title + ("\n\n" + desc[0][:200] if desc else "") + "\n\n" + "\n".join(trailers)
-            return self._commit(msg, name, email, sub["created"], sub.get("finished") or sub["created"])
+            return title + ("\n\n" + desc[0][:200] if desc else "") + "\n\n" + "\n".join(trailers)
 
     # ------------------------------------------------------------------ reading
     def commit_for(self, rel: str) -> dict | None:
@@ -307,7 +314,8 @@ class RecordsRepo:
             return None
         sha, an, ae, ad, cd, body = out.split("\x1f", 5)
         trailers = {}
-        for line in body.strip().splitlines():
+        paras = body.strip().split("\n\n")
+        for line in paras[-1].splitlines() if len(paras) > 1 else []:  # trailers are the last paragraph only
             if ": " in line and line.split(": ", 1)[0].replace("-", "").isalpha():
                 k, v = line.split(": ", 1)
                 trailers.setdefault(k, []).append(v)
@@ -426,9 +434,11 @@ class RecordsRepo:
 def replay(entries: list[dict]) -> None:
     """Recompute record / credit / prev_record / front membership chronologically.
 
-    The same rules as the live engine: S1/S2 credit = score - previous record; S3 credit =
-    hypervolume added to the community front. Mutates each entry, adding a 'derived' dict.
-    Where our verifier has re-run an imported boundary, its numbers replace the imported ones.
+    The engine's record rule (engine.single_record, engine.multi_record), in landing order, so a tie stays with
+    the entry that landed first: S1/S2 credit = score - previous record; S3 credit = hypervolume added to the
+    community front. Mutates each entry, adding a 'derived' dict.
+    Where our verifier completed a re-run of an imported boundary (matched or differs), its numbers replace the
+    imported ones; any other outcome keeps the imported numbers.
     """
     best: dict[str, float] = {}
     fronts: dict[str, list[tuple[float, float]]] = {}
@@ -443,12 +453,13 @@ def replay(entries: list[dict]) -> None:
         if not b.multi:
             score = float(rc.get("score") or 0.0)
             if 0 in ov:
-                score = ov[0][2] if ov[0] is not None else 0.0
+                score = ov[0][2]
             der["score"] = score
             prev = best.get(b.id, 0.0)
             der["prev_record"] = prev
-            if score > 0 and score > prev + EPS:
-                der.update(record=1, credit=score - prev)
+            record, credit = engine.single_record(score, prev)
+            if record:
+                der.update(record=1, credit=credit)
                 best[b.id] = score
         else:
             if e["objectives"] is not None:  # imported: [[x, y, feasibility, boundary_index or -1], ...]
@@ -456,7 +467,7 @@ def replay(entries: list[dict]) -> None:
                 for x, y, f, i in e["objectives"]:
                     i = int(i)
                     if i in ov:
-                        if ov[i] is not None and ov[i][3]:
+                        if ov[i][3]:
                             pts.append(((ov[i][0], ov[i][1]), i))
                     elif f <= b.tolerance:
                         pts.append(((float(x), float(y)), i))
@@ -466,9 +477,9 @@ def replay(entries: list[dict]) -> None:
                        if r.get("feasible")]
             base = fronts.get(b.id, [])
             der["prev_record"] = pareto.hypervolume(base)
-            gain = pareto.marginal_hypervolume(base, [p for p, _ in pts])
-            if gain > 1e-9:
-                der.update(record=1, credit=gain)
+            record, credit = engine.multi_record(pareto.marginal_hypervolume(base, [p for p, _ in pts]))
+            if record:
+                der.update(record=1, credit=credit)
             merged = pareto.front(base + [p for p, _ in pts])
             on = set(merged)
             der["front_idx"] = [(i, p) for p, i in pts if p in on and i >= 0]
@@ -509,7 +520,7 @@ def _index(repo: RecordsRepo, store, e: dict) -> None:
     score, objective, feasibility = rc.get("score"), rc.get("objective"), rc.get("feasibility")
     ours = (e.get("rerun_overrides") or {}).get(0, False)
     if not b.multi and ours is not False:
-        score, objective, feasibility = (ours[2], ours[0], ours[1]) if ours is not None else (0.0, None, None)
+        score, objective, feasibility = ours[2], ours[0], ours[1]
     store.x(
         "INSERT OR REPLACE INTO submissions (id, board, handle, agent, model, lease, source, created, finished, "
         "status, reason, payload, payload_hash, n_boundaries, description, compute, score, objective, "
