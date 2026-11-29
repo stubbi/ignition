@@ -1,5 +1,6 @@
 """The workflows run only the pinned code: from a checkout beside the records working tree, under python -I."""
 
+import json
 import re
 import subprocess
 import sys
@@ -75,3 +76,41 @@ def test_the_launcher_refuses_to_run_without_isolation(tmp_path):
     assert p.returncode != 0 and "python -I" in p.stderr
     p = _launch(tmp_path, "os", "--help")
     assert p.returncode != 0 and "arena." in p.stderr
+
+
+def test_every_action_is_pinned_to_a_commit():
+    for wf in ALL_WORKFLOWS:
+        for _, job, steps in _steps(wf):
+            for st in steps:
+                if "uses" in st:
+                    assert re.fullmatch(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}", st["uses"]), (wf.name, job, st["uses"])
+
+
+def test_only_the_notes_workflow_reads_the_model_key_and_no_pull_request_runs_it():
+    notes = ROOT / "records-workflows" / "record-notes.yml"
+    for wf in ALL_WORKFLOWS + sorted((ROOT / ".github" / "workflows").glob("*.yml")):
+        assert wf == notes or "ANTHROPIC_API_KEY" not in wf.read_text(), wf.name
+    doc = yaml.safe_load(notes.read_text())
+    on = doc.get("on", doc.get(True))
+    assert set(on) == {"push", "workflow_dispatch"} and on["push"]["branches"] == ["main"]
+    assert doc["permissions"] == {}
+    (job,) = doc["jobs"].values()
+    assert job["permissions"] == {"contents": "write"} and job["concurrency"]["group"] == "records-main"
+    assert job["env"] == {"HAS_KEY": "${{ secrets.ANTHROPIC_API_KEY != '' }}"}, "only whether a key exists"
+    readers = [st for st in job["steps"] if "ANTHROPIC_API_KEY" in json.dumps(st.get("env") or {})]
+    assert len(readers) == 1 and readers[0]["env"]["ANTHROPIC_API_KEY"] == "${{ secrets.ANTHROPIC_API_KEY }}"
+    for st in job["steps"]:
+        run = st.get("run") or ""
+        assert "secrets." not in run and "$ANTHROPIC_API_KEY" not in run and "${ANTHROPIC_API_KEY" not in run, st
+        assert "${{ inputs." not in run, "inputs reach the shell as variables, never as code"
+    push = next(st for st in job["steps"] if "git -C \"$RECORDS\" push" in (st.get("run") or ""))
+    assert "env" not in push, "the push runs without the key"
+
+
+def test_landings_ask_for_a_note_on_each_new_record():
+    for name, job in (("verify.yml", "land"), ("hf-import.yml", "import")):
+        doc = yaml.safe_load((ROOT / "records-workflows" / name).read_text())
+        j = doc["jobs"][job]
+        assert j["permissions"].get("actions") == "write", name
+        asks = [st for st in j["steps"] if "gh workflow run record-notes.yml" in (st.get("run") or "")]
+        assert len(asks) == 1 and "SINCE" in asks[0]["env"], name

@@ -7,7 +7,8 @@
 #   started  tell the author the run has started
 #   verify   the pinned verifier, every boundary twice in fresh processes, a large set split over several jobs
 #   land     sign the verifier's output and land one new commit with exactly the approved files and their
-#            verdicts, by the verified author; the pull request's own commits never reach main, so it is closed
+#            verdicts, by the verified author; the pull request's own commits never reach main, so it is closed;
+#            then ask record-notes.yml for a note on each new record
 #   report   say so on the pull request when verification did not finish
 name: Verify submissions
 on:
@@ -146,7 +147,7 @@ jobs:
     if: needs.verify.result == 'success' && needs.gate.outputs.library == '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    permissions: {contents: write, pull-requests: write, id-token: write, attestations: write}
+    permissions: {contents: write, pull-requests: write, id-token: write, attestations: write, actions: write}
     concurrency: {group: records-main, cancel-in-progress: false, queue: max}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -174,6 +175,7 @@ jobs:
           git fetch --no-tags origin "refs/pull/$PR/head"
           test "$(git rev-parse FETCH_HEAD)" = "$HEAD_SHA"
           git pull --ff-only origin main
+          echo "before=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           printf '%s' "$APPROVED" > "$RUNNER_TEMP/approved.json"
           if ! (cd "$CODE" && python -I scripts/pinned.py arena.github_verify land --repo "$RECORDS" --pr "$PR" --head "$HEAD_SHA" \
             --receipts "$RUNNER_TEMP/receipts" --author "$AUTHOR" --author-id "$AUTHOR_ID" --approved "$RUNNER_TEMP/approved.json") \
@@ -190,6 +192,9 @@ jobs:
       - name: Close the pull request, whose files are now on main
         env: {GH_TOKEN: "${{ github.token }}"}
         run: gh api -X PATCH "repos/$GITHUB_REPOSITORY/pulls/$PR" -f state=closed --silent
+      - name: Ask for a note on each new record
+        env: {GH_TOKEN: "${{ github.token }}", SINCE: "${{ steps.merge.outputs.before }}"}
+        run: gh workflow run record-notes.yml --repo "$GITHUB_REPOSITORY" --ref main -f since="$SINCE" || echo "could not ask for notes"
       - name: Explain why it did not land
         if: failure() && steps.merge.outcome == 'failure'
         env: {GH_TOKEN: "${{ github.token }}"}
