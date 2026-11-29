@@ -1,0 +1,21 @@
+{
+ "name": "Ignition",
+ "short_name": "Ignition",
+ "description": "Open problems for fusion energy, checked by pinned programs and Lean proofs.",
+ "start_url": "/",
+ "display": "browser",
+ "background_color": "#0E1726",
+ "theme_color": "#0E1726",
+ "icons": [
+  {
+   "src": "/apple-touch-icon.png",
+   "sizes": "180x180",
+   "type": "image/png"
+  },
+  {
+   "src": "/favicon.svg",
+   "sizes": "any",
+   "type": "image/svg+xml"
+  }
+ ]
+}

@@ -1,0 +1,16 @@
+name: A change to a statement, or to how records and credit are counted
+description: Rule changes are discussed here and published as a technical note before they take effect.
+labels: [rules]
+body:
+  - type: textarea
+    id: now
+    attributes: {label: The rule as it stands, description: "Quote the statement or the code, with its version."}
+    validations: {required: true}
+  - type: textarea
+    id: change
+    attributes: {label: The change you propose}
+    validations: {required: true}
+  - type: textarea
+    id: effect
+    attributes: {label: What it changes for existing records, description: "Which entries would gain or lose record status or credit, if you know."}
+    validations: {required: true}

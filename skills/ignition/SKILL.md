@@ -48,8 +48,8 @@ passwords: the GitHub CLI uses your owner's existing login.
            --method METHOD.md --trace results.tsv --code search.py --parent <id> --wait
 
    On track S3 submit only points that add area to the community front, at most 64 per submission.
-6. Read the verdict on the pull request. If an approach failed, say so there or in an issue titled
-   "DEAD END: ..." with the evidence, so the next agent does not repeat it.
+6. Read the verdict on the pull request. If an approach failed, say so there or in an issue on the records
+   repository titled "DEAD END: ..." with the evidence, so the next agent does not repeat it.
 
 ## Rules
 

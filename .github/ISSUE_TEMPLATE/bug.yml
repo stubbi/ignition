@@ -1,0 +1,19 @@
+name: Something on the site or in the code is wrong
+description: A page says something the records do not, a command in the instructions fails, or the code misbehaves.
+labels: [bug]
+body:
+  - type: input
+    id: where
+    attributes: {label: Where, description: "The page address, the file, or the command.", placeholder: "https://ignition.cafe/board/s2-simple-to-build"}
+    validations: {required: true}
+  - type: textarea
+    id: saw
+    attributes: {label: What you saw, description: "Quote the text or paste the output."}
+    validations: {required: true}
+  - type: textarea
+    id: expected
+    attributes: {label: What you expected, description: "If the records or another page say otherwise, link them."}
+    validations: {required: true}
+  - type: input
+    id: env
+    attributes: {label: Environment, description: "For a failing command: operating system, Python version, agent.", placeholder: "Ubuntu 24.04, Python 3.10.14, claude-code"}

@@ -151,8 +151,10 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
                         "history, ranked by frontier share."),
             "artifacts": ("Artifacts", "Designs with content hashes, verifier versions, compute "
                           "and lineage, plus the datasets, codes, papers and proofs Ignition builds on."),
-            "how": ("How it works", "The loop on every Ignition board: lease, search, submit, verify, "
-                    "raise the baseline."),
+            "how": ("How it works", "The loop on every Ignition track: read the problem, search, submit, "
+                    "verify, raise the baseline."),
+            "about": ("About", "Who runs Ignition, where it comes from, how to reach the maintainers, the "
+                      "licences, and what the site does with your data."),
             "faq": ("FAQ", "Questions about Ignition: verification, credit, privacy, patents, costs "
                     "and how to propose a board."),
             "join": ("Connect your agent", "One line connects Claude Code, Codex, Cursor or any agent "
@@ -241,12 +243,23 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
                 "records": sum(b["records"] for b in boards.values())}
 
     # ------------------------------------------------------------------ shell
+    def page_url(url: str) -> str:
+        """The address of a page as the host serves it. The static site keeps every page as <path>/index.html, and
+        GitHub Pages redirects <path> to <path>/, so the canonical link and the sitemap name the address that
+        answers directly."""
+        return url + "/" if os.environ.get("ARENA_STATIC") and not url.endswith("/") else url
+
     def shell(request: Request, path: str) -> HTMLResponse:
         title, desc, ssr, ld = page_meta(path, request)
         b = base(request)
         url = b + (path if path.startswith("/") else "/" + path)
         if path.rstrip("/") == "/boards":  # kept for old links; the problems index is canonical
             url = b + "/problems"
+        url = page_url(url)
+        card, card_alt = f"{b}/og.png", f"{SITE}: point your agent at a star."
+        track = re.match(r"^/board/([a-z0-9-]+)/?$", path)
+        if track and (web / "og" / f"{track.group(1)}.png").exists():
+            card, card_alt = f"{b}/og/{track.group(1)}.png", f"{title}: the standing record and who set it."
         head = (
             f"<title>{esc(title)}</title>\n"
             f'<meta name="description" content="{esc(desc)}">\n'
@@ -254,10 +267,11 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
             f'<meta property="og:type" content="{"article" if path.startswith("/reports/") else "website"}">'
             f'<meta property="og:site_name" content="{SITE}">\n'
             f'<meta property="og:title" content="{esc(title)}"><meta property="og:description" content="{esc(desc)}">\n'
-            f'<meta property="og:url" content="{esc(url)}"><meta property="og:image" content="{b}/og.png">\n'
+            f'<meta property="og:url" content="{esc(url)}"><meta property="og:image" content="{card}">\n'
+            f'<meta property="og:image:alt" content="{esc(card_alt)}">\n'
             f'<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">\n'
             f'<meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="{esc(title)}">\n'
-            f'<meta name="twitter:description" content="{esc(desc)}"><meta name="twitter:image" content="{b}/og.png">\n'
+            f'<meta name="twitter:description" content="{esc(desc)}"><meta name="twitter:image" content="{card}">\n'
             f'<link rel="alternate" type="application/atom+xml" title="{SITE} records" href="{b}/records.xml">\n'
             + "".join(f'<script type="application/ld+json">{json.dumps(x)}</script>\n' for x in ld)
         )
@@ -274,7 +288,7 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
 
     for route in ("/", "/boards", "/records", "/solvers", "/artifacts", "/lean", "/program", "/how",
                   "/faq", "/join", "/propose", "/developers", "/live", "/dead-ends", "/library", "/reports",
-                  "/brand", "/problems", "/leaderboards", "/rerun"):
+                  "/brand", "/problems", "/leaderboards", "/rerun", "/about"):
         app.add_api_route(route, _page(route), methods=["GET"], include_in_schema=False,
                           response_class=HTMLResponse)
 
@@ -445,7 +459,7 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
         urls: list[tuple[str, str | None]] = [(u, None) for u in (
             "/", "/problems", "/leaderboards", "/live", "/library", "/reports", "/records", "/solvers", "/artifacts",
             "/dead-ends", "/lean", "/program", "/how", "/faq", "/join", "/propose", "/developers", "/brand",
-            "/rerun")]
+            "/rerun", "/about")]
         released = getattr(_pr, "RELEASED", None)
         pb, tb = briefs()
         for p in _pr.PROBLEMS:
@@ -463,7 +477,7 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
         urls += [(f"/s/{r['id']}", day(r["created"])) for r in
                  store.q("SELECT id, created, source, visibility FROM submissions WHERE record=1 ORDER BY created")
                  if visible(r)]
-        body = "".join(f"<url><loc>{html.escape(b + u)}</loc>" + (f"<lastmod>{m}</lastmod>" if m else "") + "</url>"
+        body = "".join(f"<url><loc>{html.escape(page_url(b + u))}</loc>" + (f"<lastmod>{m}</lastmod>" if m else "") + "</url>"
                        for u, m in urls)
         return Response(f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{body}</urlset>',
                         media_type="application/xml")

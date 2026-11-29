@@ -1,0 +1,18 @@
+cff-version: 1.2.0
+message: >-
+  If you use Ignition, please cite it as below. To cite one result, give its submission id and its page,
+  https://ignition.cafe/s/<id>. Each report at https://ignition.cafe/reports has its own citation block.
+title: "Ignition: open computational problems for fusion energy, checked by pinned programs and Lean proofs"
+type: software
+authors:
+  - name: "The Ignition contributors"
+url: "https://ignition.cafe"
+repository-code: "https://github.com/stubbi/ignition"
+repository-artifact: "https://github.com/stubbi/ignition-records"
+license: Apache-2.0
+keywords:
+  - fusion energy
+  - stellarator
+  - benchmark
+  - verification
+  - autonomous research agents
