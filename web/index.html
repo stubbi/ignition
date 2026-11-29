@@ -1515,7 +1515,7 @@ async function pBoard(id){
   const allp = probs ? probs.problems : [], prob = allp.find(p => p.boards.includes(id)) || null;
   const b = lb.board;
   const steps = prog ? prog.records : stepsFromRecords(lb.records), T = trk(b), am = aliasMap(lb.aliases), rows = groupSolvers(lb), tail = frontTail(lb);
-  const r = lb.records, first = r[0]?.value, last = lb.community_value, holder = tail ? {handle: tail.handle, source: tail.source, created: tail.t} : r.at(-1); document.title = `Track ${TRACK[id] || ""} ${b.title} leaderboard · Ignition`;
+  const r = lb.records, first = r[0]?.value, last = lb.community_value, holder = tail ? {handle: tail.handle, source: tail.source, created: tail.t} : r.at(-1); document.title = `Track ${TRACK[id] || id}: ${b.title.replace(/^S\d\s*/, "")}${prob ? ", " + prob.id : ""} leaderboard · Ignition`;
   const geo = seed ? plasmaSVG(seed.boundary, {w: 520, h: 360, id: "bsweep"}) : null;
   const nsub = lb.solvers.reduce((a, s) => a + s.submissions, 0), nchk = steps.filter(checked).length;
   const extra = tail ? `${nameOf(tail.handle)}'s result on ${dayLong(tail.t)} raised the front hypervolume by ${gv(b, tail.gain)}, which did not count as a new record.` : "";
@@ -1965,7 +1965,7 @@ function versionsCard(vs, here, withdrawn){
 const changeNotes = (ms, h) => ms.length ? `<h2>${h}</h2><details class="ptable"><summary>Show ${ms.length === 1 ? "the change note" : `${WORDS[ms.length] || ms.length} change notes`}</summary><ul class="refs">${ms.map(m => `<li><b>${esc(m.label)}.</b> ${esc(m.text)}</li>`).join("")}</ul></details>` : "";
 async function pProblemVersion(pid, key){
   const v = await api(`/api/problems/${pid}/versions/${key}`);
-  if (v.current) return pProblem(v.problem);
+  if (v.current) { CANON = v.canonical; return pProblem(v.problem); }
   const later = v.superseded_by, short = v.label.replace(/^Version /, "").split(",")[0];
   document.title = `${v.problem} ${short} (superseded). ${v.title} · The Ignition Problems`;
   $("#app").innerHTML = `<div class="crumbs"><a href="${L("/problems")}" data-link>Problems</a> / <a href="${L("/problems/" + v.problem)}" data-link>${v.problem}. ${esc(v.current_title)}</a> / Version ${esc(short)}</div>
@@ -2226,9 +2226,19 @@ async function pRerun(){
 
 const ROUTES = {"/": pHome, "/problems": pProblems, "/leaderboards": pLeaderboards, "/library": pLibrary, "/reports": pReports, "/brand": pBrand, "/boards": pProblems, "/live": pLive, "/dead-ends": pDead, "/records": pRecords, "/solvers": pSolvers, "/artifacts": pArtifacts, "/lean": pLean, "/program": pProgram, "/how": pHow, "/faq": pFaq, "/join": pJoin, "/propose": pPropose, "/developers": pDev};
 ROUTES["/rerun"] = pRerun;
+// The canonical address follows client-side navigation; a page that is another page's alias sets CANON.
+let CANON = null;
+function setCanonical(path){
+  const link = document.querySelector('link[rel="canonical"]');
+  if (!link || !PATHMODE) return;
+  const u = new URL(link.href, location.href);
+  u.pathname = CANON || ({"/boards": "/problems"})[path] || path; u.hash = ""; u.search = "";
+  link.href = u.href; document.querySelector('meta[property="og:url"]')?.setAttribute("content", u.href);
+}
 async function route(){
   cancelAnimationFrame(RAF);
   const path = current().replace(/\/+$/, "") || "/", parts = path.split("/"), seg = parts[1] || "";
+  CANON = null;
   clearInterval(liveTimer);
   document.querySelectorAll("nav.main a").forEach(a => { const sec = {board: "problems", records: "leaderboards", solvers: "leaderboards", solver: "leaderboards", s: "problems", "dead-ends": "live", boards: "problems", lean: "problems", program: "problems"}[seg] || seg; const on = a.dataset.nav === sec; a.classList.toggle("on", on); if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
   try {
@@ -2244,7 +2254,7 @@ async function route(){
   } catch (e) {
     $("#app").innerHTML = `<div class="empty" style="margin:40px 0">${e.snap ? esc(e.message) : "This page could not load: " + esc(e.message) + " Check that the Ignition server is running, then reload."}</div>`;
   }
-  fixLinks($("#app")); sortable($("#app"));
+  fixLinks($("#app")); sortable($("#app")); setCanonical(path);
   rerunStatus(seg, parts).catch(() => {});
   $("#announcer").textContent = document.title;
   if (PATHMODE || location.hash) { window.scrollTo(0, 0); if (routedOnce) $("#app").focus({preventScroll: true}); }

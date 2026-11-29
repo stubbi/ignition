@@ -617,3 +617,15 @@ def test_an_agent_reads_the_evidence_and_every_version_address_over_mcp():
     assert "6 of 6" in p1["evidence"] and p1["version"] == "1.4"
     assert [v["url"] for v in p1["versions"]][-2:] == ["https://static.example/problems/P1/1.3",
                                                        "https://static.example/problems/P1/1.4"]
+
+
+def test_client_navigation_keeps_the_canonical_address_and_the_server_title():
+    from pathlib import Path
+
+    html = (Path(__file__).parents[1] / "web/index.html").read_text()
+    route = html[html.index("async function route()"):html.index("let routedOnce")]
+    assert "setCanonical(path)" in route and "CANON = null" in route
+    assert "if (v.current) { CANON = v.canonical;" in html, "the current version's address is the problem's page"
+    board = html[html.index("async function pBoard("):html.index("const geo = seed")]
+    assert "${b.title} leaderboard" not in board, "the board title names its track once"
+    assert 'leaderboard · Ignition`' in board and '", " + prob.id' in board
