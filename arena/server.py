@@ -242,12 +242,11 @@ def alias_groups():
 
 @app.get("/api/board/{bid}/progress")
 def progress(bid: str, view: str = DEFAULT_VIEW):
-    """The record over time, every verified result, and the share of progress each solver delivered. "note" is the
-    checked note on the latest record, when it has one."""
+    """The record over time, every verified result, and the share of progress each solver delivered. latest_note
+    names the latest record when its page carries a checked note."""
     out = engine.progress(_board(bid), view)
-    note = record_notes.public_note(repo, out["records"][-1]["id"]) if out["records"] else None
-    if note:
-        out["note"] = note
+    if out["records"] and record_notes.public_note(repo, out["records"][-1]["id"]):
+        out["latest_note"] = out["records"][-1]["id"]
     return out
 
 
@@ -556,12 +555,13 @@ def get_submission(sid: str, payload: bool = False):
 
 @app.get("/api/notes/{sid}")
 def get_note(sid: str):
-    """The note on a record, the fact sheet it was checked against (computed from the records now) and the check."""
+    """The note on a record, the claims it cites, the fact sheet they come from (computed from the records now)
+    and the check."""
     _visible_or_404(sid)
     n = record_notes.load_cached(repo).get(sid)
     if not n or not n["ok"]:
         raise HTTPException(404, "no published note on this submission")
-    return {"note": record_notes.public_note(repo, sid), "facts": n["facts"],
+    return {"note": record_notes.public_note(repo, sid), "sheet": n["sheet"],
             "check": {"ok": True, "checker": n["checker"], "facts_sha256": n["facts_sha256"],
                       "facts_current": n["facts_current"]}}
 

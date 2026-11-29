@@ -423,3 +423,82 @@ def test_the_sheet_command_shows_the_claims_and_the_request(world, tmp_path):
     assert out["request"]["model"] == "claude-sonnet-5-5" and "x-api-key" not in p.stdout
     sent = json.dumps(out["request"])
     assert not [bad for bad in HOSTILE + ["stubbi"] if bad in sent]
+
+
+# ---------------------------------------------------------------------------------------------- what the site shows
+def test_the_label_names_who_drafted_it():
+    assert rn.label("claude-sonnet-5-5") == ("Drafted by Claude Sonnet 5.5 from the record's data; every fact checked "
+                                             "against it")
+    assert rn.label("stand-in") == "Drafted by a test stand-in from the record's data; every fact checked against it"
+
+
+def test_the_submission_carries_the_note_and_the_track_links_to_it(world, tmp_path, monkeypatch):
+    fake = Fake(GOOD)
+    fake.model = "claude-sonnet-5-5"
+    rn.write(world, "S-0000000000b1", fake)
+    monkeypatch.setenv("ARENA_DB", str(tmp_path / "ix.db"))
+    monkeypatch.setenv("ARENA_REPO", str(world.path))
+    monkeypatch.setenv("ARENA_VIEW", "public")
+    import importlib
+
+    import arena.server as srv
+
+    importlib.reload(srv)
+    from fastapi.testclient import TestClient
+
+    from arena.repo import reindex
+
+    try:
+        with TestClient(srv.app) as c:
+            reindex(srv.repo, srv.store)
+            n = c.get("/api/submissions/S-0000000000b1").json()["note"]
+            assert n["text"] == GOOD_TEXT and n["label"].startswith("Drafted by Claude Sonnet 5.5")
+            assert [f["kind"] for f in n["facts"]] == ["record", "measure", "parent"]
+            assert all(f["text"] and f["source"] for f in n["facts"]) and "<!--" not in json.dumps(n)
+            p = c.get(f"/api/board/{S2}/progress").json()
+            assert p["latest_note"] == "S-0000000000b1" and "note" not in p
+            assert c.get("/api/notes/S-0000000000b1.json").json()["check"]["ok"] is True
+            assert "note" not in c.get("/api/submissions/hf-000000000002").json()
+            assert c.get("/api/notes/hf-000000000002").status_code == 404
+            page = c.get("/s/S-0000000000b1").text
+            assert GOOD_TEXT in page and "every fact checked against it" in page and "<table" in page
+            board = c.get(f"/board/{S2}").text
+            assert "href='/s/S-0000000000b1#note'" in board and GOOD_TEXT not in board
+    finally:
+        monkeypatch.setenv("ARENA_REPO", os.path.join(os.environ.get("TMPDIR", "/tmp"), "unused-records"))
+        importlib.reload(srv)
+
+
+def _js(fn_name: str, call: str) -> str:
+    import shutil
+
+    if shutil.which("node") is None:
+        pytest.skip("needs node")
+    html = (ROOT / "web" / "index.html").read_text()
+    i = html.index(f"function {fn_name}(")
+    fn = html[i:html.index("\n}", i) + 2]
+    stubs = ('const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '
+             '\'"\': "&quot;"}[c])); const L = p => p; const subLink = id => `<a href="/s/${id}">${id}</a>`;\n')
+    out = subprocess.run(["node", "-e", stubs + fn + f"\nconsole.log({call});"], capture_output=True, text=True,
+                         timeout=30)
+    assert out.returncode == 0, out.stderr
+    return out.stdout
+
+
+def test_the_page_shows_the_note_with_its_facts_behind_a_disclosure():
+    note = {"text": "stubbi set it <b>.", "label": "Drafted by Claude Sonnet 5.5 from the record's data; every fact "
+            "checked against it", "facts_url": "/api/notes/S-0000000000b1.json", "history_url": "https://x/h",
+            "facts": [{"kind": "record", "label": "Record", "text": "stubbi set the 3rd S2 record", "source":
+                       "Counted from the S2 records in the order they landed", "refs": ["hf-000000000002"]}]}
+    html = _js("noteHTML", f"noteHTML({json.dumps(note)})")
+    assert 'id="note"' in html and "stubbi set it &lt;b&gt;." in html
+    assert "<details" in html and "<summary>Drafted by Claude Sonnet 5.5" in html and "<table" in html
+    assert 'href="/s/hf-000000000002"' in html and 'href="/api/notes/S-0000000000b1.json"' in html
+    assert "style=" not in html
+
+
+def test_the_chart_is_not_explained_in_words_on_any_track():
+    html = (ROOT / "web" / "index.html").read_text()
+    rb = html[html.index("function recordBlock("):html.index("function mountRecord(")]
+    assert "The line is the" not in rb and "Each dot is" not in rb and "named on the chart" not in rb
+    assert "#note" in rb

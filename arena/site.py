@@ -43,16 +43,26 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
     def esc(x) -> str:
         return html.escape(str(x if x is not None else ""))
 
-    def note_html(sid: str, about: bool = False) -> str:
-        """A record's checked note in the crawlable page, labelled with the model that wrote it."""
+    def note_html(sid: str) -> str:
+        """A record's checked note in the crawlable page, with the facts it cites."""
         from . import record_notes
 
         n = record_notes.public_note(repo, sid) if repo is not None else None
         if not n:
             return ""
-        on = f", about <a href='/s/{esc(sid)}' class='mono'>{esc(sid)}</a>" if about else ""
-        return (f"<p class='rnote'>{esc(n['text'])} <span class='rnote-by'>Written by an agent, "
-                f"{esc(n['model_label'])}{on}. <a href='{esc(n['facts_url'])}'>Checked against the data</a>.</span></p>")
+        rows = "".join(f"<tr><td>{esc(f['label'])}</td><td>{esc(f['text'])}</td><td>{esc(f['source'])}</td></tr>"
+                       for f in n["facts"])
+        return (f"<section class='rnote' id='note'><p class='rnote-text'>{esc(n['text'])}</p><details "
+                f"class='rnote-facts'><summary>{esc(n['label'])}</summary><table><thead><tr><th>Fact</th><th>As "
+                f"written</th><th>From</th></tr></thead><tbody>{rows}</tbody></table></details></section>")
+
+    def note_link(bid_records: list) -> str:
+        from . import record_notes
+
+        sid = bid_records[-1]["id"] if bid_records else None
+        if not sid or repo is None or not record_notes.public_note(repo, sid):
+            return ""
+        return f"<p><a href='/s/{esc(sid)}#note'>Note on the latest record</a></p>"
 
     def fmt(v, d=5) -> str:
         return "–" if v is None else (f"{v:.2f}" if abs(v) >= 100 else f"{v:.{d}f}".rstrip("0").rstrip("."))
@@ -121,7 +131,7 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
             ssr = (f"<p><a href='/problems'>Problems</a> / <a href='/problems/{owner['id']}'>{owner['id']}. "
                    f"{esc(owner['title'])}</a></p><h1>{esc(name)}</h1><p>{esc(bd.summary)}</p>"
                    f"<p>{'Front hypervolume' if bd.multi else 'Record'}: {shown}.</p>"
-                   + (note_html(recs[-1]["id"], True) if recs else "")
+                   + note_link(recs)
                    + f"<h2>Objective</h2><p>{esc(bd.score_note)}</p><h2>Constraints</h2><ul>{cons}</ul>"
                    f"<h2>Top solvers</h2><ol>{sol}</ol>")
             ld = [{"@context": "https://schema.org", "@type": "Dataset",

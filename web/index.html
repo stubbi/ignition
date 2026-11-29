@@ -247,8 +247,10 @@ h1.page{font:800 clamp(34px,4.6vw,56px)/1.02 var(--display);font-stretch:112%;le
 h2{font:750 30px/1.1 var(--display);font-stretch:112%;letter-spacing:-.015em;margin:0 0 6px;text-wrap:balance}
 h3{font:700 18px/1.25 var(--display);font-stretch:112%;margin:0 0 10px}
 .sub{color:var(--muted);margin:0 0 22px;max-width:48em}
-.rnote{max-width:44em;margin:12px 0 24px;color:var(--body-ink)}
-.rnote-by{display:block;margin-top:4px;color:var(--muted);font-size:13.5px}.rnote-by .mono{white-space:nowrap}
+.rnote{max-width:44em;margin:12px 0 24px}.rnote-text{margin:0;color:var(--body-ink)}
+details.rnote-facts{border-top:0;padding:0;margin-top:4px;font-size:13.5px;color:var(--muted)}
+details.rnote-facts summary{font:400 13.5px/1.4 var(--body);color:var(--muted);min-height:24px;padding:2px 0}
+details.rnote-facts table{margin-top:8px;font-size:13.5px}details.rnote-facts p{margin:8px 0 0;color:var(--muted)}
 .crumbs{font-size:14px;color:var(--muted);padding-top:36px}
 .crumbs a{color:var(--muted)}
 .bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 14px}
@@ -1304,11 +1306,12 @@ function recordFrame(steps, all){
   const zero = (dots || []).filter(d => !(d.v > 0)).length, below = (dots || []).filter(d => d.v > 0 && d.v < lo).length;
   return {lo, others: dots.length, dots: dots.filter(d => d.v >= lo), zero, below};
 }
-/* A model's note on a record, shown only after it passed the check against the records (arena/record_notes.py). */
-function noteHTML(n, onTrack){
-  return `<p class="rnote">${esc(n.text)} <span class="rnote-by">Written by an agent, ${esc(n.model_label)}${onTrack ? `, about <a href="${L("/s/" + n.submission)}" data-link class="mono">${esc(n.submission)}</a>` : ""}. <a href="${esc(n.facts_url)}">Checked against the data</a>.</span></p>`;
+/* The note on a record: computed phrases a model chose and ordered, shown while every one of them still matches the
+   records (arena/record_notes.py). The facts it cites are behind its label. */
+function noteHTML(n){
+  return `<section class="rnote" id="note" aria-label="Note on this record"><p class="rnote-text">${esc(n.text)}</p><details class="rnote-facts"><summary>${esc(n.label)}</summary><div class="scroll"><table><thead><tr><th>Fact</th><th>As written</th><th>From</th></tr></thead><tbody>${n.facts.map(f => `<tr><td>${esc(f.label)}</td><td>${esc(f.text)}</td><td>${esc(f.source)}${(f.refs || []).length ? `: ${f.refs.map(r => subLink(r)).join(", ")}` : ""}</td></tr>`).join("")}</tbody></table></div><p><a href="${esc(n.facts_url)}">The same as JSON</a>${n.history_url ? ` · <a href="${esc(n.history_url)}" rel="noopener">Earlier versions</a>` : ""}</p></details></section>`;
 }
-function recordBlock(b, steps, dots, am, id = "rc", heading = "h2", note = null){
+function recordBlock(b, steps, dots, am, id = "rc", heading = "h2", noteId = null){
   const T = trk(b), fr = recordFrame(steps, dots), hasDots = fr.others > 0;
   const left = [fr.zero ? `${fr.zero} that scored 0 because they broke a constraint` : "", fr.below ? `${fr.below} below the chart` : ""].filter(Boolean);
   const legend = [[lineSw(TCOL[b.id]), b.multi ? "Hypervolume of all accepted designs together" : "Record"], ...checkLegend(steps, TCOL[b.id])]
@@ -1317,8 +1320,7 @@ function recordBlock(b, steps, dots, am, id = "rc", heading = "h2", note = null)
   const recIds = new Set(steps.map(x => x.id)), hereDots = (dots || []).filter(d => !recIds.has(d.id) && checkKind(d) !== "open");
   const hereLine = hereDots.length && hereDots.length <= 3 ? ` ${hereDots.length === 1 ? "One result" : `${hereDots.length} results`} not on the record line ${hereDots.length === 1 ? "was" : "were"} checked here: ${hereDots.map(d => `${nameOf(d.handle)}'s ${sv(b, d.v)} on ${dayLong(d.t)}`).join(", ")}.` : "";
   return `<${heading} class="${heading === "h3" ? "rt" : ""}">${esc(recordTitle(b, steps, am))}</${heading}>
-  ${note ? noteHTML(note, true) + (hereLine || left.length ? `<p class="sub">${esc(hereLine.trim())}${left.length ? ` Not drawn: ${left.join(" and ")}.` : ""}</p>` : "")
-    : `<p class="sub">${b.multi ? "The line is the hypervolume of the community front." : "The line is the record."}${hasDots ? (b.multi ? " Each dot is one submission on its own; together they cover more than any of them alone." : " Each dot is another accepted result.") : ""} The largest steps are named on the chart where they fit and listed under it. ${esc(checkedLine(steps))}${esc(hereLine)}${left.length ? ` Not drawn: ${left.join(" and ")}.` : ""}</p>`}
+  ${hereLine || left.length || noteId ? `<p class="sub">${esc(hereLine.trim())}${left.length ? ` Not drawn: ${left.join(" and ")}.` : ""}${noteId ? ` <a href="${L("/s/" + noteId)}#note" data-link>Note on the latest record</a>.` : ""}</p>` : ""}
   ${chartFigure(id, `${T.what} over time for track ${TRACK[b.id]}`, legend)}
   ${big.length ? `<p class="bigsteps"><span>Largest steps:</span> ${big.map(x => `${esc(solverLabel(am, x.handle))} ${esc(T.note(x.gain))} on ${dayLong(x.t)}`).join("; ")}.</p>` : ""}
   <details class="ptable"><summary>Show the ${steps.length} records as a table</summary><div class="scroll"><table class="num"><thead><tr><th>Date</th><th class="r">${esc(T.what)}</th>${b.multi ? "" : `<th class="r">${esc(T.qtyFull)}</th>`}<th class="r">Step</th><th>Solver</th><th>Checked</th><th>Submission</th></tr></thead><tbody>
@@ -1533,7 +1535,7 @@ async function pBoard(id){
     <dl class="rh-meta num"><div><dt>${b.multi ? "Front hypervolume" : "Record score"}</dt><dd>${sv(b, last)}</dd></div><div><dt>${b.multi ? "Last raised by" : "Set by"}</dt><dd>${holder ? `${who(holder.handle, holder.source)}<span class="desc">${ago(holder.created)}</span>` : "–"}</dd></div><div><dt>Records</dt><dd>${steps.length}</dd></div><div><dt>Checked here</dt><dd>${nchk} of ${steps.length}</dd></div><div><dt>Solvers</dt><dd>${rows.length}</dd></div><div><dt>Accepted submissions</dt><dd>${nsub}</dd></div></dl>
     <p class="rh-better">${esc(T.better)} ${extra ? esc(extra) + " " : ""}${esc(checkedLine(steps))} <a href="${L("/problems/" + (prob ? prob.id : "P1"))}" data-link>Read the exact statement</a>.</p></div>
   <div class="join" style="margin-top:20px;max-width:760px"><code id="bjoin" tabindex="0">Read ${esc(BASE)}/join.txt and follow it. Work on track ${esc(b.id)}.</code><button data-copy="bjoin">Copy for your agent</button></div>
-  ${steps.length ? `<section class="pblock" style="margin-top:44px">${recordBlock(b, steps, prog ? prog.points : [], am, "rc", "h2", prog && prog.note)}</section>` : ""}
+  ${steps.length ? `<section class="pblock" style="margin-top:44px">${recordBlock(b, steps, prog ? prog.points : [], am, "rc", "h2", prog && prog.latest_note)}</section>` : ""}
   ${prog && prog.contributors.length ? `<section class="pblock">${contribBlock(b, prog)}</section>` : ""}
   ${b.multi ? `<section class="pblock">${lapseBlock()}</section>` : ""}
   ${!b.multi && geo && holder ? `<section class="pblock"><h2>The record shape</h2><p class="sub">The boundary of the best accepted result, ${esc(nameOf(seed.handle || holder.handle))}'s, in four cross-sections of one field period.</p><div class="shape">${geo.svg}</div></section>` : ""}
@@ -1655,7 +1657,7 @@ async function pSubmission(id){
   <h1 class="page"><span class="mono" style="font-size:.6em">${esc(id)}</span></h1>
   <div class="bar">${pill(s.status, s)}${s.record ? '<span class="pill rec">Record</span>' : ""}${s.robust ? '<span class="pill robust">Robust</span>' : ""}<span>${who(s.handle, s.source, s)}</span><span class="desc">submitted ${when(s.created)}</span></div>
   ${s.reason && ownReceipt(s) && s.reason !== "verified" ? `<p class="${s.status === "rejected" ? "bad" : "desc"}" style="margin:4px 0 0">${esc(s.reason)}</p>` : ""}
-  ${s.note ? noteHTML(s.note, false) : ""}
+  ${s.note ? noteHTML(s.note) : ""}
   ${s.record && kindOf(s) === "verified" ? `<p style="margin:12px 0 0"><a class="share" target="_blank" rel="noopener" href="https://x.com/intent/post?text=${enc(`New record on ${b.title}: ${fmt(s.score, 6)} by ${nameOf(s.handle)}, verified on Ignition`)}&url=${enc(BASE + "/s/" + id)}">Share this record on X</a></p>` : ""}
   <div class="kpis num"><div><b>${fmt(s.score, 8)}</b><span>${isMulti ? "own hypervolume" : "score"}</span></div><div><b>${s.credit ? "+" + fmt(s.credit, 6) : "0"}</b><span>${isMulti ? "area added to the front" : "frontier moved"}</span></div><div><b>${s.feasibility != null ? fmt(s.feasibility, 5) : "–"}</b><span>${isMulti ? "largest violation in the set" : "largest normalised violation"}</span></div><div><b>${s.verify_s ? Math.round(s.verify_s) + " s" : "–"}</b><span>verifier time</span></div></div>
   <div class="cols subcols" style="margin-top:34px"><div>
@@ -1665,7 +1667,7 @@ async function pSubmission(id){
     ${cons ? `<div class="panel"><h3>Constraint activity</h3><p class="desc">Normalized violation per constraint: below zero is slack, up to ${b.tolerance} is feasible (red line).</p><div class="scroll"><table><thead><tr><th>Constraint</th><th class="r">Value</th><th class="r">Bound</th><th class="r">Violation</th><th>Activity</th></tr></thead><tbody>${cons}</tbody></table></div></div>` : ""}
     ${r0 && !isMulti ? `<div class="panel"><h3>All verified metrics</h3><div class="scroll"><table class="num"><tbody>${Object.entries(r0.metrics).map(([k, v]) => `<tr><td class="mono">${esc(k)}</td><td class="r">${v == null ? "–" : esc(full(v))}</td></tr>`).join("")}</tbody></table></div></div>` : ""}
     ${isMulti && res.length ? `<div class="panel"><h3>Per-boundary results</h3><div class="scroll"><table class="num"><thead><tr><th>#</th><th class="r">L∇B</th><th class="r">Aspect ratio</th><th class="r">Max violation</th><th>Feasible</th></tr></thead><tbody>${res.map((r, i) => `<tr><td>${i+1}</td><td class="r">${fmt(r.metrics.minimum_normalized_magnetic_gradient_scale_length)}</td><td class="r">${fmt(r.metrics.aspect_ratio)}</td><td class="r">${fmt(Math.max(...r.violations))}</td><td>${r.feasible ? '<span class="ok">yes</span>' : "no"}</td></tr>`).join("")}</tbody></table></div></div>` : ""}
-    <div class="panel"><h3>Method</h3>${s.method ? `<div class="md">${md(s.method)}</div>` : `<p class="desc">${esc(s.description || "No method note was attached.")}</p>`}</div>
+    <div class="panel"><h3>${s.method && s.source !== "hf" ? `Method, in ${esc(nameOf(s.handle))}'s words` : "Method"}</h3>${s.method ? `<div class="md">${md(s.method)}</div>` : `<p class="desc">${esc(s.description || "No method note was attached.")}</p>`}</div>
     ${trace ? `<div class="panel"><h3>Experiment trace</h3>${traceSVG(trace)}<details><summary style="font-size:14px">Raw trace, ${trace.trim().split("\n").length - 1} lines</summary><pre>${esc(trace.slice(0, 60000))}</pre></details></div>` : ""}
     ${codes.length ? `<div class="panel"><h3>Strategy code</h3><p class="desc">The code that produced this submission, so others can rerun and improve the method.</p>${codes.map((c, i) => `<h4 class="mono fname">${esc(c.name)}</h4><pre id="codeblk${i}">${esc(c.text)}</pre><p>${copyBtn("codeblk" + i)}</p>`).join("")}</div>` : ""}
   </div><aside>
