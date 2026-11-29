@@ -2,7 +2,7 @@
 design depends on: an ink trefoil whose crossings survive thresholding at 32 px (the upper strand unbroken, the
 lower one broken by at least 2 device pixels on each side) and whose lobes stay open, no lobe pointing down and
 no mirror symmetry (so it is not read as a triquetra or a biohazard sign), one colour in the bead, which rides
-the ribbon inside a casing, passes under it at the crossings and rests away from every crossing when still,
+the ribbon with ink on both sides of it, passes under it at the crossings and rests away from every crossing when still,
 motion that runs on the compositor with one timing everywhere, a pause control, a still mark under reduced
 motion, a small inline footprint, true wording, and an icon that reads on light and dark tab bars."""
 
@@ -209,15 +209,39 @@ def test_the_bead_rides_the_ribbon_away_from_every_crossing():
         assert _at(_mask(size), *k["rest"]), f"{size}: the bead is not on the ribbon"
         rows = np.flatnonzero(_mask(size).any(axis=1)) * 64 / 512
         assert k["rest"][1] >= rows.max() - 0.25 * (rows.max() - rows.min()), f"{size}: the bead is not near the bottom"
-        assert k["width"] <= k["bead"] <= 1.3 * k["width"] and 0.08 * k["width"] <= k["casing"] <= 0.15 * k["width"], size
+        assert 0.7 * k["width"] <= k["bead"] <= 0.9 * k["width"] and "casing" not in k, size
         if "path" in k:
             assert math.dist(k["path"][0], k["rest"]) < 0.5, f"{size}: the lap does not start where the bead rests"
     for name in ("mark.svg", "mark-small.svg", "favicon.svg", "logo.svg"):
         assert f'fill="{mb.BEAD_FILL["light" if name != "favicon.svg" else "dark"]}" cx=' in (WEB / name).read_text(), name
     defs = mb.inline_defs()
-    assert defs.count('class="ign-still"') == 2 and defs.count('class="ign-still-c"') == 2
+    assert defs.count('class="ign-still"') == 2 and "ign-still-c" not in defs + HTML
     assert defs.count('class="ign-k"') == 2
     assert ".ign-on{--ign-still:hidden}:root[data-motion=off] .ign-on{--ign-still:visible}" in HTML
+
+
+def test_the_ribbon_runs_on_through_the_bead_at_32_px():
+    # Round 10's bead sat in a casing of the ground colour that cut the ribbon on both sides, and viewers saw the
+    # strand end in the dot. Render the 32 px mark, classify each device pixel as ground, ink or bead, and walk
+    # the strand through the bead: no ground pixel. At 2x, across the strand, ink shows on both sides of the bead.
+    k = mb.KNOT["s32"]
+    (bx, by), r = k["rest"], k["bead"] / 2
+    circle = f"M{bx - r} {by}a{r} {r} 0 1 0 {2 * r} 0a{r} {r} 0 1 0 {-2 * r} 0z"
+    dx, dy = _direction("s32", 0.0)
+    for px in (32, 64):
+        ss = 8
+        knot = sm.fill(sm.polygons(k["d"]), BOX, (px * ss, px * ss)).reshape(px, ss, px, ss).mean(axis=(1, 3))
+        dot = sm.fill(sm.polygons(circle), BOX, (px * ss, px * ss)).reshape(px, ss, px, ss).mean(axis=(1, 3))
+
+        def cls(x: float, y: float) -> str:
+            i, j = min(px - 1, max(0, int(y * px / 64))), min(px - 1, max(0, int(x * px / 64)))
+            return "bead" if dot[i, j] >= 0.5 else "ink" if knot[i, j] >= 0.5 else "ground"
+        along = [cls(*_along("s32", 0.0, t)) for t in np.linspace(-4, 4, 161)]
+        assert "ground" not in along and along.count("bead") > 0, f"the ribbon breaks at the bead at {px} px"
+        if px == 64:
+            across = [cls(bx - dy * t, by + dx * t) for t in np.linspace(-k["width"], k["width"], 161)]
+            runs = [c for i, c in enumerate(across) if i == 0 or c != across[i - 1]]
+            assert runs == ["ground", "ink", "bead", "ink", "ground"], f"across the bead at 2x: {runs}"
 
 
 def test_the_mark_passes_the_brand_check():
@@ -256,7 +280,7 @@ def test_motion_can_be_paused_and_follows_reduced_motion():
     assert ".markmotion[hidden]{display:none}" in HTML, "display:inline-flex on .motion would otherwise show the hidden button"
     assert 'matchMedia("(prefers-reduced-motion: reduce)")' in HTML
     assert '"Animations paused."' in HTML and '(on ? "Pause" : "Play") + " animations"' in HTML
-    assert "@media (prefers-reduced-motion:reduce){.b,.k{display:none}.r{display:inline}}" in mb.mark_animated()
+    assert "@media (prefers-reduced-motion:reduce){.b{display:none}.r{display:inline}}" in mb.mark_animated()
     assert "if (loading || !IGN || !motionOn()) return;" in HTML, "nothing is fetched while motion is off"
 
 
@@ -296,9 +320,9 @@ def test_physics_wording_is_true():
     for claim in ("The mark is a trefoil, the simplest knot",
                   "after two turns round the machine and three turns round the plasma traces this knot",
                   "not a field line from one of our records", "like a particle that follows the field line",
-                  "Its speed is drawing", "The knot is drawn in ink", "The one colour in the mark is the bead",
-                  "the bead rests near the bottom of the knot, on the outside of a loop, clear of every crossing"):
+                  "The knot is drawn in ink", "The one colour in the mark is the bead",
+                  "It passes under the ribbon at each crossing"):
         assert claim in brand, claim
-    for wrong in ("cappuccino", "steam", "twisted band", "Celtic", "triquetra"):
+    for wrong in ("cappuccino", "steam", "twisted band", "Celtic", "triquetra", "Its speed is drawing"):
         assert wrong not in brand and wrong not in source, wrong
     assert "rotational transform 3/2" in source and "two turns" in source

@@ -1,18 +1,16 @@
 """Draw the knot mark: a trefoil, the knot a closed field line makes on a torus when it goes twice round the
 machine and three times round the plasma (rotational transform 3/2), and the bead, a particle riding it.
 
-Round 8 kept three drawings of the knot (k1 to k3); round 9 three colour schemes (j1 to j3, drawn by commit
-f700617). Round 10 refines j1, an ink knot with a Dalpha bead, as m1 (a dot on the ribbon) and m2 (a ring):
-    - the trefoil's lobes are drawn a little smaller (VARIANTS["m"], lobe 2.4 instead of 2), which moves the three
-      crossings apart, so the small drawings can take a thicker ribbon with wider breaks;
-    - each size has its own drawing (DRAWINGS), with a sub-pixel shift found by --hint so that, rendered at its
-      size and thresholded at half coverage, the upper strand is unbroken and the lower one shows a break of at
-      least 2 device pixels on each side;
-    - the bead sits centred on the ribbon, as wide as the ribbon or a little wider, inside a casing of the ground
-      colour, at the point farthest from every crossing, break and lobe tip.
+Round 8 kept three drawings of the knot (k1 to k3); round 9 three colour schemes (j1 to j3, commit f700617);
+round 10 two beads (m1 and m2, commit e07b6d4). Their files stay in web/brand/concepts. The site's mark:
+    - an ink trefoil, drawn once per size (DRAWINGS), each with a sub-pixel shift found by --hint so that,
+      rendered at its size and thresholded at half coverage, the upper strand is unbroken and, at 24 px and up,
+      the lower one shows a break of at least 2 device pixels on each side. The lobe setting is 2.2: at j1's 2.0
+      the 24 px drawing's upper strand breaks, and at 2.1 its breaks close to 1.3 px;
+    - a Dalpha bead on the ribbon, a little narrower than it, so the ink runs on past the bead on both sides. It
+      rests where it is farthest from every crossing, break and lobe tip.
 
-    python scripts/brand_knot.py                     # scripts/brand_knot.json for the site (m1)
-    python scripts/brand_knot.py --cold DIR          # the cold-test PNGs, m1-32-white.png ...
+    python scripts/brand_knot.py                     # scripts/brand_knot.json for the site
     python scripts/brand_knot.py --sheet PNG         # the contact sheet with tab strips at 1x and 2x
     python scripts/brand_knot.py --hint s32          # search margins and shifts for one drawing
 
@@ -29,7 +27,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
-from shapely.geometry import LineString, Point, Polygon
+from shapely.geometry import LineString, Polygon
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -45,7 +43,7 @@ VARIANTS = {
     "k1": {"curve": "diagram", "elev": 90, "spin": 0.0, "roll": 0.0, "turn": 90},
     "k2": {"curve": "diagram", "elev": 72, "spin": 0.35, "roll": -0.25, "turn": 30},
     "k3": {"curve": "torus", "minor": 0.45, "elev": 90, "spin": 0.0, "roll": 0.0, "turn": 0},
-    "m": {"curve": "diagram", "elev": 90, "spin": 0.0, "roll": 0.0, "turn": 90, "lobe": 2.4},
+    "m": {"curve": "diagram", "elev": 90, "spin": 0.0, "roll": 0.0, "turn": 90, "lobe": 2.2},
 }
 SITE_VARIANT = "m"
 # Round 8's sizes, kept for the k variants.
@@ -54,17 +52,14 @@ SMALL = {"width": 9.2, "gap": 3.6, "margin": 2.0}
 # One drawing per size. Width, gap and margin are in units of the 64 box; shift is in device pixels at the
 # drawing's own size. s16 sits on the icon's tile, so its margin is the tile's padding.
 DRAWINGS = {
-    "large": {"px": 64, "width": 8.0, "gap": 3.6, "margin": 2.0, "shift": (0.0, -0.5)},
-    "s32": {"px": 32, "width": 9.6, "gap": 6.0, "margin": 2.0, "shift": (-0.25, 0.0)},
-    "s24": {"px": 24, "width": 10.0, "gap": 6.4, "margin": 2.0, "shift": (0.0, -0.25)},
-    "s16": {"px": 16, "width": 8.4, "gap": 5.6, "margin": 3.0, "shift": (0.0, -0.5)},
+    "large": {"px": 64, "width": 8.0, "gap": 3.6, "margin": 2.0, "shift": (0.25, -0.5)},
+    "s32": {"px": 32, "width": 9.6, "gap": 6.0, "margin": 1.5, "shift": (-0.25, 0.0)},
+    "s24": {"px": 24, "width": 10.0, "gap": 6.4, "margin": 1.5, "shift": (0.0, 0.25)},
+    "s16": {"px": 16, "width": 8.4, "gap": 5.6, "margin": 3.0, "shift": (0.25, -0.5)},
 }
-# The bead, in fractions of the ribbon's width: a dot (m1) or a ring the ribbon runs through (m2), each inside a
-# thin casing of the ground colour. A casing of 0.2 cut the ribbon so deeply on each side that the ribbon seemed
-# to end at the bead.
-BEADS = {"m1": {"form": "dot", "size": 1.2, "casing": 0.1},
-         "m2": {"form": "ring", "size": 1.35, "hole": 0.5, "casing": 0.1}}
-SITE_BEAD = "m1"
+# The bead's diameter in ribbon widths. Round 10's bead was 1.2 widths in a casing of the ground colour, and the
+# casing cut the ribbon on both sides, so viewers saw the strand end in the dot.
+BEAD = 0.8
 TILE = NEUTRAL["light"]["ink"]
 CLOSE = 1.4  # inner corners of the ribbon sharper than this radius are rounded
 SOFTEN = 0.6  # and the corners where the ribbon is cut, to this radius
@@ -143,24 +138,8 @@ def drawing(v: dict, size: dict) -> dict:
             "rest_clearance": round(float(best), 2)}
 
 
-def bead(dr: dict, kind: str = SITE_BEAD) -> dict:
-    """The bead at rest: the casing to cut from the ribbon, the Dalpha shape, and their sizes."""
-    b, w = BEADS[kind], dr["width"]
-    r, c = b["size"] * w / 2, b["casing"] * w
-    centre = Point(dr["rest"])
-    if b["form"] == "dot":
-        cut, shape = centre.buffer(r + c, quad_segs=32), centre.buffer(r, quad_segs=32)
-    else:
-        hole = b["hole"] * r
-        cut = centre.buffer(r + c, quad_segs=32).difference(centre.buffer(hole, quad_segs=32))
-        shape = centre.buffer(r, quad_segs=32).difference(centre.buffer(hole, quad_segs=32))
-    return {"cut": cut, "shape": shape, "diameter": round(2 * r, 2), "casing": round(c, 2)}
-
-
-def still(dr: dict, kind: str = SITE_BEAD) -> tuple:
-    """The knot with the bead's casing cut out, and the bead: the still mark on any ground."""
-    b = bead(dr, kind)
-    return dr["shape"].difference(b["cut"]).buffer(0), b["shape"]
+def bead_diameter(dr: dict) -> float:
+    return round(BEAD * dr["width"], 2)
 
 
 def gap_lengths(dr: dict, px: int) -> list[tuple[bool, list[float]]]:
@@ -221,29 +200,25 @@ def path_d(g, tol: float, nd: int) -> str:
     return "".join(out)
 
 
-PRECISION = {"large": (0.03, 2), "s32": (0.1, 1), "s16": (0.1, 1)}
-# The bead's positions per lap. It holds each one, so the page changes 12 (small) or 24 (large) times a second:
-# a step of about 1 px at 32 px and 3 px on the Brand page's large tiles.
-STEPS = {"large": 192, "s32": 96}
+def _with_bead(dr: dict, theme: str) -> str:
+    (x, y), r = dr["rest"], bead_diameter(dr) / 2
+    return (f'<path fill="{MARK["knot"][theme]}" fill-rule="evenodd" d="{bc.path_d(dr["shape"])}"/>'
+            f'<circle fill="{MARK["bead"][theme]}" cx="{x}" cy="{y}" r="{r}"/>')
 
 
-def svg(dr: dict, theme: str, title: str = "Ignition", kind: str | None = None) -> str:
-    """The knot alone (round 8: Dalpha), or in ink with its bead at rest (kind m1 or m2)."""
-    if kind is None:
+def svg(dr: dict, theme: str, title: str = "Ignition", bead: bool = True) -> str:
+    """The knot in ink with its bead at rest, or alone in Dalpha (round 8's k variants)."""
+    if not bead:
         return bc.svg([(dr["shape"], "accent")], theme, title)
-    knot, b = still(dr, kind)
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img">'
-            f'<title>{title}</title><path fill="{MARK["knot"][theme]}" fill-rule="evenodd" d="{bc.path_d(knot)}"/>'
-            f'<path fill="{MARK["bead"][theme]}" fill-rule="evenodd" d="{bc.path_d(b)}"/></svg>\n')
+            f'<title>{title}</title>{_with_bead(dr, theme)}</svg>\n')
 
 
-def icon(kind: str) -> str:
+def icon() -> str:
     """The 16 to 32 px icon: the s16 drawing, light on an ink tile, with its bead."""
     dr = drawing(VARIANTS[SITE_VARIANT], DRAWINGS["s16"])
-    knot, b = still(dr, kind)
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="13" '
-            f'fill="{TILE}"/><path fill="{MARK["knot"]["dark"]}" fill-rule="evenodd" d="{bc.path_d(knot)}"/>'
-            f'<path fill="{MARK["bead"]["dark"]}" fill-rule="evenodd" d="{bc.path_d(b)}"/></svg>')
+            f'fill="{TILE}"/>{_with_bead(dr, "dark")}</svg>')
 
 
 def hint(name: str) -> list:
@@ -266,20 +241,18 @@ PRECISION = {"large": (0.03, 2), "s32": (0.1, 1), "s16": (0.1, 1)}
 STEPS = {"large": 192, "s32": 96}
 
 
-def site_json(v: str = SITE_VARIANT, kind: str = SITE_BEAD) -> dict:
+def site_json(v: str = SITE_VARIANT) -> dict:
     """What the site draws: the large knot (64 px and up), the 32 px one (nav, footer) and the 16 px one (the icon).
-    Each has the knot whole (d, for the page, which paints the bead's casing) and with the casing cut out (d_still,
-    for files on any ground), the bead at rest and the checks; the two that move also have the bead's path and
-    the clips that show it riding over or passing under."""
-    out = {"variant": v, "bead_form": BEADS[kind]["form"],
+    Each has the knot, the bead at rest and the checks; the two that move also have the bead's path, with the
+    bead's size at each step."""
+    out = {"variant": v,
            "about": "trefoil; a field line closing after 2 turns round the machine and 3 round the plasma",
            "box": BOX, "lap_s": 8}
     for name in ("large", "s32", "s16"):
         dr = drawing(VARIANTS[v], DRAWINGS[name])
-        b = bead(dr, kind)
-        knot_still, _ = still(dr, kind)
-        k = {"d": path_d(dr["shape"], *PRECISION[name]), "d_still": path_d(knot_still, *PRECISION[name]),
-             "width": dr["width"], "gap": dr["gap"], "bead": b["diameter"], "casing": b["casing"],
+        diameter = bead_diameter(dr)
+        k = {"d": path_d(dr["shape"], *PRECISION[name]),
+             "width": dr["width"], "gap": dr["gap"], "bead": diameter,
              "rest": dr["rest"], "rest_clearance": dr["rest_clearance"], "length": round(dr["length"], 2),
              "lobes": lobes(dr),
              "crossings": [{key: c[key] for key in ("over", "under", "at", "angle")} for c in dr["crossings"]],
@@ -293,7 +266,7 @@ def site_json(v: str = SITE_VARIANT, kind: str = SITE_BEAD) -> dict:
             # Near a crossing it passes under, the bead shrinks so that it never overlaps the break or the upper
             # strand, and vanishes between them: it dives under the ribbon and comes out on the other side.
             frac = (start + np.arange(n) * len(dr["centre"]) // n) / len(dr["centre"])
-            radius = b["diameter"] / 2 + b["casing"]
+            radius = diameter / 2
             scale = np.ones(n)
             for c in dr["crossings"]:
                 cut = (dr["width"] / 2 + dr["gap"]) / max(math.sin(math.radians(c["angle"])), 0.35)
@@ -316,42 +289,25 @@ def write_concept_svgs() -> None:
         for size_name, size in (("", LARGE), ("-small", SMALL)):
             dr = drawing(VARIANTS[v], size)
             for theme in ("light", "dark"):
-                (CONCEPTS / f"{v}{size_name}{'-dark' if theme == 'dark' else ''}.svg").write_text(svg(dr, theme, "Concept"))
-    for kind in BEADS:
-        for name in DRAWINGS:
-            dr = drawing(VARIANTS[SITE_VARIANT], DRAWINGS[name])
-            for theme in ("light", "dark"):
-                suffix = "" if name == "large" else f"-{name}"
-                (CONCEPTS / f"{kind}{suffix}{'-dark' if theme == 'dark' else ''}.svg").write_text(
-                    svg(dr, theme, "Concept", kind))
-        (CONCEPTS / f"{kind}-icon.svg").write_text(icon(kind))
+                (CONCEPTS / f"{v}{size_name}{'-dark' if theme == 'dark' else ''}.svg").write_text(
+                    svg(dr, theme, "Concept", bead=False))
 
 
-def write_cold(folder: Path) -> None:
-    """The cold set: each bead at 32 px (the s32 drawing) and 64 px (the large one), on white and dark."""
-    folder.mkdir(parents=True, exist_ok=True)
-    for kind in BEADS:
-        for px, name in ((32, "s32"), (64, "large")):
-            dr = drawing(VARIANTS[SITE_VARIANT], DRAWINGS[name])
-            for theme, ground, label in (("light", "#FFFFFF", "white"), ("dark", bc.DARK_GROUND, "dark")):
-                raster(svg(dr, theme, "Concept", kind), px, ground).save(folder / f"{kind}-{px}-{label}.png")
-
-
-def round9(size: str, theme: str = "light") -> str:
-    """Round 9's j1, as committed in f700617."""
-    name = {"large": "j1", "s32": "j1-s32", "s24": "j1-s24", "icon": "j1-icon"}[size]
-    return (CONCEPTS / f"{name}{'-dark' if theme == 'dark' and size != 'icon' else ''}.svg").read_text()
+def earlier(name: str, size: str, theme: str = "light") -> str:
+    """An earlier round's mark as committed in web/brand/concepts: j1 (round 9) or m1 (round 10)."""
+    stem = {"large": name, "s32": f"{name}-s32", "s24": f"{name}-s24", "icon": f"{name}-icon"}[size]
+    return (CONCEPTS / f"{stem}{'-dark' if theme == 'dark' and size != 'icon' else ''}.svg").read_text()
 
 
 def tab_strip(scale: int):
-    """Chrome-like tab strips, light and dark, one tab per bead and one for round 9, rendered by Chrome."""
+    """Chrome-like tab strips, light and dark: the site's icon, round 10's and round 9's, rendered by Chrome."""
     import base64
     import subprocess
     import tempfile
 
     from PIL import Image
 
-    icons = [(k, icon(k)) for k in BEADS] + [("round 9 j1", round9("icon"))]
+    icons = [("round 11", icon()), ("round 10 m1", earlier("m1", "icon")), ("round 9 j1", earlier("j1", "icon"))]
     rows = []
     for bar, tab, text in (("#DEE1E6", "#FFFFFF", "#3C4043"), ("#202124", "#35363A", "#E8EAED")):
         tabs = "".join(
@@ -374,20 +330,19 @@ def tab_strip(scale: int):
 
 
 def contact_sheet(target: str) -> None:
-    """Each bead at 16 (the icon), 24, 32, 64 and 512 px, light and dark, each size with its own drawing; round 9's
-    j1 for comparison; and the icons in Chrome-like tab strips at 1x and 2x."""
+    """The site's mark at 16 (the icon), 24, 32, 64 and 512 px, light and dark, each size with its own drawing;
+    round 10's m1 and round 9's j1 for comparison; and the icons in Chrome-like tab strips at 1x and 2x."""
     from PIL import Image, ImageDraw, ImageFont
 
-    cols = []
-    for kind in BEADS:
-        files = {}
-        for t in ("light", "dark"):
-            files[t] = {px: svg(drawing(VARIANTS[SITE_VARIANT], DRAWINGS[name]), t, "Concept", kind)
-                        for px, name in ((24, "s24"), (32, "s32"), (64, "large"), (512, "large"))}
-            files[t][16] = icon(kind)
-        cols.append((kind, files))
-    cols.append(("round 9 (j1)", {t: {16: round9("icon"), 24: round9("s24", t), 32: round9("s32", t),
-                                      64: round9("large", t), 512: round9("large", t)} for t in ("light", "dark")}))
+    files = {}
+    for t in ("light", "dark"):
+        files[t] = {px: svg(drawing(VARIANTS[SITE_VARIANT], DRAWINGS[name]), t)
+                    for px, name in ((24, "s24"), (32, "s32"), (64, "large"), (512, "large"))}
+        files[t][16] = icon()
+    cols = [("round 11", files)]
+    for label, name in (("round 10 (m1)", "m1"), ("round 9 (j1)", "j1")):
+        cols.append((label, {t: {16: earlier(name, "icon"), 24: earlier(name, "s24", t), 32: earlier(name, "s32", t),
+                                 64: earlier(name, "large", t), 512: earlier(name, "large", t)} for t in ("light", "dark")}))
     cw, top, small_h, big_h = 560, 64, 90, 528
     h_block = top + small_h + big_h
     tabs = [tab_strip(1), tab_strip(2)]
@@ -419,7 +374,6 @@ def contact_sheet(target: str) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--cold", help="folder for the cold-test PNGs")
     ap.add_argument("--sheet", help="contact sheet PNG")
     ap.add_argument("--hint", choices=sorted(DRAWINGS), help="print the best margins and shifts for one drawing")
     a = ap.parse_args()
@@ -429,8 +383,6 @@ def main() -> None:
         return
     OUT_JSON.write_text(json.dumps(site_json(), separators=(",", ":")) + "\n")
     write_concept_svgs()
-    if a.cold:
-        write_cold(Path(a.cold))
     if a.sheet:
         contact_sheet(a.sheet)
 

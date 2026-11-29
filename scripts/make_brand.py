@@ -55,20 +55,19 @@ def drawing_for(size: int) -> str:
 
 
 def knot_body(name: str, knot: str, bead: str) -> str:
-    """The still mark for files, on any ground: the ribbon with the bead's casing cut out, and the bead."""
+    """The still mark for files: the ribbon, and the bead at rest on it."""
     k = KNOT[name]
     (x, y), r = k["rest"], _f(k["bead"] / 2)
-    return (f'<path fill="{knot}" fill-rule="evenodd" d="{k["d_still"]}"/>'
+    return (f'<path fill="{knot}" fill-rule="evenodd" d="{k["d"]}"/>'
             f'<circle fill="{bead}" cx="{_f(x)}" cy="{_f(y)}" r="{r}"/>')
 
 
 def page_body(name: str) -> str:
-    """The still mark for web/index.html: the whole ribbon, and the bead with a casing painted in the ground
-    colour, so the moving bead can take over from it; coloured by the page's CSS."""
+    """The still mark for web/index.html, coloured by the page's CSS; the still bead hides while the moving one
+    runs."""
     k = KNOT[name]
     (x, y) = k["rest"]
-    return (f'<path class="ign-k" d="{k["d"]}"/><circle class="ign-still-c" cx="{_f(x)}" cy="{_f(y)}" '
-            f'r="{_f(k["bead"] / 2 + k["casing"])}"/><circle class="ign-still" cx="{_f(x)}" cy="{_f(y)}" '
+    return (f'<path class="ign-k" d="{k["d"]}"/><circle class="ign-still" cx="{_f(x)}" cy="{_f(y)}" '
             f'r="{_f(k["bead"] / 2)}"/>')
 
 
@@ -94,7 +93,7 @@ def _path_frames(size: str, unit: str) -> str:
     (unit %) the bead is an HTML box whose translate is a percentage of its own width; in the standalone file
     (unit px) it is an SVG circle."""
     k = KNOT[size]
-    box = k["bead"] + 2 * k["casing"]  # the box is the bead with its casing
+    box = k["bead"]
     pts, scale = k["path"] + k["path"][:1], k["scale"] + k["scale"][:1]
     n = len(pts) - 1
     out = []
@@ -111,12 +110,9 @@ def motion_file() -> str:
     clips."""
     css = []
     for size, c in (("large", "l"), ("s32", "s")):
-        k = KNOT[size]
-        box = k["bead"] + 2 * k["casing"]
-        bead, inset = _f(100 * box / 64, 3), _f(100 * k["casing"] / box, 2)
+        bead = _f(100 * KNOT[size]["bead"] / 64, 3)
         css.append(f"@keyframes ign-p{c}{{{_path_frames(size, '%')}}}"
-                   f".ign-win.{c} i{{width:{bead}%;height:{bead}%;animation-name:ign-p{c}}}"
-                   f".ign-win.{c} i::before{{inset:{inset}%}}")
+                   f".ign-win.{c} i{{width:{bead}%;height:{bead}%;animation-name:ign-p{c}}}")
     css.append(f".ign-win i{{animation-duration:{LAP_S}s;animation-timing-function:step-end;"
                "animation-iteration-count:infinite;animation-delay:var(--ign-t0,0s)}")
     return f'<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0"><style>{"".join(css)}</style></svg>'
@@ -124,19 +120,16 @@ def motion_file() -> str:
 
 def mark_animated(mode: str = "light") -> str:
     """The moving mark as a standalone file: the bead runs round the knot once every LAP_S seconds and shrinks to
-    nothing where it passes under the ribbon; its casing is a moving mask on the ribbon, so the file works on any
-    ground. Anyone who asks for less motion sees the bead at rest."""
+    nothing where it passes under the ribbon. Anyone who asks for less motion sees the bead at rest."""
     k = KNOT["large"]
-    r, rc, bead = _f(k["bead"] / 2), _f(k["bead"] / 2 + k["casing"]), BEAD_FILL[mode]
+    (x, y), r, bead = k["rest"], _f(k["bead"] / 2), BEAD_FILL[mode]
     css = (f"@keyframes p{{{_path_frames('large', 'px')}}}"
            f".b{{animation:{LAP_S}s step-end infinite p}}.r{{display:none}}"
-           f"@media (prefers-reduced-motion:reduce){{.b,.k{{display:none}}.r{{display:inline}}}}")
+           f"@media (prefers-reduced-motion:reduce){{.b{{display:none}}.r{{display:inline}}}}")
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">'
-            f'<title>Ignition</title><style>{css}</style><defs>'
-            f'<mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64">'
-            f'<path d="M0 0H64V64H0Z" fill="#fff"/><circle class="b" r="{rc}"/></mask></defs>'
-            f'<g class="r">{knot_body("large", KNOT_FILL[mode], bead)}</g>'
-            f'<path class="k" fill="{KNOT_FILL[mode]}" mask="url(#m)" d="{k["d"]}"/>'
+            f'<title>Ignition</title><style>{css}</style>'
+            f'<path fill="{KNOT_FILL[mode]}" fill-rule="evenodd" d="{k["d"]}"/>'
+            f'<circle class="r" fill="{bead}" cx="{_f(x)}" cy="{_f(y)}" r="{r}"/>'
             f'<circle class="b" r="{r}" fill="{bead}"/></svg>')
 
 
