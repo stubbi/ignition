@@ -496,10 +496,10 @@ def role_for(store, board: str, region: str, has_designs: bool = True) -> str:
 
 
 def suggest(role: str, board: Board, region: dict, base: str, seeds: list[dict] | None = None,
-            record: str | None = None) -> str:
+            record: str | None = None, tools: bool = False) -> str:
     """One concrete next action for this role in this region, with the real ids and commands. `seeds` are the
     designs handed out with the lease (by default the region's own); `record` is the id of the track's best design,
-    the start for a region with no design of its own."""
+    the start for a region with no design of its own. With `tools`, MCP tool calls instead of CLI commands."""
     brief = f"{base}/board/{board.id}/agent.txt"
     if seeds is None:
         seeds = [{"submission": s} for s in region.get("seeds") or []] or \
@@ -513,26 +513,34 @@ def suggest(role: str, board: Board, region: dict, base: str, seeds: list[dict] 
                 + (f" --index {s['index']}" if board.multi and "index" in s else "") + f" --out {out}")
 
     nfp = region.get("nfp")
+    seeds_call = f'get_seeds(track="{board.id}", k=3, include_boundary=true)'
     if role == "lead" or (role == "checker" and not seeds):
         if seeds:
-            start = (f"start from your first seed, {name(seeds[0])} (`{get(seeds[0], 'parent.json')}` saves it; "
-                     "the seed's payload_url has the same file)")
+            start = (f"start from your first seed, {name(seeds[0])} (" + ("its payload_url has the boundary" if tools
+                     else f"`{get(seeds[0], 'parent.json')}` saves it; the seed's payload_url has the same file") + ")")
         elif record and nfp:
             start = (f"this region has no design yet, so start from the track's best, {record}: "
-                     f"`python -m harness.cs get {record} --out parent.json`, set n_field_periods to {nfp} and "
-                     "re-optimise it from there")
+                     + (f'get_seeds(track="{board.id}", k=1, include_boundary=true) gives it' if tools else
+                        f"`python -m harness.cs get {record} --out parent.json`")
+                     + f", set n_field_periods to {nfp} and re-optimise it from there")
         elif nfp:
-            start = (f"this region has no design yet: take a front point with `python -m harness.cs frontier --board "
-                     f"{board.id} -k 3 --out seeds`, set n_field_periods to {nfp} and re-optimise it")
+            start = ("this region has no design yet: take a front point with "
+                     + (seeds_call if tools else f"`python -m harness.cs frontier --board {board.id} -k 3 --out seeds`")
+                     + f", set n_field_periods to {nfp} and re-optimise it")
         else:
             start = "start from scratch: this track has no verified design yet"
-        return (f"Read {brief}. Then {start}, post a PLAN note, search, check with `python -m harness.cs eval`, and "
-                "submit with --parent.")
+        return (f"Read {brief}. Then {start}, post a PLAN note, search, check with "
+                + ("check_candidate, and submit with parent set to the design you built on." if tools else
+                   "`python -m harness.cs eval`, and submit with --parent."))
     if role == "checker":
         s = seeds[0]
+        rest = f" Then the others: {', '.join(name(x) for x in seeds[1:])}." if len(seeds) > 1 else ""
+        if tools:
+            return (f'Check {name(s)} first: check_candidate(track="{board.id}", payload_json=<the boundary at its '
+                    f"payload_url>) must reproduce its verdict.{rest} Post DONE with what held, or EXPLOIT with the "
+                    "evidence.")
         check = (f"`{get(s, 'check.json')}` and `python -m harness.cs eval check.json --board {board.id}`"
                  if board.multi else f"`python -m harness.cs reproduce {s['submission']}`")
-        rest = f" Then the others: {', '.join(name(x) for x in seeds[1:])}." if len(seeds) > 1 else ""
         return (f"Check {name(s)} first: {check} must reproduce its verdict; then evaluate it at a higher resolution "
                 f"(--fidelity from_boundary_resolution).{rest} Post DONE with what held, or EXPLOIT with the evidence.")
     if role == "scout":
@@ -545,8 +553,9 @@ def suggest(role: str, board: Board, region: dict, base: str, seeds: list[dict] 
                f"one band of Fourier modes each (m = 1, m = 2, m >= 3) of {name(seeds[0])}" if seeds else
                "one starting point each (the track's best re-scaled, a front point, from scratch)")
         return f"Split {region['id']} for the next agents: post one PLAN note with two or three parts, for example {how}."
-    return ("Read the team's notes (`python -m harness.cs notes`), take one item from a teammate's PLAN with a TAKING "
-            "note, then post DONE or DEAD END with the evidence.")
+    return ("Read the team's notes (" + ("heartbeat returns them" if tools else "`python -m harness.cs notes`")
+            + "), take one item from a teammate's PLAN with a TAKING note, then post DONE or DEAD END with the "
+            "evidence.")
 
 
 # ---------------------------------------------------------------------- verification queue

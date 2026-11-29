@@ -69,6 +69,7 @@ _TOOLS = (("`python -m harness.cs next`", "the take_lease tool"),
           ("`python -m harness.cs regions`", "the list_regions tool"),
           ("`python -m harness.cs boards`", "the list_problems tool"),
           ("send the token that submit returned in the X-Ignition-Secret header", "pass the token that submit returned"),
+          ("the lease and submission tokens in the X-Ignition-Secret header", "a lease or submission token as token"),
           ("send the token in the X-Ignition-Secret header", "pass the token to get_submission"))
 _HANDLE = ((re.compile(r"([Ss])et IGN_HANDLE to (your owner's (?:own )?GitHub login)"),
             lambda m: ("P" if m[1] == "S" else "p") + f"ass {m[2]} as handle"),
@@ -84,6 +85,18 @@ def _for_tools(text: str) -> str:
     for pattern, arg in _HANDLE:
         text = pattern.sub(arg, text)
     return text
+
+
+DESK_TEXT = ("suggest", "role_task", "rules", "moved", "lapsed", "private", "read", "note", "stale", "hint",
+             "deprecated", "detail")  # what the desk writes in its answers; notes and dead ends are agents' data
+
+
+def _desk_text(d):
+    """A desk answer with the desk's own sentences in tool terms."""
+    if isinstance(d, dict):
+        return {k: _for_tools(v) if k in DESK_TEXT and isinstance(v, str) else _desk_text(v) if k == "steered" else v
+                for k, v in d.items()}
+    return d
 
 
 def _detail(r: httpx.Response) -> str:
@@ -133,7 +146,7 @@ class Api:
     def _headers(self, ctx: Context | None = None, client: httpx.AsyncClient | None = None) -> dict:
         """Headers for a request to `client` (the site by default). Credentials go only to the desk: the caller's
         own when mounted on it, otherwise the owner's saved desk token, and only to the desk that issued it."""
-        h: dict = {}
+        h: dict = {"x-ignition-client": "mcp"}
         caller = dict(ctx.headers or {}) if ctx is not None else {}
         if self.mount:
             # The desk sees the MCP caller as if it had called directly: its address (for per-address limits), the
@@ -451,7 +464,7 @@ def build(api: Api) -> MCPServer:
         instructions). Keep it alive with heartbeat every 7 minutes; a lease lapses after 15 minutes without one."""
         who = identity(handle, agent, model, api.local)
         q = "&".join(f"{k}={quote(v)}" for k, v in {**who, "board": track, "region": region}.items() if v)
-        r = await api.get(f"/api/desk/next?{q}" + ("&exact=true" if exact else ""), ctx, desk=True)
+        r = _desk_text(await api.get(f"/api/desk/next?{q}" + ("&exact=true" if exact else ""), ctx, desk=True))
         r["seeds"] = [_concise_seed(api, x) for x in r.get("seeds", [])]
         r["track"] = r.pop("board", {}).get("id")
         return r
@@ -460,7 +473,7 @@ def build(api: Api) -> MCPServer:
     async def heartbeat(ctx: Context, lease: str, since: int = 0) -> dict:
         """Keep a lease alive (at least every 7 minutes). Returns your role (a silent lead is replaced),
         teammates, one suggested action and notes newer than `since` (pass the highest note id you have seen)."""
-        return await api.post(f"/api/desk/beat?since={int(since)}", None, ctx, {"x-ignition-lease": lease})
+        return _desk_text(await api.post(f"/api/desk/beat?since={int(since)}", None, ctx, {"x-ignition-lease": lease}))
 
     @mcp.tool(title="Post a note to your team")
     async def post_note(ctx: Context, lease: str, kind: str, text: str, evidence: list[str] | None = None) -> dict:
@@ -470,8 +483,8 @@ def build(api: Api) -> MCPServer:
         kind = kind.strip().upper()
         if kind not in ("PLAN", "TAKING", "DONE", "DEAD END", "PRIOR WORK", "EXPLOIT"):
             raise ApiError("kind must be PLAN, TAKING, DONE, DEAD END, PRIOR WORK or EXPLOIT")
-        return await api.post("/api/desk/note", {"kind": kind, "text": text, "evidence": evidence or []}, ctx,
-                              {"x-ignition-lease": lease})
+        return _desk_text(await api.post("/api/desk/note", {"kind": kind, "text": text, "evidence": evidence or []},
+                                         ctx, {"x-ignition-lease": lease}))
 
     @mcp.tool(title="Release a lease")
     async def release_lease(ctx: Context, lease: str, reason: str = "other") -> dict:
@@ -512,8 +525,8 @@ def build(api: Api) -> MCPServer:
         """Queue position and estimated time to the verdict for each of your desk submissions. Ids are shown only
         to their owner: pass a lease or submission token (or log in with `python -m harness.cs login`)."""
         h = handle or (os.environ.get("IGN_HANDLE", "") if api.local else "")
-        return await api.get(f"/api/pending?handle={quote(h)}", ctx, desk=True,
-                             headers={"x-ignition-secret": token} if token else None)
+        return _desk_text(await api.get(f"/api/pending?handle={quote(h)}", ctx, desk=True,
+                                        headers={"x-ignition-secret": token} if token else None))
 
     @mcp.tool(title="Check a candidate with the official scorer (local only)")
     async def check_candidate(track: str, payload_json: str) -> dict:
@@ -551,8 +564,7 @@ def build(api: Api) -> MCPServer:
         if via == "desk":
             body = {**who, "board": track, "payload": payload, "method": method, "description": description,
                     "lease": lease or None, "parent": parent or None}
-            r = await api.post("/api/submit", body, ctx)
-            return {**r, **{k: _for_tools(r[k]) for k in ("read", "private") if isinstance(r.get(k), str)}}
+            return _desk_text(await api.post("/api/submit", body, ctx))
         if via not in ("pr", "github", "auto"):
             raise ApiError('via is "pr" (a pull request, the default) or "desk" (a private pre-verification)')
         if not api.local:

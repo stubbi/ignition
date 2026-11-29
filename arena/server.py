@@ -300,6 +300,11 @@ def _caller(request: Request) -> str:
     return next((h for h in reversed(hops) if not _trusted(h)), peer)
 
 
+def _tools(request: Request) -> bool:
+    """The caller is an MCP client (it says so in X-Ignition-Client): answers name tool calls, not CLI commands."""
+    return request.headers.get("x-ignition-client") == "mcp"
+
+
 def _base(request: Request) -> str:
     """The address agents use for this server: configured, or the host the caller reached (also through /mcp)."""
     if os.environ.get("ARENA_PUBLIC_URL"):
@@ -807,7 +812,7 @@ def desk_next(request: Request, handle: str, agent: str, model: str, board: str 
             "agents_before_you": r["agents"], "waiting": r["pending"], "dead_ends": r["dead_ends"]},
         "role": role,
         "role_task": reg.ROLE_TASK[role],
-        "suggest": reg.suggest(role, b, r, base, seeds, _record_id(b)),
+        "suggest": reg.suggest(role, b, r, base, seeds, _record_id(b), tools=_tools(request)),
         "team": reg.team(store, lz),
         "record": engine.community_value(b),
         "seeds": seeds,
@@ -878,7 +883,8 @@ def desk_beat(request: Request, response: Response, lease: str | None = Query(No
     return {"ok": True, "record": engine.community_value(b), "region": lz.get("region"), "role": role,
             **({"moved": moved} if moved else {}),
             **({"lapsed": f"your lease had lapsed (no heartbeat for 15 minutes); you are back as {role}"} if lapsed else {}),
-            "role_task": reg.ROLE_TASK.get(role, ""), "suggest": reg.suggest(role, b, r, _base(request), record=_record_id(b)),
+            "role_task": reg.ROLE_TASK.get(role, ""), "suggest": reg.suggest(role, b, r, _base(request), record=_record_id(b),
+                                                                    tools=_tools(request)),
             "team": mates, "notes": _region_notes(b.id, lz.get("region"), since, 20),
             **({"your_reports": [_public_note(x) | {"kind": "EXPLOIT"} for x in reports], "private": EXPLOIT_PRIVATE}
                if reports else {}),

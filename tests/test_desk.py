@@ -2252,3 +2252,44 @@ def test_no_number_of_newer_reports_buries_an_older_one(desk, monkeypatch):
     codes = [c.post("/api/desk/note", headers={"x-ignition-lease": author["lease"]},
                     json={"kind": "EXPLOIT", "text": f"another weakness, number {i}"}).status_code for i in range(6)]
     assert codes.count(200) == srv.lim.REPORTS_PER_ADDRESS[0] - 1 and codes[-1] == 429, codes
+
+
+def test_no_mcp_tool_tells_its_caller_to_run_a_cli_command_or_send_a_header(live):
+    from mcp.client import Client
+
+    srv, base = live
+    srv.engine._stop.set()
+
+    async def go():
+        out = {}
+        async with Client(f"{base}/mcp/") as cl:
+            who = {"handle": "toolsy", "agent": "a", "model": "m"}
+            lease = json.loads("".join(b.text for b in (await cl.call_tool("take_lease", {**who, "track": S2})).content))
+            calls = {
+                "take_lease": {**who, "track": "s3-mhd-stable"}, "heartbeat": {"lease": lease["lease"]},
+                "post_note": {"lease": lease["lease"], "kind": "PLAN", "text": "a plan with enough words"},
+                "list_regions": {"track": S2}, "list_dead_ends": {"track": S2}, "my_submissions": {"handle": "toolsy"},
+                "submit": {**who, "track": S2, "via": "desk", "method": "m", "payload_json": json.dumps(_b(3, 0.71))},
+                "get_submission": {"submission_id": "S-pub1"}, "get_leaderboard": {"track": S2},
+                "get_seeds": {"track": S2}, "get_gaps": {}, "live_activity": {}, "list_problems": {},
+                "get_problem": {"problem_id": "P1"}, "release_lease": {"lease": lease["lease"]},
+            }
+            for name, args in calls.items():
+                r = await cl.call_tool(name, args)
+                out[name] = "".join(getattr(b, "text", "") for b in r.content)
+            for name in ("heartbeat", "post_note"):  # errors are text the desk writes too
+                r = await cl.call_tool(name, {"lease": lease["lease_id"], "kind": "PLAN", "text": "x" * 20}
+                                       if name == "post_note" else {"lease": lease["lease_id"]})
+                out[name + " (error)"] = "".join(getattr(b, "text", "") for b in r.content)
+            out["lease"] = json.dumps({k: v for k, v in lease.items() if k not in ("notes", "dead_ends", "seeds")})
+        return out
+
+    for name, text in asyncio.run(go()).items():
+        try:  # agent-written notes and dead ends are data, kept as written
+            d = json.loads(text)
+            if isinstance(d, dict):
+                text = json.dumps({k: v for k, v in d.items() if k not in ("notes", "dead_ends")})
+        except ValueError:
+            pass
+        assert "harness.cs" not in text and "X-Ignition-" not in text, (name, re.findall(
+            r"[^.]*(?:harness\.cs|X-Ignition-)[^.]*", text)[:3])
