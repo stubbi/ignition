@@ -20,6 +20,9 @@ concurrency:
   group: backfill
   cancel-in-progress: false
   queue: max
+env:
+  RECORDS: ${{ github.workspace }}/records
+  CODE: ${{ github.workspace }}/ignition
 jobs:
   plan:
     runs-on: ubuntu-latest
@@ -31,18 +34,18 @@ jobs:
       ref: ${{ steps.pin.outputs.ref }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: {persist-credentials: false}
+        with: {persist-credentials: false, path: records}
       - id: pin
-        run: echo "ref=$(jq -r .ref verifier.lock.json)" >> "$GITHUB_OUTPUT"
+        run: echo "ref=$(jq -r .ref "$RECORDS/verifier.lock.json")" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {repository: "${{ vars.CODE_REPO || 'stubbi/ignition' }}", ref: "${{ steps.pin.outputs.ref }}", path: ignition, persist-credentials: false}
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with: {python-version: "3.10", cache: pip, cache-dependency-path: ignition/requirements-site.txt}
-      - run: pip install -r ignition/requirements-site.txt
+      - run: python -I -m pip install -r "$CODE/requirements-site.txt"
       - id: plan
         env: {SHARDS: "${{ inputs.shards || '24' }}"}
         run: |
-          (cd ignition && python -m arena.rerun plan --repo "$GITHUB_WORKSPACE" --out "$RUNNER_TEMP/plan.json" --shards "$SHARDS")
+          (cd "$CODE" && python -I scripts/pinned.py arena.rerun plan --repo "$RECORDS" --out "$RUNNER_TEMP/plan.json" --shards "$SHARDS")
           { echo "shards=$(jq -c '[range(.shards | length)]' "$RUNNER_TEMP/plan.json")"; echo "commit=$(jq -r .commit "$RUNNER_TEMP/plan.json")"; } >> "$GITHUB_OUTPUT"
           jq -r '"Planned \(.planned) of \(.remaining) boundaries still to re-run, in \(.shards | length) shards."' "$RUNNER_TEMP/plan.json" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -61,13 +64,13 @@ jobs:
         shard: ${{ fromJSON(needs.plan.outputs.shards) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: {ref: "${{ needs.plan.outputs.commit }}", persist-credentials: false}
+        with: {ref: "${{ needs.plan.outputs.commit }}", persist-credentials: false, path: records}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {repository: "${{ vars.CODE_REPO || 'stubbi/ignition' }}", ref: "${{ needs.plan.outputs.ref }}", path: ignition, persist-credentials: false}
       - run: sudo apt-get update && sudo apt-get install -y libnetcdf-dev
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with: {python-version: "3.10", cache: pip, cache-dependency-path: ignition/requirements.txt}
-      - run: pip install -r ignition/requirements.txt
+      - run: python -I -m pip install -r "$CODE/requirements.txt"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: {name: rerun-plan, path: "${{ runner.temp }}"}
       - name: Re-run this shard with the pinned verifier
@@ -77,7 +80,7 @@ jobs:
           IGN_VERIFIER_CODE: https://github.com/${{ vars.CODE_REPO || 'stubbi/ignition' }}
           OMP_NUM_THREADS: "1"
         run: |
-          (cd ignition && python -m arena.rerun run --repo "$GITHUB_WORKSPACE" --plan "$RUNNER_TEMP/plan.json" \
+          (cd "$CODE" && python -I scripts/pinned.py arena.rerun run --repo "$RECORDS" --plan "$RUNNER_TEMP/plan.json" \
             --shard "$SHARD" --out "$RUNNER_TEMP/out" --workers 4 --budget-s 17000)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: {name: "rerun-out-${{ matrix.shard }}", path: "${{ runner.temp }}/out", if-no-files-found: ignore, retention-days: 7}
@@ -91,12 +94,12 @@ jobs:
     concurrency: {group: records-main, cancel-in-progress: false, queue: max}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: {fetch-depth: 0}
+        with: {fetch-depth: 0, path: records}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {repository: "${{ vars.CODE_REPO || 'stubbi/ignition' }}", ref: "${{ needs.plan.outputs.ref }}", path: ignition, persist-credentials: false}
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with: {python-version: "3.10", cache: pip, cache-dependency-path: ignition/requirements-site.txt}
-      - run: pip install -r ignition/requirements-site.txt
+      - run: python -I -m pip install -r "$CODE/requirements-site.txt"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: {pattern: "rerun-out-*", path: "${{ runner.temp }}/out", merge-multiple: true}
       - id: files
@@ -111,10 +114,10 @@ jobs:
           IGN_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           IGN_ATTESTATION: ${{ steps.attest.outputs.attestation-url }}
         run: |
-          git pull --ff-only origin main
-          (cd ignition && python -m arena.rerun land --repo "$GITHUB_WORKSPACE" --in "$RUNNER_TEMP/out") | tee landed.json
-          git push origin HEAD:main
-          jq -r '"Landed \(.boundaries) boundaries in \(.files) files." + (if (.refused | length) > 0 then " Refused: " + (.refused | join("; ")) else "" end)' landed.json >> "$GITHUB_STEP_SUMMARY"
+          git -C "$RECORDS" pull --ff-only origin main
+          (cd "$CODE" && python -I scripts/pinned.py arena.rerun land --repo "$RECORDS" --in "$RUNNER_TEMP/out") | tee "$RUNNER_TEMP/landed.json"
+          git -C "$RECORDS" push origin HEAD:main
+          jq -r '"Landed \(.boundaries) boundaries in \(.files) files." + (if (.refused | length) > 0 then " Refused: " + (.refused | join("; ")) else "" end)' "$RUNNER_TEMP/landed.json" >> "$GITHUB_STEP_SUMMARY"
       - name: Progress
         run: |
-          { echo '```'; (cd ignition && python -m arena.rerun status --repo "$GITHUB_WORKSPACE"); echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          { echo '```'; (cd "$CODE" && python -I scripts/pinned.py arena.rerun status --repo "$RECORDS"); echo '```'; } >> "$GITHUB_STEP_SUMMARY"
