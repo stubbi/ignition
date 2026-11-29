@@ -52,6 +52,8 @@ tests without the physics. `python scripts/build_static.py --records ../ignition
 site that GitHub Pages serves. `python scripts/clarity.py --site _site --json clarity.json` reads every page of that
 build in Chrome, at 1280 and 390 px in both themes, and reports copy, repetition, word counts, layout faults and
 differences between imported and pull-request submissions; `tests/test_clarity.py` runs it on a fixture build.
+`.github/CODEOWNERS` gives `tests/clarity/` to the owner (stubbi); GitHub enforces that only when branch protection on
+main requires code-owner review, which the owner sets.
 
 ## Layout
 
