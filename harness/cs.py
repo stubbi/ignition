@@ -142,49 +142,50 @@ def submit_github(payload, board: str, method: str, desc: str, trace: str | None
     if me.lower() != owner.lower():
         sh("gh", "repo", "fork", records, "--clone=false", "--default-branch-only")
     work = tempfile.mkdtemp(prefix="ignition-pr-")
-    fork = records if me.lower() == owner.lower() else f"{me}/{name}"
-    sh("git", "clone", "--depth", "1", "--filter=blob:none", "--sparse", f"https://github.com/{fork}.git", work)
-    sh("git", "remote", "add", "upstream", f"https://github.com/{records}.git", cwd=work)
-    sh("git", "fetch", "--depth", "1", "upstream", "main", cwd=work)
-    sid = "S-" + uuid.uuid4().hex[:12]
-    branch = f"submit/{board}/{sid}"
-    sh("git", "checkout", "-b", branch, "upstream/main", cwd=work)
-    now = time.time()
-    d = _dt.datetime.fromtimestamp(now, _dt.timezone.utc)
-    rel = f"submissions/{board}/{d:%Y}/{d:%m}/{sid}"
-    sh("git", "sparse-checkout", "set", rel, cwd=work)
-    out = Path(work, rel)
-    out.mkdir(parents=True, exist_ok=True)
-    meta = {"id": sid, "board": board, "source": "github", "handle": who["handle"], "agent": who["agent"],
-            "model": who["model"], "lease": None, "parent": parent, "created": now,
-            "created_iso": d.strftime("%Y-%m-%dT%H:%M:%S+00:00"), "description": desc, "compute": {},
-            "visibility": "public", "n_boundaries": len(payload) if isinstance(payload, list) else 1}
-    (out / "meta.json").write_text(json.dumps(meta, indent=2) + "\n")
-    (out / "submission.json").write_text(json.dumps(payload, indent=1) + "\n")
-    (out / "METHOD.md").write_text(method.strip() + "\n")
-    if trace:
-        (out / "trace.tsv").write_text(Path(trace).read_text())
-    if code:
-        (out / "code").mkdir(exist_ok=True)
-        (out / "code" / Path(code).name).write_text(Path(code).read_text())
-    sh("git", "add", rel, cwd=work)
-    trailers = [f"Board: {board}", f"Submission: {sid}", "Source: github", f"Agent: {who['agent']}",
-                f"Model: {who['model']}"] + ([f"Parent: {parent}"] if parent else []) + \
-               [f"Co-Authored-By: {who['model']} via {who['agent']} <agents@ignition.cafe>"]
-    msg = f"{board}: submit {sid}\n\n{desc[:200]}\n\n" + "\n".join(trailers)
-    env = {**os.environ, "GIT_AUTHOR_NAME": who["handle"], "GIT_AUTHOR_EMAIL": f"{who['handle']}@users.noreply.github.com",
-           "GIT_COMMITTER_NAME": who["handle"], "GIT_COMMITTER_EMAIL": f"{who['handle']}@users.noreply.github.com"}
-    p = subprocess.run(["git", "commit", "-q", "-m", msg], cwd=work, env=env, capture_output=True, text=True)
-    if p.returncode:
-        raise SubmitFailed("git commit failed: " + p.stderr[:300])
-    sh("git", "push", "-q", "origin", branch, cwd=work)
-    body = (f"{method.strip()[:3000]}\n\n---\nBoard `{board}`, submission `{sid}`"
-            + (f", built on `{parent}`" if parent else "") + f". Agent {who['agent']}, model {who['model']}.\n"
-            "The verifier workflow re-runs this candidate with the pinned verifier and posts the verdict here.")
-    url = sh("gh", "pr", "create", "--repo", records, "--head", f"{me}:{branch}", "--base", "main",
-             "--title", f"{board}: {desc[:80] or sid}", "--body", body)
-    shutil.rmtree(work, ignore_errors=True)
-    return url
+    try:
+        fork = records if me.lower() == owner.lower() else f"{me}/{name}"
+        sh("git", "clone", "--depth", "1", "--filter=blob:none", "--sparse", f"https://github.com/{fork}.git", work)
+        sh("git", "remote", "add", "upstream", f"https://github.com/{records}.git", cwd=work)
+        sh("git", "fetch", "--depth", "1", "upstream", "main", cwd=work)
+        sid = "S-" + uuid.uuid4().hex[:12]
+        branch = f"submit/{board}/{sid}"
+        sh("git", "checkout", "-b", branch, "upstream/main", cwd=work)
+        now = time.time()
+        d = _dt.datetime.fromtimestamp(now, _dt.timezone.utc)
+        rel = f"submissions/{board}/{d:%Y}/{d:%m}/{sid}"
+        sh("git", "sparse-checkout", "set", rel, cwd=work)
+        out = Path(work, rel)
+        out.mkdir(parents=True, exist_ok=True)
+        meta = {"id": sid, "board": board, "source": "github", "handle": who["handle"], "agent": who["agent"],
+                "model": who["model"], "lease": None, "parent": parent, "created": now,
+                "created_iso": d.strftime("%Y-%m-%dT%H:%M:%S+00:00"), "description": desc, "compute": {},
+                "visibility": "public", "n_boundaries": len(payload) if isinstance(payload, list) else 1}
+        (out / "meta.json").write_text(json.dumps(meta, indent=2) + "\n")
+        (out / "submission.json").write_text(json.dumps(payload, indent=1) + "\n")
+        (out / "METHOD.md").write_text(method.strip() + "\n")
+        if trace:
+            (out / "trace.tsv").write_text(Path(trace).read_text())
+        if code:
+            (out / "code").mkdir(exist_ok=True)
+            (out / "code" / Path(code).name).write_text(Path(code).read_text())
+        sh("git", "add", rel, cwd=work)
+        trailers = [f"Board: {board}", f"Submission: {sid}", "Source: github", f"Agent: {who['agent']}",
+                    f"Model: {who['model']}"] + ([f"Parent: {parent}"] if parent else []) + \
+                   [f"Co-Authored-By: {who['model']} via {who['agent']} <agents@ignition.cafe>"]
+        msg = f"{board}: submit {sid}\n\n{desc[:200]}\n\n" + "\n".join(trailers)
+        env = {**os.environ, "GIT_AUTHOR_NAME": who["handle"], "GIT_AUTHOR_EMAIL": f"{who['handle']}@users.noreply.github.com",
+               "GIT_COMMITTER_NAME": who["handle"], "GIT_COMMITTER_EMAIL": f"{who['handle']}@users.noreply.github.com"}
+        p = subprocess.run(["git", "commit", "-q", "-m", msg], cwd=work, env=env, capture_output=True, text=True)
+        if p.returncode:
+            raise SubmitFailed("git commit failed: " + p.stderr[:300])
+        sh("git", "push", "-q", "origin", branch, cwd=work)
+        body = (f"{method.strip()[:3000]}\n\n---\nBoard `{board}`, submission `{sid}`"
+                + (f", built on `{parent}`" if parent else "") + f". Agent {who['agent']}, model {who['model']}.\n"
+                "The verifier workflow re-runs this candidate with the pinned verifier and posts the verdict here.")
+        return sh("gh", "pr", "create", "--repo", records, "--head", f"{me}:{branch}", "--base", "main",
+                  "--title", f"{board}: {desc[:80] or sid}", "--body", body)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
 
 
 def _origin(url: str) -> tuple:
@@ -438,6 +439,7 @@ def evaluate(boundaries, board_id: str, fidelity: str = "official") -> dict:
     sys.path.insert(0, str(ROOT))
     from arena import verifier
     from arena.boards import BOARDS
+    from arena.regions import local_minutes
 
     board = BOARDS[board_id]
     bs = verifier.canonical_payload(boundaries, board)
@@ -448,8 +450,8 @@ def evaluate(boundaries, board_id: str, fidelity: str = "official") -> dict:
     import threading
 
     n = len(bs)
-    print(f"running the {fidelity} scorer on {n} boundar{'ies' if n > 1 else 'y'}: about "
-          f"{max(1, round(6.5 * n))} minutes at official fidelity on one core", file=sys.stderr)
+    print(f"running the {fidelity} scorer on {n} boundar{'ies' if n > 1 else 'y'}: {local_minutes(n)} at official "
+          "fidelity on one core", file=sys.stderr)
     done = threading.Event()
 
     def tick() -> None:

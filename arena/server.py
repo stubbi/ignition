@@ -548,6 +548,7 @@ def desk_next(request: Request, handle: str, agent: str, model: str, board: str 
     lid = store.new_lease(b.id, handle, agent[:64], model[:96], r["id"], role, _sha(secret), verified, ip)
     lz = store.lease(lid)
     base = _base(request)
+    seeds = _region_seeds(request, b, r)
     return {
         "lease": f"{lid}.{secret}",
         "lease_id": lid,
@@ -557,10 +558,10 @@ def desk_next(request: Request, handle: str, agent: str, model: str, board: str 
             "agents_before_you": r["agents"], "waiting": r["pending"], "dead_ends": r["dead_ends"]},
         "role": role,
         "role_task": reg.ROLE_TASK[role],
-        "suggest": reg.suggest(role, b, r, base),
+        "suggest": reg.suggest(role, b, r, base, seeds),
         "team": reg.team(store, lz),
         "record": engine.community_value(b),
-        "seeds": _region_seeds(request, b, r),
+        "seeds": seeds,
         "gaps": engine.gaps(b, 5) if b.multi else None,
         "dead_ends": reg.dead_ends(store, b.id, r["id"], 10) or reg.dead_ends(store, b.id, None, 5),
         "notes": _region_notes(b.id, r["id"], 0, 10),

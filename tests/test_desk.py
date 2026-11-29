@@ -170,6 +170,40 @@ def test_adjacent_s3_gaps_hand_out_different_seeds(desk):
     assert len(every) == len(set(every)), f"two gap regions handed out the same design: {handed}"
 
 
+def test_suggest_names_the_seeds_that_were_handed_out(desk):
+    srv, c, _, _ = desk
+    s3 = "s3-mhd-stable"
+    pts = [(-8.0 - 0.4 * i, y) for i, y in enumerate([5.9, 6.2, 6.9, 7.6])]
+    srv.store.insert_submission(id="S-gapseed", board=s3, handle="merged", source="github", created=time.time(),
+                                status="accepted", score=1.0, payload=json.dumps([_b(3, 0.001 * i) for i in range(4)]),
+                                payload_hash="gs", n_boundaries=4, visibility="public", commit_sha="abc")
+    srv.store.add_front_points(s3, "S-gapseed", [(i, x, y, _b(3, 0.001 * i)) for i, (x, y) in enumerate(pts)])
+    gap = next(r for r in srv.reg.regions(srv.store, srv.engine, BOARDS[s3]) if r["kind"] == "gap")
+    r = c.get("/api/desk/next", params={"handle": "lead1", "agent": "t", "model": "m", "board": s3,
+                                        "region": gap["id"]}).json()
+    assert r["role"] == "lead" and r["seeds"], r
+    assert "from scratch" not in r["suggest"] and r["seeds"][0]["submission"] in r["suggest"], r["suggest"]
+
+
+def test_briefs_give_the_local_scorer_time(desk):
+    srv, c, _, _ = desk
+    srv.store.insert_submission(id="S-fast", board=S2, handle="merged", source="github", created=time.time(),
+                                finished=time.time(), status="rejected", verify_s=143.0, n_boundaries=1,
+                                payload_hash="fast", visibility="public")
+    t = c.get(f"/board/{S2}/agent.txt").text
+    assert "about 6.5 minutes per boundary on one core" in t, [x for x in t.splitlines() if "minute" in x]
+    assert "about 6.5 minutes" in (srv.ROOT / "join.txt").read_text()
+    assert "about 7 hours for 64 boundaries" in c.get("/board/s3-mhd-stable/agent.txt").text
+
+
+def test_the_suite_leaves_no_temporary_folders(tmp_path):
+    env = {**os.environ, "TMPDIR": str(tmp_path)}
+    subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
+                    "tests/test_core.py::test_marginal_hv_zero_for_known_points"], env=env, capture_output=True,
+                   check=True, timeout=300)
+    assert not list(tmp_path.glob("ignition-*")), list(tmp_path.iterdir())
+
+
 def test_lead_rotation(tmp_path):
     st, eng = _store(tmp_path)
     first, _, _ = _claim(st, eng, "lead1", region="nfp2-ann")

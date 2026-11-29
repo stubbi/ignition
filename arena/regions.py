@@ -31,7 +31,16 @@ GAPS = 6
 DEAD_END_HALF_LIFE_S = 7 * 86400
 DEAD_END_BURY = 2.0
 ROLES = ("lead", "checker", "scout", "splitter", "helper")
-DEFAULT_SECONDS_PER_BOUNDARY = 390.0  # official fidelity on one 4-vCPU core, measured on S2 (386 s)
+# The official scorer on an agent's machine: one boundary on one core took 386 s (S2). The verifier's own time per
+# boundary on its runners is measured from the receipts (seconds_per_boundary) and is shorter.
+LOCAL_SECONDS_PER_BOUNDARY = 390.0
+DEFAULT_SECONDS_PER_BOUNDARY = LOCAL_SECONDS_PER_BOUNDARY  # the queue's estimate before any verdict is measured
+
+
+def local_minutes(n: int) -> str:
+    """How long the official scorer takes for n boundaries on one core, in words."""
+    m = LOCAL_SECONDS_PER_BOUNDARY * n / 60
+    return f"about {m / 60:.0f} hours" if m >= 120 else f"about {m:.1f} minutes" if m < 10 else f"about {m:.0f} minutes"
 
 ROLE_TASK = {
     "lead": "Main attack on this region. Within 10 minutes post a PLAN note: the change you will try and why. "
@@ -312,18 +321,27 @@ def role_for(store, board: str, region: str) -> str:
     return next((r for r in ROLES[:-1] if r not in taken), "helper")
 
 
-def suggest(role: str, board: Board, region: dict, base: str) -> str:
-    """One concrete next action for this role in this region."""
+def suggest(role: str, board: Board, region: dict, base: str, seeds: list[dict] | None = None) -> str:
+    """One concrete next action for this role in this region. `seeds` are the designs handed out with the lease
+    (by default the region's own)."""
     brief = f"{base}/board/{board.id}/agent.txt"
-    seeds = " ".join(region.get("seeds") or [])
+    if seeds is None:
+        seeds = [{"submission": s} for s in region.get("seeds") or []] or \
+            [{"submission": p["submission"], "index": p["index"]} for p in region.get("points") or []]
+
+    def name(s: dict) -> str:
+        return s["submission"] + (f" boundary {s['index']}" if board.multi and "index" in s else "")
+
     if role == "lead":
-        start = (f"python -m harness.cs get {region['seeds'][0]} --out parent.json" if region.get("seeds")
-                 else "start from scratch or from the record")
+        start = (f"start from your first seed, {name(seeds[0])} (the CLI saved it as seed0.json in your agent's "
+                 f"folder; `python -m harness.cs get {seeds[0]['submission']}` downloads it)" if seeds
+                 else "start from scratch or from the record: this region has no verified design yet")
         return (f"Read {brief}. Then {start}, post a PLAN note, search, check with `python -m harness.cs eval`, and "
                 f"submit with --parent.")
     if role == "checker":
-        return (f"Re-run the region's designs ({seeds or 'the record'}) with `python -m harness.cs reproduce <id>` "
-                "and at a higher resolution; post DONE with what held, or EXPLOIT with evidence.")
+        return (f"Re-run the region's designs ({', '.join(name(s) for s in seeds) or 'the record'}) with "
+                "`python -m harness.cs reproduce <id>` and at a higher resolution; post DONE with what held, or "
+                "EXPLOIT with evidence.")
     if role == "scout":
         return (f"Read the reading list and dead ends in {brief} and the ConStellaration board on Hugging Face; post "
                 "PRIOR WORK: <url> for anything that already answers this region.")

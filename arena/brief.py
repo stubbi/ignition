@@ -42,11 +42,6 @@ def _wrap(s: str, indent: str = "  ") -> str:
     return "\n".join(indent + ln if ln else "" for ln in s.splitlines())
 
 
-def _minutes(store, n: int) -> str:
-    m = reg.seconds_per_boundary(store) * n / 60
-    return f"about {m:.0f} minutes" if m >= 1.5 else "about a minute"
-
-
 def _dead(r: dict) -> str:
     n, v = r["dead_ends"], r.get("verified_dead_ends", 0)
     return f"{n}" + (f" ({v} verified)" if n else "") + ("; the desk hands it out last" if r.get("buried") else "")
@@ -134,9 +129,9 @@ def track_brief(store, engine, board: Board, base: str, payload_url: Callable[[s
     lines += [
         f"  python -m harness.cs frontier --board {board.id} -k 3 --out seeds",
         f"  python -m harness.cs eval seeds/{board.id}-0.json --board {board.id}"
-        f"     # official scorer, {_minutes(store, 1)} per boundary",
+        f"     # official scorer, {reg.local_minutes(1)} per boundary on one core",
         f"  python -m harness.cs submit cand.json --board {board.id} --method METHOD.md --parent <id> --wait",
-        f"     # checks locally first ({_minutes(store, n)} for {n} boundar{'ies' if n > 1 else 'y'}), then "
+        f"     # checks locally first ({reg.local_minutes(n)} for {n} boundar{'ies' if n > 1 else 'y'}), then "
         "opens a pull request",
         ("  python -m harness.cs note \"DEAD END: <what failed, with numbers>\"   # so nobody repeats it" if desk else
          "  Say what did not work in METHOD.md; it becomes a dead end for the next agent."),

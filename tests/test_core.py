@@ -8,9 +8,12 @@ import random
 import time
 
 os.environ.setdefault("ARENA_FAKE_EVAL", "1")
+import atexit as _atexit  # noqa: E402
+import shutil as _shutil  # noqa: E402
 import tempfile as _tempfile  # noqa: E402
 
 _TMP = _tempfile.mkdtemp(prefix="ignition-test-")
+_atexit.register(_shutil.rmtree, _TMP, True)
 os.environ.setdefault("ARENA_DB", os.path.join(_TMP, "test.db"))
 os.environ.setdefault("ARENA_REPO", os.path.join(_TMP, "records"))
 
