@@ -1923,7 +1923,7 @@ const railKey = `<p class="prkey desc" aria-hidden="true">${ST_ORDER.slice().rev
 function problemRail(all, cur){
   return `<nav class="prail" aria-label="All problems"><ol>${all.map(p => `<li><a href="${L("/problems/" + p.id)}" data-link class="${p.status}"${p.id === cur ? ' aria-current="page"' : ""} title="${esc(p.id + ". " + p.title + ". " + ST_LABEL[p.status])}"><i aria-hidden="true"></i>${p.id}<span class="sr-only">. ${esc(p.title)}. ${ST_LABEL[p.status]}</span></a></li>`).join("")}</ol>${railKey}</nav>`;
 }
-// The tracks of one problem, for moving between them; a draft track links to its problem's page.
+// The tracks of one problem, for moving between them; a draft track links to its section on its problem's page.
 function trackRail(p, cur){
   if (p.tracks.length < 2) return "";
   const to = t => t.url ? L(t.url) : L("/problems/" + p.id) + (PATHMODE && p.draft_tracks.some(d => d.id === t.id) ? "#draft-" + t.label.toLowerCase() : "");
@@ -1964,7 +1964,7 @@ function subCard(p, lbs){
   const note = p.id === "P7" ? `Each of TokaMark's 14 tasks becomes a track ${when}.` : `One track: ${esc(t.name)}. Its leaderboard starts ${when}.`;
   return `<section class="pcard" aria-labelledby="pt-h"><h2 id="pt-h">Tracks</h2><p>${note}</p><p class="desc">No scores yet.</p></section>`;
 }
-// Every released text of a problem stays readable; superseded ones are kept word for word at /problems/<id>/<version>.
+// Every released text of a problem stays readable at /problems/<id>/<version>; the current one renders the problem's page.
 function versionsCard(vs, here, withdrawn){
   if (!vs.length && !withdrawn) return "";
   const cur = vs.find(v => v.current);

@@ -108,3 +108,27 @@ def test_related_handles_merge_in_the_solver_rows():
     assert dil["nHandles"] == 2 and dil["share"] == pytest.approx(0.03) and dil["records"] == 3
     assert dil["boards"]["s1-geometrical"] == {"best": 0.975, "credit": pytest.approx(0.003), "records": 0}
     assert len(r) == 2 and r[-1]["share"] == 0
+
+
+def test_problem_pages_count_in_words_and_link_every_version_and_draft_track():
+    code = STUBS + """
+const WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
+const PATHMODE = true, ST_LABEL = {live: "Accepting submissions", draft: "Statement in progress"};
+""" + _region("function countLine(", "const termList") + _region("// The tracks of one problem", "function statusCard(") \
+        + _region("// Every released text of a problem", "async function pProblemVersion(") + """
+const p1 = {id: "P1", draft_tracks: [{id: "s4"}], tracks: [{id: "s1", label: "S1", name: "a", url: "/board/s1", status: "live"},
+  {id: "s4", label: "S4", name: "b", url: null, status: "draft"}]};
+const vs = [{key: "1.2", label: "Version 1.2", url: "/problems/P1/1.2", permalink: "/problems/P1/1.2", current: false},
+  {key: "1.3", label: "Version 1.3", url: "/problems/P1", permalink: "/problems/P1/1.3", current: true}];
+console.log(JSON.stringify({count: countLine({released: 4, live: 1, drafts: 7, not_stated: 1}),
+  rail: [...trackRail(p1, "s1").matchAll(/href="([^"]+)"/g)].map(m => m[1]),
+  versions: [...versionsCard(vs, null, null).matchAll(/href="([^"]+)"/g)].map(m => m[1]),
+  single: versionsCard([vs[1]], null, null).includes("/problems/P1/1.3")}));"""
+    out = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    r = json.loads(out.stdout)
+    assert r["count"] == ("Four problems have a released statement, and one of them accepts submissions today. Seven "
+                          "have a draft open for review, and one has no statement yet.")
+    assert r["rail"] == ["/board/s1", "/problems/P1#draft-s4"]
+    assert r["versions"] == ["/problems/P1/1.2", "/problems/P1/1.3"] and r["single"]
+    assert ".statement code{overflow-wrap:anywhere}" in HTML, "long file names in a statement wrap on a phone"
