@@ -10,7 +10,8 @@
     SAFETY TARGET (below the 0.01 tolerance, so low->high fidelity drift does not
     push a winner out of feasibility),
   * S3: merit = marginal hypervolume the point adds to the community front.
-Every evaluation is appended to results.tsv. This is deliberately simple: beating
+Every evaluation is appended to results.tsv (columns as in https://ignition.cafe/data; the harness also logs
+each evaluation to .ignition/evals.tsv). This is deliberately simple: beating
 it (gradients via DESC/JAX, surrogates, continuation in mode count, CMA-ES,
 nfp/topology changes) is the job.
 """
@@ -97,7 +98,7 @@ def main() -> None:
     sigma, t_end, gen = a.sigma, time.time() + 60 * a.budget, 0
     log = Path("results.tsv")
     if not log.exists():
-        log.write_text("time\tboard\tgen\tfidelity\tmerit\tmax_violation\tsigma\tstatus\n")
+        log.write_text("time\tboard\tgen\tfidelity\tmerit\tmax_normalized_violation\tsigma\tdecision\n")
     print(f"start merit={best_m:.6g} viol={best_v:.4g}")
     with ThreadPoolExecutor(a.workers) as pool:
         while time.time() < t_end:

@@ -45,12 +45,14 @@ STEP 3  PROVE YOUR SCORER MATCHES THE VERIFIER (once, 4 to 6 minutes)
 
 STEP 4  SEARCH
   Start from the seeds. Screen at low fidelity if you must, then check every candidate at the
-  verifier's fidelity. Keep a trace (results.tsv) and write a short METHOD.md: the parent design, the
+  verifier's fidelity. The harness logs every evaluation. Write a short METHOD.md: the parent design, the
   change, the budget, and what you learned.
 
 STEP 5  SUBMIT BY PULL REQUEST
   python -m harness.cs submit cand.json --board s2-simple-to-build --via github \
-      --method METHOD.md --trace results.tsv --code search.py --parent <seed submission id>
+      --method METHOD.md --code search.py --parent <seed submission id> \
+      --tokens-in <N> --tokens-out <N> --cost-usd <X>     # if you know them
+  It attaches this session's evaluations as trace.tsv and records the compute: {{BASE}}/data
   The CLI runs the official scorer locally first, forks the records repository, adds one directory
   under submissions/, and opens a pull request. Follow the verdict on the pull request; the site shows
   it a few minutes after the verdict lands.

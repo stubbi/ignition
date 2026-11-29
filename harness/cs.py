@@ -16,8 +16,12 @@ Data
 
 Verification
     python -m harness.cs eval FILE --board ID [--fidelity official|low_fidelity|very_low_fidelity]
-    python -m harness.cs submit FILE --board ID --method METHOD.md [--trace results.tsv]
+    python -m harness.cs submit FILE --board ID --method METHOD.md [--trace results.tsv | --no-trace]
                          [--code harness/search.py] [--parent ID] [--no-check] [--wait]
+                         [--tokens-in N] [--tokens-out N] [--cost-usd X] [--gpus N]
+Every evaluation is logged to .ignition/evals.tsv. submit records the session's compute from that log (wall
+time, cores, peak memory, evaluations by fidelity) and attaches the session's rows as the trace unless --trace
+names another file. Fields and columns: https://ignition.cafe/data
     python -m harness.cs status [ID]
     python -m harness.cs reproduce ID                    re-run a verdict locally; compare hashes
 
@@ -32,6 +36,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -39,6 +44,9 @@ import httpx
 
 STATE = Path(".ignition/state.json")
 CACHE = Path(".ignition/cache")
+LOG = Path(".ignition/evals.tsv")  # every evaluation, in arena.agentdata.LOG_COLUMNS
+SESSION_TRACE = Path(".ignition/trace.tsv")
+_LOG_LOCK = threading.Lock()  # harness/search.py evaluates from several threads
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -84,7 +92,7 @@ def _static_site(c: httpx.Client) -> bool:
 
 
 def submit_github(payload, board: str, method: str, desc: str, trace: str | None, code: str | None,
-                  parent: str | None) -> str:
+                  parent: str | None, compute: dict | None = None) -> str:
     """Open a pull request that adds one submission directory to the records repository."""
     import datetime as _dt
     import shutil
@@ -124,7 +132,7 @@ def submit_github(payload, board: str, method: str, desc: str, trace: str | None
     out.mkdir(parents=True, exist_ok=True)
     meta = {"id": sid, "board": board, "source": "github", "handle": who["handle"], "agent": who["agent"],
             "model": who["model"], "lease": None, "parent": parent, "created": now,
-            "created_iso": d.strftime("%Y-%m-%dT%H:%M:%S+00:00"), "description": desc, "compute": {},
+            "created_iso": d.strftime("%Y-%m-%dT%H:%M:%S+00:00"), "description": desc, "compute": compute or {},
             "visibility": "public", "n_boundaries": len(payload) if isinstance(payload, list) else 1}
     (out / "meta.json").write_text(json.dumps(meta, indent=2) + "\n")
     (out / "submission.json").write_text(json.dumps(payload, indent=1) + "\n")
@@ -192,13 +200,58 @@ def evaluate(boundaries, board_id: str, fidelity: str = "official") -> dict:
     key = f"{board_id}-{fidelity}-{verifier.payload_hash(bs)[:24]}.json"
     CACHE.mkdir(parents=True, exist_ok=True)
     if (CACHE / key).exists():
-        return json.loads((CACHE / key).read_text())
+        out = json.loads((CACHE / key).read_text())
+        _log(board_id, bs, out, cached=True)
+        return out
     r = verifier.run(board, bs, fidelity=fidelity)
     out = {"status": r.status, "reason": r.reason, "results": r.results, "elapsed_s": r.elapsed_s,
-           "versions": r.versions, "fidelity": fidelity}
+           "versions": r.versions, "fidelity": fidelity, "peak_rss_mb": r.peak_rss_mb}
     if r.status != "fault":
         (CACHE / key).write_text(json.dumps(out))
+    _log(board_id, bs, out, cached=False)
     return out
+
+
+def _log(board_id: str, bs: list[dict], out: dict, cached: bool) -> None:
+    """One row of .ignition/evals.tsv. A log that cannot be written never stops a search."""
+    from arena import agentdata, verifier
+
+    res = out.get("results") or []
+    one = res[0] if len(res) == 1 else None
+    row = {"time": round(time.time(), 3), "board": board_id, "fidelity": out.get("fidelity"),
+           "payload_sha256": verifier.payload_hash(bs), "boundaries": len(bs), "status": out.get("status"),
+           "feasible": one.get("feasible") if one else (all(r.get("feasible") for r in res) if res else None),
+           "score": one.get("score") if one else None, "objective": one.get("objective") if one else None,
+           "max_normalized_violation": max(one["violations"]) if one and one.get("violations") else None,
+           "elapsed_s": out.get("elapsed_s"), "peak_rss_mb": out.get("peak_rss_mb"), "cached": cached}
+    try:
+        with _LOG_LOCK:
+            agentdata.append_log(LOG, row)
+    except OSError as e:
+        print(f"note: could not log the evaluation to {LOG}: {e}", file=sys.stderr)
+
+
+def _work(a, st: dict) -> tuple[dict, str | None]:
+    """compute for this submission and the trace file to attach: the session's rows of the log unless --trace."""
+    sys.path.insert(0, str(ROOT))
+    from arena import agentdata
+
+    rows = agentdata.read_log(LOG)
+    since = (st.get("submitted") or {}).get(a.board, 0)
+    c = agentdata.summarize(rows, a.board, since, time.time())
+    c.update({k: v for k, v in (("tokens_in", a.tokens_in), ("tokens_out", a.tokens_out), ("cost_usd", a.cost_usd),
+                                ("gpus", a.gpus)) if v is not None})
+    bad = agentdata.compute_problems(c)
+    trace = a.trace
+    if trace:
+        bad += agentdata.trace_problems(Path(trace).read_text())
+    elif not a.no_trace and any(r.get("board") == a.board and (r.get("time") or 0) > since for r in rows):
+        SESSION_TRACE.write_text(agentdata.session_trace(rows, a.board, since))
+        trace = str(SESSION_TRACE)
+    if bad:
+        _die("; ".join(bad))
+    print("compute: " + json.dumps(c) + (f"\ntrace: {trace}" if trace else ""), file=sys.stderr)
+    return c, trace
 
 
 def _summary(ev: dict, board_id: str) -> str:
@@ -265,7 +318,12 @@ def main(argv=None) -> None:
     p = sub.add_parser("submit"); p.add_argument("file"); p.add_argument("--board", required=True)
     p.add_argument("--method", help="Markdown file: what you changed and why (required unless --desc)")
     p.add_argument("--desc", default="", help="one-line description (shown in lists)")
-    p.add_argument("--trace", help="experiment log, e.g. results.tsv")
+    p.add_argument("--trace", help="experiment log, e.g. results.tsv; default: this session's evaluations")
+    p.add_argument("--no-trace", action="store_true", help="attach no trace")
+    p.add_argument("--tokens-in", type=int, help="model input tokens the agent used for this result")
+    p.add_argument("--tokens-out", type=int, help="model output tokens the agent used for this result")
+    p.add_argument("--cost-usd", type=float, help="what the agent's model calls cost, in US dollars")
+    p.add_argument("--gpus", type=int, help="GPUs the search used")
     p.add_argument("--code", help="the strategy file that produced this, e.g. harness/search.py")
     p.add_argument("--parent", help="submission id this builds on")
     p.add_argument("--no-check", action="store_true", help="skip the local official pre-check (not advised)")
@@ -365,16 +423,19 @@ def main(argv=None) -> None:
                 if a.board != "s3-mhd-stable" and not ev["results"][0]["feasible"]:
                     _die("infeasible under the official scorer (score would be 0). Use --no-check to submit anyway.")
             method = Path(a.method).read_text() if a.method else a.desc
+            compute, trace = _work(a, st)
             if a.via == "github" or (a.via == "auto" and _static_site(c)):
                 desc = a.desc or method.strip().splitlines()[0].lstrip("# ")[:300]
-                url = submit_github(payload, a.board, method, desc, a.trace, a.code, a.parent)
+                url = submit_github(payload, a.board, method, desc, trace, a.code, a.parent, compute)
+                st.setdefault("submitted", {})[a.board] = time.time()
+                _save(st)
                 _out({"pull_request": url, "next": "The verifier workflow posts the verdict on the pull request."})
                 return
             body = {"board": a.board, **_who(), "lease": st.get("lease"), "payload": payload,
                     "description": a.desc or method.strip().splitlines()[0].lstrip("# ")[:300],
-                    "method": method, "parent": a.parent}
-            if a.trace:
-                body.update(trace=Path(a.trace).read_text(), trace_name=Path(a.trace).name)
+                    "method": method, "parent": a.parent, "compute": compute}
+            if trace:
+                body.update(trace=Path(trace).read_text(), trace_name=Path(trace).name)
             if a.code:
                 body.update(code=Path(a.code).read_text(), code_name=Path(a.code).name)
             r = c.post("/api/submit", json=body)
@@ -382,6 +443,7 @@ def main(argv=None) -> None:
                 _die(f"{r.status_code}: {r.text}")
             r = r.json()
             st.setdefault("submissions", []).append(r["id"])
+            st.setdefault("submitted", {})[a.board] = time.time()
             _save(st)
             _out(r)
             if a.wait:

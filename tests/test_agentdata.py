@@ -1,5 +1,6 @@
 """What a submission records about the work behind it: compute and trace, checked the same way everywhere."""
 
+import contextlib
 import json
 import os
 from pathlib import Path
@@ -243,3 +244,76 @@ def test_land_keeps_the_verifiers_peak_memory_in_the_receipt(tmp_path, monkeypat
     gv.land(str(repo.path), 7, head, str(tmp_path / "receipts"), "alice", 1001)
     rc = json.loads((repo.path / rel / "receipt.json").read_text())["receipt"]
     assert rc["peak_rss_mb"] == part["peak_rss_mb"] and rc["second_run"]["peak_rss_mb"] == part["second"]["peak_rss_mb"]
+
+
+# ---------------------------------------------------------------------- the harness
+def test_every_evaluation_is_logged_with_its_compute(tmp_path, monkeypatch):
+    from harness import cs
+    from tests.test_github_verify import BOUNDARY
+
+    monkeypatch.chdir(tmp_path)
+    cs.evaluate(BOUNDARY, "s2-simple-to-build", "low_fidelity")
+    cs.evaluate(BOUNDARY, "s2-simple-to-build", "low_fidelity")  # from the cache
+    rows = ad.read_log(tmp_path / ".ignition" / "evals.tsv")
+    assert [r["cached"] for r in rows] == [False, True]
+    assert rows[0]["fidelity"] == "low_fidelity" and rows[0]["status"] == "ok" and rows[0]["peak_rss_mb"] > 5
+    assert rows[0]["payload_sha256"] == rows[1]["payload_sha256"] and len(rows[0]["payload_sha256"]) == 64
+    assert ad.trace_problems((tmp_path / ".ignition" / "evals.tsv").read_text()) == []
+
+
+def desk(tmp_path, monkeypatch):
+    import importlib
+
+    from fastapi.testclient import TestClient
+
+    from arena import server
+
+    monkeypatch.setenv("ARENA_DB", str(tmp_path / "d.db"))
+    monkeypatch.setenv("ARENA_REPO", str(tmp_path / "records"))
+    monkeypatch.setenv("ARENA_NO_WORKERS", "1")
+    server = importlib.reload(server)
+    return server, TestClient(server.app)
+
+
+def test_submit_records_the_sessions_compute_and_trace(tmp_path, monkeypatch, capsys):
+    from harness import cs
+    from tests.test_github_verify import BOUNDARY
+
+    server, client = desk(tmp_path, monkeypatch)
+    work = tmp_path / "work"
+    work.mkdir()
+    monkeypatch.chdir(work)
+    monkeypatch.setattr(cs, "_client", lambda: contextlib.nullcontext(client))  # the app starts once
+    monkeypatch.setenv("IGN_HANDLE", "alice")
+    cand = dict(BOUNDARY, r_cos=[[0, 0, 1.0, 0.05, 0], [0, 0.02, 0.151, 0.01, 0]])
+    cs.evaluate(BOUNDARY, "s2-simple-to-build", "low_fidelity")
+    cs.evaluate(cand, "s2-simple-to-build", "low_fidelity")
+    Path("cand.json").write_text(json.dumps(cand))
+    (Path("M.md")).write_text("# Moved one coefficient\n")
+    with client:
+        cs.main(["submit", "cand.json", "--board", "s2-simple-to-build", "--method", "M.md", "--via", "desk",
+                 "--no-check", "--tokens-in", "1200", "--tokens-out", "300", "--cost-usd", "0.25"])
+        sid = json.loads(capsys.readouterr().out)["id"]
+        s = server.store.submission(sid)
+        c = s["compute"]
+        assert c["evaluations"] == {"low_fidelity": 2} and c["wall_s"] >= 0 and c["peak_rss_mb"] > 5
+        assert c["tokens_in"] == 1200 and c["cost_usd"] == 0.25 and c["tool"] == "harness.cs"
+        trace = {a["kind"]: a for a in server.store.attachments(sid)}["trace"]["content"]
+        assert len(ad.parse_trace(trace)[1]) == 2 and ad.trace_problems(trace) == []
+        # The next session starts after this submission.
+        cs.evaluate(BOUNDARY, "s2-simple-to-build", "very_low_fidelity")
+        assert ad.summarize(ad.read_log(Path(".ignition/evals.tsv")), "s2-simple-to-build",
+                            cs._state()["submitted"]["s2-simple-to-build"], 1e12)["evaluations"] == {"very_low_fidelity": 1}
+
+
+def test_submit_refuses_a_trace_the_gate_would_refuse(tmp_path, monkeypatch, capsys):
+    from harness import cs
+    from tests.test_github_verify import BOUNDARY
+
+    monkeypatch.chdir(tmp_path)
+    Path("cand.json").write_text(json.dumps(BOUNDARY))
+    Path("results.tsv").write_text("score\tnote\n0.3\n")
+    with pytest.raises(SystemExit):
+        cs.main(["submit", "cand.json", "--board", "s2-simple-to-build", "--desc", "x", "--no-check",
+                 "--trace", "results.tsv", "--via", "desk"])
+    assert "line 2 has 1 field" in capsys.readouterr().err
