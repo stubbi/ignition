@@ -1,7 +1,7 @@
 """Verification queue, credit and frontier logic (the Yukon 'deterministic gate').
 
 Flow for one submission:
-    queued -> running -> verifier.run(official) -> accepted | rejected | fault
+    queued -> running -> verifier.run_each(official) -> accepted | rejected | fault
     accepted & beats the frontier -> fresh-process rescore (determinism) -> record
 
 Credit
@@ -185,7 +185,7 @@ class Engine:
     def process(self, sub: dict) -> None:
         board = BOARDS[sub["board"]]
         boundaries = sub["payload"]
-        res = verifier.run(board, boundaries)
+        res = verifier.run_each(board, boundaries)
         attempts = (sub.get("attempts") or 0) + 1
         if res.status == "fault":
             status = "queued" if attempts < MAX_ATTEMPTS else "fault"
@@ -206,9 +206,9 @@ class Engine:
     def _second_run(self, sub: dict, board: Board, is_record: bool):
         """Records are always re-run in a fresh process; other verdicts are audited at random."""
         if is_record and RESCORE_RECORDS:
-            return verifier.run(board, sub["payload"]), "record re-score"
+            return verifier.run_each(board, sub["payload"]), "record re-score"
         if random.random() < AUDIT_RATE:
-            return verifier.run(board, sub["payload"]), "random audit"
+            return verifier.run_each(board, sub["payload"]), "random audit"
         return None, ""
 
     def _finalize_single(self, sub: dict, board: Board, res: verifier.RunResult, attempts: int) -> None:
