@@ -41,13 +41,12 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import pareto, rerun, verifier
+from . import engine, pareto, rerun, verifier
 from .boards import BOARDS, BY_HF_TYPE, Board
 from .formats import FORMATS
 from .notebooks import make_notebook
 
 BOT_NAME, BOT_EMAIL = "Ignition verifier", "verifier@ignition.cafe"
-EPS = 1e-12
 
 # The workflows a new records repository starts with (copied from records-workflows/ in the code repo).
 WORKFLOWS_DIR = Path(__file__).resolve().parent.parent / "records-workflows"
@@ -435,8 +434,9 @@ class RecordsRepo:
 def replay(entries: list[dict]) -> None:
     """Recompute record / credit / prev_record / front membership chronologically.
 
-    The same rules as the live engine: S1/S2 credit = score - previous record; S3 credit =
-    hypervolume added to the community front. Mutates each entry, adding a 'derived' dict.
+    The engine's record rule (engine.single_record, engine.multi_record), in landing order, so a tie stays with
+    the entry that landed first: S1/S2 credit = score - previous record; S3 credit = hypervolume added to the
+    community front. Mutates each entry, adding a 'derived' dict.
     Where our verifier has re-run an imported boundary, its numbers replace the imported ones.
     """
     best: dict[str, float] = {}
@@ -456,8 +456,9 @@ def replay(entries: list[dict]) -> None:
             der["score"] = score
             prev = best.get(b.id, 0.0)
             der["prev_record"] = prev
-            if score > 0 and score > prev + EPS:
-                der.update(record=1, credit=score - prev)
+            record, credit = engine.single_record(score, prev)
+            if record:
+                der.update(record=1, credit=credit)
                 best[b.id] = score
         else:
             if e["objectives"] is not None:  # imported: [[x, y, feasibility, boundary_index or -1], ...]
@@ -475,9 +476,9 @@ def replay(entries: list[dict]) -> None:
                        if r.get("feasible")]
             base = fronts.get(b.id, [])
             der["prev_record"] = pareto.hypervolume(base)
-            gain = pareto.marginal_hypervolume(base, [p for p, _ in pts])
-            if gain > 1e-9:
-                der.update(record=1, credit=gain)
+            record, credit = engine.multi_record(pareto.marginal_hypervolume(base, [p for p, _ in pts]))
+            if record:
+                der.update(record=1, credit=credit)
             merged = pareto.front(base + [p for p, _ in pts])
             on = set(merged)
             der["front_idx"] = [(i, p) for p, i in pts if p in on and i >= 0]

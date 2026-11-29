@@ -26,7 +26,23 @@ from . import pareto, verifier
 from .boards import BOARDS, Board
 from .store import Store
 
-EPS = 1e-12
+EPS = 1e-12  # a score within this of the standing record ties it, and a tie stays with the earlier entry
+GAIN_EPS = 1e-9  # hypervolume an S3 set must add to the community front to count
+
+
+def single_record(score: float, standing: float, feasible: bool = True) -> tuple[bool, float]:
+    """The record rule for one boundary, used by land, the replay of the records and the re-run: any official score
+    above the standing record. Returns whether it is a record and the credit it earns."""
+    record = bool(feasible) and score > standing + EPS
+    return record, (score - standing) if record else 0.0
+
+
+def multi_record(gain: float) -> tuple[bool, float]:
+    """The record rule for a set: any hypervolume it adds to the community front."""
+    record = gain > GAIN_EPS
+    return record, gain if record else 0.0
+
+
 RESCORE_RECORDS = os.environ.get("ARENA_RESCORE_RECORDS", "1") == "1"
 AUDIT_RATE = float(os.environ.get("ARENA_AUDIT_RATE", "0.1"))  # share of non-record verdicts re-run
 
@@ -155,9 +171,9 @@ class Engine:
             reason = (f"infeasible: '{board.constraints[worst].name}' normalized violation "
                       f"{viol[worst]:.4g} > tolerance {board.tolerance}")
         with self._finalize_lock:
-            best = self.store.best(board.id)
-            prev = best["score"] if best else 0.0
-            is_record = r["feasible"] and score > prev + EPS
+            standing = self.store.standing(board.id)
+            prev = standing["score"] if standing else 0.0
+            is_record, credit = single_record(score, prev, r["feasible"])
             again, why = self._second_run(sub, board, is_record)
             rc = receipt(sub, res, again, why)
             if again is not None and not rc["second_run"]["match"]:
@@ -169,7 +185,7 @@ class Engine:
             self.store.update_submission(
                 sub["id"], status="accepted", receipt=json.dumps(rc), reason=("NEW RECORD - " if is_record else "") + reason,
                 attempts=attempts, score=score, objective=r["objective"], feasibility=r["feasibility"],
-                credit=(score - prev) if is_record else 0.0, record=int(is_record), robust=int(robust),
+                credit=credit, record=int(is_record), robust=int(robust),
                 prev_record=prev, results=json.dumps(res.results), verify_s=res.elapsed_s,
                 versions=json.dumps(res.versions), finished=time.time())
 
@@ -182,7 +198,7 @@ class Engine:
             base = [(p["x"], p["y"]) for p in self.store.front_points(board.id)]
             base_hv = pareto.hypervolume(base)
             gain = pareto.marginal_hypervolume(base, new_pts)
-            is_record = gain > 1e-9
+            is_record, credit = multi_record(gain)
             again, why = self._second_run(sub, board, is_record)
             rc = receipt(sub, res, again, why)
             if again is not None and not rc["second_run"]["match"]:
@@ -202,7 +218,7 @@ class Engine:
                 sub["id"], status="accepted", receipt=json.dumps(rc), reason=reason, attempts=attempts,
                 score=own_hv,
                 objective=None, feasibility=max([r["feasibility"] for r in res.results] or [0.0]),
-                credit=gain, record=int(is_record), robust=int(robust), prev_record=base_hv,
+                credit=credit, record=int(is_record), robust=int(robust), prev_record=base_hv,
                 results=json.dumps(res.results), verify_s=res.elapsed_s,
                 versions=json.dumps(res.versions), finished=time.time())
 
