@@ -194,8 +194,12 @@ def main() -> None:
             page(f"/s/{s}")
         nf = get("/").text.replace('data-mode="path"', flag.strip(), 1)
         (out / "404.html").write_text(nf)
-        # The stylesheet and script every page links, named by their content hash.
-        for name in sorted(set(re.findall(r'/assets/(app-[0-9a-f]+\.(?:js|css))"', nf))):
+        # The stylesheet and script every page links, named by their content hash: one pair for the whole site.
+        linked = {n for f in out.rglob("index.html")
+                  for n in re.findall(r'/assets/(app-[0-9a-f]+\.(?:js|css))"', f.read_text())}
+        if len(linked) != 2:
+            raise SystemExit(f"pages link {sorted(linked)}: web/index.html changed during the build; build again")
+        for name in sorted(linked):
             (out / "assets").mkdir(exist_ok=True)
             (out / "assets" / name).write_bytes(get(f"/assets/{name}").content)
 
