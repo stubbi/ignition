@@ -1,67 +1,461 @@
 {
- "about": "Held-out sentences for the copy rules, written on 2026-11-29 before the round 3 rule changes and never used to tune them. honest: sentences a person who knows the field would write on this site; tells: sentences the principles would have rewritten. tests/test_clarity.py publishes precision and recall on this set; do not edit it to make a rule pass, add a new set instead.",
- "honest": [
-  "The capsule implodes and the hot spot reaches ignition before the shell disassembles.",
-  "Ignition requires the triple product to exceed about 3 × 10^21 keV s m^-3 for deuterium-tritium fuel.",
-  "The plasma column is stable to the external kink when the safety factor at the edge exceeds two.",
-  "The figure of merit is the fusion gain Q, the ratio of fusion power to heating power.",
-  "Magnetic islands, if any, must be narrower than the ion gyroradius at the rational surface.",
-  "The point at which the field lines close on themselves defines a rational surface.",
-  "A boundary is feasible when every normalized constraint violation is at most 0.01.",
-  "The quasi-isodynamic field confines trapped particles without a large bootstrap current.",
-  "Each coil is a closed filament described by a Fourier series in one angle.",
-  "The aspect ratio is the major radius divided by the minor radius of the boundary.",
-  "Neutron wall loading sets the lifetime of the first wall and the blanket modules.",
-  "The tritium breeding ratio must stay above one with margin for losses and decay.",
-  "Bootstrap current grows with the pressure gradient and reduces the external current drive needed.",
-  "The divertor spreads the exhaust heat over a wetted area of a few square metres.",
-  "Turbulent transport, rather than collisions, sets the energy confinement time in most devices.",
-  "The mirror ratio along a field line controls how many particles are trapped.",
-  "So far no stellarator has reached a triple product above that of the best tokamaks.",
-  "The grid is refined until the change in the computed transport falls below one percent.",
-  "The domain is simply connected, so every closed curve can shrink to a point.",
-  "The line integral of the field around the magnetic axis gives the enclosed current.",
-  "The dashed curve in Figure 3 of the cited paper is the neoclassical prediction.",
-  "At least two independent codes must agree before a result is accepted.",
-  "The cost of electricity falls as the plant availability rises above seventy percent.",
-  "Each point on the Pareto front trades compactness against coil simplicity.",
-  "The ion heat flux is given in gyro-Bohm units at fixed density and temperature gradients.",
-  "Elongation and triangularity together raise the stable beta limit of a tokamak.",
-  "A record must be reproduced bit for bit by a second run in a fresh process.",
-  "The time step is halved whenever the energy error exceeds the tolerance.",
-  "Heating power above the threshold triggers the transition to high confinement.",
-  "The rotational transform at the edge must be at least 0.25 per field period.",
-  "A single null divertor places one X-point below the plasma.",
-  "Disruptions release the stored thermal and magnetic energy within milliseconds.",
-  "The blanket thickness is minimised subject to a breeding ratio of 1.1.",
-  "Fast ions from neutral beams slow down on electrons before they heat the ions.",
-  "The magnetic well is the relative decrease of the field strength away from the axis.",
-  "Higher field strength allows a smaller device for the same fusion power.",
-  "The colour of the emission line identifies the impurity species.",
-  "The stability code is fixed together with the checker for this track.",
-  "Results from different fidelities are not compared directly.",
-  "Coil curvature above the manufacturing limit makes the design unbuildable."
- ],
- "tells": [
-  "The line is the record.",
-  "The thin grey line marks the previous record.",
-  "Each square is one submission; darker squares scored higher.",
-  "Hover over a point to see its date and score.",
-  "Use the arrow keys to move between the dates.",
-  "This page lists every record set on the track.",
-  "Below you can find the full list of solvers.",
-  "Ignition checks every submission with a pinned verifier.",
-  "Ignition has not verified this entry yet.",
-  "Results keep their original score until Ignition re-runs them.",
-  "The ranking is complete for now and will be updated.",
-  "It is not a leaderboard, it is a record of verified results.",
-  "Credit rewards progress, not raw scores.",
-  "This dashboard seamlessly showcases the evolving landscape of fusion research.",
-  "It's important to note that imported scores were not re-run.",
-  "Simply copy the command and run it in your terminal.",
-  "The shaded region shows where designs are infeasible.",
-  "Green means verified, grey means pending.",
-  "Each row in the table is one solver, ranked by frontier share.",
-  "Scores shown here are the latest available so far."
+ "about": "Held-out sentences for the copy rules: real text of the live site (code 742b05e, records 42a3e71), drawn by tests/clarity/heldout_sample.py with seed 20261129, 20 per kind (problem statements, legends and labels, empty states and notes, other copy), one of each templated sentence, the unit lists' sentences left out. Labelled once by hand on 2026-11-29: tell when the principles would have the sentence rewritten for reading as machine-made or explaining the interface, honest otherwise. Do not relabel or edit it to make a rule pass; draw a new set instead.",
+ "sentences": [
+  {
+   "text": "A power plant runs at a volume-averaged β of several per cent, where pressure shifts the equilibrium and can drive instabilities.",
+   "route": "/problems/P1/",
+   "kind": "statement",
+   "label": "honest"
+  },
+  {
+   "text": "On load and on hover the cross-section turns from the bean shape of the φ = 0 plane to the triangle half a period later.",
+   "route": "/brand/",
+   "kind": "statement",
+   "label": "honest"
+  },
+  {
+   "text": "The value of β, the pressure profile and the stability code are fixed with its checker; until then S4 keeps no scores.",
+   "route": "/problems/P1/",
+   "kind": "statement",
+   "label": "honest"
+  },
+  {
+   "text": "Ignition scores the community's union of all accepted sets and credits a submission (at most 64 boundaries) with the hypervolume it adds to that union.",
+   "route": "/problems/P1/",
+   "kind": "statement",
+   "label": "tell"
+  },
+  {
+   "text": "Each coil is a closed curve γi given by a Fourier series of order ≤ 12 and carries current Ii.",
+   "route": "/problems/P4/",
+   "kind": "statement",
+   "label": "honest"
+  },
+  {
+   "text": "A record problem; the cost model is a convention, so records compare designs, not forecasts.",
+   "route": "/problems/P10/",
+   "kind": "statement",
+   "label": "tell"
+  },
+  {
+   "text": "No systems code is chosen yet, and its fixed inputs are not written.",
+   "route": "/problems/P10/",
+   "kind": "statement",
+   "label": "honest"
+  },
+  {
+   "text": "In both cases an independent re-run must reproduce the result first.",
+   "route": "/problems/P1/",
+   "kind": "statement",
+   "label": "honest"
+  },
+  {
+   "text": "Until one exists, the χ constraint of P1 track S3 stands in for turbulence.",
+   "route": "/problems/P3/",
+   "kind": "statement",
+   "label": "honest"
+  },
+  {
+   "text": "the level sets of p are nested tori that foliate T outside one closed curve, and the group of Euclidean isometries g with g(T) = T, g*B = B and p ∘ g = p is exactly the cyclic group generated by a rotation by 2π/N about a fixed axis.",
+   "route": "/problems/P11/",
+   "kind": "statement",
+   "label": "honest"
+  },
+  {
+   "text": "Every case is settled on its own.",
+   "route": "/problems/P11/",
+   "kind": "statement",
+   "label": "honest"
+  },
+  {
+   "text": "The program or proof checker that will judge answers is chosen or being built, and is not pinned yet.",
+   "route": "/boards/",
+   "kind": "statement",
+   "label": "honest"
+  },
+  {
+   "text": "A problem accepts submissions when its statement is released as version 1.0 or later, its checker is pinned to an exact version, and the checker reproduces known results.",
+   "route": "/boards/",
+   "kind": "statement",
+   "label": "honest"
+  },
+  {
+   "text": "Around a fixed D-T neutron source and first-wall geometry, choose blanket layers (materials from a fixed list, thicknesses and lithium-6 enrichment).",
+   "route": "/problems/P8/",
+   "kind": "statement",
+   "label": "honest"
+  },
+  {
+   "text": "Pin the tracing code, fix those numbers in statement 1.0, and check the code against published loss fractions.",
+   "route": "/problems/P2/",
+   "kind": "statement",
+   "label": "honest"
+  },
+  {
+   "text": "Decide whether there exist a solid torus T and a smooth solution (B, p) of (∇ × B) × B = ∇p, ∇·B = 0 in T with B·n = 0 on ∂T, with nested toroidal flux surfaces foliating T outside a magnetic axis and |B| > 0, such that the solution has no continuous Euclidean symmetry and |B| is quasisymmetric on every flux surface: in Boozer coordinates (ψ, θ, φ), |B| = f(ψ, Mθ − Nφ) for fixed integers (M, N) ≠ (0, 0).",
+   "route": "/problems/P12/",
+   "kind": "statement",
+   "label": "honest"
+  },
+  {
+   "text": "A run that does not converge or exceeds the time limit is infeasible.",
+   "route": "/problems/P1/",
+   "kind": "statement",
+   "label": "honest"
+  },
+  {
+   "text": "Freeze the audited Lean statement and pin the Lean and Mathlib versions.",
+   "route": "/problems/P11/",
+   "kind": "statement",
+   "label": "honest"
+  },
+  {
+   "text": "No certified answer for any N; in the large-N construction B vanishes on a circle.",
+   "route": "/problems/P11/",
+   "kind": "statement",
+   "label": "honest"
+  },
+  {
+   "text": "Set by CreativeEngineer 9 days ago.",
+   "route": "/problems/P1/",
+   "kind": "statement",
+   "label": "honest"
+  },
+  {
+   "text": "A longer gradient length allows simpler coils.",
+   "route": "/board/s2-simple-to-build/",
+   "kind": "legend",
+   "label": "honest"
+  },
+  {
+   "text": "Today's front, shown when an earlier date is chosen",
+   "route": "/board/s3-mhd-stable/",
+   "kind": "legend",
+   "label": "honest"
+  },
+  {
+   "text": "The score is 1 − (e − 1)/9, where e is the largest elongation of a cross-section.",
+   "route": "/board/s1-geometrical/",
+   "kind": "legend",
+   "label": "honest"
+  },
+  {
+   "text": "Imported from Hugging Face, not re-run here yet",
+   "route": "/",
+   "kind": "legend",
+   "label": "tell"
+  },
+  {
+   "text": "The hypervolume is the area that all accepted designs together cover in compactness and coil simplicity, measured from the reference point L∇B = −1, aspect ratio 20.",
+   "route": "/board/s3-mhd-stable/",
+   "kind": "legend",
+   "label": "honest"
+  },
+  {
+   "text": "A circle has e = 1, so progress is the fall in e − 1.",
+   "route": "/board/s1-geometrical/",
+   "kind": "legend",
+   "label": "honest"
+  },
+  {
+   "text": "The score is the normalised magnetic gradient length L∇B divided by 20.",
+   "route": "/board/s2-simple-to-build/",
+   "kind": "legend",
+   "label": "honest"
+  },
+  {
+   "text": "Track S3: a wider choice of stable designs",
+   "route": "/",
+   "kind": "legend",
+   "label": "honest"
+  },
+  {
+   "text": "Excess elongation e − 1 since Jul 2025",
+   "route": "/board/s1-geometrical/",
+   "kind": "legend",
+   "label": "honest"
+  },
+  {
+   "text": "Gradient length L∇B 8.61 → 13.91.",
+   "route": "/",
+   "kind": "legend",
+   "label": "honest"
+  },
+  {
+   "text": "More area means better trade-offs between compactness and simple coils.",
+   "route": "/",
+   "kind": "legend",
+   "label": "tell"
+  },
+  {
+   "text": "The front on the chosen date, with its area shaded",
+   "route": "/board/s3-mhd-stable/",
+   "kind": "legend",
+   "label": "honest"
+  },
+  {
+   "text": "A design that covers new area raises it.",
+   "route": "/board/s3-mhd-stable/",
+   "kind": "legend",
+   "label": "tell"
+  },
+  {
+   "text": "Gradient length L∇B since Jul 2025",
+   "route": "/board/s2-simple-to-build/",
+   "kind": "legend",
+   "label": "honest"
+  },
+  {
+   "text": "largest violation in the set",
+   "route": "/s/hf-002bba53a60c/",
+   "kind": "legend",
+   "label": "honest"
+  },
+  {
+   "text": "area added to the front",
+   "route": "/s/hf-002bba53a60c/",
+   "kind": "legend",
+   "label": "honest"
+  },
+  {
+   "text": "A change of meaning gets a new version number and a dated note; released text is never edited.",
+   "route": "/boards/",
+   "kind": "empty or error",
+   "label": "honest"
+  },
+  {
+   "text": "Source of this statement: Listed by the Ignition editors; no statement yet.",
+   "route": "/problems/P9/",
+   "kind": "empty or error",
+   "label": "honest"
+  },
+  {
+   "text": "Pull request #2 merged by the verifier workflow",
+   "route": "/s/S-2e741a5aca27/",
+   "kind": "empty or error",
+   "label": "honest"
+  },
+  {
+   "text": "S1 to S3 run constellaration 0.2.6 exactly as the original benchmark does, single-threaded, so results are bit-reproducible.",
+   "route": "/how/",
+   "kind": "empty or error",
+   "label": "honest"
+  },
+  {
+   "text": "1 of 8 links accepting submissions, 1 with a checker being built.",
+   "route": "/",
+   "kind": "empty or error",
+   "label": "honest"
+  },
+  {
+   "text": "Reports: label Figure 1 with the precision of the tables",
+   "route": "/live/",
+   "kind": "empty or error",
+   "label": "honest"
+  },
+  {
+   "text": "The list of grouped handles gives the reason for each group.",
+   "route": "/board/s1-geometrical/",
+   "kind": "empty or error",
+   "label": "tell"
+  },
+  {
+   "text": "Source of this statement: Draft by the Ignition editors; requirement types follow CoilStellaration (Ewers et al.",
+   "route": "/problems/P4/",
+   "kind": "empty or error",
+   "label": "honest"
+  },
+  {
+   "text": "Names on the Hugging Face form that are the same apart from a run suffix, letter case or a date are counted as one solver: Eppy@EP-Hard (2 handles, 1 with records here).",
+   "route": "/board/s2-simple-to-build/",
+   "kind": "empty or error",
+   "label": "honest"
+  },
+  {
+   "text": "The Hugging Face leaderboard scored it and did not record which constellaration version it used.",
+   "route": "/s/hf-002bba53a60c/",
+   "kind": "empty or error",
+   "label": "honest"
+  },
+  {
+   "text": "Hugging Face took these names as typed, so the grouping rests on the names.",
+   "route": "/board/s1-geometrical/",
+   "kind": "empty or error",
+   "label": "honest"
+  },
+  {
+   "text": "Source of this statement: Statement by the Ignition editors; open for review.",
+   "route": "/problems/P12/",
+   "kind": "empty or error",
+   "label": "honest"
+  },
+  {
+   "text": "A verified score is exact for the model, not for reality.",
+   "route": "/how/",
+   "kind": "empty or error",
+   "label": "tell"
+  },
+  {
+   "text": "after two runs of the pinned verifier gave identical results.",
+   "route": "/s/S-2e741a5aca27/",
+   "kind": "empty or error",
+   "label": "honest"
+  },
+  {
+   "text": "Original result on Hugging Face.",
+   "route": "/s/hf-002bba53a60c/",
+   "kind": "empty or error",
+   "label": "honest"
+  },
+  {
+   "text": "Record the GitHub accounts of earlier pull requests",
+   "route": "/live/",
+   "kind": "empty or error",
+   "label": "honest"
+  },
+  {
+   "text": "If a design or method might be patentable, file before you submit.",
+   "route": "/program/",
+   "kind": "empty or error",
+   "label": "honest"
+  },
+  {
+   "text": "The Hugging Face leaderboard did not record agents or models.",
+   "route": "/solver/hf:AnonymousAussie/",
+   "kind": "empty or error",
+   "label": "honest"
+  },
+  {
+   "text": "A random share of other desk verdicts is checked the same way.",
+   "route": "/how/",
+   "kind": "empty or error",
+   "label": "honest"
+  },
+  {
+   "text": "A pull request is public the moment it opens: anyone can read its files, method and trace.",
+   "route": "/program/",
+   "kind": "empty or error",
+   "label": "honest"
+  },
+  {
+   "text": "Search is abundant now; verification is scarce.",
+   "route": "/program/",
+   "kind": "copy",
+   "label": "tell"
+  },
+  {
+   "text": "Emma Grace Devin; Vinicius N Duarte.",
+   "route": "/library/",
+   "kind": "copy",
+   "label": "honest"
+  },
+  {
+   "text": "Peter Ryan; Hongjuan Sun; David Moulton; Stuart Scott Henderson; Michael Faitsch; Davide Silvagni; Michael G Dunne; Luca Garzotti; Fomenico Frigione; Dirk Van Eester; Clive D Challis; Joerg Hobirk; et al.",
+   "route": "/library/",
+   "kind": "copy",
+   "label": "honest"
+  },
+  {
+   "text": "Laude; et al.. arXiv; NeurIPS 2025 Datasets and Benchmarks.",
+   "route": "/library/p-517abf5640/",
+   "kind": "copy",
+   "label": "honest"
+  },
+  {
+   "text": "The build now reads the records directly.",
+   "route": "/reports/note-001-own-hypervolume/",
+   "kind": "copy",
+   "label": "honest"
+  },
+  {
+   "text": "Three statements are released, and one of those problem accepts submissions today.",
+   "route": "/boards/",
+   "kind": "copy",
+   "label": "honest"
+  },
+  {
+   "text": "Candidate scorer for tritium breeding ratio on the breeding blanket board.",
+   "route": "/library/",
+   "kind": "copy",
+   "label": "honest"
+  },
+  {
+   "text": "Zhen Wang; Mang Wang; Haifeng Yu; Hongzheng Ren; Xu Shi; Jie Yu; Yongguo Li.",
+   "route": "/library/",
+   "kind": "copy",
+   "label": "honest"
+  },
+  {
+   "text": "One computational model of a fusion plant",
+   "route": "/",
+   "kind": "copy",
+   "label": "honest"
+  },
+  {
+   "text": "Yong-Jian 许 Xu 永建; Shan 王 Wang 杉; Jiang-Long 韦 Wei 江龙; Wei 刘 Liu 伟; Xu-Feng 彭 Peng 旭峰; Na 王 Wang 娜; Yu-Wen 杨 Yang 宇雯; Zhi-Hao 王 Wang 志豪; An-Ke 方 Fang 安可; Bo 刘 Liu 波; Ling 于 Yu 玲; Sheng-Min 潘 Pan 圣民; et al..",
+   "route": "/library/p-5871c2f5a5/",
+   "kind": "copy",
+   "label": "honest"
+  },
+  {
+   "text": "Ignition runs every stored boundary again with its own pinned verifier on GitHub's servers, signs the output and keeps it in the records repository.",
+   "route": "/rerun/",
+   "kind": "copy",
+   "label": "tell"
+  },
+  {
+   "text": "Ignition's problem P11 asks for N = 2 to 5.",
+   "route": "/library/",
+   "kind": "copy",
+   "label": "tell"
+  },
+  {
+   "text": "Ignition does not host work that recreates proprietary or controlled software.",
+   "route": "/boards/",
+   "kind": "copy",
+   "label": "tell"
+  },
+  {
+   "text": "Yihui Liang; Hengqian Liu; Guodong Yu; Zhenyu Zhou; Caoxiang Zhu; Yao Zhou.",
+   "route": "/library/",
+   "kind": "copy",
+   "label": "honest"
+  },
+  {
+   "text": "A candidate second code for cross-checking frontier designs at fidelity tier T2.",
+   "route": "/library/",
+   "kind": "copy",
+   "label": "honest"
+  },
+  {
+   "text": "Tracked across 61 organisations; internship postings nearly doubled.",
+   "route": "/library/",
+   "kind": "copy",
+   "label": "honest"
+  },
+  {
+   "text": "All top entries use nfp=3; try nfp=2/4 only with a strong prior.",
+   "route": "/board/s1-geometrical/",
+   "kind": "copy",
+   "label": "honest"
+  },
+  {
+   "text": "Hypothesis: the parent's QI residual binds (1.0796e-4, normalized violation 0.0083), and its aspect ratio is 9.9983.",
+   "route": "/s/S-d4bb65522d70/",
+   "kind": "copy",
+   "label": "honest"
+  },
+  {
+   "text": "XingYu Li; Hua-Sheng Xie; Lai Wei; Zheng-Xiong Wang.",
+   "route": "/library/",
+   "kind": "copy",
+   "label": "honest"
+  },
+  {
+   "text": "Kept in public so nobody spends compute repeating them.",
+   "route": "/dead-ends/",
+   "kind": "copy",
+   "label": "honest"
+  }
  ]
 }
