@@ -369,16 +369,56 @@ def _imported(c: httpx.Client, sub: dict, board, n: int) -> tuple[list[dict], li
 
 def _front_before(c: httpx.Client, sid: str) -> list | None:
     """The community front an S3 set was added to, as the replay of the records rebuilds it."""
-    r = c.get(f"/api/submissions/{sid}/front-before")
+    r = c.get(f"/api/front-before/{sid}")
     return r.json().get("points") if r.status_code == 200 else None
 
 
 ENVIRONMENT = ("ModuleNotFoundError", "ImportError", "MemoryError", "OSError")  # the local setup, not the boundary
 
 
-def reproduce(sid: str) -> int:
+def reproduce_plan(board, payload: list[dict]) -> dict:
+    """How reproduce.yml splits a set over jobs so each ends within its limit even when every run takes the track's
+    limit: one run per boundary, as many at once as a runner's memory holds."""
+    from arena import github_verify as gv
+    from arena import verifier
+
+    w = verifier.workers(board, payload, gv.RUNNER_CORES, memory=gv.RUNNER_MEMORY, cores=gv.RUNNER_CORES)
+    per_job = max(1, (gv.JOB_LIMIT_S - gv.SETUP_S) // board.timeout_s * w)
+    return {"boundaries": len(payload), "per_job": per_job, "parts": -(-len(payload) // per_job), "workers": w}
+
+
+def _run_all(board, boundaries: list[dict]) -> list:
+    """Each boundary in its own process with the track's limit, as many side by side as the memory holds."""
+    import concurrent.futures as cf
+
+    from arena import verifier
+
+    n = verifier.sized(verifier.run_memory(board, boundaries), os.cpu_count() or 1) if boundaries else 1
+    with cf.ThreadPoolExecutor(n) as pool:
+        return list(pool.map(lambda b: verifier.run(board, [b], "official", board.timeout_s), boundaries))
+
+
+def _runs_from(folder: str, n: int) -> tuple[list | None, str]:
+    """The runs of every boundary from the part files of a split reproduce, or why they are incomplete."""
+    from arena import verifier
+
+    runs, took = {}, []
+    for f in sorted(Path(folder).glob("*.json")):
+        doc = json.loads(f.read_text())
+        took.append(doc["elapsed_s"])
+        for i, r in zip(doc["indices"], doc["runs"]):
+            runs[i] = verifier.RunResult(**r)
+    if sorted(runs) != list(range(n)):
+        return None, f"the parts in {folder} hold {len(runs)} of {n} boundaries"
+    return [runs[i] for i in range(n)], (f"{n} boundaries in {len(took)} jobs; the longest took "
+                                         f"{max(took) / 60:.0f} minutes, {sum(took) / 60:.0f} minutes in all")
+
+
+def reproduce(sid: str, part: int | None = None, parts: int = 1, out: str | None = None,
+              merged: str | None = None) -> int:
     """Run the exact verifier request locally and compare with the record: first the results hash, then field by
-    field. Returns SAME, NOISE or MISMATCH, or 1 if it could not run."""
+    field. Returns SAME, NOISE or MISMATCH, or 1 if it could not run. With part and out it runs one part of the set
+    and writes its runs; with merged it compares the runs of every part instead of running them."""
     sys.path.insert(0, str(ROOT))
     from arena import verifier
     from arena.boards import BOARDS
@@ -398,12 +438,29 @@ def reproduce(sid: str) -> int:
         recorded, common = _imported(c, sub, board, n) if imported else (sub.get("results"), [])
         front = _front_before(c, sid) if board.multi and sub["status"] == "accepted" else None
     if board.multi and sub["status"] == "accepted" and front is None:
-        print(f"could not run: the site does not serve the front {sid} was added to ({_url()}/api/submissions/"
-              f"{sid}/front-before), which decides whether it is a record. Point IGN_URL at a site that does.")
+        print(f"could not run: the site does not serve the front {sid} was added to ({_url()}/api/front-before/"
+              f"{sid}), which decides whether it is a record. Point IGN_URL at a site that does.")
         return 1
-    print(f"re-running {sid} ({sub['board']}, {n} boundar{'y' if n == 1 else 'ies'}) with the pinned scorer, each "
-          f"boundary in its own process with the track's limit of {board.timeout_s} s...")
-    res = verifier.run_each(board, p)  # as the desk, pull requests and re-runs run it
+    t0 = time.time()
+    if merged:
+        runs, took = _runs_from(merged, n)
+        print(took if runs else f"could not run: {took}")
+        if runs is None:
+            return 1
+    else:
+        idx = list(range(n)) if part is None else list(range(n))[part * -(-n // parts):(part + 1) * -(-n // parts)]
+        print(f"re-running {sid} ({sub['board']}, {len(idx)} of {n} boundaries) with the pinned scorer, each in its "
+              f"own process with the track's limit of {board.timeout_s} s...")
+        runs = _run_all(board, [p[i] for i in idx])
+        if out:
+            Path(out).parent.mkdir(parents=True, exist_ok=True)
+            Path(out).write_text(json.dumps({"submission": sid, "part": part, "parts": parts, "indices": idx,
+                                             "elapsed_s": round(time.time() - t0, 1),
+                                             "runs": [r.__dict__ for r in runs]}) + "\n")
+            print(f"wrote {out}: {len(idx)} boundaries in {(time.time() - t0) / 60:.0f} minutes")
+            return 0
+        print(f"took {(time.time() - t0) / 60:.0f} minutes")
+    res = verifier.decide(runs, labelled=n > 1)  # the rule the desk, pull requests and re-runs follow
     err = re.sub(r"^(boundary \d+: )?(forward model failed: )?", "", res.reason)
     if res.status == "fault":
         print(f"could not run: {res.reason}." + (" A run stopped for time has no verdict; a slower machine can "
@@ -454,6 +511,22 @@ def reproduce(sid: str) -> int:
         print("Other CPUs and BLAS builds round differently, so differences this small are expected. "
               "This is not an exploit.")
     return code
+
+
+def _plan_for(sid: str) -> dict:
+    sys.path.insert(0, str(ROOT))
+    from arena import verifier
+    from arena.boards import BOARDS
+
+    with _client() as c:
+        sub = c.get(f"/api/submissions/{sid}").raise_for_status().json()
+        p = _payload(c, sid)
+    board = BOARDS[sub["board"]]
+    try:
+        p = verifier.canonical_payload(p, board)
+    except verifier.SchemaError:
+        p = p if board.multi else [p]
+    return reproduce_plan(board, p)
 
 
 def _rejected_here(sub: dict, reason: str) -> int:
@@ -515,11 +588,19 @@ def main(argv=None) -> None:
                         "when IGN_URL is the static site")
     p = sub.add_parser("status"); p.add_argument("id", nargs="?")
     p = sub.add_parser("reproduce"); p.add_argument("id")
+    p.add_argument("--plan", action="store_true", help="print how many jobs reproduce.yml splits the set over")
+    p.add_argument("--part", type=int, help="run only this part of the set (0, 1, ...) and write it to --out")
+    p.add_argument("--parts", type=int, default=1)
+    p.add_argument("--out", help="the file one part writes")
+    p.add_argument("--from", dest="merged", help="compare the parts written to this folder instead of running")
     a = ap.parse_args(argv)
     st = _state()
 
+    if a.cmd == "reproduce" and a.plan:
+        _out(_plan_for(a.id))
+        return
     if a.cmd == "reproduce":
-        sys.exit(reproduce(a.id))
+        sys.exit(reproduce(a.id, a.part, a.parts, a.out, a.merged))
     if a.cmd == "eval":
         ev = evaluate(json.loads(Path(a.file).read_text()), a.board, a.fidelity)
         print(_summary(ev, a.board), file=sys.stderr)

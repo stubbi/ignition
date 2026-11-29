@@ -468,3 +468,47 @@ def test_a_local_run_stopped_for_time_has_no_verdict(monkeypatch, capsys):
     assert cs.reproduce(sub["id"]) == 1
     out = capsys.readouterr().out
     assert f"ran longer than its limit of {S2.timeout_s} s" in out and "no verdict" in out and "EXPLOIT" not in out
+
+
+def test_reproduce_runs_boundaries_side_by_side_and_can_split_a_set_over_jobs(monkeypatch, capsys, tmp_path):
+    """reproduce.yml runs one job per part, and a last one compares: a stored set of 1,363 boundaries fits."""
+    import concurrent.futures as cf
+
+    many = [copy.deepcopy(BOUNDARY) for _ in range(7)]
+    for i, b in enumerate(many):
+        b["r_cos"][1][2] = 0.15 + i / 1000
+    results = verifier.run(S3, many).results
+    sub = {"id": "S-0123456789ab", "board": S3.id, "source": "github", "status": "accepted", "results": results,
+           "receipt": {"results_sha256": _results_hash(results)}, "record": 0, "credit": 0.0}
+    monkeypatch.setattr(cs, "_client", lambda: _Site(sub))
+    monkeypatch.setattr(cs, "_payload", lambda c, sid: many)
+    monkeypatch.setattr(cs, "_front_before", lambda c, sid: [[-100.0, 0.1]])
+    sizes, real = [], cf.ThreadPoolExecutor
+    monkeypatch.setattr(cf, "ThreadPoolExecutor", lambda n, *a, **k: sizes.append(n) or real(n, *a, **k))
+    plan = cs.reproduce_plan(S3, many)
+    assert plan["parts"] == -(-7 // plan["per_job"]) and plan["per_job"] >= 1
+    for k in range(3):
+        assert cs.reproduce(sub["id"], part=k, parts=3, out=str(tmp_path / f"part-{k}.json")) == 0
+    assert sizes and all(n >= 1 for n in sizes)
+    capsys.readouterr()
+    assert cs.reproduce(sub["id"], merged=str(tmp_path)) == cs.SAME
+    out = capsys.readouterr().out
+    assert "MATCH" in out and "3 jobs" in out and "minutes" in out, out
+    (tmp_path / "part-1.json").unlink()
+    assert cs.reproduce(sub["id"], merged=str(tmp_path)) == 1, "a missing part is not a verdict"
+
+
+def test_any_stored_set_can_be_reproduced_within_the_job_limits():
+    """The largest imported S3 set stores 1,363 boundaries; a reproduce job ends within its limit even if every run
+    takes the track's limit, and GitHub runs at most 256 jobs from one matrix."""
+    import yaml
+    from pathlib import Path
+
+    from arena import github_verify as gv
+    from tests.test_core import _shape
+
+    wf = yaml.safe_load((Path(cs.__file__).resolve().parent.parent / "records-workflows" / "reproduce.yml").read_text())
+    assert wf["jobs"]["run"]["timeout-minutes"] * 60 == gv.JOB_LIMIT_S
+    for shape, n in (((7, 13), 1363), ((21, 41), 64)):
+        plan = cs.reproduce_plan(S3, [_shape(*shape)] * n)
+        assert plan["parts"] <= 256 and -(-plan["per_job"] // plan["workers"]) * S3.timeout_s + gv.SETUP_S <= gv.JOB_LIMIT_S
