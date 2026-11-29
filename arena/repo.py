@@ -41,7 +41,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import engine, pareto, rerun, verifier
+from . import engine, pareto, rerun, similarity, verifier
 from .boards import BOARDS, BY_HF_TYPE, Board
 from .formats import FORMATS
 from .notebooks import make_notebook
@@ -442,6 +442,7 @@ def replay(entries: list[dict]) -> None:
     """
     best: dict[str, float] = {}
     fronts: dict[str, list[tuple[float, float]]] = {}
+    designs: dict[str, similarity.Index] = {}
     for e in entries:
         m, rc = e["meta"], e["receipt"]
         b = BOARDS[m["board"]]
@@ -457,10 +458,17 @@ def replay(entries: list[dict]) -> None:
             der["score"] = score
             prev = best.get(b.id, 0.0)
             der["prev_record"] = prev
-            record, credit = engine.single_record(score, prev)
+            seen = designs.setdefault(b.id, similarity.Index())
+            design = _boundary(e, 0)
+            near = seen.nearest(design) if design and score > prev + engine.EPS else None
+            if near:
+                der["near_copy_of"] = {"id": near[0], "distance": near[1]}
+            record, credit = engine.single_record(score, prev, near_copy=near is not None)
             if record:
                 der.update(record=1, credit=credit)
                 best[b.id] = score
+            if design:
+                seen.add(m["id"], design)
         else:
             if e["objectives"] is not None:  # imported: [[x, y, feasibility, boundary_index or -1], ...]
                 pts = []
@@ -484,6 +492,17 @@ def replay(entries: list[dict]) -> None:
             on = set(merged)
             der["front_idx"] = [(i, p) for p, i in pts if p in on and i >= 0]
             fronts[b.id] = merged
+
+
+def _boundary(e: dict, i: int) -> dict | None:
+    """Boundary i of an entry's submission.json (one boundary on S1 and S2, a list on S3), or None when the entry
+    does not hold it."""
+    pl = e.get("payload")
+    if isinstance(pl, dict):
+        pl = [pl]
+    if isinstance(pl, list) and 0 <= i < len(pl) and isinstance(pl[i], dict):
+        return pl[i]
+    return None
 
 
 def reindex(repo: RecordsRepo, store) -> dict:

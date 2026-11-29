@@ -33,9 +33,9 @@ from contextlib import asynccontextmanager
 from fastapi import Body, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, Response
 
-from . import verifier
+from . import similarity, verifier
 from .boards import BOARDS, CATALOG
-from .engine import Engine
+from .engine import Engine, near_copy_single
 from .formats import FORMATS
 from .repo import RecordsRepo, reindex
 from .store import Store
@@ -337,6 +337,14 @@ def desk_release(lease: str, reason: str = "other"):
 
 
 # ---------------------------------------------------------------------- submit
+def near_copy_detail(of: str | None, dist: float) -> str:
+    what = of or "an earlier submission"
+    return (f"This boundary is the same design as {what}. The two surfaces are at most {dist:.1e} minor radii "
+            f"apart. Designs closer than {similarity.NEAR:g} minor radii count as one design, and a copy cannot set "
+            f"a record. Change the shape by more than {similarity.NEAR:g} minor radii. If you build on an earlier "
+            "design, name it as parent.")
+
+
 @app.post("/api/submit")
 def submit(body: dict = Body(...)):
     for k in ("board", "handle", "agent", "model", "payload"):
@@ -357,6 +365,13 @@ def submit(body: dict = Body(...)):
         return JSONResponse({"id": dup["id"], "status": "duplicate",
                              "detail": "identical payload already submitted",
                              "original_status": dup["status"]}, status_code=409)
+    if not b.multi:
+        near = near_copy_single(payload[0], store.accepted(b.id))
+        if near:
+            original = store.submission(near[0]) or {}
+            public = original.get("visibility") == "public"
+            return JSONResponse({"id": near[0] if public else None, "status": "near_copy", "distance": near[1],
+                                 "detail": near_copy_detail(near[0] if public else None, near[1])}, status_code=409)
     trace, code = body.get("trace"), body.get("code")
     if trace is not None and (not isinstance(trace, str) or len(trace) > MAX_TRACE):
         raise HTTPException(422, f"trace must be text up to {MAX_TRACE} bytes (e.g. your results.tsv)")

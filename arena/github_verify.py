@@ -111,21 +111,34 @@ def check_meta(meta, d: dict, author: str, n: int) -> list[str]:
     return errs
 
 
-def _known_hashes(repo: str) -> dict[str, str]:
-    """payload hash -> submission id, for every submission already in the records."""
-    from . import verifier
+def _known(repo: str) -> tuple[dict[str, str], dict]:
+    """payload hash -> submission id, for every submission already in the records; and for each one-boundary track,
+    a similarity.Index of the accepted designs."""
+    from . import similarity, verifier
     from .repo import RecordsRepo
 
-    out = {}
+    hashes, designs = {}, {}
     for e in RecordsRepo(repo).entries():
         b = BOARDS[e["meta"]["board"]]
         if e["payload"] is None:
             continue
         try:
-            out[verifier.payload_hash(verifier.canonical_payload(e["payload"], b))] = e["meta"]["id"]
+            payload = verifier.canonical_payload(e["payload"], b)
         except verifier.SchemaError:
             continue
-    return out
+        hashes[verifier.payload_hash(payload)] = e["meta"]["id"]
+        if not b.multi and e["receipt"].get("status") == "accepted":
+            designs.setdefault(b.id, similarity.Index()).add(e["meta"]["id"], payload[0])
+    return hashes, designs
+
+
+def near_copy_message(where: str, of: str, dist: float) -> str:
+    from . import similarity
+
+    return (f"{where}: this boundary is the same design as {of}, which is already in the records. The two surfaces "
+            f"are at most {dist:.1e} minor radii apart. Designs closer than {similarity.NEAR:g} minor radii count as "
+            f"one design, and a copy cannot set a record. Change the shape by more than {similarity.NEAR:g} minor "
+            f"radii. If you build on {of}, name it as parent in meta.json")
 
 
 def gate(repo: str, base: str, head: str, author: str, active: int = 0, author_id: int | None = None) -> dict:
@@ -178,7 +191,7 @@ def gate(repo: str, base: str, head: str, author: str, active: int = 0, author_i
         files.append({"path": path, "blob": entry[2]})
     from . import verifier
 
-    known = _known_hashes(repo) if dirs else {}
+    known, designs = _known(repo) if dirs else ({}, {})
     for d in dirs.values():
         size, ncode = d.pop("bytes"), d.pop("code")
         d["boundaries"] = 1  # the verifier rejects a payload that fails the schema, in one job
@@ -203,10 +216,19 @@ def gate(repo: str, base: str, head: str, author: str, active: int = 0, author_i
             continue
         d["boundaries"] = len(payload)
         h = verifier.payload_hash(payload)
-        if h in known:
+        duplicate = h in known
+        if duplicate:
             errors.append(f"{d['dir']}: the same payload is already in the records as {known[h]}; "
                           "submit something new, or build on it and say so with parent")
         known[h] = d["id"]
+        if not board.multi:
+            from . import similarity
+
+            seen = designs.setdefault(board.id, similarity.Index())
+            near = None if duplicate else seen.nearest(payload[0])
+            if near:
+                errors.append(near_copy_message(d["dir"], *near))
+            seen.add(d["id"], payload[0])
     if len(dirs) > 4:
         errors.append(f"{len(dirs)} submissions in one pull request; at most 4")
     known_id = _known_id(repo, base, author)

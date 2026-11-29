@@ -76,6 +76,8 @@ STEP 6  HAND BACK
 ERRORS YOU MAY SEE
   429 too many leases        release one (max 10 per handle)
   409 duplicate              that exact payload was already submitted; see its verdict
+  409 near_copy              the same design as one already in the records, written differently
+                             (padding, round-off, a tiny nudge). Change the shape itself
   422 REJECTED (schema)      the file does not match the board's format (see /api/formats)
   pre-check: infeasible      the official scorer gives 0; do not submit
   OOM / exit -9              low-fidelity screens of high-mode boundaries can exceed 6 GB; reduce

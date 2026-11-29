@@ -97,7 +97,10 @@ PROBLEMS: list[dict] = [
          resolution="<p>A record problem: there is no final answer, only a frontier. A submission sets a record when "
                     "its score beats the standing record (S1, S2) or adds hypervolume to the community front (S3), "
                     "and the record is confirmed by an independent re-run. A record whose largest normalised violation "
-                    "is at most 0.008 is marked robust.</p>",
+                    "is at most 0.008 is marked robust.</p><p>On S1 and S2, a boundary closer than 1e-4 minor radii "
+                    "to a design already in the records is the same design, however its coefficients are written. "
+                    "It cannot set a record. The distance compares the surfaces themselves, so padding with tiny "
+                    "modes, round-off, rotation or a mirror image change nothing.</p>",
          checker="<p><code>constellaration==0.2.6</code> with VMEC++ at the high-fidelity preset, single-threaded, one "
                  "boundary at a time, as on the ConStellaration leaderboard; scores are bit-identical to it. Every "
                  "record is re-run in a fresh process before it is accepted; a random tenth of other verdicts is "

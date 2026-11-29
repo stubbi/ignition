@@ -22,7 +22,7 @@ import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor
 
-from . import pareto, verifier
+from . import pareto, similarity, verifier
 from .boards import BOARDS, Board
 from .store import Store
 
@@ -30,10 +30,11 @@ EPS = 1e-12  # a score within this of the standing record ties it, and a tie sta
 GAIN_EPS = 1e-9  # hypervolume an S3 set must add to the community front to count
 
 
-def single_record(score: float, standing: float, feasible: bool = True) -> tuple[bool, float]:
+def single_record(score: float, standing: float, feasible: bool = True, near_copy: bool = False) -> tuple[bool, float]:
     """The record rule for one boundary, used by land, the replay of the records and the re-run: any official score
-    above the standing record. Returns whether it is a record and the credit it earns."""
-    record = bool(feasible) and score > standing + EPS
+    above the standing record, by a design that is not a near-copy of one already in the records (similarity.NEAR).
+    Returns whether it is a record and the credit it earns."""
+    record = bool(feasible) and not near_copy and score > standing + EPS
     return record, (score - standing) if record else 0.0
 
 
@@ -41,6 +42,17 @@ def multi_record(gain: float) -> tuple[bool, float]:
     """The record rule for a set: any hypervolume it adds to the community front."""
     record = gain > GAIN_EPS
     return record, gain if record else 0.0
+
+
+def near_copy_single(b: dict, accepted: list[dict]) -> tuple[str, float] | None:
+    """(id, distance) of an accepted design that b is a near-copy of, if any. accepted: store rows or dicts with
+    "id" and "payload" (a list holding one boundary)."""
+    idx = similarity.Index()
+    for x in accepted:
+        pl = x.get("payload")
+        if isinstance(pl, list) and pl:
+            idx.add(x["id"], pl[0])
+    return idx.nearest(b)
 
 
 RESCORE_RECORDS = os.environ.get("ARENA_RESCORE_RECORDS", "1") == "1"
@@ -173,9 +185,18 @@ class Engine:
         with self._finalize_lock:
             standing = self.store.standing(board.id)
             prev = standing["score"] if standing else 0.0
-            is_record, credit = single_record(score, prev, r["feasible"])
+            near = None
+            if r["feasible"] and score > prev + EPS:
+                others = [x for x in self.store.accepted(board.id) if x["id"] != sub["id"]]
+                near = near_copy_single(sub["payload"][0], others)
+                if near:
+                    reason = (f"verified; the same design as {near[0]} (the surfaces are at most {near[1]:.1e} minor "
+                              f"radii apart, below {similarity.NEAR:g}), so it cannot set a record")
+            is_record, credit = single_record(score, prev, r["feasible"], near_copy=near is not None)
             again, why = self._second_run(sub, board, is_record)
             rc = receipt(sub, res, again, why)
+            if near:
+                rc["near_copy_of"] = {"id": near[0], "distance": near[1]}
             if again is not None and not rc["second_run"]["match"]:
                 self.store.update_submission(
                     sub["id"], status="fault", attempts=attempts, finished=time.time(),
