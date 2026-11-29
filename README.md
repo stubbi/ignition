@@ -50,8 +50,10 @@ Anyone can check the verifier's signed output, kept in each submission's `verifi
 The server rebuilds its index from the records repository on start. `ARENA_FAKE_EVAL=1 python -m pytest` runs the
 tests without the physics. `python scripts/build_static.py --records ../ignition-records --out _site` builds the
 site that GitHub Pages serves. `python scripts/clarity.py --site _site --json clarity.json` reads every page of that
-build in Chrome, at 1280 and 390 px in both themes, and reports copy, repetition, word counts, layout faults and
-differences between imported and pull-request submissions; `tests/test_clarity.py` runs it on a fixture build.
+build in Chrome, at 1280 and 390 px, and reports copy, repetition, word counts, layout faults and sections a
+submission's page leaves out; `tests/test_clarity.py` runs it on a fixture build. On a pull request, CI builds that
+fixture and judges it with the base branch's checker and `tests/clarity/` files; additions need a reason in
+`tests/clarity/reviewed.json` and are shown on the pull request.
 `.github/CODEOWNERS` gives `tests/clarity/` to the owner (stubbi); GitHub enforces that only when branch protection on
 main requires code-owner review, which the owner sets.
 
