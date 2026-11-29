@@ -67,14 +67,18 @@ RESCORE_RECORDS = os.environ.get("ARENA_RESCORE_RECORDS", "1") == "1"
 AUDIT_RATE = float(os.environ.get("ARENA_AUDIT_RATE", "0.1"))  # share of non-record verdicts re-run
 
 
+# The statuses a re-run of an imported result can report (see the verification workstream's `reverify` field).
+RERUN_STATUSES = ("pending", "partial", "matched", "differs", "failed", "unstable", "unfinished", "none")
+
+
 def _check(r: dict) -> tuple[str, dict | None]:
     """Whether a result was run here: 'here' (verified on submission), the status of a re-run of an imported
-    result (matched, differs, failed), or 'pending'."""
+    result (one of RERUN_STATUSES), or 'pending'. An unknown status counts as 'pending', never as checked."""
     rv = r.get("reverify")
     if isinstance(rv, str):
         rv = json.loads(rv) if rv else None
     if rv and rv.get("status"):
-        return rv["status"], rv
+        return (rv["status"] if rv["status"] in RERUN_STATUSES else "pending"), rv
     if r.get("source") != "hf" and r.get("receipt"):
         return "here", None
     return "pending", None

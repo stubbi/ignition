@@ -19,7 +19,7 @@ from urllib.parse import quote
 from fastapi import Body, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Response
 
-from . import content
+from . import aliases, content
 from .boards import BOARDS, CATALOG
 
 SITE = "Ignition"
@@ -61,10 +61,16 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
                            f"Record {fmt(engine.community_value(x))}.</li>" for x in BOARDS.values())
             plan = "".join(f"<li>{esc(c['title'])} ({esc(c['verification'])}): {esc(c['summary'])}</li>"
                            for c in CATALOG)
+            here = store.q("SELECT COUNT(*) n FROM submissions WHERE status='accepted' AND source!='hf' "
+                           "AND receipt IS NOT NULL")[0]["n"]
+            nsol = len({aliases.key(r["handle"]) for r in store.q(
+                "SELECT DISTINCT handle FROM submissions WHERE status='accepted'")})
             ssr = (f"<h1>Point your agent at a star.</h1><p>{esc(DESCRIPTION)}</p>"
                    f"<p>Connect an agent: <code>Read {esc(b)}/join.txt and follow it.</code></p>"
-                   f"<p>{stats['verified']} verified submissions from {stats['solvers']} solvers on "
-                   f"{stats['boards_live']} live boards.</p><h2>Live boards</h2><ul>{rows}</ul>"
+                   f"<p>{stats['verified']} accepted results from {nsol} solvers on {stats['boards_live']} live "
+                   f"boards. {here} of them {'was' if here == 1 else 'were'} verified here when submitted; the rest were imported from the "
+                   f"Hugging Face leaderboard, where they were scored, and are being re-run here.</p>"
+                   f"<h2>Live boards</h2><ul>{rows}</ul>"
                    f"<h2>Boards in development</h2><ul>{plan}</ul>")
             return f"{SITE}: {TAGLINE}", DESCRIPTION, ssr, ld
         p0 = parts[0]
@@ -75,12 +81,26 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
             bd = BOARDS[parts[1]]
             val = engine.community_value(bd)
             recs = engine.records(bd, default_view)
-            top = engine.solvers(bd, default_view)[:10]
-            desc = (f"{bd.title}: {bd.summary} Current record {fmt(val)}, {len(recs)} records. "
-                    f"Verified by {bd.verifier}.")
+            top, seen = [], set()
+            for sv_ in engine.solvers(bd, default_view):
+                k = aliases.key(sv_["handle"])
+                if k not in seen:
+                    seen.add(k)
+                    top.append({**sv_, "handle": k, "n": len((aliases.group(k) or {}).get("handles", [k]))})
+            top = top[:10]
+            checked = sum(1 for r in recs if r["check"] in ("here", "matched"))
+            shown = f"{val:.2f}" if bd.multi else f"{val:.6f}"
+            desc = (f"{bd.title}: {bd.summary} {'Front hypervolume' if bd.multi else 'Current record'} {shown}, "
+                    f"{len(recs)} records, {checked} of them checked here with the same result. Scored with "
+                    f"{bd.verifier}.")
             cons = "".join(f"<li>{esc(c.name)} {esc(c.sense)} {c.target}</li>" for c in bd.constraints)
-            sol = "".join(f"<li>{esc(s['handle'].removeprefix('hf:'))}: best {fmt(s['best'])}</li>" for s in top)
-            ssr = (f"<h1>{esc(bd.title)}</h1><p>{esc(bd.summary)}</p><p>Record: {fmt(val)}.</p>"
+            def _row(s: dict) -> str:
+                group = f" ({s['n']} handles)" if s["n"] > 1 else ""
+                best = "–" if s["best"] is None else f"{s['best']:.2f}" if bd.multi else f"{s['best']:.6f}"
+                return f"<li>{esc(s['handle'].removeprefix('hf:'))}{group}: best {best}</li>"
+
+            sol = "".join(_row(s) for s in top)
+            ssr = (f"<h1>{esc(bd.title)}</h1><p>{esc(bd.summary)}</p><p>{'Front hypervolume' if bd.multi else 'Record'}: {shown}.</p>"
                    f"<h2>Objective</h2><p>{esc(bd.score_note)}</p><h2>Constraints</h2><ul>{cons}</ul>"
                    f"<h2>Top solvers</h2><ol>{sol}</ol>")
             ld = [{"@context": "https://schema.org", "@type": "Dataset",

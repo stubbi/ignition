@@ -1,25 +1,43 @@
 {
-  "about": "Hugging Face handles that belong to one solver. Leaderboards and progress pages show each group as one solver, with its handles listed. Add a group only when the handles are the same name apart from a suffix, letter case or spacing, and say why. Handles stay as they are in the records.",
+  "about": "Hugging Face names that are the same apart from a run suffix, letter case, spacing or a date. The Hugging Face form takes names as typed, so a group rests on the names, not on a checked account. Leaderboards and progress pages show each group as one solver, with its handles listed. Add a group only with a stated reason. Handles stay as they are in the records.",
   "groups": [
     {
       "key": "hf:DIL",
       "label": "DIL",
-      "handles": ["hf:DIL", "hf:DIL (NA)", "hf:DIL(T01)", "hf:DIL(T02)", "hf:DIL(T03)", "hf:DIL (T04)", "hf:DIL (T05)",
-                  "hf:DIL (T06)", "hf:DIL (T07)", "hf:DIL (T08)", "hf:DIL (T09)", "hf:DIL (T10)"],
-      "why": "The name DIL with a run suffix. DIL(T01) to DIL (T10) were submitted to S1 within about four hours on 21 August 2026.",
+      "handles": [
+        "hf:DIL",
+        "hf:DIL (NA)",
+        "hf:DIL(T01)",
+        "hf:DIL(T02)",
+        "hf:DIL(T03)",
+        "hf:DIL (T04)",
+        "hf:DIL (T05)",
+        "hf:DIL (T06)",
+        "hf:DIL (T07)",
+        "hf:DIL (T08)",
+        "hf:DIL (T09)",
+        "hf:DIL (T10)"
+      ],
+      "why": "The name DIL with a run suffix. DIL (T10) to DIL(T01) were entered on S1 within 98 minutes on 21 August 2026.",
       "reviewed": "2026-11-29"
     },
     {
       "key": "hf:Eppy@EP-Hard",
       "label": "Eppy@EP-Hard",
-      "handles": ["hf:Eppy@EP-Hard", "hf:Eppy@Ep-Hard"],
+      "handles": [
+        "hf:Eppy@EP-Hard",
+        "hf:Eppy@Ep-Hard"
+      ],
       "why": "The same name in different letter case.",
       "reviewed": "2026-11-29"
     },
     {
       "key": "hf:copito_11_04",
       "label": "copito",
-      "handles": ["hf:copito_11_04", "hf:copito_12_04"],
+      "handles": [
+        "hf:copito_11_04",
+        "hf:copito_12_04"
+      ],
       "why": "The name copito with a date suffix, submitted on 11 and 12 April 2026.",
       "reviewed": "2026-11-29"
     }

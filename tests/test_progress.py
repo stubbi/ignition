@@ -165,3 +165,12 @@ def test_front_history_ends_at_the_front_now(tmp_path):
     assert [x["submission"] for x in f] == ["r1", "s2"]
     assert f[-1]["record"] is False and f[-1]["handle"] == "bob"
     assert f[-1]["hypervolume"] == pytest.approx(eng.community_value(b)) == pytest.approx(hv2)
+
+
+def test_every_rerun_status_maps_and_unknown_ones_count_as_not_rerun():
+    from arena.engine import RERUN_STATUSES, _check
+
+    for st in RERUN_STATUSES:
+        assert _check({"source": "hf", "reverify": {"status": st}})[0] == st
+    assert _check({"source": "hf", "reverify": {"status": "looks-fine"}})[0] == "pending"
+    assert _check({"source": "hf", "reverify": None})[0] == "pending"
