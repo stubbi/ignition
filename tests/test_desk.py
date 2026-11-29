@@ -12,6 +12,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections import Counter
 
 import httpx
 import pytest
@@ -1401,3 +1402,34 @@ def test_a_lease_on_a_closed_gap_moves_with_a_message(desk):
     r = c.post("/api/desk/beat", headers={"x-ignition-lease": x["lease"]}).json()
     assert r["region"] == row[0]["id"] and gap["id"] in r["moved"] and row[0]["id"] in r["moved"], r
     assert srv.store.lease(x["lease_id"])["region"] == row[0]["id"]
+
+
+# ---------------------------------------------------------------------- reviving a lapsed lease
+def test_a_lapsed_lease_comes_back_only_within_the_caps(desk):
+    srv, c, _, _ = desk
+    old = [_lease(c, f"u{i}", board=S2) for i in range(srv.lim.LEASES_UNVERIFIED_PER_ADDRESS)]
+    srv.store.x("UPDATE leases SET last_beat=?", (time.time() - srv.LEASE_STALE_S - 60,))
+    new = [_lease(c, f"v{i}", board=S2) for i in range(srv.lim.LEASES_UNVERIFIED_PER_ADDRESS)]
+    codes = [c.post("/api/desk/beat", headers={"x-ignition-lease": x["lease"]}) for x in old]
+    assert {r.status_code for r in codes} == {429}, [r.text for r in codes]
+    d = codes[0].json()["detail"]
+    assert "lapsed" in d and "this address holds" in d and "release" in d, d
+    live = [x for x in srv.reg.live_leases(srv.store, S2) if not int(x["verified"] or 0)]
+    assert len(live) == srv.lim.LEASES_UNVERIFIED_PER_ADDRESS
+    for x in new:
+        c.post("/api/desk/release", headers={"x-ignition-lease": x["lease"]})
+    region = old[0]["region"]["id"]
+    for i in range(srv.reg.CAP_UNVERIFIED):  # the lapsed lease's region fills up meanwhile
+        _lease(c, f"f{i}", board=S2, region=region)
+    r = c.post("/api/desk/beat", headers={"x-ignition-lease": old[0]["lease"]})
+    assert r.status_code == 200, r.text
+    assert r.json()["region"] != region and region in r.json()["moved"], r.json()
+    per_region = Counter(x["region"] for x in srv.reg.live_leases(srv.store, S2))
+    assert max(per_region.values()) <= srv.reg.CAP_UNVERIFIED, per_region
+    for x in reg.live_leases(srv.store, S2):
+        srv.store.release(x["id"], "other")
+    mine = [_lease(c, "same", board=S2) for _ in range(srv.lim.LEASES_UNVERIFIED)]
+    srv.store.x("UPDATE leases SET last_beat=? WHERE id=?", (time.time() - srv.LEASE_STALE_S - 60, mine[0]["lease_id"]))
+    _lease(c, "same", board=S2)
+    r = c.post("/api/desk/beat", headers={"x-ignition-lease": mine[0]["lease"]})
+    assert r.status_code == 429 and "same already holds 3 live leases" in r.json()["detail"], r.text

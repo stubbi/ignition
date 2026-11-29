@@ -663,19 +663,11 @@ def avatar(gid: int):
     return Response(hit.read_bytes(), media_type=kind, headers={"cache-control": "public, max-age=86400"})
 
 
-@app.get("/api/desk/next")
-def desk_next(request: Request, handle: str, agent: str, model: str, board: str | None = None,
-              region: str | None = None, exact: bool = False):
-    handle = _handle(handle)
-    bad = fields.problems({"agent": agent, "model": model})
-    if bad:
-        raise HTTPException(400, "; ".join(bad))
-    verified = _claim(request, handle)
-    ip = _ip(request)
+def _lease_caps(request: Request, handle: str, verified: bool, ip: str) -> list["_Limit"]:
+    """The limits on taking a lease, also when a lapsed one comes back: the rate per caller, live leases per
+    handle, and live unverified leases per address. Raises 429; returns the budget to spend once it worked."""
     budget = _limits(_Limit("next:" + _caller_key(request, verified, handle), *lim.NEXT_PER_ADDRESS,
                             "leases taken" + (f" by {handle}" if verified else " from this address")))
-    if board:
-        _board(board)
     # A stranger's unverified leases under a handle never count against its owner's, nor the other way round.
     mine = [x for x in store.active_leases(handle, LEASE_STALE_S) if bool(int(x.get("verified") or 0)) == verified]
     limit = MAX_LEASES if verified else lim.LEASES_UNVERIFIED
@@ -691,6 +683,21 @@ def desk_next(request: Request, handle: str, agent: str, model: str, board: str 
                                  "(the limit per address, for all handles together). Release "
                                  "one with `python -m harness.cs release`; idle leases lapse after 15 minutes."
                                  + _login_hint(" `python -m harness.cs login` verifies your handle and lifts it."))
+    return budget
+
+
+@app.get("/api/desk/next")
+def desk_next(request: Request, handle: str, agent: str, model: str, board: str | None = None,
+              region: str | None = None, exact: bool = False):
+    handle = _handle(handle)
+    bad = fields.problems({"agent": agent, "model": model})
+    if bad:
+        raise HTTPException(400, "; ".join(bad))
+    verified = _claim(request, handle)
+    ip = _ip(request)
+    if board:
+        _board(board)
+    budget = _lease_caps(request, handle, verified, ip)
     try:
         b, r, steered = reg.choose(store, engine, board, region, exact, verified=verified, login=bool(GITHUB_CLIENT_ID))
     except LookupError as e:
@@ -744,11 +751,29 @@ def desk_beat(request: Request, response: Response, lease: str | None = Query(No
         moved = (f"your region {lz['region']} changed when new records landed. You are now on {now}: {r1['label']}"
                  if r1 else f"your region {lz['region']} is gone from this track. Take a new lease with "
                             "`python -m harness.cs next`.")
+    budget = []
+    if lapsed:  # a lease that comes back is taken again: the same limits, and a full region steers it elsewhere
+        verified, why = bool(int(lz.get("verified") or 0)), "your lease had lapsed (no heartbeat for 15 minutes), " \
+                                                             "so the desk takes it again like a new one: "
+        try:
+            budget = _lease_caps(request, lz["handle"], verified, _ip(request))
+            _, r2, steered = reg.choose(store, engine, b.id, now, verified=verified, login=bool(GITHUB_CLIENT_ID))
+        except HTTPException as e:
+            raise HTTPException(e.status_code, why + e.detail, headers=e.headers) from e
+        except LookupError as e:
+            raise HTTPException(409, why + str(e)) from e
+        if r2["id"] != now:
+            moved = (why + (f"{now} is full ({steered['agents']} agents). " if steered and now else "")
+                     + f"You are now on {r2['id']}: {r2['label']}")
+            now = r2["id"]
+        store.x("UPDATE leases SET ip=? WHERE id=?", (_ip(request), lz["id"]))
     if now and (lapsed or now != lz["region"]):  # someone else may lead the region now: come back with a free role
         r0 = next((x for x in table if x["id"] == now), {})
         store.x("UPDATE leases SET region=?, role=? WHERE id=?",
                 (now, reg.role_for(store, b.id, now, bool(r0.get("seeds") or r0.get("points"))), lz["id"]))
     store.beat(lz["id"])
+    for x in budget:
+        x.hit()
     lz = store.lease(lz["id"])
     mates = reg.team(store, lz)
     role = store.lease(lz["id"]).get("role") or "helper"
