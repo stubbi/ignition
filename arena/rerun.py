@@ -31,10 +31,10 @@ from .boards import BOARDS
 
 KIND = "ignition-rerun/1"
 SLICE = 50  # boundaries per output file
-BOUNDARY_TIMEOUT_S = 1200
 MAX_FAULTS = 3
-REL_TOL = 1e-9  # "match" means the numbers agree to nine significant digits; most agree bit for bit
+TOLERANCE = 1e-6  # harness.cs reproduce's: within it, with the same decisions, a re-run gives the same verdict
 COMPLETED = ("match", "differs")  # the only outcomes whose numbers replace the imported ones
+AUDIT_TOL = 1e-9  # a new verifier fails the audit if a number the boards use moves beyond nine significant digits
 
 
 def _payload(e: dict) -> list[dict]:
@@ -102,12 +102,16 @@ def classify(e: dict, i: int, r: dict) -> dict:
     if r.get("second") and not r["second"].get("match"):
         return {"outcome": "unstable", "reason": "our two runs of this boundary disagree"}
     ref = _reference(e, i)
-    ours = _ours(e["meta"]["board"], r["result"])
+    board = BOARDS[e["meta"]["board"]]
+    ours = _ours(board.id, r["result"])
     if ref is None:
         return {"outcome": "match", "reason": "no reference value was published", "diff": None}
     diff = max(abs(a - b) for a, b in zip(ours, ref))
-    scale = max(1.0, *(abs(x) for x in ref))
-    return {"outcome": "match" if diff <= REL_TOL * scale else "differs", "diff": diff,
+    feas = 2 if board.multi else 1  # the feasibility, a normalised value: compared relative above 1, absolute below
+    close = all(abs(a - b) / (max(1.0, abs(a), abs(b)) if k == feas else (max(abs(a), abs(b)) or 1.0)) <= TOLERANCE
+                for k, (a, b) in enumerate(zip(ours, ref)))
+    decisions = [(f[feas] <= board.tolerance, f[feas] <= board.robust_margin) for f in (ours, ref)]
+    return {"outcome": "match" if close and decisions[0] == decisions[1] else "differs", "diff": diff,
             "exact": diff == 0.0, "ours": list(ours), "reference": list(ref)}
 
 
@@ -139,6 +143,20 @@ def summary(e: dict, done: dict | None = None) -> dict | None:
     return out
 
 
+def record_changed(s: dict) -> None:
+    """The replay found that this entry's record or credit decision is not the same with Ignition's numbers as with
+    Hugging Face's: one of its boundaries differs, however small the change. An entry already counted as differing
+    keeps its counts."""
+    if s["differs"] or not s["match"]:
+        return
+    s["match"] -= 1
+    s["differs"] += 1
+    s["issues"].insert(0, {"index": None, "outcome": "differs", "numbers": "ours",
+                           "reason": "with Ignition's numbers the record decision is not Hugging Face's"})
+    if s["done"] == s["total"]:
+        s["state"] = "issues"
+
+
 def overrides(e: dict, done: dict) -> dict[int, tuple[float, ...]]:
     """Our numbers, for the replay, for each boundary whose re-run completed: (point or objective, feasibility,
     score, feasible). A re-run that faulted, was unstable or failed in the forward model is not a completed result:
@@ -166,8 +184,8 @@ def read_provenance(folder: Path) -> list[dict]:
     out = []
     for f in sorted(folder.glob("*.json")) if folder.exists() else []:
         try:
-            doc = json.loads(f.read_text())
-        except json.JSONDecodeError:
+            doc = verifier.strict_json(f.read_text())
+        except ValueError:
             continue
         if isinstance(doc, dict) and doc.get("kind") == PROVENANCE:
             out.append(doc)
@@ -178,12 +196,9 @@ def reverify_field(summary_doc: dict | None, rel: str, web: str | None, prov: li
     """The re-run outcome as one field on a submission: status, progress, largest difference, signed files."""
     if not summary_doc:
         return None
-    st = summary_doc["state"]
-    if st == "issues":
-        st = ("differs" if summary_doc["differs"] else "failed" if summary_doc["fails"] else
-              "unstable" if summary_doc["unstable"] else "unfinished")
-    elif st == "match":
-        st = "matched"
+    from .verdicts import summary_status
+
+    st = summary_status(summary_doc)
     files = [f"{rel}/rerun/{f}" for f in summary_doc.get("files", [])]
     return {"status": st, "done": summary_doc["done"], "total": summary_doc["total"],
             "replaced": summary_doc["replaced"], "matched": summary_doc["match"], "exact": summary_doc["exact"], "delta": summary_doc["max_diff"],
@@ -264,15 +279,19 @@ def _verifier_info() -> dict:
     return {"code": os.environ.get("IGN_VERIFIER_CODE", "https://github.com/stubbi/ignition"), "ref": ref}
 
 
-def _one(board_id: str, b: dict, twice: bool) -> dict:
+def _one(board_id: str, b: dict, twice: bool, deadline: float = float("inf")) -> dict:
+    """One boundary with the track's own time limit, as the desk and pull requests run it, and again in a fresh
+    process when twice. It starts only if all its runs can take that whole limit before the deadline."""
     board = BOARDS[board_id]
-    first = verifier.run(board, [b], timeout_s=BOUNDARY_TIMEOUT_S)
+    if time.time() + (2 if twice else 1) * board.timeout_s > deadline:
+        return {"status": "skipped"}
+    first = verifier.run(board, [b], timeout_s=board.timeout_s)
     rec = {"status": first.status, "reason": first.reason, "elapsed_s": first.elapsed_s,
            "versions": first.versions, "result": first.results[0] if first.status == "ok" else None}
     if first.status == "ok":
         rec["results_sha256"] = _results_hash(rec["result"])
         if twice:
-            second = verifier.run(board, [b], timeout_s=BOUNDARY_TIMEOUT_S)
+            second = verifier.run(board, [b], timeout_s=board.timeout_s)
             h2 = _results_hash(second.results[0]) if second.status == "ok" else None
             rec["second"] = {"status": second.status, "results_sha256": h2, "match": h2 == rec["results_sha256"]}
     return rec
@@ -288,21 +307,26 @@ def run(repo_path: str, plan_doc: dict, shard: int, out: str, workers: int = 4, 
               "run_id": os.environ.get("GITHUB_RUN_ID"), "workflow_ref": os.environ.get("GITHUB_WORKFLOW_REF")}
     stats = {"done": 0, "faults": 0, "skipped": 0}
     units = plan_doc["shards"][shard]
+    payloads = {}
+    for u in units:
+        payload = json.loads((repo / u["dir"] / "submission.json").read_text())
+        payloads[u["dir"]] = payload if BOARDS[u["board"]].multi else [payload]
+    per_run = max((verifier.run_memory(BOARDS[u["board"]], [payloads[u["dir"]][i] for i in u["indices"]
+                                                            if i < len(payloads[u["dir"]])]) for u in units), default=1)
+    workers = verifier.sized(per_run, workers)
+    deadline = t0 + budget_s
     with cf.ThreadPoolExecutor(workers) as pool:
         for n, u in enumerate(units):
-            payload = json.loads((repo / u["dir"] / "submission.json").read_text())
-            payload = payload if BOARDS[u["board"]].multi else [payload]
+            payload = payloads[u["dir"]]
             started = time.time()
-            futs = {}
-            for i in u["indices"]:
-                if time.time() - t0 > budget_s:
-                    stats["skipped"] += 1
-                    continue
-                futs[pool.submit(_one, u["board"], payload[i], u["twice"])] = i
+            futs = {pool.submit(_one, u["board"], payload[i], u["twice"], deadline): i for i in u["indices"]}
             results, faults, versions = [], [], {}
             for f in cf.as_completed(futs):
                 i = futs[f]
                 rec = f.result()
+                if rec["status"] == "skipped":
+                    stats["skipped"] += 1
+                    continue
                 if rec["status"] == "fault":
                     faults.append({"index": i, "reason": rec["reason"]})
                     stats["faults"] += 1
@@ -414,7 +438,7 @@ def audit_report(repo_path: str, folder: str) -> dict:
             else:
                 cur, new = _current(e, i), _ours(e["meta"]["board"], r["result"])
                 diff = None if cur is None else max(abs(a - b) for a, b in zip(new, cur))
-                if diff is not None and diff <= REL_TOL * max(1.0, *(abs(x) for x in cur)):
+                if diff is not None and diff <= AUDIT_TOL * max(1.0, *(abs(x) for x in cur)):
                     out["match"] += 1
                 else:
                     out["differs"].append({**where, "now": cur, "new": list(new), "diff": diff})

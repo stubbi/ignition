@@ -52,7 +52,7 @@ def _repo(tmp) -> RecordsRepo:
     return repo
 
 
-def _cycle(repo: RecordsRepo, tmp, budget_s: float = 3600) -> dict:
+def _cycle(repo: RecordsRepo, tmp, budget_s: float = 10 ** 6) -> dict:
     doc = rerun.plan(str(repo.path), shards=4, budget=6)
     out = tmp / f"out-{time.time_ns()}"
     for k in range(len(doc["shards"])):
@@ -261,3 +261,117 @@ def test_a_rerun_that_did_not_complete_keeps_the_imported_record(tmp_path):
     assert store.submission("hf-fails")["score"] == by["hf-fails"]["receipt"]["score"]
     f = rerun.reverify_field(by["hf-unstab"]["rerun"], by["hf-unstab"]["rel"], None, [])
     assert f["status"] == "unstable" and f["replaced"] == 0
+
+
+def test_a_shard_runs_as_many_workers_as_the_free_memory_holds(tmp_path, monkeypatch, capsys):
+    repo = _repo(tmp_path)
+    sizes = []
+    real = rerun.cf.ThreadPoolExecutor
+    monkeypatch.setattr(rerun.cf, "ThreadPoolExecutor", lambda n, *a, **k: sizes.append(n) or real(n, *a, **k))
+    monkeypatch.setattr(rerun.verifier, "free_memory", lambda: 5 * rerun.verifier.GB)
+    doc = rerun.plan(str(repo.path), shards=1, budget=6)
+    rerun.run(str(repo.path), doc, 0, str(tmp_path / "out"), workers=4, budget_s=10 ** 6)
+    assert sizes == [1] and "1 worker: 5.00 GiB free, 2.97 GiB per run" in capsys.readouterr().err
+
+
+def test_a_rerun_gives_each_boundary_the_tracks_limit_and_starts_it_only_if_it_fits(tmp_path, monkeypatch):
+    repo = _repo(tmp_path)
+    limits, real = [], rerun.verifier.run
+
+    def spy(board, boundaries, fidelity="official", timeout_s=None):
+        limits.append((board.id, timeout_s))
+        return real(board, boundaries, fidelity, timeout_s)
+
+    monkeypatch.setattr(rerun.verifier, "run", spy)
+    doc = rerun.plan(str(repo.path), shards=1, budget=6)
+    stats = rerun.run(str(repo.path), doc, 0, str(tmp_path / "out"), workers=2, budget_s=10 ** 6)
+    assert stats["done"] and {t for b, t in limits} == {BOARDS[b].timeout_s for b, _ in limits}
+    limits.clear()
+    # Not enough time left for a run to reach its limit: nothing starts, and it all stays pending.
+    stats = rerun.run(str(repo.path), doc, 0, str(tmp_path / "out2"), workers=2, budget_s=3599)
+    assert limits == [] and stats["done"] == 0 and stats["skipped"] == sum(len(u["indices"]) for u in doc["shards"][0])
+
+
+def _entry(board: str, receipt: dict | None = None, objectives=None, sid: str = "hf-000000000001") -> dict:
+    return {"meta": {"id": sid, "board": board, "source": "hf"}, "receipt": receipt or {}, "objectives": objectives,
+            "payload": None}
+
+
+def _ok(**result) -> dict:
+    return {"status": "ok", "result": result}
+
+
+# Records 578f100: Hugging Face's numbers and the pinned verifier's, for three entries the re-run called "differs".
+S2_NOISE = ({"objective": 8.614461100823894, "feasibility": 0.009034419084082979, "score": 0.4307230550411947},
+            {"objective": 8.614461100823894, "feasibility": 0.00903440869599259, "score": 0.4307230550411947,
+             "feasible": True})  # hf-27ea14b46473, largest difference 1.0e-8
+S2_REAL = ({"objective": 10.741344057450913, "feasibility": 2.040637263840793, "score": 0.0},
+           {"objective": 10.741344057450913, "feasibility": 0.008589652236311095, "score": 0.5370672028725456,
+            "feasible": True})  # hf-0e0ef5de641e: infeasible on Hugging Face, feasible here
+S3_NOISE = ([[-17.192692968638532, 12.273345645895462, 0.006261232797627946, 0]],
+            {"point": [-17.192692968638532, 12.273345645895462], "feasibility": 0.006261251452415121,
+             "feasible": True})  # hf-36c12f8a7409 boundary 163, difference 1.9e-8
+
+
+def test_a_rerun_is_classified_by_the_rule_reproduce_uses():
+    """Exact, the same verdict within 1e-6, or differs: only a number beyond 1e-6 or a changed feasible, robust or
+    record decision differs. The landed re-run files are read again, never rewritten."""
+    s2, s3 = "s2-simple-to-build", "s3-mhd-stable"
+    c = rerun.classify(_entry(s2, S2_NOISE[0]), 0, _ok(**S2_NOISE[1]))
+    assert c["outcome"] == "match" and not c["exact"] and 1e-8 < c["diff"] < 1.1e-8, c
+    c = rerun.classify(_entry(s2, S2_REAL[0]), 0, _ok(**S2_REAL[1]))
+    assert c["outcome"] == "differs" and abs(c["diff"] - 2.032047611604482) < 1e-12, c
+    c = rerun.classify(_entry(s3, objectives=S3_NOISE[0]), 0, _ok(**S3_NOISE[1]))
+    assert c["outcome"] == "match" and not c["exact"], c
+    same = rerun.classify(_entry(s2, S2_NOISE[0]), 0, _ok(**{**S2_NOISE[1], "feasibility": S2_NOISE[0]["feasibility"]}))
+    assert same["outcome"] == "match" and same["exact"]
+    at = {"objective": 8.0, "feasibility": BOARDS[s2].robust_margin, "score": 0.4}
+    over = {**at, "feasibility": BOARDS[s2].robust_margin + 5e-9, "feasible": True}
+    assert rerun.classify(_entry(s2, at), 0, _ok(**over))["outcome"] == "differs", "the robust badge changes"
+    big = {**S2_NOISE[1], "objective": 8.614461100823894 * (1 + 2e-6)}
+    assert rerun.classify(_entry(s2, S2_NOISE[0]), 0, _ok(**big))["outcome"] == "differs"
+
+
+def test_numbers_within_the_tolerance_that_change_a_record_differ(tmp_path):
+    repo = RecordsRepo(tmp_path / "records")
+    b = BOARDS["s2-simple-to-build"]
+    for k, sid in enumerate(("hf-first", "hf-tie")):  # the same score twice: the second ties, it is not a record
+        repo.write_submission({"id": sid, "handle": "hf:someone", "source": "hf", "created": 1751000000.0 + k,
+                               "finished": 1751000000.0 + k, "status": "accepted", "reason": "imported",
+                               "visibility": "public", "score": 0.5, "objective": 10.0, "feasibility": 0.005,
+                               "payload": [_boundary(41 + k)], "payload_hash": "hf:" + sid, "n_boundaries": 1}, b, [])
+    by = {e["meta"]["id"]: e for e in repo.entries()}
+    up = {"objective": 10.0 * (1 + 1e-9), "feasibility": 0.005, "score": 0.5 * (1 + 1e-9), "feasible": True}
+    _rerun_file(by["hf-tie"], "a.json", [{"index": 0, **_ok(**up)}])
+    from arena.repo import reindex
+    from arena.store import Store
+
+    store = Store(tmp_path / "i.db")
+    reindex(repo, store)
+    s = store.submission("hf-tie")["rerun"]
+    assert store.submission("hf-tie")["record"] == 1, "Ignition's numbers make it a record"
+    assert s["differs"] == 1 and s["match"] == 0 and s["state"] == "issues"
+    assert "record decision" in s["issues"][0]["reason"]
+
+
+def test_a_set_whose_points_join_the_front_differently_with_our_numbers_differs(tmp_path):
+    """As reproduce decides: which boundaries join the front is part of the verdict, even when the record is not."""
+    repo = RecordsRepo(tmp_path / "records")
+    b = BOARDS["s3-mhd-stable"]
+    t = 1751000000.0
+    # The front before: (-9, 6). The set: boundary 0 adds area; boundary 1 sits just behind (-9, 6) on Hugging Face's
+    # numbers, and 1e-9 further out, in front of it, on ours.
+    for k, (sid, objs) in enumerate((("hf-base", [[-9.0, 6.0, 0.0, 0]]),
+                                     ("hf-set", [[-10.0, 7.0, 0.0, 0], [-9.0 * (1 - 1e-9), 6.0, 0.0, 1]]))):
+        repo.write_submission({"id": sid, "handle": "hf:someone", "source": "hf", "created": t + k, "finished": t + k,
+                               "status": "accepted", "reason": "imported", "visibility": "public", "score": 1.0,
+                               "payload": [_boundary(60 + k + i, 0.003) for i in range(len(objs))],
+                               "payload_hash": "hf:" + sid, "n_boundaries": len(objs)}, b, [], objectives=objs)
+    by = {e["meta"]["id"]: e for e in repo.entries()}
+    ours = [{"point": [-10.0, 7.0], "feasibility": 0.0, "feasible": True},
+            {"point": [-9.0 * (1 + 1e-9), 6.0], "feasibility": 0.0, "feasible": True}]
+    _rerun_file(by["hf-set"], "a.json", [{"index": i, **_ok(**r)} for i, r in enumerate(ours)])
+    entries = repo.entries()
+    replay(entries)
+    e = next(x for x in entries if x["meta"]["id"] == "hf-set")
+    assert e["derived"]["record"] == 1 and e["derived"]["record_changed"], e["derived"]

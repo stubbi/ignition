@@ -38,6 +38,16 @@ def test_engine_commits_and_reindex_matches(tmp_path):
 
     fresh = Store(tmp_path / "replayed.db")
     repomod.reindex(rp, fresh)
+    from arena import pareto
+
+    s3 = sorted((store.submission(i) for i in ids if store.submission(i)["board"] == "s3-mhd-stable"),
+                key=lambda s: s["created"])
+    seen = []
+    for s in s3:  # the front each set was decided against: every earlier set's front points
+        want = [list(p) for p in pareto.front(seen)]
+        assert fresh.front_before(s["id"]) == want == store.front_before(s["id"]), s["id"]
+        seen += [(p["x"], p["y"]) for p in fresh.front_points("s3-mhd-stable") if p["submission"] == s["id"]]
+    assert fresh.front_before(ids[0]) is None, "single-boundary tracks have no front"
     for sid in ids:
         a, b = store.submission(sid), fresh.submission(sid)
         if a["status"] not in ("accepted", "rejected"):
@@ -59,7 +69,7 @@ def test_reindex_skips_and_reports_a_record_it_cannot_read(tmp_path, capsys):
     rp = repomod.RecordsRepo(tmp_path / "records")
     good = {"id": "S-00000000000a", "board": "s2-simple-to-build", "handle": "alice", "created": 1.0}
     bad = []
-    for n, how in enumerate(("link", "folder", "code-folder", "json", "type")):
+    for n, how in enumerate(("link", "folder", "code-folder", "json", "type", "nan")):
         sid = f"S-00000000010{n}"
         d = rp.path / "submissions" / "s2-simple-to-build" / "2026" / "11" / sid
         d.mkdir(parents=True)
@@ -74,6 +84,9 @@ def test_reindex_skips_and_reports_a_record_it_cannot_read(tmp_path, capsys):
             (d / "code" / "sub").mkdir(parents=True)
         if how == "type":
             (d / "receipt.json").write_text(json.dumps({"status": "accepted", "score": "high"}))
+        if how == "nan":  # the API could not answer for it (Starlette refuses NaN), and the site build stopped
+            (d / "submission.json").write_text('{"r_cos": [[1.0]], "z_sin": [[0.0]], "n_field_periods": 3, '
+                                               '"n_periodicity": NaN}')
         bad.append(str(d.relative_to(rp.path)))
     d = rp.path / "submissions" / "s2-simple-to-build" / "2026" / "11" / good["id"]
     d.mkdir(parents=True)
@@ -86,6 +99,7 @@ def test_reindex_skips_and_reports_a_record_it_cannot_read(tmp_path, capsys):
     assert sorted(x["dir"] for x in out["skipped"]) == sorted(bad)
     reasons = {x["dir"].rsplit("/", 1)[1]: x["reason"] for x in out["skipped"]}
     assert "symbolic link" in reasons["S-000000000100"] and "not a plain file" in reasons["S-000000000100"]
+    assert "submission.json" in reasons["S-000000000105"] and "holds NaN, which JSON does not allow" in reasons["S-000000000105"]
     err = capsys.readouterr().err
     assert all(f"skipped {b}" in err for b in bad), err
 
@@ -150,3 +164,102 @@ def test_an_exact_tie_stays_with_the_entry_that_landed_first():
     repomod.replay(entries)
     assert [e["derived"]["record"] for e in entries] == [1, 0, 0, 1]
     assert abs(entries[3]["derived"]["credit"] - 0.1) < 1e-12
+
+
+def test_the_site_build_leaves_out_a_record_it_cannot_serve_and_says_so(tmp_path):
+    """One record the API cannot answer for must not stop the site. Its page and file are left out, links to it do
+    not fail the build, and the build names it."""
+    import json
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    rp = repomod.RecordsRepo(tmp_path / "records")
+    b = BOARDS["s2-simple-to-build"]
+    for k, sid in enumerate(("S-00000000000a", "S-00000000000b")):
+        rp.write_submission({"id": sid, "handle": "alice", "source": "arena", "agent": "a", "model": "m",
+                             "created": 1795000000.0 + k, "finished": 1795000000.0 + k, "status": "accepted",
+                             "score": 0.1 + k / 10, "visibility": "public", "reason": "verified",
+                             "payload": [_boundary(0.001, k + 1)], "payload_hash": sid, "n_boundaries": 1}, b, [])
+    root = Path(__file__).resolve().parent.parent
+    wrapper = tmp_path / "build.py"
+    wrapper.write_text(f"""import sys
+sys.path[:0] = [{str(root)!r}, {str(root / "scripts")!r}]
+from arena import rerun
+real = rerun.read_provenance
+def broken(folder):
+    if "S-00000000000b" in str(folder):
+        raise RuntimeError("an error nobody expected")
+    return real(folder)
+rerun.read_provenance = broken
+sys.argv = ["build_static.py", "--records", {str(rp.path)!r}, "--out", {str(tmp_path / "site")!r},
+            "--base", "http://127.0.0.1", "--cname", ""]
+import build_static
+build_static.main()
+""")
+    p = subprocess.run([sys.executable, str(wrapper)], capture_output=True, text=True, cwd=tmp_path,
+                       env={**os.environ, "GITHUB_TOKEN": "", "GH_TOKEN": "", "ARENA_GITHUB_API": "http://127.0.0.1:9"})
+    assert p.returncode == 0, p.stderr[-3000:]
+    site = tmp_path / "site"
+    assert (site / "s" / "S-00000000000a" / "index.html").exists()
+    assert not (site / "s" / "S-00000000000b").exists()
+    assert not (site / "api" / "submissions" / "S-00000000000b.json").exists()
+    assert "left out S-00000000000b: an error nobody expected" in p.stderr, p.stderr[-2000:]
+    built = json.loads((site / "build.json").read_text())
+    assert [x["id"] for x in built["left_out"]] == ["S-00000000000b"] and built["served"] == ["S-00000000000a"]
+
+
+def test_a_build_that_would_lose_a_served_record_or_many_records_does_not_deploy(tmp_path):
+    import json
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+    import build_static as bs
+
+    live = tmp_path / "live.json"
+    live.write_text(json.dumps({"served": ["S-00000000000a", "S-00000000000b"]}))
+    one = {"S-00000000000c": "new and broken"}
+    assert bs.too_many_left_out(one, str(live)) == "" and bs.too_many_left_out(one, None) == ""
+    from arena import github_verify as gv
+
+    one_pull_request = {f"S-0000000001{k:02d}": "x" for k in range(gv.MAX_SUBMISSIONS)}
+    assert bs.too_many_left_out(one_pull_request, str(live)) == "", "one pull request never stops the deploys"
+    assert bs.MAX_LEFT_OUT >= 2 * gv.MAX_SUBMISSIONS
+    assert "the live site serves S-00000000000b" in bs.too_many_left_out({"S-00000000000b": "x"}, str(live))
+    many = {f"S-0000000000{k:02d}": "x" for k in range(bs.MAX_LEFT_OUT + 1)}
+    assert f"more than {bs.MAX_LEFT_OUT}" in bs.too_many_left_out(many, None)
+    live.write_text("{}")
+    assert bs.too_many_left_out(one, str(live)) == ""
+
+
+def test_the_api_serves_the_front_each_set_was_added_to(tmp_path, monkeypatch):
+    import importlib
+
+    from fastapi.testclient import TestClient
+
+    from arena import verifier
+
+    rp = repomod.RecordsRepo(tmp_path / "records")
+    b = BOARDS["s3-mhd-stable"]
+    for k, sid in enumerate(("S-0000000000a1", "S-0000000000a2")):
+        payload = [_boundary(0.0007 * (k + 1), 50 + k)]
+        res = verifier.run(b, payload).results
+        rp.write_submission({"id": sid, "handle": "alice", "source": "arena", "agent": "a", "model": "m",
+                             "created": 1795000000.0 + k, "finished": 1795000000.0 + k, "status": "accepted",
+                             "score": 1.0, "visibility": "public", "reason": "verified", "results": res,
+                             "payload": payload, "payload_hash": sid, "n_boundaries": 1}, b, [])
+    monkeypatch.setenv("ARENA_DB", str(tmp_path / "api.db"))
+    monkeypatch.setenv("ARENA_REPO", str(rp.path))
+    monkeypatch.setenv("ARENA_NO_WORKERS", "1")
+    import arena.server as srv
+
+    importlib.reload(srv)
+    with TestClient(srv.app) as c:
+        first, second = (c.get(f"/api/front-before/{s}").json() for s in ("S-0000000000a1", "S-0000000000a2"))
+        assert first["points"] == [] and first["hypervolume"] == 0.0
+        own = [[p["x"], p["y"]] for p in srv.store.front_points(b.id) if p["submission"] == "S-0000000000a1"]
+        assert second["points"] == own and own
+        assert c.get("/api/front-before/S-0000000000zz").status_code == 404
+        # Not below /api/submissions/<id>: on a static server that path would be a folder, not the file <id>.json.
+        assert c.get("/api/submissions/S-0000000000a2/front-before").status_code == 404

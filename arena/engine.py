@@ -1,7 +1,7 @@
 """Verification queue, credit and frontier logic (the Yukon 'deterministic gate').
 
 Flow for one submission:
-    queued -> running -> verifier.run(official) -> accepted | rejected | fault
+    queued -> running -> verifier.run_each(official) -> accepted | rejected | fault
     accepted & beats the frontier -> fresh-process rescore (determinism) -> record
 
 Credit
@@ -168,6 +168,14 @@ def _check(r: dict) -> tuple[str, dict | None]:
     rv = r.get("reverify")
     if isinstance(rv, str):
         rv = json.loads(rv) if rv else None
+    summary = r.get("rerun")
+    if isinstance(summary, str):
+        summary = json.loads(summary) if summary else None
+    if not rv and isinstance(summary, dict):
+        from .verdicts import summary_status
+
+        rv = {"status": summary_status(summary), "done": summary.get("done"), "total": summary.get("total"),
+              "delta": summary.get("max_diff")}
     if rv and rv.get("status"):
         return (rv["status"] if rv["status"] in RERUN_STATUSES else "pending"), rv
     if r.get("source") != "hf" and r.get("receipt"):
@@ -264,7 +272,7 @@ class Engine:
     def process(self, sub: dict) -> None:
         board = BOARDS[sub["board"]]
         boundaries = sub["payload"]
-        res = verifier.run(board, boundaries)
+        res = verifier.run_each(board, boundaries)
         attempts = (sub.get("attempts") or 0) + 1
         if res.status == "fault":
             status = "queued" if attempts < MAX_ATTEMPTS else "fault"
@@ -303,9 +311,9 @@ class Engine:
     def _second_run(self, sub: dict, board: Board, is_record: bool):
         """Records are always re-run in a fresh process; other verdicts are audited at random."""
         if is_record and RESCORE_RECORDS:
-            return verifier.run(board, sub["payload"]), "record re-score"
+            return verifier.run_each(board, sub["payload"]), "record re-score"
         if random.random() < AUDIT_RATE:
-            return verifier.run(board, sub["payload"]), "random audit"
+            return verifier.run_each(board, sub["payload"]), "random audit"
         return None, ""
 
     def _finalize_single(self, sub: dict, board: Board, res: verifier.RunResult, attempts: int) -> None:
@@ -373,6 +381,7 @@ class Engine:
                     receipt=json.dumps(rc), results=json.dumps(res.results),
                     reason=f"{why}: the second run did not reproduce the first bit for bit")
                 return
+            self.store.set_front_before(board.id, sub["id"], pareto.front(base))
             front_after = set(pareto.front(base + new_pts))
             keep = [(i, x, y, sub["payload"][i]) for (i, r), (x, y) in zip(feas, new_pts)
                     if (x, y) in front_after]
@@ -403,10 +412,11 @@ class Engine:
             sha = self.repo.write_submission(*v, trailers=trailers)
             self.store.update_submission(sid, commit_sha=sha)
 
-    def stage(self, sid: str, trailers: list[str] | None = None) -> str | None:
-        """Write and stage a finished verdict without committing it; returns its commit message."""
+    def stage(self, sid: str, trailers: list[str] | None = None, keep: frozenset[str] = frozenset()) -> str | None:
+        """Write and stage a finished verdict without committing it; returns its commit message. keep: files of the
+        record directory already in place (see RecordsRepo.stage_submission)."""
         v = self._verdict(sid)
-        return None if v is None else self.repo.stage_submission(*v, trailers=trailers)
+        return None if v is None else self.repo.stage_submission(*v, trailers=trailers, keep=keep)
 
     def _verdict(self, sid: str):
         if self.repo is None:
@@ -438,7 +448,7 @@ class Engine:
     def records(self, board: Board, view: str = "all") -> list[dict]:
         rows = self.store.q(
             "SELECT id, handle, model, agent, source, created, score, credit, prev_record, robust, "
-            f"description, visibility, receipt IS NOT NULL AS receipt{self._reverify_col()} FROM submissions "
+            f"description, visibility, receipt IS NOT NULL AS receipt, rerun{self._reverify_col()} FROM submissions "
             "WHERE board=? AND record=1 ORDER BY created", (board.id,))
         out = []
         for r in rows:
@@ -447,6 +457,7 @@ class Engine:
             value = (r["prev_record"] or 0.0) + (r["credit"] or 0.0) if board.multi else r["score"]
             check, rv = _check(r)
             r.pop("reverify", None)
+            r.pop("rerun", None)
             out.append({**r, "value": value, "check": check, "reverify": rv})
         return out
 
@@ -477,7 +488,7 @@ class Engine:
             g["records"] += 1
             if st["handle"] not in g["handles"]:
                 g["handles"].append(st["handle"])
-        rows = self.store.q("SELECT id, handle, source, created, score, visibility, receipt IS NOT NULL AS receipt"
+        rows = self.store.q("SELECT id, handle, source, created, score, visibility, receipt IS NOT NULL AS receipt, rerun"
                             f"{self._reverify_col()} FROM submissions WHERE board=? AND status='accepted' "
                             "AND score IS NOT NULL ORDER BY created", (board.id,))
         points = []

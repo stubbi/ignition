@@ -2,7 +2,7 @@
 # verdict. Each run plans from what main already holds, so a run that stops halfway loses nothing and no
 # boundary is done twice. Records and the S3 community front go first and run twice; the rest runs once.
 #   plan    list what is still missing and pack it into shards of about 300 boundary runs
-#   verify  one job per shard, 4 workers each, at most 12 jobs at a time: the account has 20 concurrent jobs, and
+#   verify  one job per shard, up to 4 workers as memory allows, at most 12 jobs at a time: the account has 20 jobs, and
 #           site builds, pull request verification and the audit must never wait behind this backfill
 #   land    the only writer: sign the output files, copy them into submissions/.../rerun/, commit once
 name: Re-run imported history
@@ -81,7 +81,7 @@ jobs:
           OMP_NUM_THREADS: "1"
         run: |
           (cd "$CODE" && python -I scripts/pinned.py arena.rerun run --repo "$RECORDS" --plan "$RUNNER_TEMP/plan.json" \
-            --shard "$SHARD" --out "$RUNNER_TEMP/out" --workers 4 --budget-s 17000)
+            --shard "$SHARD" --out "$RUNNER_TEMP/out" --workers 4 --budget-s 19200)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: {name: "rerun-out-${{ matrix.shard }}", path: "${{ runner.temp }}/out", if-no-files-found: ignore, retention-days: 7}
 

@@ -33,9 +33,9 @@ Fidelity ladder on the S1 record boundary:
   run screened a small perturbation of the S1 record at very low fidelity (converged,
   elongation 1.1747) and the official run rejected it: "VMEC++ did not converge" after 434 s.
   This is why `cs submit` runs the official scorer locally before it sends anything.
-- **Low fidelity can run out of memory.** On the S2 record shape (15 x 29 modes) the
-  low and very-low presets exceeded 6 GB and were killed, while the official run
-  finished in 208 s. On such shapes, screen with fewer workers or at official fidelity.
+- **Every fidelity can run out of memory.** On the S2 record shape (15 x 29 modes) the
+  low and very-low presets exceeded 6 GB and were killed; the official run peaked near
+  4.8 GB. On such shapes, run fewer workers.
 - Rank candidates at low fidelity. Before calling something a record, compare it with
   the seed *at the same fidelity*: improvements smaller than ~0.2% are noise.
 - Run one VMEC per core. Never oversubscribe cores; never set `multithreaded=True`.

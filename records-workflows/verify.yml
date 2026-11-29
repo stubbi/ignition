@@ -4,11 +4,12 @@
 # Python step runs from the pinned code with python -I (scripts/pinned.py), so nothing in this repository is on its
 # import path.
 #   gate     which new submission directories the pull request adds, that its author owns them, and the jobs
-#   started  tell the author the run has started
-#   verify   the pinned verifier, every boundary twice in fresh processes, a large set split over several jobs
+#   verify   the pinned verifier, every boundary twice in fresh processes, a large set split over several jobs;
+#            each job says on the pull request when it gets its verifier slot
 #   land     sign the verifier's output and land one new commit with exactly the approved files and their
-#            verdicts, by the verified author; the pull request's own commits never reach main, so it is closed
-#   report   say so on the pull request when verification did not finish
+#            verdicts, by the verified author; the pull request's own commits never reach main, so it is closed,
+#            and its branch is deleted when it is a submit/ branch of this repository
+#   report   end the status comment of a run that posted no verdict: it failed, was cancelled, or stopped after landing
 name: Verify submissions
 on:
   pull_request_target:
@@ -19,6 +20,7 @@ concurrency:
   group: verify-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 env:
+  MAINTAINER: ${{ vars.MAINTAINER || github.repository_owner }}
   PR: ${{ github.event.pull_request.number }}
   HEAD_SHA: ${{ github.event.pull_request.head.sha }}
   RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -57,7 +59,7 @@ jobs:
           active=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/verify.yml/runs?event=pull_request_target&per_page=100" \
             --jq "[.workflow_runs[] | select((.status != \"completed\") and .actor.login == \"$AUTHOR\" and .id != $GITHUB_RUN_ID and .head_sha != \"$HEAD_SHA\")] | length" || echo 0)
           (cd "$CODE" && python3 -I scripts/pinned.py arena.github_verify gate --repo "$RECORDS" --base "$base" \
-            --head "$HEAD_SHA" --author "$AUTHOR" --author-id "$AUTHOR_ID" --active "$active") > "$RUNNER_TEMP/gate.json"
+            --head "$HEAD_SHA" --author "$AUTHOR" --author-id "$AUTHOR_ID" --active "$active" --pr "$PR") > "$RUNNER_TEMP/gate.json"
           status=$?
           set -e
           cat "$RUNNER_TEMP/gate.json"
@@ -77,32 +79,16 @@ jobs:
           (cd "$CODE" && python3 -I scripts/pinned.py arena.github_verify comment --repo "$GITHUB_REPOSITORY" --pr "$PR" --stage refused \
             --gate "$RUNNER_TEMP/gate.json" --run-url "$RUN_URL") || echo "could not comment"
 
-  started:
-    needs: gate
-    if: needs.gate.outputs.matrix != '[]'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions: {pull-requests: write}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: {repository: "${{ vars.CODE_REPO || 'stubbi/ignition' }}", ref: "${{ needs.gate.outputs.ref }}", path: ignition, persist-credentials: false}
-      - env:
-          GH_TOKEN: ${{ github.token }}
-          JOBS: ${{ needs.gate.outputs.matrix }}
-          REF: ${{ needs.gate.outputs.ref }}
-        run: |
-          jq -n --argjson jobs "$JOBS" '{jobs: $jobs, submissions: []}' > "$RUNNER_TEMP/gate.json"
-          (cd "$CODE" && python3 -I scripts/pinned.py arena.github_verify comment --repo "$GITHUB_REPOSITORY" --pr "$PR" --stage started \
-            --gate "$RUNNER_TEMP/gate.json" --run-url "$RUN_URL" --ref "$REF") || echo "could not comment"
-
   verify:
     needs: gate
     if: needs.gate.outputs.matrix != '[]'
     runs-on: ubuntu-latest
-    timeout-minutes: 120
-    permissions: {contents: read}
-    # The gate sizes the matrix from the validated payload and allows at most 8 jobs (arena.github_verify.MAX_JOBS);
-    # 4 at a time, so one pull request never holds more than 4 of the account's 20 runners.
+    # The gate sizes each job (arena.github_verify.part_size) so it ends within this limit even when every run takes
+    # the track's whole time limit, and allows at most 8 jobs per pull request.
+    timeout-minutes: 360
+    permissions: {contents: read, pull-requests: write}
+    # Four slots shared by every pull request: verification never holds more than 4 of the account's 20 runners.
+    concurrency: {group: "verify-slot-${{ matrix.sub.slot }}", cancel-in-progress: false, queue: max}
     strategy:
       fail-fast: false
       max-parallel: 4
@@ -113,6 +99,16 @@ jobs:
         with: {fetch-depth: 1, persist-credentials: false, path: records}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {repository: "${{ vars.CODE_REPO || 'stubbi/ignition' }}", ref: "${{ needs.gate.outputs.ref }}", path: ignition, persist-credentials: false}
+      - name: Say on the pull request that this job has its verifier slot
+        # The token reaches this step only; the steps that read the payload never see it.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOBS: ${{ needs.gate.outputs.matrix }}
+          REF: ${{ needs.gate.outputs.ref }}
+        run: |
+          jq -n --argjson jobs "$JOBS" '{jobs: $jobs, submissions: []}' > "$RUNNER_TEMP/gate.json"
+          (cd "$CODE" && python3 -I scripts/pinned.py arena.github_verify comment --repo "$GITHUB_REPOSITORY" --pr "$PR" --stage started \
+            --gate "$RUNNER_TEMP/gate.json" --run-url "$RUN_URL" --ref "$REF") || echo "could not comment"
       - run: sudo apt-get update && sudo apt-get install -y libnetcdf-dev
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with: {python-version: "3.10", cache: pip, cache-dependency-path: ignition/requirements.txt}
@@ -131,12 +127,13 @@ jobs:
           DIR: ${{ matrix.sub.dir }}
           PART: ${{ matrix.sub.part }}
           PARTS: ${{ matrix.sub.parts }}
+          WORKERS: ${{ matrix.sub.workers }}
           OMP_NUM_THREADS: "1"
         run: |
           out="$RUNNER_TEMP/receipts/$ID"
           mkdir -p "$out"
           (cd "$CODE" && python -I scripts/pinned.py arena.github_verify run --dir "$RUNNER_TEMP/in" --board "$BOARD" --part "$PART" \
-            --parts "$PARTS" --out "$out/part-$(printf %03d "$PART").json")
+            --parts "$PARTS" --workers "$WORKERS" --out "$out/part-$(printf %03d "$PART").json")
           jq -n --arg dir "$DIR" '{dir: $dir}' > "$out/submission.ref.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: {name: "receipt-${{ matrix.sub.id }}-${{ matrix.sub.part }}", path: "${{ runner.temp }}/receipts", retention-days: 30}
@@ -179,7 +176,7 @@ jobs:
             --receipts "$RUNNER_TEMP/receipts" --author "$AUTHOR" --author-id "$AUTHOR_ID" --approved "$RUNNER_TEMP/approved.json") \
             > "$RUNNER_TEMP/landed.json" 2> "$RUNNER_TEMP/land.err"; then cat "$RUNNER_TEMP/land.err"; exit 1; fi
           cat "$RUNNER_TEMP/landed.json"
-          git push origin HEAD:main
+          git push origin HEAD:main || { echo "cannot land: main did not take the push" > "$RUNNER_TEMP/land.err"; exit 1; }
       - name: Post the verdict
         env:
           GH_TOKEN: ${{ github.token }}
@@ -190,6 +187,15 @@ jobs:
       - name: Close the pull request, whose files are now on main
         env: {GH_TOKEN: "${{ github.token }}"}
         run: gh api -X PATCH "repos/$GITHUB_REPOSITORY/pulls/$PR" -f state=closed --silent
+      - name: Delete the pull request's branch, as GitHub does after a merge
+        # Only a branch of this repository under submit/, never a fork's, and only while it still points at the
+        # verified commit. startsWith ignores case, so the script checks the prefix again.
+        if: github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.event.pull_request.head.ref, 'submit/')
+        env: {BRANCH: "${{ github.event.pull_request.head.ref }}"}
+        run: |
+          case "$BRANCH" in submit/*) ;; *) echo "not deleting $BRANCH: it is not under submit/"; exit 0 ;; esac
+          git -C "$RECORDS" push --force-with-lease="refs/heads/$BRANCH:$HEAD_SHA" origin ":refs/heads/$BRANCH" \
+            || echo "::warning::did not delete $BRANCH: it no longer points at $HEAD_SHA, or it is gone"
       - name: Explain why it did not land
         if: failure() && steps.merge.outcome == 'failure'
         env: {GH_TOKEN: "${{ github.token }}"}
@@ -203,14 +209,37 @@ jobs:
 
   report:
     needs: [gate, verify, land]
-    if: failure() && needs.gate.result == 'success' && needs.land.result != 'failure'
+    # always(): a job whose condition has no status function is cancelled with the run, and the status comment would
+    # keep saying "Verifying.". Inside this job cancelled() describes the job, not the run, so the script decides from
+    # the results of the jobs it needs, and checks main first: land pushes before it posts the verdict.
+    if: >-
+      always() && (needs.gate.result == 'cancelled'
+      || needs.gate.result == 'success' && needs.gate.outputs.matrix != '[]' && needs.land.result != 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions: {pull-requests: write}
+    permissions: {contents: write, pull-requests: write, actions: read, checks: read}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: {repository: "${{ vars.CODE_REPO || 'stubbi/ignition' }}", ref: "${{ needs.gate.outputs.ref }}", path: ignition, persist-credentials: false}
-      - env: {GH_TOKEN: "${{ github.token }}"}
+        with: {repository: "${{ vars.CODE_REPO || 'stubbi/ignition' }}", ref: "${{ needs.gate.outputs.ref || 'main' }}", path: ignition, persist-credentials: false}
+      - id: report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOBS: ${{ needs.gate.outputs.matrix }}
+          VERIFY: ${{ needs.verify.result }}
+          LAND: ${{ needs.land.result }}
         run: |
-          (cd "$CODE" && python3 -I scripts/pinned.py arena.github_verify comment --repo "$GITHUB_REPOSITORY" --pr "$PR" --stage failed \
-            --run-url "$RUN_URL")
+          jq -n --argjson jobs "${JOBS:-[]}" '{jobs: $jobs, submissions: []}' > "$RUNNER_TEMP/gate.json"
+          (cd "$CODE" && python3 -I scripts/pinned.py arena.github_verify comment --repo "$GITHUB_REPOSITORY" --pr "$PR" --stage report \
+            --verify-result "$VERIFY" --land-result "$LAND" --gate "$RUNNER_TEMP/gate.json" --run-url "$RUN_URL" --run-id "$GITHUB_RUN_ID")
+      - name: Delete the pull request's branch, as land does after a landing
+        if: steps.report.outputs.landed && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.event.pull_request.head.ref, 'submit/')
+        env: {GH_TOKEN: "${{ github.token }}", BRANCH: "${{ github.event.pull_request.head.ref }}"}
+        run: |
+          case "$BRANCH" in submit/*) ;; *) echo "not deleting $BRANCH: it is not under submit/"; exit 0 ;; esac
+          at=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$BRANCH" --jq .object.sha 2>/dev/null || true)
+          if [ "$at" = "$HEAD_SHA" ]; then gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$BRANCH" --silent
+          else echo "::warning::did not delete $BRANCH: it no longer points at $HEAD_SHA, or it is gone"; fi
+      - name: Ask the site to rebuild
+        if: steps.report.outputs.landed && vars.SITE_DISPATCH_ENABLED == 'true'
+        env: {GH_TOKEN: "${{ secrets.SITE_DISPATCH_TOKEN }}"}
+        run: gh api "repos/${{ vars.CODE_REPO || 'stubbi/ignition' }}/dispatches" -f event_type=records-updated || true

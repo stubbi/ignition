@@ -46,8 +46,8 @@ def test_gate_accepts_one_new_submission(tmp_path):
     res = gv.gate(str(repo.path), base, head, "alice")
     assert res["ok"], res["errors"]
     assert res["submissions"] == [{"dir": str(rel), "board": "s2-simple-to-build", "id": "S-0123456789ab",
-                                   "boundaries": 1}]
-    assert res["jobs"] == [{**res["submissions"][0], "part": 0, "parts": 1}]
+                                   "boundaries": 1, "workers": 4, "run_s": gv.SECONDS_PER_RUN}]
+    assert res["jobs"] == [{**res["submissions"][0], "part": 0, "parts": 1, "slot": "short"}]
 
 
 def test_gate_refuses_wrong_author_and_stray_files(tmp_path):
@@ -107,11 +107,11 @@ def test_a_large_set_is_split_and_merged_in_order(tmp_path):
         rc[0][4], rc[1][4], zs[1][4] = 1.0, 0.15, 0.15
         rc[2][4] = 0.003 * rnd.uniform(-1, 1) + 0.0001 * i
         return {"r_cos": rc, "z_sin": zs, "n_field_periods": 3, "is_stellarator_symmetric": True}
-    payload = [b(i) for i in range(gv.PART + 3)]
+    payload = [b(i) for i in range(19)]
     work = tmp_path / "in"
     work.mkdir()
     (work / "submission.json").write_text(json.dumps(payload))
-    parts = -(-len(payload) // gv.PART)
+    parts = 2
     out = tmp_path / "receipts" / "S-0000000000aa"
     for k in range(parts):
         gv.run_dir(str(work), "s3-mhd-stable", str(out / f"part-{k:03d}.json"), k, parts, workers=2)
@@ -167,7 +167,10 @@ def test_a_backdated_submission_is_ordered_by_when_it_landed(tmp_path):
     assert repo.entries()[-1]["meta"]["id"] == "S-0123456789ab", "it replays after everything already landed"
 
 
-def test_gate_refuses_a_payload_already_in_the_records(tmp_path):
+@pytest.mark.parametrize("copy", [BOUNDARY, {**BOUNDARY, "n_periodicity": 1}, {**BOUNDARY, "n_periodicity": None}],
+                         ids=["same", "n_periodicity added", "n_periodicity null"])
+def test_gate_refuses_a_payload_already_in_the_records(tmp_path, copy):
+    """n_periodicity does not change the shape, so a copy that adds it is still a copy."""
     repo, base, head, rel = make_pr(tmp_path)
     _land_one(tmp_path, repo, head, rel)
     base2 = repo.git("rev-parse", "HEAD").strip()
@@ -176,7 +179,7 @@ def test_gate_refuses_a_payload_already_in_the_records(tmp_path):
     d.mkdir(parents=True)
     (d / "meta.json").write_text(json.dumps({"id": "S-0123456789cd", "board": "s2-simple-to-build", "handle": "alice",
                                              "agent": "claude-code", "model": "m", "created": 2.0, "description": "copy"}))
-    (d / "submission.json").write_text(json.dumps(BOUNDARY))
+    (d / "submission.json").write_text(json.dumps(copy))
     sh(repo.path, "git", "add", "-A")
     sh(repo.path, "git", "-c", "user.name=alice", "-c", "user.email=a@x", "commit", "-q", "-m", "copy")
     head2 = repo.git("rev-parse", "HEAD").strip()
@@ -456,12 +459,91 @@ def make_pr_dirs(tmp: Path, subs, files=None, handle="alice"):
     return repo, base, head, rels
 
 
-def test_jobs_are_sized_from_a_payload_that_passed_the_schema(tmp_path):
-    """1000 entries is not an S3 set (at most 64): it takes one job, which records the schema rejection."""
+def test_gate_refuses_a_payload_that_fails_the_schema_with_the_reason(tmp_path):
+    """1000 entries is not an S3 set (at most 64). The desk refuses it with 422, and so does the gate."""
     repo, base, head, _ = make_pr_dirs(tmp_path, [("s3-mhd-stable", "S-0000000000a1", [BOUNDARY] * 1000)])
     res = gv.gate(str(repo.path), base, head, "alice")
+    assert not res["ok"] and res["jobs"] == []
+    assert any("submission.json does not match the track's format: at most 64 boundaries" in e for e in res["errors"]), res["errors"]
+
+
+S2_ID, S3_ID = "s2-simple-to-build", "s3-mhd-stable"
+
+
+@pytest.mark.parametrize("board,body,why", [
+    (S2_ID, json.dumps(json.dumps(BOUNDARY)), "remove the outer quotes"),
+    (S2_ID, json.dumps([BOUNDARY]), "remove the outer [ and ]"),
+    (S2_ID, json.dumps([BOUNDARY, BOUNDARY]), "takes exactly one"),
+    (S3_ID, json.dumps(json.dumps([BOUNDARY])), "remove the outer quotes"),
+    (S3_ID, json.dumps([BOUNDARY, json.dumps(BOUNDARY)]), "boundary 2 in submission.json is a JSON string"),
+    (S3_ID, json.dumps(BOUNDARY), "a JSON array of boundary objects"),
+])
+def test_gate_accepts_only_the_shape_land_keeps_and_says_how_to_fix_it(tmp_path, board, body, why):
+    """Land keeps submission.json byte for byte, and readers use it as it is: an object on S1 and S2, an array of
+    objects on S3."""
+    repo, base, head, _ = make_pr_dirs(tmp_path, [(board, "S-0000000000f1", BOUNDARY)], {"submission.json": body})
+    res = gv.gate(str(repo.path), base, head, "alice")
+    assert not res["ok"] and any(why in e for e in res["errors"]), res["errors"]
+
+
+NUMBERS = json.dumps(BOUNDARY)[:-1]
+
+
+INTERNALS = ("set_int_max_str_digits", "utf-8-sig", "codec", "Recursion", "Expecting", "char ", "Traceback",
+             "submission.json: submission.json")
+
+
+@pytest.mark.parametrize("body,why", [
+    (NUMBERS + ', "n_periodicity": NaN}', "submission.json holds NaN, which JSON does not allow. Write a finite number"),
+    (NUMBERS.replace("0.15", "Infinity", 1) + "}", "submission.json holds Infinity"),
+    (NUMBERS.replace("0.15", "1e999", 1) + "}", "submission.json holds 1e999, more than a 64-bit float can hold"),
+    (NUMBERS.replace("0.15", "1" + "0" * 400, 1) + "}", "a whole number of 401 digits"),
+    (NUMBERS.replace("0.15", "1" * 5000, 1) + "}", "a whole number of 5000 digits"),
+    ('{"r_cos": "junk", ' + NUMBERS[1:] + "}", 'submission.json has the key "r_cos" twice in one object. Keep one'),
+    (NUMBERS + ', "n_periodicity": 1.5}', "n_periodicity"),
+    (NUMBERS + ', "n_field_periods": 3}', 'the key "n_field_periods" twice'),
+    (b"\xef\xbb\xbf" + NUMBERS.encode() + b"}", "starts with a byte order mark (BOM). Save it as UTF-8 without one"),
+    (NUMBERS.encode() + b', "x": "\xff"}', "submission.json is not UTF-8 text. Save it as UTF-8"),
+    ("[" * 3000 + "]" * 3000, "submission.json nests brackets too deeply"),
+    (NUMBERS + ",}", "submission.json is not valid JSON: line 1, column"),
+])
+def test_gate_refuses_what_json_should_not_hold_in_plain_words(tmp_path, body, why):
+    repo, base, head, _ = make_pr_dirs(tmp_path, [(S2_ID, "S-0000000000f2", BOUNDARY)], {"submission.json": body})
+    res = gv.gate(str(repo.path), base, head, "alice")
+    assert not res["ok"] and any(why in e for e in res["errors"]), res["errors"]
+    assert not [e for e in res["errors"] for x in INTERNALS if x in e], res["errors"]
+
+
+def test_gate_names_the_file_that_is_missing(tmp_path):
+    repo, base, head, rels = make_pr_dirs(tmp_path, [(S2_ID, "S-0000000000f6", BOUNDARY)])
+    sh(repo.path, "git", "checkout", "-q", "pr")
+    sh(repo.path, "git", "rm", "-q", str(rels[0] / "submission.json"))
+    (repo.path / rels[0] / "METHOD.md").write_text("x\n")
+    sh(repo.path, "git", "add", "-A")
+    sh(repo.path, "git", "-c", "user.name=alice", "-c", "user.email=a@x", "commit", "-q", "-m", "no payload")
+    head = repo.git("rev-parse", "HEAD").strip()
+    res = gv.gate(str(repo.path), base, head, "alice")
+    assert any("submission.json is missing" in e and "python -m harness.cs submit" in e for e in res["errors"]), res
+    assert not any("meta.json and submission.json" in e for e in res["errors"])
+
+
+def test_gate_limits_submission_json_to_the_largest_payload_a_track_allows(tmp_path):
+    from arena.boards import BOARDS
+
+    s2, s3 = gv.payload_limit(BOARDS[S2_ID]), gv.payload_limit(BOARDS[S3_ID])
+    assert 60_000 < s2 < 100_000 and 4_000_000 < s3 < 6_000_000, (s2, s3)
+    padded = json.dumps(BOUNDARY) + " " * s2
+    repo, base, head, _ = make_pr_dirs(tmp_path, [(S2_ID, "S-0000000000f3", BOUNDARY)], {"submission.json": padded})
+    res = gv.gate(str(repo.path), base, head, "alice")
+    assert not res["ok"] and any(f"limit {s2}" in e for e in res["errors"]), res["errors"]
+    m = BOARDS[S3_ID].max_mode
+    big = {"r_cos": [[-2.2250738585072014e-308] * (2 * m + 1)] * (m + 1),
+           "z_sin": [[-2.2250738585072014e-308] * (2 * m + 1)] * (m + 1), "n_field_periods": 10}
+    largest = json.dumps([big] * BOARDS[S3_ID].max_boundaries, indent=4) + "\n"
+    repo, base, head, _ = make_pr_dirs(tmp_path / "s3", [(S3_ID, "S-0000000000f4", BOUNDARY)],
+                                       {"submission.json": largest})
+    res = gv.gate(str(repo.path), base, head, "alice")
     assert res["ok"], res["errors"]
-    assert len(res["jobs"]) == 1 and res["submissions"][0]["boundaries"] == 1
 
 
 def test_a_pull_request_gets_at_most_max_jobs(tmp_path):
@@ -470,13 +552,10 @@ def test_a_pull_request_gets_at_most_max_jobs(tmp_path):
     subs = [("s3-mhd-stable", f"S-0000000000b{k}", _s3_set(k)) for k in range(3)]
     repo, base, head, _ = make_pr_dirs(tmp_path, subs)
     res = gv.gate(str(repo.path), base, head, "alice")
-    assert not res["ok"] and res["jobs"] == []
-    assert any(f"at most {gv.MAX_JOBS} per pull request" in e for e in res["errors"]), res["errors"]
-    two = make_pr_dirs(tmp_path / "two", subs[:2])
-    res = gv.gate(str(two[0].path), two[1], two[2], "alice")
-    assert res["ok"] and len(res["jobs"]) == 8 == gv.MAX_JOBS
+    assert res["ok"] and len(res["jobs"]) == 21 <= gv.MAX_JOBS, "64 boundaries at the floor: 10 per job, 4 workers"
+    assert gv.MAX_JOBS == 32, "64 boundaries at 20 modes: 2 per job, 1 worker"
     wf = yaml.safe_load((Path(gv.__file__).parent.parent / "records-workflows" / "verify.yml").read_text())
-    assert wf["jobs"]["verify"]["strategy"]["max-parallel"] == gv.PARALLEL < gv.MAX_JOBS
+    assert wf["jobs"]["verify"]["strategy"]["max-parallel"] == gv.SLOTS < gv.MAX_JOBS
 
 
 def test_gate_caps_bytes_per_submission_and_files_under_code(tmp_path, monkeypatch):
@@ -579,7 +658,7 @@ def test_land_refuses_files_the_gate_did_not_approve(tmp_path):
     approved = [f for f in gv.gate(str(repo.path), base, head, "alice")["files"] if not f["path"].endswith("METHOD.md")]
     with pytest.raises(SystemExit) as e:
         gv.land(str(repo.path), 7, head, str(receipts), "alice", 4242, approved=approved)
-    assert "not the files the gate approved" in str(e.value)
+    assert "not the files the gate job approved" in str(e.value)
     assert repo.git("rev-parse", "HEAD").strip() == base
 
 
@@ -591,7 +670,7 @@ def test_check_landed_finds_deletions_renames_and_extra_files(tmp_path):
     (repo.path / "stray.txt").write_text("x")
     sh(repo.path, "git", "add", "-A")
     sh(repo.path, "git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "bad")
-    problems = gv.check_landed(str(repo.path), before, [], set(), "alice")
+    problems = gv.check_landed(str(repo.path), before, [], set(), "alice", 0.0)
     joined = "; ".join(problems)
     assert "README.md: deleted" in joined and "formats.json: deleted" in joined
     assert "formats2.json: not approved by the gate" in joined and "stray.txt: not approved by the gate" in joined
@@ -628,3 +707,460 @@ def test_land_writes_one_commit_by_the_verified_author_without_the_pull_requests
     assert info["trailers"]["Agent"] == ["claude-code"] and info["trailers"]["Pull-Request"] == ["#7"]
     said = gv.comment_body("done", landed=out, repo_full="o/records")
     assert f"commit [`{new[0][:12]}`](https://github.com/o/records/commit/{new[0]})" in said and "is closed" in said
+
+
+# A pull request as a person might write it by hand: compact JSON with integers, a METHOD.md without a final line
+# break, Windows line endings in the trace and in a second code file.
+HAND_MADE = {"METHOD.md": "Moved one coefficient.  ", "trace.tsv": b"step\tscore\r\n1\t0.5\r\n",
+             "code/a.py": "print(1)\n", "code/b.py": b"print(2)\r\n"}
+HAND_MADE_BOUNDARY = {"r_cos": [[0, 0, 1, 0.05, 0], [0, 0.02, 0.15, 0.01, 0]], "z_sin": [[0, 0, 0, -0.05, 0], [0, 0.01, 0.15, 0.01, 0]],
+                      "n_field_periods": 3}
+
+
+def _hand_made(tmp_path):
+    repo, base, head, rels = make_pr_dirs(tmp_path, [("s2-simple-to-build", "S-0000000000b7", HAND_MADE_BOUNDARY)],
+                                          HAND_MADE)
+    approved = gv.gate(str(repo.path), base, head, "alice", author_id=4242)["files"]
+    return repo, base, head, rels[0], approved, _receipts(tmp_path, repo, head, rels[0])
+
+
+def test_land_keeps_every_approved_file_byte_for_byte_and_normalises_only_meta(tmp_path):
+    import time
+
+    repo, base, head, rel, approved, receipts = _hand_made(tmp_path)
+    t0 = time.time()
+    gv.land(str(repo.path), 7, head, str(receipts), "alice", 4242, approved=approved)
+    for f in approved:
+        if not f["path"].endswith("/meta.json"):
+            assert repo.git("rev-parse", f"HEAD:{f['path']}").strip() == f["blob"], f["path"]
+    sent = json.loads(repo.git("cat-file", "blob", next(f["blob"] for f in approved if f["path"].endswith("meta.json"))))
+    landed = json.loads(repo.git("show", f"HEAD:{rel}/meta.json"))
+    assert landed["created"] >= t0 and landed["format"] == "stellarator-boundary.v1"
+    assert {k: v for k, v in landed.items() if k in sent and k != "created"} == {k: v for k, v in sent.items()
+                                                                                 if k != "created"}
+    assert repo.git("show", f"HEAD:{rel}/meta.json") == gv.landed_meta(sent, 1, landed["created"])
+
+
+def _altering(monkeypatch, alter):
+    """Make the engine's staging step change one file after it wrote the verdict, as a bug in land could."""
+    stage = RecordsRepo.stage_submission
+
+    def altered(self, sub, *a, **kw):
+        msg = stage(self, sub, *a, **kw)
+        d = self.path / self.dir_for(sub["board"], sub["id"], sub["created"])
+        alter(d)
+        self.git("add", "-A", "--", str(d.relative_to(self.path)))
+        return msg
+
+    monkeypatch.setattr(RecordsRepo, "stage_submission", altered)
+
+
+@pytest.mark.parametrize("name", ["submission.json", "METHOD.md", "trace.tsv", "code/b.py"])
+def test_land_refuses_an_approved_file_that_changed_on_the_way(tmp_path, monkeypatch, name):
+    repo, base, head, rel, approved, receipts = _hand_made(tmp_path)
+    _altering(monkeypatch, lambda d: (d / name).write_bytes((d / name).read_bytes() + b"\n"))
+    with pytest.raises(SystemExit) as e:
+        gv.land(str(repo.path), 7, head, str(receipts), "alice", 4242, approved=approved)
+    assert f"{rel}/{name}: changed on landing" in str(e.value), str(e.value)
+    assert repo.git("rev-parse", "HEAD").strip() == base and not (repo.path / rel).exists()
+
+
+@pytest.mark.parametrize("change", [
+    lambda m: {**m, "description": m["description"] + "."},
+    lambda m: {**m, "score": 1.0},
+    lambda m: {**m, "created": m["created"] + 1},
+    lambda m: {**m, "handle": "Alice"},
+    None,  # the same fields, written without indentation
+])
+def test_land_refuses_a_meta_json_beyond_its_normalisation(tmp_path, monkeypatch, change):
+    repo, base, head, rel, approved, receipts = _hand_made(tmp_path)
+
+    def alter(d):
+        meta = json.loads((d / "meta.json").read_text())
+        (d / "meta.json").write_text(json.dumps(change(meta) if change else meta) + "\n")
+
+    _altering(monkeypatch, alter)
+    with pytest.raises(SystemExit) as e:
+        gv.land(str(repo.path), 7, head, str(receipts), "alice", 4242, approved=approved)
+    assert f"{rel}/meta.json: differs from the approved meta.json" in str(e.value), str(e.value)
+    assert repo.git("rev-parse", "HEAD").strip() == base
+
+
+def test_the_index_holds_the_payload_the_verifier_scored_for_a_file_kept_as_sent(tmp_path):
+    from arena import verifier
+    from arena.boards import BOARDS
+    from arena.repo import reindex
+    from arena.store import Store
+
+    repo, base, head, rel, approved, receipts = _hand_made(tmp_path)
+    gv.land(str(repo.path), 7, head, str(receipts), "alice", 4242, approved=approved)
+    store = Store(tmp_path / "index.db")
+    reindex(repo, store)
+    s = store.submission(rel.name)
+    board = BOARDS["s2-simple-to-build"]
+    assert s["payload"] == verifier.canonical_payload(HAND_MADE_BOUNDARY, board)
+    assert verifier.payload_hash(s["payload"]) == json.loads((repo.path / rel / "receipt.json").read_text())["payload_sha256"]
+
+
+RUN = "https://github.com/o/records/actions/runs/46224758167"
+# The jobs and annotations GitHub recorded for the run of records pull request #3, cancelled by hand.
+PR3_JOBS = {"jobs": [{"id": 141227193876, "name": "gate", "conclusion": "success"},
+                     {"id": 141227239196, "name": "verify (submissions/s2-simple-to-build/...)", "conclusion": "cancelled"},
+                     {"id": 141227239216, "name": "started", "conclusion": "success"},
+                     {"id": 141227314053, "name": "land", "conclusion": "cancelled"},
+                     {"id": 141227313710, "name": "report", "conclusion": None}]}
+PR3_ANNOTATIONS = {141227239196: [{"message": "The run was canceled by @stubbi."},
+                                  {"message": "The operation was canceled."}]}
+
+
+def _fake_gh(monkeypatch, comments, jobs=PR3_JOBS, annotations=PR3_ANNOTATIONS, commits=()):
+    calls = []
+
+    def gh(*args):
+        calls.append(args)
+        if args[0] == "-X":
+            return "{}"
+        if args[0].endswith("/comments?per_page=100"):
+            assert "--paginate" in args, "every page of comments"
+            return "\n".join(json.dumps(c) for c in comments)
+        if "/jobs" in args[0]:
+            return json.dumps(jobs)
+        if args[0].endswith("/annotations"):
+            return json.dumps(annotations.get(int(args[0].split("/")[-2]), []))
+        if "/commits?" in args[0]:
+            return json.dumps([c for c in commits if f"path={c['dir']}" in args[0]])
+        raise AssertionError(args)
+
+    monkeypatch.setattr(gv, "_gh", gh)
+    return calls
+
+
+def _patches(calls):
+    return [(a[2], a[4].removeprefix("body=")) for a in calls if a[:2] == ("-X", "PATCH") and "/comments/" in a[2]]
+
+
+def _posts(calls):
+    return [a[4].removeprefix("body=") for a in calls if a[:2] == ("-X", "POST")]
+
+
+DIR = "submissions/s2-simple-to-build/2026/11/S-d4bb65522d70"
+GATE = {"jobs": [{"dir": DIR, "board": "s2-simple-to-build", "id": "S-d4bb65522d70", "boundaries": 1, "part": 0,
+                  "parts": 1}]}
+
+
+def _report(monkeypatch, verify, land, comments=None, **fake):
+    started = gv.comment_body("started", GATE, run_url=RUN, ref="742b05e5b24b")
+    calls = _fake_gh(monkeypatch, [{"id": 7250648831, "body": started}] if comments is None else comments, **fake)
+    gv.comment("o/records", 3, "report", run_url=RUN, run_id="46224758167", gate_doc=GATE, verify=verify, land=land)
+    return calls
+
+
+def test_a_cancelled_run_leaves_the_status_comment_in_a_final_state(monkeypatch):
+    calls = _report(monkeypatch, "cancelled", "cancelled")
+    (where, body), = _patches(calls)
+    assert where.endswith("/issues/comments/7250648831") and body.startswith(gv.MARKERS["cancelled"])
+    assert body.startswith(gv.STATUS), "a later run finds and updates it like any status comment"
+    assert "**Cancelled.**" in body and "nothing was recorded" in body and "The run was cancelled by stubbi." in body
+    assert "@stubbi" not in body, "the comment does not notify whoever cancelled the run"
+    assert "push a commit" in body and "close and reopen" in body and "git commit --allow-empty" in body
+    assert f"[See the run]({RUN})" in body and "Follow the run" not in body
+    assert not _posts(calls)
+
+
+@pytest.mark.parametrize("message,reason,push", [
+    ("Canceling since a higher priority waiting request for 'verify-3' exists", "A newer run for this pull request",
+     False),
+    ("Something GitHub has not said before.", None, True),
+])
+def test_the_cancelled_comment_says_why_and_what_to_do(monkeypatch, message, reason, push):
+    calls = _report(monkeypatch, "cancelled", "skipped", annotations={141227239196: [{"message": message}]})
+    (_, body), = _patches(calls)
+    assert (reason in body) if reason else ("cancelled by" not in body and "replaced" not in body), body
+    assert "**Cancelled.**" in body and ("push a commit" in body) == push, body
+    if reason and "newer" in reason:
+        assert "The newer run posts the verdict" in body
+    assert "re-run" not in body.lower(), "re-running an older run's jobs would cancel the newer run"
+
+
+TIMED_OUT = {"jobs": [{"id": 141227239196, "name": "verify (...)", "conclusion": "failure"},
+                      {"id": 141227314053, "name": "land", "conclusion": "skipped"}]}
+
+
+@pytest.mark.parametrize("verify,land,jobs,notes,said", [
+    ("failure", "skipped", TIMED_OUT, {141227239196: [{"message": "The job running on runner GitHub Actions 2 has "
+                                                       "exceeded the maximum execution time of 360 minutes."}]},
+     "A job ran longer than its limit of 360 minutes"),
+    ("failure", "skipped", PR3_JOBS, {}, "The verifier job stopped with an error"),
+    ("success", "failure", PR3_JOBS, {}, "landing them on main failed before anything was written"),
+    ("success", "skipped", PR3_JOBS, {}, "the landing job did not start"),
+])
+def test_a_failure_of_the_pipeline_goes_to_its_owner(monkeypatch, verify, land, jobs, notes, said):
+    """A job that runs out of time ends as a failure, not as cancelled; none of these is the submitter's to fix."""
+    calls = _report(monkeypatch, verify, land, jobs=jobs, annotations=notes)
+    (body,) = _posts(calls)
+    assert body.startswith(gv.MARKERS["failed"]) and said in body, body
+    assert "@o, please look at the run" in body and "closing and reopening" in body
+    for advice in ("EXPLOIT", "Push a fix", "re-run", "Re-run"):
+        assert advice not in body, (advice, body)
+
+
+LANDED = [{"dir": DIR, "sha": "42a3e71e641ca26446f8b11dd2a7d3ed50019ec7",
+           "commit": {"message": "s2-simple-to-build: accepted 0.33\n\nPull-Request: #3\nVerified-Author: stubbi"}}]
+
+
+@pytest.mark.parametrize("verify,land", [("success", "cancelled"), ("success", "failure")])
+def test_a_run_that_stopped_after_landing_says_it_landed_and_closes_the_pull_request(monkeypatch, verify, land):
+    """The push to main comes before the verdict comment: a run cancelled or failing in between has landed."""
+    calls = _report(monkeypatch, verify, land, commits=LANDED)
+    (_, status), = _patches(calls)
+    (body,) = _posts(calls)
+    assert status.startswith(gv.MARKERS["finished"])
+    assert body.startswith(gv.MARKERS["done"]) and "nothing was recorded" not in body and "push" not in body
+    assert "42a3e71e641c" in body and "https://ignition.cafe/s/S-d4bb65522d70" in body
+    assert ("-X", "PATCH", "repos/o/records/pulls/3", "-f", "state=closed") in calls
+
+
+def test_a_commit_of_another_pull_request_is_not_this_landing(monkeypatch):
+    other = [{**LANDED[0], "commit": {"message": "x\n\nPull-Request: #33"}}]
+    calls = _report(monkeypatch, "success", "cancelled", commits=other)
+    (_, body), = _patches(calls)
+    assert body.startswith(gv.MARKERS["cancelled"]) and not [a for a in calls if len(a) > 2 and a[2].endswith("/pulls/3")]
+
+
+def test_a_landing_that_failed_before_the_push_says_so(monkeypatch):
+    calls = _report(monkeypatch, "success", "failure")
+    (_, status), = _patches(calls)
+    (body,) = _posts(calls)
+    assert status.startswith(gv.MARKERS["finished"]) and body.startswith(gv.MARKERS["failed"])
+    assert "landing them on main failed before anything was written" in body and f"[See the run]({RUN})" in body
+
+
+def test_a_verifier_failure_is_reported_once(monkeypatch):
+    calls = _report(monkeypatch, "failure", "skipped")
+    (body,) = _posts(calls)
+    assert body.startswith(gv.MARKERS["failed"]) and "The verifier job stopped with an error" in body
+    assert not [a for a in calls if "/commits?" in a[0]], "nothing can have landed when land did not run"
+
+
+def test_a_failed_push_asks_the_owner_not_the_submitter(monkeypatch, tmp_path):
+    (tmp_path / "land.err").write_text("cannot land: main did not take the push\n")
+    calls = _fake_gh(monkeypatch, [{"id": 1, "body": gv.comment_body("started", GATE, run_url=RUN)}])
+    monkeypatch.setattr("sys.argv", ["x", "comment", "--repo", "o/records", "--pr", "3", "--stage", "failed",
+                                     "--run-url", RUN, "--reason-file", str(tmp_path / "land.err")])
+    gv.main()
+    (body,) = _posts(calls)
+    assert "Main did not take the push." in body and "@o, please look" in body and "Push a fix" not in body
+
+
+def test_a_late_started_job_never_overwrites_the_result(monkeypatch):
+    final = f"{gv.MARKERS['finished']}\n**Finished.** The result is in the next comment."
+    calls = _fake_gh(monkeypatch, [{"id": 1, "body": final}])
+    gv.comment("o/records", 3, "started", gate_doc=GATE, run_url=RUN, ref="742b05e5b24b")
+    assert not [a for a in calls if a[0] == "-X"]
+    queued = gv.comment_body("queued", {"submissions": [], "jobs": []}, run_url=RUN)
+    calls = _fake_gh(monkeypatch, [{"id": 1, "body": queued}])
+    gv.comment("o/records", 3, "started", gate_doc=GATE, run_url=RUN, ref="742b05e5b24b")
+    assert [p[1].split("\n")[0] for p in _patches(calls)] == [gv.MARKERS["started"]]
+
+
+def test_the_status_comment_is_found_beyond_the_first_hundred_comments(monkeypatch):
+    many = [{"id": i, "body": "a review comment"} for i in range(150)]
+    calls = _report(monkeypatch, "cancelled", "cancelled",
+                    comments=many + [{"id": 999, "body": gv.comment_body("started", GATE, run_url=RUN)}])
+    (where, _), = _patches(calls)
+    assert where.endswith("/comments/999")
+
+
+def test_a_landing_found_on_main_tells_the_job_to_tidy_up(monkeypatch, tmp_path):
+    out = tmp_path / "out"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(out))
+    _report(monkeypatch, "success", "cancelled", commits=LANDED)
+    assert out.read_text() == f"landed={LANDED[0]['sha']}\n"
+
+
+@pytest.mark.parametrize("last", [
+    lambda: gv.comment_body("queued", {"submissions": [], "jobs": []}, run_url=RUN.replace("46224758167", "46224799999")),
+    lambda: f"{gv.MARKERS['finished']}\n**Finished.** The result is in the next comment.",
+])
+def test_a_stopped_run_leaves_a_newer_status_alone(monkeypatch, last):
+    """A newer run has queued itself, or this run already posted its result: the status comment is theirs."""
+    started = gv.comment_body("started", GATE, run_url=RUN)
+    calls = _report(monkeypatch, "cancelled", "cancelled", comments=[{"id": 1, "body": started}, {"id": 2, "body": last()}])
+    assert _patches(calls) == [] and not [a for a in calls if a[0] == "-X"]
+
+
+def test_gate_refuses_library_entries_and_submissions_in_one_pull_request(tmp_path):
+    """Land never takes library entries, so such a pull request would verify and then stop without a verdict."""
+    repo, base, head, _ = make_pr_dirs(tmp_path, [("s2-simple-to-build", "S-0000000000e9", BOUNDARY)])
+    sh(repo.path, "git", "checkout", "-q", "pr")
+    (repo.path / "library" / "paper").mkdir(parents=True)
+    (repo.path / "library" / "paper" / "x.json").write_text("{}")
+    sh(repo.path, "git", "add", "-A")
+    sh(repo.path, "git", "-c", "user.name=alice", "-c", "user.email=a@x", "commit", "-q", "-m", "library")
+    head = repo.git("rev-parse", "HEAD").strip()
+    res = gv.gate(str(repo.path), base, head, "alice")
+    assert not res["ok"] and res["jobs"] == []
+    assert any("separate pull requests" in e for e in res["errors"]), res["errors"]
+
+
+def test_a_verifier_job_ends_before_its_limit_even_if_every_run_takes_the_tracks_limit():
+    """P1's per-boundary limits hold in pull requests too: a job is never cut while a boundary is within its own."""
+    import yaml
+
+    from arena.boards import BOARDS
+    from tests.test_core import _shape
+
+    wf = yaml.safe_load((Path(gv.__file__).parent.parent / "records-workflows" / "verify.yml").read_text())
+    assert wf["jobs"]["verify"]["timeout-minutes"] * 60 == gv.JOB_LIMIT_S
+    for board in BOARDS.values():
+        for shape in ((7, 13), (15, 29), (21, 41)):
+            n, w = gv.part_size(board, [_shape(*shape)])
+            assert n >= 1 and 1 <= w <= gv.RUNNER_CORES
+            assert -(-2 * n // w) * board.timeout_s + gv.SETUP_S <= gv.JOB_LIMIT_S, (board.id, shape, n, w)
+
+
+def _parts_with(tmp_path, monkeypatch, outcomes, parts=2):
+    """Receipts of a 4-boundary set run as `parts` jobs, with the verifier answering per boundary seed."""
+    from tests.test_core import _fake_runs
+
+    _fake_runs(monkeypatch, outcomes)
+    payload = [{**BOUNDARY, "n_field_periods": k, "r_cos": [[0, 0, 1.0 + k / 100, 0.05, 0], [0, 0.02, 0.15, 0.01, 0]]}
+               for k in range(1, 5)]
+    (tmp_path / "in").mkdir()
+    (tmp_path / "in" / "submission.json").write_text(json.dumps(payload))
+    out = tmp_path / "receipts" / "S-0000000000ab"
+    for k in range(parts):
+        gv.run_dir(str(tmp_path / "in"), "s3-mhd-stable", str(out / f"part-{k:03d}.json"), k, parts, workers=2)
+    return gv._merge(sorted(out.glob("part-*.json")))
+
+
+@pytest.mark.parametrize("outcomes,status", [({1: "fault", 4: "rejected"}, "rejected"), ({3: "fault"}, "fault"),
+                                             ({4: "rejected"}, "rejected"), ({}, "ok")])
+def test_a_set_split_into_parts_gets_the_verdict_the_desk_gives_it(tmp_path, monkeypatch, outcomes, status):
+    from arena import verifier
+    from arena.boards import BOARDS
+    from tests.test_core import _fake_runs
+
+    merged = _parts_with(tmp_path, monkeypatch, outcomes)
+    _fake_runs(monkeypatch, outcomes)
+    desk = verifier.run_each(BOARDS["s3-mhd-stable"], [{"n_field_periods": k} for k in range(1, 5)])
+    assert merged["status"] == desk.status == status and merged["reason"] == desk.reason
+
+
+def test_a_boundary_stopped_for_time_gives_no_verdict_and_says_what_to_do(tmp_path, monkeypatch):
+    from tests.test_core import _fake_runs
+
+    repo, base, head, rels = make_pr_dirs(tmp_path, [("s3-mhd-stable", "S-0000000000ab", [BOUNDARY])])
+    _parts_with(tmp_path, monkeypatch, {3: "fault"})
+    (tmp_path / "receipts" / "S-0000000000ab" / "submission.ref.json").write_text(json.dumps({"dir": str(rels[0])}))
+    _fake_runs(monkeypatch, {})
+    with pytest.raises(SystemExit) as e:
+        gv.land(str(repo.path), 7, head, str(tmp_path / "receipts"), "alice", 42)
+    msg = str(e.value)
+    assert msg.startswith("not landing:") and "boundary 3: ran longer than its limit of 3600 s" in msg
+    assert "no verdict" in msg and "Change that boundary or leave it out" in msg
+
+
+def _largest(board_id: str, modes: int | None = None) -> list[dict]:
+    """The largest payload P1 allows on a track: every boundary at the mode cap, with its top mode non-zero."""
+    from arena.boards import BOARDS
+
+    b = BOARDS[board_id]
+    m = b.max_mode if modes is None else modes
+    out = []
+    for k in range(b.max_boundaries):
+        rc = [[0.0] * (2 * m + 1) for _ in range(m + 1)]
+        zs = [[0.0] * (2 * m + 1) for _ in range(m + 1)]
+        rc[0][m], rc[1][m], zs[1][m] = 1.0, 0.15 + k / 1e4, 0.15
+        rc[m][2 * m] = 1e-14
+        out.append({"r_cos": rc, "z_sin": zs, "n_field_periods": 3, "is_stellarator_symmetric": True})
+    return out if b.multi else out[0]
+
+
+@pytest.mark.parametrize("board,modes", [("s3-mhd-stable", None), ("s3-mhd-stable", 11), ("s3-mhd-stable", 14),
+                                         ("s2-simple-to-build", None), ("s1-geometrical", None)])
+def test_every_set_p1_allows_gets_a_plan_that_fits(tmp_path, board, modes):
+    """64 boundaries at 20 modes is legal on S3: it must be verifiable in one pull request, within each job's limit."""
+    repo, base, head, _ = make_pr_dirs(tmp_path, [(board, "S-0000000000c7", _largest(board, modes))])
+    res = gv.gate(str(repo.path), base, head, "alice", pr=7)
+    assert res["ok"], res["errors"]
+    assert len(res["jobs"]) <= gv.MAX_JOBS and sum(len(gv._part(j["boundaries"], j["part"], j["parts"]))
+                                                    for j in res["jobs"]) == res["submissions"][0]["boundaries"]
+
+
+def test_more_than_one_pull_requests_worth_of_jobs_says_to_split_submissions_not_sets(tmp_path):
+    subs = [("s3-mhd-stable", f"S-0000000000d{k}", _largest("s3-mhd-stable")) for k in range(2)]
+    repo, base, head, _ = make_pr_dirs(tmp_path, subs)
+    res = gv.gate(str(repo.path), base, head, "alice", pr=7)
+    assert not res["ok"] and any("its own pull request" in e for e in res["errors"]), res["errors"]
+    assert not any("boundaries in another" in e for e in res["errors"])
+
+
+def test_short_jobs_never_wait_behind_sets_and_sets_spread_over_the_slots(tmp_path):
+    s2 = make_pr_dirs(tmp_path / "a", [("s2-simple-to-build", "S-0000000000e1", BOUNDARY)])
+    s3 = make_pr_dirs(tmp_path / "b", [("s3-mhd-stable", "S-0000000000e2", _s3_set(0))])
+    jobs = {pr: gv.gate(str(r.path), b, h, "alice", pr=pr)["jobs"] for pr, (r, b, h, _) in ((7, s2), (8, s3), (9, s3))}
+    assert [j["slot"] for j in jobs[7]] == ["short"], "S1 and S2 jobs have a slot of their own"
+    long = [f"long-{k}" for k in range(gv.SLOTS - 1)]
+    for pr in (8, 9):
+        assert {j["slot"] for j in jobs[pr]} == set(long), jobs[pr]
+    assert jobs[8][0]["slot"] != jobs[9][0]["slot"], "two pull requests start on different slots"
+
+
+def _fake_two_runs(monkeypatch, plan: dict):
+    """verifier.run answering each boundary's first and second call from plan[seed] = (first, second): "ok", "other"
+    (ok, with a different result), "rejected" or "fault" (a time-out)."""
+    import threading
+
+    from arena import verifier
+
+    seen, lock = {}, threading.Lock()
+
+    def run(board, boundaries, fidelity="official", timeout_s=None):
+        k = boundaries[0]["n_field_periods"]
+        with lock:
+            n = seen[k] = seen.get(k, 0) + 1
+        st = plan.get(k, ("ok", "ok"))[min(n, 2) - 1]
+        if st in ("ok", "other"):
+            return verifier.RunResult("ok", "", [{"point": [k, 0 if st == "ok" else 1]}], 1.0, {})
+        reason = "forward model failed: x" if st == "rejected" else f"{verifier.TIMED_OUT} of {timeout_s} s"
+        return verifier.RunResult(st, reason, [], 1.0, {})
+
+    monkeypatch.setattr(verifier, "run", run)
+
+
+@pytest.mark.parametrize("plan,status,says", [
+    ({3: ("rejected", "rejected"), 1: ("ok", "fault")}, "rejected", "boundary 3: forward model failed"),
+    ({2: ("ok", "fault")}, "fault", "boundary 2: ran longer than its limit"),
+    ({3: ("rejected", "fault")}, "fault", "boundary 3: ran longer than its limit"),
+    ({2: ("ok", "other")}, "unstable", "boundary 2"),
+    ({3: ("rejected", "ok")}, "unstable", "boundary 3"),
+    ({}, "ok", ""),
+])
+def test_both_runs_decide_a_set_together(tmp_path, monkeypatch, plan, status, says):
+    """A rejection in both runs lands; a time-out in either run gives no verdict; only completed runs that
+    disagree are a failed reproduction."""
+    _fake_two_runs(monkeypatch, plan)
+    payload = [{**BOUNDARY, "n_field_periods": k} for k in range(1, 5)]
+    (tmp_path / "in").mkdir()
+    (tmp_path / "in" / "submission.json").write_text(json.dumps(payload))
+    out = tmp_path / "r" / "S-0000000000ab"
+    for k in range(2):
+        gv.run_dir(str(tmp_path / "in"), "s3-mhd-stable", str(out / f"part-{k:03d}.json"), k, 2, workers=2)
+    merged = gv._merge(sorted(out.glob("part-*.json")))
+    assert merged["status"] == status and merged["reason"].startswith(says), merged
+    assert merged["second"]["match"] == (status in ("ok", "rejected"))
+
+
+def test_started_says_how_many_jobs_have_a_slot(monkeypatch):
+    queued = gv.comment_body("queued", {"submissions": [{"boundaries": 64}], "jobs": [{"boundaries": 64, "part": k,
+                             "parts": 7, "workers": 4} for k in range(7)]}, run_url=RUN)
+    assert "waiting for a verifier slot" in queued
+    calls = _fake_gh(monkeypatch, [{"id": 1, "body": queued}])
+    gv.comment("o/records", 3, "started", gate_doc={"jobs": [{}] * 7}, run_url=RUN, ref="742b05e5b24b")
+    (_, body), = _patches(calls)
+    assert "1 of 7 verifier jobs started" in body, body
+    calls = _fake_gh(monkeypatch, [{"id": 1, "body": body}])
+    gv.comment("o/records", 3, "started", gate_doc={"jobs": [{}] * 7}, run_url=RUN, ref="742b05e5b24b")
+    (_, body), = _patches(calls)
+    assert body.startswith(gv.MARKERS["started"]) and "2 of 7 verifier jobs started" in body, body

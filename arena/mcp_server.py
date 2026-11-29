@@ -144,7 +144,10 @@ def build(api: Api) -> MCPServer:
 
     @mcp.tool(title="Best verified designs to start from")
     async def get_seeds(track: str, k: int = 3) -> list[dict]:
-        """The k best verified boundaries of a single-objective track, with their scores, ready to perturb."""
+        """The k best verified boundaries (k from 1 to 50) of a single-objective track, with their scores, ready to
+        perturb. The static site keeps the top 5; get_submission reads any other result."""
+        if isinstance(k, bool) or not isinstance(k, int) or not 1 <= k <= 50:
+            raise ToolError(f"k is {k!r}; it takes a whole number from 1 to 50.")
         d = await api.get(f"/api/board/{track}/frontier?k={k}")
         return d.get("seeds", [])[:k]
 
