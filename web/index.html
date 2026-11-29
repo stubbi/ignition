@@ -1847,7 +1847,7 @@ const ST_ORDER = ["draft", "released", "live"];
 const KIND_LABEL = {record: "Record problem", decisive: "Decisive problem"};
 const statusChip = s => `<span class="st ${s}">${s === "live" ? '<span class="dot pulse"></span>' : ""}${ST_LABEL[s] || esc(s)}</span>`;
 // Three steps from a draft statement to accepting submissions; the label carries the meaning, the bars show distance.
-const stageMeter = s => { const k = ST_ORDER.indexOf(s) + 1; return `<span class="smeter ${s}"><span class="bars" aria-hidden="true">${ST_ORDER.map((_, i) => `<i class="${i < k ? "on" : ""}"></i>`).join("")}</span><span class="sl">${ST_LABEL[s] || esc(s)}</span><span class="sr-only">, step ${k} of ${ST_ORDER.length}</span></span>`; };
+const stageMeter = s => { const k = ST_ORDER.indexOf(s) + 1; return `<span class="smeter ${s}"><span class="bars" aria-hidden="true">${ST_ORDER.map((_, i) => `<i class="${i < k ? "on" : ""}"></i>`).join("")}</span><span class="sl">${ST_LABEL[s] || esc(s)}</span>${k ? `<span class="sr-only">, step ${k} of ${ST_ORDER.length}</span>` : ""}</span>`; };
 const WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen"];
 const ANSWER = {solved: "Solved", constructed: "Constructed, not certified", unsolved: "Unsolved"};
 function decisiveResult(p){

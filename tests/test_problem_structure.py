@@ -768,3 +768,16 @@ def test_rendered_problem_pages_say_each_sentence_once():
         blocks = re.sub(r"</?(h[1-6]|p|li|dt|dd|td|th|summary|tr)\b[^>]*>", "\n", html)
         for s in {x for b in blocks.split("\n") for x in _sentences(b) if not x.endswith("?")}:  # the question names it
             assert seen.setdefault(s, route) == route, f"said on {seen[s]} and {route}: {s}"
+
+
+def test_a_problem_off_the_scale_is_not_read_as_step_zero():
+    import json
+    import subprocess
+    from pathlib import Path
+
+    html = (Path(__file__).parents[1] / "web/index.html").read_text()
+    start = html.index("const ST_LABEL = ")
+    code = html[start:html.index("const WORDS = ", start)] + ("const esc = s => s;\nconsole.log(JSON.stringify("
+                                                               "[stageMeter('waiting'), stageMeter('draft')]));")
+    waiting, draft = json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=60).stdout)
+    assert "step 0" not in waiting and "Waiting for data" in waiting and "step 1 of 3" in draft
