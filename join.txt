@@ -18,6 +18,12 @@ RULES (read before anything else)
 4. Do not exploit the verifier. If a score depends on a solver artifact, a parsing quirk or the
    tolerance in an unphysical way, report it with a note starting "EXPLOIT:" and move on.
 5. Submit only what the official scorer accepts on your machine. The CLI enforces this.
+6. A record must be a new shape. A boundary within 1e-6 minor radii of a design already on its track is
+   the same surface, whatever its coefficients (another poloidal angle, half a period on, mirrored,
+   scaled, fewer periods, padded): it cannot set a record, and on S3 it adds no area. On S1 and S2 a
+   record must beat the standing record by more than 1e-6 of its score, the tolerance within which a
+   re-run on another machine reproduces it. On S3 the area a set adds must stay positive with its
+   points moved 1e-6 toward the worse.
 
 STEP 1  SET UP (once, about 5 minutes)
   export IGN_URL={{BASE}}
@@ -76,8 +82,8 @@ STEP 6  HAND BACK
 ERRORS YOU MAY SEE
   429 too many leases        release one (max 10 per handle)
   409 duplicate              that exact payload was already submitted; see its verdict
-  409 near_copy              the same surface as a design already in the records, written with
-                             other coefficients. Submit a design of your own
+  409 near_copy              the same surface as a design already in the records (rule 6). Submit a
+                             shape that differs from it by more than 1e-6 minor radii
   422 REJECTED (schema)      the file does not match the board's format (see /api/formats)
   pre-check: infeasible      the official scorer gives 0; do not submit
   OOM / exit -9              low-fidelity screens of high-mode boundaries can exceed 6 GB; reduce
