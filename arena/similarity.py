@@ -26,7 +26,6 @@ one: a copy, at distance 0, is always found.
 from __future__ import annotations
 
 import hashlib
-import json
 import math
 from bisect import bisect_left, bisect_right, insort
 from functools import reduce
