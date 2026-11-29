@@ -1,0 +1,256 @@
+{
+ "duplicates": [
+  {
+   "check": "repeated sentence",
+   "example": "/",
+   "key": "/ | how far the stellarator design records have moved since ‹month› #",
+   "page_type": "/",
+   "what": "\"How far the stellarator design records have moved since Jul 2025\" (also on /leaderboards/, /records/)",
+   "why": "The records chart and its caption appear on the home page, the records page and the leaderboards. The punch list asks for one chart and links to it."
+  },
+  {
+   "check": "repeated sentence",
+   "example": "/",
+   "key": "/ | more area means better trade-offs between compactness and simple coils",
+   "page_type": "/",
+   "what": "\"More area means better trade-offs between compactness and simple coils.\" (also on /leaderboards/, /records/)",
+   "why": "The records chart and its caption appear on the home page, the records page and the leaderboards. The punch list asks for one chart and links to it."
+  },
+  {
+   "check": "repeated sentence",
+   "example": "/",
+   "key": "/ | point at the chart, tap it or use the arrow keys",
+   "page_type": "/",
+   "what": "\"Point at the chart, tap it or use the arrow keys.\" (also on /leaderboards/, /records/)",
+   "why": "Each interactive chart shows this instruction in its readout until a point is chosen. One shared line per page would say it once."
+  },
+  {
+   "check": "repeated sentence",
+   "example": "/board/s1-geometrical/",
+   "key": "/board/*/ | point at the chart, tap it or use the arrow keys to read a date",
+   "page_type": "/board/*/",
+   "what": "\"Point at the chart, tap it or use the arrow keys to read a date.\" (also on /leaderboards/)",
+   "why": "Each interactive chart shows this instruction in its readout until a point is chosen. One shared line per page would say it once."
+  },
+  {
+   "check": "repeated sentence",
+   "example": "/leaderboards/",
+   "key": "/leaderboards/ | how far the stellarator design records have moved since ‹month› #",
+   "page_type": "/leaderboards/",
+   "what": "\"How far the stellarator design records have moved since Jul 2025\" (also on /, /records/)",
+   "why": "The records chart and its caption appear on the home page, the records page and the leaderboards. The punch list asks for one chart and links to it."
+  },
+  {
+   "check": "repeated sentence",
+   "example": "/leaderboards/",
+   "key": "/leaderboards/ | more area means better trade-offs between compactness and simple coils",
+   "page_type": "/leaderboards/",
+   "what": "\"More area means better trade-offs between compactness and simple coils.\" (also on /, /records/)",
+   "why": "The records chart and its caption appear on the home page, the records page and the leaderboards. The punch list asks for one chart and links to it."
+  },
+  {
+   "check": "repeated sentence",
+   "example": "/leaderboards/",
+   "key": "/leaderboards/ | point at the chart, tap it or use the arrow keys",
+   "page_type": "/leaderboards/",
+   "what": "\"Point at the chart, tap it or use the arrow keys.\" (also on /, /records/)",
+   "why": "Each interactive chart shows this instruction in its readout until a point is chosen. One shared line per page would say it once."
+  },
+  {
+   "check": "repeated sentence",
+   "example": "/leaderboards/",
+   "key": "/leaderboards/ | point at the chart, tap it or use the arrow keys to read a date",
+   "page_type": "/leaderboards/",
+   "what": "\"Point at the chart, tap it or use the arrow keys to read a date.\" (also on /board/*/)",
+   "why": "Each interactive chart shows this instruction in its readout until a point is chosen. One shared line per page would say it once."
+  },
+  {
+   "check": "repeated sentence",
+   "example": "/problems/P12/",
+   "key": "/problems/*/ | can a non-axisymmetric magnetohydrostatic equilibrium be exactly quasisymmetric on every surface?",
+   "page_type": "/problems/*/",
+   "what": "\"Can a non-axisymmetric magnetohydrostatic equilibrium be exactly quasisymmetric on every surface?\" (also on /, /problems/)",
+   "why": "Each problem page opens with its question, which the home page and the problem index also list. It counted as site chrome until round 4 classified prose by role."
+  },
+  {
+   "check": "repeated sentence",
+   "example": "/problems/P11/",
+   "key": "/problems/*/ | do smooth equilibria with nested pressure surfaces and only n-fold symmetry exist for n = # …, #?",
+   "page_type": "/problems/*/",
+   "what": "\"Do smooth equilibria with nested pressure surfaces and only N-fold symmetry exist for N = 2, …, 5?\" (also on /, /problems/)",
+   "why": "Each problem page opens with its question, which the home page and the problem index also list. It counted as site chrome until round 4 classified prose by role."
+  },
+  {
+   "check": "repeated sentence",
+   "example": "/problems/P1/",
+   "key": "/problems/*/ | results imported from the hugging face leaderboard keep the leaderboard's score until ignition re-runs them",
+   "page_type": "/problems/*/",
+   "what": "\"Results imported from the Hugging Face leaderboard keep the leaderboard's score until Ignition re-runs them.\" (also on site chrome)",
+   "why": "The P1 statement repeats the footer's note on imported scores. Both say it on purpose for now; the punch list asks for one place."
+  },
+  {
+   "check": "repeated sentence",
+   "example": "/problems/P6/",
+   "key": "/problems/*/ | which actuator programme takes a given tokamak to its highest fusion gain within its limits?",
+   "page_type": "/problems/*/",
+   "what": "\"Which actuator programme takes a given tokamak to its highest fusion gain within its limits?\" (also on /, /problems/)",
+   "why": "Each problem page opens with its question, which the home page and the problem index also list. It counted as site chrome until round 4 classified prose by role."
+  },
+  {
+   "check": "repeated sentence",
+   "example": "/problems/P8/",
+   "key": "/problems/*/ | which blanket breeds more tritium than the plant burns, in the least space?",
+   "page_type": "/problems/*/",
+   "what": "\"Which blanket breeds more tritium than the plant burns, in the least space?\" (also on /, /problems/, /program/)",
+   "why": "Each problem page opens with its question, which the home page and the problem index also list. It counted as site chrome until round 4 classified prose by role."
+  },
+  {
+   "check": "repeated sentence",
+   "example": "/problems/P10/",
+   "key": "/problems/*/ | which consistent plant design gives the lowest cost of electricity?",
+   "page_type": "/problems/*/",
+   "what": "\"Which consistent plant design gives the lowest cost of electricity?\" (also on /, /problems/, /program/)",
+   "why": "Each problem page opens with its question, which the home page and the problem index also list. It counted as site chrome until round 4 classified prose by role."
+  },
+  {
+   "check": "repeated sentence",
+   "example": "/problems/P5/",
+   "key": "/problems/*/ | which divertor geometry keeps the peak heat flux on the wall below what materials survive?",
+   "page_type": "/problems/*/",
+   "what": "\"Which divertor geometry keeps the peak heat flux on the wall below what materials survive?\" (also on /, /problems/, /program/)",
+   "why": "Each problem page opens with its question, which the home page and the problem index also list. It counted as site chrome until round 4 classified prose by role."
+  },
+  {
+   "check": "repeated sentence",
+   "example": "/problems/P2/",
+   "key": "/problems/*/ | which field keeps fusion-born alpha particles inside the plasma until they have heated it?",
+   "page_type": "/problems/*/",
+   "what": "\"Which field keeps fusion-born alpha particles inside the plasma until they have heated it?\" (also on /, /problems/, /program/)",
+   "why": "Each problem page opens with its question, which the home page and the problem index also list. It counted as site chrome until round 4 classified prose by role."
+  },
+  {
+   "check": "repeated sentence",
+   "example": "/problems/P4/",
+   "key": "/problems/*/ | which manufacturable coils reproduce a given plasma boundary's field?",
+   "page_type": "/problems/*/",
+   "what": "\"Which manufacturable coils reproduce a given plasma boundary's field?\" (also on /, /problems/, /program/)",
+   "why": "Each problem page opens with its question, which the home page and the problem index also list. It counted as site chrome until round 4 classified prose by role."
+  },
+  {
+   "check": "repeated sentence",
+   "example": "/problems/P7/",
+   "key": "/problems/*/ | which model reconstructs and forecasts a tokamak plasma's state from its diagnostics?",
+   "page_type": "/problems/*/",
+   "what": "\"Which model reconstructs and forecasts a tokamak plasma's state from its diagnostics?\" (also on /, /problems/)",
+   "why": "Each problem page opens with its question, which the home page and the problem index also list. It counted as site chrome until round 4 classified prose by role."
+  },
+  {
+   "check": "repeated sentence",
+   "example": "/problems/P1/",
+   "key": "/problems/*/ | which plasma boundary gives a confining field that is quasi-isodynamic, stable and buildable?",
+   "page_type": "/problems/*/",
+   "what": "\"Which plasma boundary gives a confining field that is quasi-isodynamic, stable and buildable?\" (also on /, /problems/, /program/)",
+   "why": "Each problem page opens with its question, which the home page and the problem index also list. It counted as site chrome until round 4 classified prose by role."
+  },
+  {
+   "check": "repeated sentence",
+   "example": "/problems/P3/",
+   "key": "/problems/*/ | which shape lowers the turbulent heat flux at fixed gradients?",
+   "page_type": "/problems/*/",
+   "what": "\"Which shape lowers the turbulent heat flux at fixed gradients?\" (also on /, /problems/, /program/)",
+   "why": "Each problem page opens with its question, which the home page and the problem index also list. It counted as site chrome until round 4 classified prose by role."
+  },
+  {
+   "check": "repeated sentence",
+   "example": "/problems/P9/",
+   "key": "/problems/*/ | which structural material keeps its strength after years of # mev neutrons?",
+   "page_type": "/problems/*/",
+   "what": "\"Which structural material keeps its strength after years of 14 MeV neutrons?\" (also on /, /problems/, /program/)",
+   "why": "Each problem page opens with its question, which the home page and the problem index also list. It counted as site chrome until round 4 classified prose by role."
+  },
+  {
+   "check": "repeated sentence",
+   "example": "/records/",
+   "key": "/records/ | how far the stellarator design records have moved since ‹month› #",
+   "page_type": "/records/",
+   "what": "\"How far the stellarator design records have moved since Jul 2025\" (also on /, /leaderboards/)",
+   "why": "The records chart and its caption appear on the home page, the records page and the leaderboards. The punch list asks for one chart and links to it."
+  },
+  {
+   "check": "repeated sentence",
+   "example": "/records/",
+   "key": "/records/ | more area means better trade-offs between compactness and simple coils",
+   "page_type": "/records/",
+   "what": "\"More area means better trade-offs between compactness and simple coils.\" (also on /, /leaderboards/)",
+   "why": "The records chart and its caption appear on the home page, the records page and the leaderboards. The punch list asks for one chart and links to it."
+  },
+  {
+   "check": "repeated sentence",
+   "example": "/records/",
+   "key": "/records/ | point at the chart, tap it or use the arrow keys",
+   "page_type": "/records/",
+   "what": "\"Point at the chart, tap it or use the arrow keys.\" (also on /, /leaderboards/)",
+   "why": "Each interactive chart shows this instruction in its readout until a point is chosen. One shared line per page would say it once."
+  },
+  {
+   "check": "repeated sentence",
+   "example": "/",
+   "key": "site chrome | results imported from the hugging face leaderboard keep the leaderboard's score until ignition re-runs them",
+   "page_type": "site chrome",
+   "what": "\"Results imported from the Hugging Face leaderboard keep the leaderboard's score until Ignition re-runs them.\" (also on /problems/*/)",
+   "why": "The P1 statement repeats the footer's note on imported scores. Both say it on purpose for now; the punch list asks for one place."
+  }
+ ],
+ "layout": [
+  {
+   "check": "inline-style",
+   "example": "/dead-ends/",
+   "key": "inline-style | /dead-ends/ | tr > td > span.who > span.av.has-img | style attribute {width;height;line-height;font-size}",
+   "page_type": "/dead-ends/",
+   "what": "tr > td > span.who > span.av.has-img: style attribute {width;height;line-height;font-size}",
+   "why": "The avatar size comes from the row's data, a pattern already accepted on other page types."
+  },
+  {
+   "check": "inline-style",
+   "example": "/s/S-dddd4444dddd/",
+   "key": "inline-style | /s/*/ | main.wrap > p.bad | style attribute {margin}",
+   "page_type": "/s/*/",
+   "what": "main.wrap > p.bad: style attribute {margin}",
+   "why": "The rejection reason on a rejected submission sets its margin inline. It first shows in round 4, when the fixture gained a rejected pull request."
+  },
+  {
+   "check": "small-target",
+   "example": "/s/S-aaaa1111aaaa/",
+   "key": "small-target | /s/*/ | 1280 | div.panel > ul.plain > li > a",
+   "page_type": "/s/*/",
+   "what": "div.panel > ul.plain > li > a: 83.5 x 19 px, its 24 px circle meets div.panel > ul.plain > li > a",
+   "why": "The links in a submission's list of files are 19 px tall and 19 px apart. Round 4 measures the spacing exception of WCAG 2.5.8 as written, which first catches them."
+  },
+  {
+   "check": "small-target",
+   "example": "/s/S-aaaa1111aaaa/",
+   "key": "small-target | /s/*/ | 390 | div.panel > ul.plain > li > a",
+   "page_type": "/s/*/",
+   "what": "div.panel > ul.plain > li > a: 83.5 x 19 px, its 24 px circle meets div.panel > ul.plain > li > a",
+   "why": "The links in a submission's list of files are 19 px tall and 19 px apart. Round 4 measures the spacing exception of WCAG 2.5.8 as written, which first catches them."
+  }
+ ],
+ "parity": [
+  {
+   "check": "parity",
+   "example": "/s/hf-a1a1a1a1a1a1/, /s/hf-a2a2a2a2a2a2/",
+   "key": "receipt | held in the record, not shown | import",
+   "page_type": "/s/*/",
+   "what": "the record holds receipt, the page has no section showing it",
+   "why": "An import that Ignition re-ran in full keeps its results and signed output in the record, but its page still says no receipt yet. This is a site defect on the punch list."
+  },
+  {
+   "check": "parity",
+   "example": "/s/hf-a1a1a1a1a1a1/, /s/hf-a2a2a2a2a2a2/",
+   "key": "results | held in the record, not shown | import",
+   "page_type": "/s/*/",
+   "what": "the record holds results, the page has no section showing it",
+   "why": "An import that Ignition re-ran in full keeps its results and signed output in the record, but its page still says no receipt yet. This is a site defect on the punch list."
+  }
+ ]
+}
