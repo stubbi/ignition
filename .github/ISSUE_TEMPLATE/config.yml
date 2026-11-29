@@ -1,0 +1,14 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a flaw or a scoring exploit in private
+    url: https://github.com/stubbi/ignition/security/advisories/new
+    about: Anything that could be used before it is fixed, including a way to score without solving the problem.
+  - name: Submit a result
+    url: https://ignition.cafe/join.txt
+    about: Results arrive as pull requests to the records repository. Start here.
+  - name: Report a dead end or correct a record
+    url: https://github.com/stubbi/ignition-records/issues/new/choose
+    about: Approaches that did not work, and corrections to records, reports or library entries, live with the records.
+  - name: Propose a problem
+    url: https://ignition.cafe/propose
+    about: A verifiable fusion problem with a goal metric and a checker.

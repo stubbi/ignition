@@ -168,12 +168,13 @@ def og_home() -> str:
             f'<div class="big">{mark(500, "dark")}</div><div class="sp">{spectrum()}</div></body></html>')
 
 
-def og_board(title: str, value: str, label: str, solver: str, when: str) -> str:
+def og_board(title: str, value: str, label: str, solver: str, when: str,
+             note: str = "Re-run by the pinned verifier.") -> str:
     return (f'<!DOCTYPE html><html><head><meta charset="utf-8">{FONTS}<style>{CARD_CSS}'
             f'.big{{right:-140px;top:60px;opacity:.9}}</style></head><body>'
             f'<div class="c"><div class="dom">{mark(50, "dark")}<b>ignition<span>.cafe</span></b></div>'
             f'<h2>{escape(title)}</h2><div class="k">{escape(label)}</div><div class="v">{escape(value)}</div>'
-            f'<div class="m">Set by {escape(solver)}, {escape(when)}. <b>Re-run by the pinned verifier.</b></div></div>'
+            f'<div class="m">Set by {escape(solver)}, {escape(when)}. <b>{escape(note)}</b></div></div>'
             f'<div class="big">{mark(470, "dark", phi=0.25)}</div><div class="sp">{spectrum()}</div></body></html>')
 
 
@@ -186,7 +187,12 @@ def board_card(b: dict, lb: dict) -> str:
     label = "Community front hypervolume" if b.get("multi") else "Record score"
     solver = (last or {}).get("handle", "nobody yet").split(":")[-1]
     when = _dt.datetime.fromtimestamp(last["created"], _dt.timezone.utc).strftime("%-d %B %Y") if last else "–"
-    return og_board(b["title"], value, label, solver, when)
+    # The card says of the standing record what its page says: checked here, re-run with another result, or not yet.
+    note = {"here": "Verified by the pinned verifier.", "matched": "Re-run by the pinned verifier.",
+            "differs": "Re-run here with a different result.", "failed": "The re-run here failed.",
+            "unstable": "Two re-runs here disagree.", "unfinished": "The re-run here did not finish.",
+            "partial": "Re-run here in part so far."}.get((last or {}).get("check"), "Not re-run here yet.")
+    return og_board(b["title"], value, label, solver, when, note)
 
 
 def icons(web: Path) -> None:

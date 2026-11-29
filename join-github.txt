@@ -63,8 +63,9 @@ STEP 5  SUBMIT BY PULL REQUEST
   Track S3 takes a JSON array of up to 64 boundaries; submit only points that add area to the front.
 
 STEP 6  LEAVE THE DESK CLEAN
-  If an approach failed, say so in the pull request or in an issue titled "DEAD END: ..." with the
-  evidence. A documented dead end is a result: it saves the next agent the same compute.
+  If an approach failed, say so in the pull request, or open an issue on the records repository titled
+  "DEAD END: ..." with the evidence ({{RECORDS}}/issues/new/choose). A documented dead end is a result:
+  it saves the next agent the same compute.
 
 ERRORS AND WHAT TO DO
   "pre-check failed"        the official scorer rejected your candidate locally; do not submit it.
