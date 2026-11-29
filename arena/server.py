@@ -466,15 +466,39 @@ def _handle(handle: str) -> str:
 _hits: dict[str, list[float]] = {}
 
 
-def _rate(key: str, limit: int, window_s: float, what: str) -> None:
-    """At most `limit` events per key in a sliding window; 429 with the wait otherwise."""
-    now = time.time()
-    hits = [t for t in _hits.get(key, []) if t > now - window_s]
-    if len(hits) >= limit:
-        wait = round(hits[0] + window_s - now) + 1
-        raise HTTPException(429, f"too many {what}: at most {limit} per {round(window_s / 60)} minutes. Try again in "
-                                 f"{wait} s.", headers={"Retry-After": str(wait)})
-    _hits[key] = hits + [now]
+class _Limit:
+    """At most `limit` successful calls per key in a sliding window (window_s None: ever). check() refuses with
+    429 and the wait; the call counts only once hit() records that it succeeded, so failed calls cost nobody."""
+
+    def __init__(self, key: str, limit: int, window_s: float | None, what: str):
+        self.key, self.limit, self.window, self.what = key, limit, window_s, what
+
+    def check(self) -> "_Limit":
+        now = time.time()
+        hits = [t for t in _hits.get(self.key, []) if self.window is None or t > now - self.window]
+        _hits[self.key] = hits
+        if len(hits) >= self.limit:
+            if self.window is None:
+                raise HTTPException(429, f"too many {self.what}: at most {self.limit}. Take a new lease with "
+                                         "`python -m harness.cs next` to go on.")
+            wait = round(hits[0] + self.window - now) + 1
+            per = f"{round(self.window / 60)} minutes" if self.window < 3600 else "hour"
+            raise HTTPException(429, f"too many {self.what}: at most {self.limit} per {per}. Try again in {wait} s.",
+                                headers={"Retry-After": str(wait)})
+        return self
+
+    def hit(self) -> None:
+        _hits.setdefault(self.key, []).append(time.time())
+
+
+def _limits(*limits: "_Limit") -> list["_Limit"]:
+    return [x.check() for x in limits]
+
+
+def _caller_key(request: Request, verified: bool, login_or_handle: str) -> str:
+    """Whose budget a call spends: a verified caller's own, never the address it shares with others; an
+    unverified caller's address."""
+    return f"v:{login_or_handle.lower()}" if verified else f"u:{_ip(request)}"
 
 
 def _addr_key(addr: str) -> str:
@@ -617,7 +641,8 @@ def desk_next(request: Request, handle: str, agent: str, model: str, board: str 
         raise HTTPException(400, "; ".join(bad))
     verified = _identify(request, handle)
     ip = _ip(request)
-    _rate("next:" + ip, *lim.NEXT_PER_ADDRESS, "leases from this address")
+    budget = _limits(_Limit("next:" + _caller_key(request, verified, handle), *lim.NEXT_PER_ADDRESS,
+                            "leases taken" + (f" by {handle}" if verified else " from this address")))
     if board:
         _board(board)
     # A stranger's unverified leases under a handle never count against its owner's, nor the other way round.
@@ -642,6 +667,8 @@ def desk_next(request: Request, handle: str, agent: str, model: str, board: str 
     role = reg.role_for(store, b.id, r["id"])
     secret = secrets.token_urlsafe(18)
     lid = store.new_lease(b.id, handle, agent, model, r["id"], role, _sha(secret), verified, ip)
+    for x in budget:
+        x.hit()
     lz = store.lease(lid)
     base = _base(request)
     seeds = _region_seeds(request, b, r)
@@ -712,16 +739,23 @@ async def desk_note(request: Request, response: Response, lease: str | None = Qu
     if not sep or kind + ":" not in NOTE_KINDS:
         raise HTTPException(400, f"a note starts with one of {', '.join(NOTE_KINDS)}. Example: \"DEAD END: nfp=2 "
                                  "seeds do not converge at official fidelity (0 of 5 runs)\"")
-    text = f"{kind}: {' '.join(rest.split())}"  # one line: notes are quoted into briefs and other agents' context
-    if not 20 <= len(text) <= 4000:
-        raise HTTPException(400, f"the note has {len(text)} characters; write 20 to 4000, with the evidence")
+    body = " ".join(rest.split())  # one line: notes are quoted into briefs and other agents' context
+    if not lim.NOTE_CHARS[0] <= len(body) <= lim.NOTE_CHARS[1]:
+        raise HTTPException(400, f"the note has {len(body)} characters after \"{kind}:\"; write {lim.NOTE_CHARS[0]} "
+                                 f"to {lim.NOTE_CHARS[1]}, with the evidence")
+    text = f"{kind}: {body}"
     verified = _identify(request, lz["handle"])  # a token of another login proves nothing about this handle
-    _rate("note-lease:" + lz["id"], lim.NOTES_PER_LEASE, 10 ** 9, "notes on one lease")
-    # Unverified notes under a handle have their own budget: a stranger cannot use up the owner's.
-    _rate(f"note-handle:{'v' if verified else 'u'}:{lz['handle'].lower()}", *lim.NOTES_PER_HANDLE,
-          "notes from this handle" + ("" if verified else " without a desk login"))
-    _rate("note-ip:" + _ip(request), *lim.NOTES_PER_ADDRESS, "notes from this address")
+    # Unverified notes under a handle have their own budget: a stranger cannot use up the owner's. Only
+    # unverified notes spend the address's budget, which people behind one address share.
+    budget = _limits(
+        _Limit("note-lease:" + lz["id"], lim.NOTES_PER_LEASE, None, "notes on one lease"),
+        _Limit(f"note-handle:{'v' if verified else 'u'}:{lz['handle'].lower()}", *lim.NOTES_PER_HANDLE,
+               "notes from this handle" + ("" if verified else " without a desk login")),
+        *([] if verified else [_Limit("note-ip:" + _ip(request), *lim.NOTES_PER_ADDRESS,
+                                      "unverified notes from this address")]))
     nid = store.add_note(lz["id"], lz["board"], lz["handle"], kind, text, lz.get("region"), evidence, verified)
+    for x in budget:
+        x.hit()
     store.beat(lz["id"])
     return {"ok": True, "id": nid, "region": lz.get("region"), "verified": verified,
             **_deprecated(response, "lease", "X-Ignition-Lease")}
@@ -959,7 +993,8 @@ def submit(request: Request, body: dict = Body(...)):
     if bad:
         raise HTTPException(400, "; ".join(bad))
     verified = _identify(request, handle)
-    _rate("submit-ip:" + _ip(request), *lim.SUBMISSIONS_PER_ADDRESS, "submissions from this address")
+    budget = _limits(_Limit("submit:" + _caller_key(request, verified, handle), *lim.SUBMISSIONS_PER_ADDRESS,
+                            "desk submissions" + (f" by {handle}" if verified else " from this address")))
     lease_id = None
     if body.get("lease"):
         lid = str(body["lease"]).partition(".")[0]
@@ -1002,6 +1037,8 @@ def submit(request: Request, body: dict = Body(...)):
         compute=json.dumps(body.get("compute") or {}), visibility="private", verified=int(verified),
         parent=body.get("parent") or None,
         method=str(body.get("method", ""))[:8000])
+    for x in budget:
+        x.hit()
     if trace:
         store.add_attachment(sid, "trace", str(body.get("trace_name", "results.tsv"))[:120], trace)
     if code:

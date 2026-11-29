@@ -457,6 +457,50 @@ def test_one_handle_cannot_flood_dead_ends_and_notes_of_other_regions(desk):
     assert team == {"dave-v": True, "newbie": False}, "the team list must show who proved a handle"
 
 
+def test_unverified_callers_cannot_lock_out_a_verified_owner_on_their_address(desk, monkeypatch):
+    srv, c, _, _ = desk
+    srv.engine._stop.set()  # keep the queue still
+    time.sleep(0.7)
+    for i in range(40):  # failed calls (a bad agent name) cost nobody
+        assert c.get("/api/desk/next", params={"handle": f"bad{i}", "agent": "bad\nname", "model": "m"}).status_code == 400
+    codes = [c.get("/api/desk/next", params={"handle": f"junk{i}", "agent": "t", "model": "m"}).status_code
+             for i in range(30)]
+    assert codes[:6] == [200] * 6 and set(codes[6:]) == {429}, codes  # the address holds 6 unverified leases
+    dave = _token(srv, "dave-v")
+    r = c.get("/api/desk/next", params={"handle": "dave-v", "agent": "t", "model": "m"}, headers=dave)
+    assert r.status_code == 200, r.text
+    junk = [c.get("/api/desk/next", params={"handle": f"j{i}", "agent": "t", "model": "m"}) for i in range(2)]
+    assert all(x.status_code == 429 for x in junk)
+    lease = r.json()["lease"]
+    monkeypatch.setattr(srv.lim, "NOTES_PER_ADDRESS", (2, 600))
+    srv._hits["note-ip:" + srv._addr_key("testclient")] = [time.time()] * 3  # unverified notes used it up...
+    r = c.post("/api/desk/note", headers={**dave, "x-ignition-lease": lease},
+               json={"kind": "PLAN", "text": "the owner still writes from a busy address"})
+    assert r.status_code == 200, r.text  # ...but not the verified owner's
+    monkeypatch.setattr(srv.lim, "SUBMISSIONS_PER_ADDRESS", (2, 3600))
+    srv._hits["submit:u:" + srv._addr_key("testclient")] = [time.time()] * 5
+    r = c.post("/api/submit", headers=dave, json={"board": S2, "handle": "dave-v", "agent": "t", "model": "m",
+                                                  "payload": _b(3, 0.41), "description": "d"})
+    assert r.status_code == 200, r.text
+    r = c.post("/api/submit", json={"board": S2, "handle": "someone", "agent": "t", "model": "m",
+                                    "payload": _b(3, 0.42), "description": "d"})
+    assert r.status_code == 429 and "address" in r.json()["detail"]
+
+
+def test_limit_messages_and_note_length_say_what_counts(desk):
+    _, c, _, _ = desk
+    nxt = _lease(c, board=S2)
+    r = c.post("/api/desk/note", headers={"x-ignition-lease": nxt["lease"]}, json={"kind": "PLAN", "text": "x"})
+    assert r.status_code == 400 and "1 characters after \"PLAN:\"" in r.json()["detail"], r.text
+    for i in range(12):
+        c.post("/api/desk/note", headers={"x-ignition-lease": nxt["lease"]},
+               json={"kind": "PLAN", "text": f"note number {i} with enough words"})
+    r = c.post("/api/desk/note", headers={"x-ignition-lease": nxt["lease"]},
+               json={"kind": "PLAN", "text": "one more note with enough words"})
+    assert r.status_code == 429 and r.json()["detail"].startswith("too many notes on one lease: at most 12.")
+    assert "minutes" not in r.json()["detail"] and "retry-after" not in r.headers
+
+
 def test_frontier_share_counts_public_records_only(desk):
     srv, c, _, seed = desk
     _publish(seed, "S-pub2", 3, 60.0)

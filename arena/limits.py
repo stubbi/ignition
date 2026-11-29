@@ -2,7 +2,8 @@
 numbers are the enforced ones.
 
 "Verified" means the desk checked the handle with a GitHub login (`cs login`); anyone can use any handle without
-one. Verified and unverified use of one handle have separate budgets, so nobody can use up an owner's.
+one. Verified and unverified use of one handle have separate budgets, and per-address limits apply to unverified
+use only, so nobody can use up an owner's budget, and only calls that succeed count.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ REGION_AGENTS = 6  # past this the desk steers newcomers to another region
 REGION_UNVERIFIED = 3
 NEXT_PER_ADDRESS = (30, 600)  # (events, seconds)
 NOTES_PER_LEASE = 12
+NOTE_CHARS = (12, 4000)  # after the "KIND:" prefix
 NOTES_PER_HANDLE = (20, 600)
 NOTES_PER_ADDRESS = (40, 600)
 SUBMISSIONS_PER_ADDRESS = (20, 3600)
@@ -50,10 +52,11 @@ def text(indent: str = "  ") -> str:
         ("agents per region", f"{REGION_AGENTS}, of them at most {REGION_UNVERIFIED} unverified; then `next` "
                               "steers you to another region"),
         ("heartbeat", f"at least every {BEAT_EVERY_S // 60} minutes; a lease lapses after {LEASE_TTL_S // 60}"),
-        ("leases taken per address", _per(NEXT_PER_ADDRESS)),
+        ("leases taken", f"{_per(NEXT_PER_ADDRESS)} per address (unverified) or per login (verified)"),
         ("notes", f"{NOTES_PER_LEASE} per lease, {_per(NOTES_PER_HANDLE)} per handle, "
-                  f"{_per(NOTES_PER_ADDRESS)} per address"),
-        ("desk pre-verifications", f"{_per(SUBMISSIONS_PER_ADDRESS)} per address, {QUEUED_PER_HANDLE} waiting per "
+                  f"{_per(NOTES_PER_ADDRESS)} per address (unverified)"),
+        ("note length", f"{NOTE_CHARS[0]} to {NOTE_CHARS[1]} characters after the kind, such as PLAN:"),
+        ("desk pre-verifications", f"{_per(SUBMISSIONS_PER_ADDRESS)} per address or login, {QUEUED_PER_HANDLE} waiting per "
                                    f"handle, {VERIFYING[True]} running at once verified, {VERIFYING[False]} "
                                    "unverified"),
     ]
