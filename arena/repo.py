@@ -33,7 +33,9 @@ import glob
 import hashlib
 import json
 import os
+import stat
 import subprocess
+import sys
 import threading
 import time
 from datetime import datetime, timezone
@@ -90,6 +92,61 @@ CC BY 4.0. History imported from the Hugging Face ConStellaration benchmark keep
 
 def iso(t: float) -> str:
     return datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S+00:00")
+
+
+class BadRecord(ValueError):
+    pass
+
+
+RECORD_FILES = ("meta.json", "submission.json", "receipt.json", "objectives.json", "METHOD.md", "trace.tsv",
+                "explore.py")
+
+
+def odd_kind(p: Path) -> str | None:
+    """What p is when it is neither a regular file nor a directory (a link, a pipe, a device), else None."""
+    try:
+        mode = os.lstat(p).st_mode
+    except FileNotFoundError:
+        return None
+    if stat.S_ISREG(mode) or stat.S_ISDIR(mode):
+        return None
+    return ("a symbolic link" if stat.S_ISLNK(mode) else "a named pipe" if stat.S_ISFIFO(mode)
+            else "a socket" if stat.S_ISSOCK(mode) else "a device file")
+
+
+def odd_files(root: Path, d: Path) -> list[str]:
+    """Every path from root down to d, and everything under d, that is not a regular file or a directory."""
+    out = []
+    rel = d.relative_to(root)
+    for k in range(1, len(rel.parts) + 1):
+        p = root.joinpath(*rel.parts[:k])
+        if odd_kind(p):
+            out.append(f"{p.relative_to(root)} is {odd_kind(p)}")
+    if out:
+        return out
+    for top, dirs, files in os.walk(d):  # does not follow links; a link to a folder is listed in dirs
+        for name in sorted(dirs + files):
+            p = Path(top, name)
+            if odd_kind(p):
+                out.append(f"{p.relative_to(root)} is {odd_kind(p)}")
+    return out
+
+
+def _number(v) -> bool:
+    return v is None or (isinstance(v, (int, float)) and not isinstance(v, bool))
+
+
+def _check_entry(meta, rc, obj) -> None:
+    """The shapes replay and reindex rely on; anything else would stop them for every record."""
+    if not isinstance(meta, dict) or not isinstance(meta.get("id"), str) or meta.get("board") not in BOARDS:
+        raise BadRecord("meta.json must be an object with an id and a known board")
+    if not isinstance(meta.get("handle"), str) or not _number(meta.get("created")) or meta.get("created") is None:
+        raise BadRecord("meta.json must have a handle and a numeric created time")
+    if not isinstance(rc, dict) or not all(_number(rc.get(k)) for k in ("score", "objective", "feasibility")):
+        raise BadRecord("receipt.json must be an object with numeric score, objective and feasibility")
+    if obj is not None and not (isinstance(obj, list) and all(
+            isinstance(p, list) and len(p) == 4 and all(_number(x) and x is not None for x in p) for p in obj)):
+        raise BadRecord("objectives.json must be a list of [x, y, feasibility, index]")
 
 
 def author_of(handle: str) -> tuple[str, str]:
@@ -312,7 +369,7 @@ class RecordsRepo:
             return []
         out = []
         for f in sorted(d.rglob("*")):
-            if f.is_file():
+            if f.is_file() and not odd_kind(f):
                 b = f.read_bytes()
                 out.append({"path": str(f.relative_to(self.path)), "name": str(f.relative_to(d)),
                             "bytes": len(b), "sha256": hashlib.sha256(b).hexdigest()})
@@ -324,24 +381,45 @@ class RecordsRepo:
             raise FileNotFoundError(rel)
         return p.read_bytes()
 
-    def entries(self) -> list[dict]:
-        """Every submission in the repo, oldest first."""
+    def entries(self, skipped: list | None = None) -> list[dict]:
+        """Every submission in the repo, oldest first. A record that cannot be read (a link or another file that is
+        not a plain file, broken JSON, wrong types) is left out, printed to stderr and added to skipped, so one bad
+        record never stops the index or the site build."""
         out = []
-        for m in glob.glob(str(self.path / "submissions" / "*" / "*" / "*" / "*" / "meta.json")):
+        for m in sorted(glob.glob(str(self.path / "submissions" / "*" / "*" / "*" / "*" / "meta.json"))):
             d = Path(m).parent
-            meta = json.loads(Path(m).read_text())
-            rc = json.loads((d / "receipt.json").read_text()) if (d / "receipt.json").exists() else {}
-            sub = json.loads((d / "submission.json").read_text()) if (d / "submission.json").exists() else None
-            obj = json.loads((d / "objectives.json").read_text()) if (d / "objectives.json").exists() else None
-            e = {"meta": meta, "receipt": rc, "payload": sub, "objectives": obj,
-                 "rel": str(d.relative_to(self.path)), "dir": d, "rerun": None, "rerun_overrides": {}}
-            if meta.get("source") == "hf":
-                done = rerun.load(d)
-                e["rerun"] = rerun.summary(e, done)
-                e["rerun_overrides"] = rerun.overrides(e, done)
-            out.append(e)
+            rel = str(d.relative_to(self.path))
+            try:
+                out.append(self._entry(d, rel))
+            except (BadRecord, OSError, ValueError, KeyError, TypeError) as err:
+                print(f"skipped {rel}: {err}", file=sys.stderr)
+                if skipped is not None:
+                    skipped.append({"dir": rel, "reason": str(err)})
         out.sort(key=lambda e: (e["meta"]["created"], e["meta"]["id"]))
         return out
+
+    def _entry(self, d: Path, rel: str) -> dict:
+        odd = odd_files(self.path, d)
+        files = [d / n for n in RECORD_FILES] + (sorted((d / "code").iterdir()) if (d / "code").is_dir() else [])
+        odd += [f"{f.relative_to(self.path)} is a folder" for f in files if f.is_dir()]
+        if odd:
+            raise BadRecord(", not a plain file; ".join(odd[:3]) + ", not a plain file")
+
+        def load(name: str, default=None):
+            try:
+                return json.loads((d / name).read_text()) if (d / name).exists() else default
+            except ValueError as err:
+                raise BadRecord(f"{name} is not valid JSON ({err})") from None
+
+        meta, rc, sub, obj = load("meta.json"), load("receipt.json", {}), load("submission.json"), load("objectives.json")
+        _check_entry(meta, rc, obj)
+        e = {"meta": meta, "receipt": rc, "payload": sub, "objectives": obj,
+             "rel": rel, "dir": d, "rerun": None, "rerun_overrides": {}}
+        if meta.get("source") == "hf":
+            done = rerun.load(d)
+            e["rerun"] = rerun.summary(e, done)
+            e["rerun_overrides"] = rerun.overrides(e, done)
+        return e
 
 
 # ---------------------------------------------------------------------- replay
@@ -398,56 +476,71 @@ def replay(entries: list[dict]) -> None:
 
 
 def reindex(repo: RecordsRepo, store) -> dict:
-    """Rebuild the submissions index and S3 front points from the repo alone."""
-    entries = repo.entries()
+    """Rebuild the submissions index and S3 front points from the repo alone. Records that cannot be read or
+    indexed are left out and listed under "skipped"."""
+    skipped: list[dict] = []
+    entries = repo.entries(skipped)
     replay(entries)
     store.x("DELETE FROM submissions")
     store.x("DELETE FROM front_points")
     store.x("DELETE FROM attachments")
     counts: dict[str, int] = {}
+    n = 0
     for e in entries:
-        m, rc, der = e["meta"], e["receipt"], e["derived"]
-        b = BOARDS[m["board"]]
-        payload = None
-        if e["payload"] is not None:
-            payload = e["payload"] if b.multi else [e["payload"]]
-        score, objective, feasibility = rc.get("score"), rc.get("objective"), rc.get("feasibility")
-        ours = (e.get("rerun_overrides") or {}).get(0, False)
-        if not b.multi and ours is not False:
-            score, objective, feasibility = (ours[2], ours[0], ours[1]) if ours is not None else (0.0, None, None)
-        store.x(
-            "INSERT OR REPLACE INTO submissions (id, board, handle, agent, model, lease, source, created, finished, "
-            "status, reason, payload, payload_hash, n_boundaries, description, compute, score, objective, "
-            "feasibility, credit, record, robust, prev_record, results, verify_s, versions, attempts, "
-            "visibility, parent, receipt, method, rerun) VALUES (" + ",".join("?" * 32) + ")",
-            (m["id"], b.id, m["handle"], m.get("agent"), m.get("model"), m.get("lease"), m.get("source", "arena"),
-             m["created"], rc.get("finished") or m["created"], rc.get("status"), rc.get("reason"),
-             json.dumps(payload) if payload is not None else None,
-             rc.get("payload_sha256") or ("repo:" + m["id"]), m.get("n_boundaries"), m.get("description"),
-             json.dumps(m.get("compute") or {}), score, objective, feasibility,
-             der["credit"], der["record"], int(bool(rc.get("robust"))), der["prev_record"],
-             json.dumps(rc.get("results")) if rc.get("results") is not None else None, rc.get("verify_s"),
-             json.dumps(rc.get("versions") or {}), 1, m.get("visibility", "private"), m.get("parent"),
-             json.dumps(rc.get("receipt")) if rc.get("receipt") is not None else None,
-             (e["dir"] / "METHOD.md").read_text() if (e["dir"] / "METHOD.md").exists() else None,
-             json.dumps(e["rerun"]) if e.get("rerun") else None))
-        if der["front_idx"] and payload is not None:
-            store.add_front_points(b.id, m["id"], [(i, p[0], p[1], payload[i]) for i, p in der["front_idx"]
-                                                   if i < len(payload)])
-        for kind, fname in (("trace", "trace.tsv"),):
-            f = e["dir"] / fname
-            if f.exists():
-                store.add_attachment(m["id"], kind, fname, f.read_text())
-        code = e["dir"] / "code"
-        if code.exists():
-            for f in sorted(code.iterdir()):
-                store.add_attachment(m["id"], "code", f.name, f.read_text())
-                break
-        info = repo.commit_for(e["rel"])
-        if info:
-            store.update_submission(m["id"], commit_sha=info["sha"])
-        counts[b.id] = counts.get(b.id, 0) + 1
-    return {"entries": len(entries), **counts}
+        try:
+            _index(repo, store, e)
+        except (OSError, ValueError, KeyError, TypeError, IndexError) as err:
+            for table, col in (("submissions", "id"), ("front_points", "submission"), ("attachments", "submission")):
+                store.x(f"DELETE FROM {table} WHERE {col}=?", (e["meta"]["id"],))
+            print(f"skipped {e['rel']}: {err}", file=sys.stderr)
+            skipped.append({"dir": e["rel"], "reason": str(err)})
+            continue
+        n += 1
+        counts[e["meta"]["board"]] = counts.get(e["meta"]["board"], 0) + 1
+    return {"entries": n, **counts, "skipped": skipped}
+
+
+def _index(repo: RecordsRepo, store, e: dict) -> None:
+    m, rc, der = e["meta"], e["receipt"], e["derived"]
+    b = BOARDS[m["board"]]
+    payload = None
+    if e["payload"] is not None:
+        payload = e["payload"] if b.multi else [e["payload"]]
+    score, objective, feasibility = rc.get("score"), rc.get("objective"), rc.get("feasibility")
+    ours = (e.get("rerun_overrides") or {}).get(0, False)
+    if not b.multi and ours is not False:
+        score, objective, feasibility = (ours[2], ours[0], ours[1]) if ours is not None else (0.0, None, None)
+    store.x(
+        "INSERT OR REPLACE INTO submissions (id, board, handle, agent, model, lease, source, created, finished, "
+        "status, reason, payload, payload_hash, n_boundaries, description, compute, score, objective, "
+        "feasibility, credit, record, robust, prev_record, results, verify_s, versions, attempts, "
+        "visibility, parent, receipt, method, rerun) VALUES (" + ",".join("?" * 32) + ")",
+        (m["id"], b.id, m["handle"], m.get("agent"), m.get("model"), m.get("lease"), m.get("source", "arena"),
+         m["created"], rc.get("finished") or m["created"], rc.get("status"), rc.get("reason"),
+         json.dumps(payload) if payload is not None else None,
+         rc.get("payload_sha256") or ("repo:" + m["id"]), m.get("n_boundaries"), m.get("description"),
+         json.dumps(m.get("compute") or {}), score, objective, feasibility,
+         der["credit"], der["record"], int(bool(rc.get("robust"))), der["prev_record"],
+         json.dumps(rc.get("results")) if rc.get("results") is not None else None, rc.get("verify_s"),
+         json.dumps(rc.get("versions") or {}), 1, m.get("visibility", "private"), m.get("parent"),
+         json.dumps(rc.get("receipt")) if rc.get("receipt") is not None else None,
+         (e["dir"] / "METHOD.md").read_text() if (e["dir"] / "METHOD.md").exists() else None,
+         json.dumps(e["rerun"]) if e.get("rerun") else None))
+    if der["front_idx"] and payload is not None:
+        store.add_front_points(b.id, m["id"], [(i, p[0], p[1], payload[i]) for i, p in der["front_idx"]
+                                               if i < len(payload)])
+    for kind, fname in (("trace", "trace.tsv"),):
+        f = e["dir"] / fname
+        if f.exists():
+            store.add_attachment(m["id"], kind, fname, f.read_text())
+    code = e["dir"] / "code"
+    if code.exists():
+        for f in sorted(code.iterdir()):
+            store.add_attachment(m["id"], "code", f.name, f.read_text())
+            break
+    info = repo.commit_for(e["rel"])
+    if info:
+        store.update_submission(m["id"], commit_sha=info["sha"])
 
 
 # ---------------------------------------------------------------------- HF history -> repo
