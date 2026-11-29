@@ -111,7 +111,7 @@ def section(frac: float, n: int = 32, rho: float = 1.0, ref: dict | None = None)
 # flux surface of the plasma above, straightened out: each slice across it is the plasma's cross-section at one
 # angle round the machine, seen side-on, so it narrows from the tall bean to the flat teardrop half a field
 # period on and widens again. Its two colours are the surface's two poloidal halves (0 to pi and pi to 2 pi);
-# the line where they meet winds across the plume as the cross-section turns. The cross-sections travel up the
+# the line where they meet sways across the plume as the cross-section turns. The cross-sections travel up the
 # plume, one field period every TWIST_S seconds, and the plume sways once in that time. Its bend and taper are
 # drawing, not physics: they make it rise and drift like steam.
 CUP = {"light": L["ink"], "dark": D["ink"]}
@@ -178,7 +178,7 @@ def plume_rows(phase: float, p: dict = PLUME_L) -> list[tuple[tuple[float, float
     x, y, ds, rows = p["x"], p["y"], p["height"] / n, []
     for r in range(n + 1):
         s = r / n
-        lo, hi, mid = _lookup(phase + p["periods"] * s)
+        lo, hi, mid = _lookup(p["periods"] * s - phase)
         bend = max(0.0, (s - p["bend"]) / (1 - p["bend"])) ** 1.4
         a = math.radians(90 - p["curl"] * bend + p["sway"] * s * math.sin(2 * math.pi * (phase - 0.6 * s)))
         nx, ny, w = math.sin(a), math.cos(a), k * _profile(s, p)

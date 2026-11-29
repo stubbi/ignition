@@ -492,7 +492,7 @@ function ignPaths(phase, p){
   const T = ignTable, N = T.length, rows = [], ds = p.height/p.rows;
   let x = p.x, y = p.y;
   for (let r = 0; r <= p.rows; r++){
-    const s = r/p.rows, f = (((phase + p.periods*s) % 1) + 1) % 1*N, i = Math.floor(f), w = f - i, a = T[i % N], b = T[(i + 1) % N];
+    const s = r/p.rows, f = (((p.periods*s - phase) % 1) + 1) % 1*N, i = Math.floor(f), w = f - i, a = T[i % N], b = T[(i + 1) % N];
     const bend = Math.pow(Math.max(0, (s - p.bend)/(1 - p.bend)), 1.4);
     const ang = (90 - p.curl*bend + p.sway*s*Math.sin(2*Math.PI*(phase - 0.6*s)))*Math.PI/180;
     const u = (s - p.peak)/(1 - p.peak), prof = s < p.peak ? p.base + (1 - p.base)*s/p.peak : Math.sqrt(Math.max(0, 1 - u*u));

@@ -132,9 +132,24 @@ def test_each_slice_is_the_true_cross_section_seen_side_on():
             rows, k, n = mb.plume_rows(phase, p), p["size"] / mb.EXTENT, p["rows"]
             for r in range(0, n, 5):
                 s = r / n
-                zs = [z for _, z in mb.section((phase + p["periods"] * s) % 1, 256)]
+                zs = [z for _, z in mb.section((p["periods"] * s - phase) % 1, 256)]
                 width = math.dist(rows[r][0], rows[r][2])
                 assert abs(width - k * mb._profile(s, p) * (max(zs) - min(zs))) < 0.03 * k * 0.36, (phase, r)
+
+
+def test_the_cross_sections_travel_up():
+    # The widest slice (the bean) rises as the clock runs: steam moves away from the cup.
+    for p in (mb.PLUME_L, mb.PLUME_S):
+        n, k = p["rows"], p["size"] / mb.EXTENT
+
+        def bean(phase: float) -> float:
+            rows = mb.plume_rows(phase, p)
+            w = [math.dist(r[0], r[2]) / (k * mb._profile(i / n, p)) for i, r in enumerate(rows[: n // 2])]
+            i = max(range(1, len(w) - 1), key=w.__getitem__)
+            return i / n
+
+        lows = [bean(q / 20) for q in range(4)]
+        assert all(b > a for a, b in zip(lows, lows[1:])), f"the bean moves {lows}"
 
 
 def test_the_plume_always_shows_bean_and_teardrop():
