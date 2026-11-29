@@ -7,7 +7,8 @@
 #   started  tell the author the run has started
 #   verify   the pinned verifier, every boundary twice in fresh processes, a large set split over several jobs
 #   land     sign the verifier's output and land one new commit with exactly the approved files and their
-#            verdicts, by the verified author; the pull request's own commits never reach main, so it is closed
+#            verdicts, by the verified author; the pull request's own commits never reach main, so it is closed,
+#            and its branch is deleted when it is a submit/ branch of this repository
 #   report   say so on the pull request when verification failed or the run was cancelled
 name: Verify submissions
 on:
@@ -190,6 +191,15 @@ jobs:
       - name: Close the pull request, whose files are now on main
         env: {GH_TOKEN: "${{ github.token }}"}
         run: gh api -X PATCH "repos/$GITHUB_REPOSITORY/pulls/$PR" -f state=closed --silent
+      - name: Delete the pull request's branch, as GitHub does after a merge
+        # Only a branch of this repository under submit/, never a fork's, and only while it still points at the
+        # verified commit. startsWith ignores case, so the script checks the prefix again.
+        if: github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.event.pull_request.head.ref, 'submit/')
+        env: {BRANCH: "${{ github.event.pull_request.head.ref }}"}
+        run: |
+          case "$BRANCH" in submit/*) ;; *) echo "not deleting $BRANCH: it is not under submit/"; exit 0 ;; esac
+          git -C "$RECORDS" push --force-with-lease="refs/heads/$BRANCH:$HEAD_SHA" origin ":refs/heads/$BRANCH" \
+            || echo "::warning::did not delete $BRANCH: it no longer points at $HEAD_SHA, or it is gone"
       - name: Explain why it did not land
         if: failure() && steps.merge.outcome == 'failure'
         env: {GH_TOKEN: "${{ github.token }}"}

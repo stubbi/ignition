@@ -1,5 +1,6 @@
 """The workflows run only the pinned code: from a checkout beside the records working tree, under python -I."""
 
+import os
 import re
 import subprocess
 import sys
@@ -81,7 +82,7 @@ def test_the_launcher_refuses_to_run_without_isolation(tmp_path):
 def _expression(src: str, ctx: dict):
     """Evaluate a GitHub Actions expression as the documented rules say: && and || return an operand, string
     comparison ignores case, and an `if` without a status function is `success() && (...)`."""
-    tokens = re.findall(r"'(?:[^']|'')*'|&&|\|\||==|!=|!|\(|\)|[A-Za-z_][\w.-]*", src)
+    tokens = re.findall(r"'(?:[^']|'')*'|&&|\|\||==|!=|!|\(|\)|,|[A-Za-z_][\w.-]*", src)
     pos = 0
 
     def peek():
@@ -103,7 +104,15 @@ def _expression(src: str, ctx: dict):
         if t.startswith("'"):
             return t[1:-1].replace("''", "'")
         if peek() == "(":
-            take(), take()
+            take()
+            args = []
+            while peek() != ")":
+                args.append(disj())
+                if peek() == ",":
+                    take()
+            take()
+            if t == "startsWith":  # not case sensitive, as documented
+                return str(args[0]).lower().startswith(str(args[1]).lower())
             return ctx["status"][t]
         if t in ("true", "false"):
             return t == "true"
@@ -181,3 +190,67 @@ def test_the_report_job_ends_every_run_with_a_final_status(needs, cancelled, sta
         step = next(s for s in job["steps"] if "--stage" in (s.get("run") or ""))
         expr = step["env"]["STAGE"].removeprefix("${{").removesuffix("}}")
         assert _expression(expr, {"needs": needs, "status": {}}) == stage
+
+
+def _land_step(name_part: str) -> tuple[int, dict]:
+    import yaml
+
+    steps = yaml.safe_load((ROOT / "records-workflows" / "verify.yml").read_text())["jobs"]["land"]["steps"]
+    return next((i, st) for i, st in enumerate(steps) if name_part in st.get("name", ""))
+
+
+def _event(repo: str, ref: str) -> dict:
+    return {"github": {"repository": "stubbi/ignition-records",
+                       "event": {"pull_request": {"head": {"ref": ref, "repo": {"full_name": repo}}}}}}
+
+
+@pytest.mark.parametrize("repo,ref,runs", [
+    ("stubbi/ignition-records", "submit/s2-simple-to-build/S-d4bb65522d70", True),
+    ("alice/ignition-records", "submit/s2-simple-to-build/S-0123456789ab", False),  # a fork: never touched
+    ("stubbi/ignition-records", "main", False),
+    ("stubbi/ignition-records", "library/arxiv-20261129", False),
+])
+def test_land_deletes_only_a_submit_branch_of_this_repository(repo, ref, runs):
+    close, _ = _land_step("Close the pull request")
+    i, step = _land_step("Delete")
+    assert i == close + 1, "the branch goes once the pull request is closed"
+    assert bool(_expression(step["if"], {**_event(repo, ref), "status": {}})) is runs
+
+
+def _origin_with(tmp_path, branches: dict[str, str]) -> tuple[Path, dict[str, str]]:
+    """A bare origin and a clone of it as the land job has it; branches: name -> "verified" or "moved"."""
+    def git(cwd, *a):
+        return subprocess.run(["git", "-C", str(cwd), "-c", "user.name=t", "-c", "user.email=t@t", *a], check=True,
+                              capture_output=True, text=True).stdout.strip()
+
+    subprocess.run(["git", "init", "-q", "--bare", str(tmp_path / "origin.git")], check=True)
+    subprocess.run(["git", "clone", "-q", str(tmp_path / "origin.git"), str(tmp_path / "records")], check=True,
+                   capture_output=True)
+    rec = tmp_path / "records"
+    git(rec, "commit", "-q", "--allow-empty", "-m", "verified")
+    shas = {"verified": git(rec, "rev-parse", "HEAD")}
+    git(rec, "push", "-q", "origin", "HEAD:refs/heads/main")
+    for name, state in branches.items():
+        git(rec, "push", "-q", "origin", f"HEAD:refs/heads/{name}")
+        if state == "moved":
+            git(rec, "commit", "-q", "--allow-empty", "-m", "pushed after the verdict")
+            git(rec, "push", "-q", "origin", f"HEAD:refs/heads/{name}")
+            git(rec, "reset", "-q", "--hard", shas["verified"])
+    return rec, shas
+
+
+@pytest.mark.parametrize("branch,state,deleted", [
+    ("submit/s2-simple-to-build/S-d4bb65522d70", "verified", True),
+    ("submit/s2-simple-to-build/S-d4bb65522d70", "moved", False),  # the author pushed again: keep their commit
+    ("Submit/s2-simple-to-build/S-d4bb65522d70", "verified", False),  # startsWith ignores case; the script does not
+])
+def test_the_delete_step_removes_the_branch_only_at_the_verified_commit(tmp_path, branch, state, deleted):
+    _, step = _land_step("Delete")
+    rec, shas = _origin_with(tmp_path, {branch: state})
+    env = {**os.environ, "RECORDS": str(rec), "HEAD_SHA": shas["verified"], "BRANCH": branch}
+    p = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", step["run"]], env=env,
+                       capture_output=True, text=True)
+    assert p.returncode == 0, p.stderr
+    left = subprocess.run(["git", "-C", str(tmp_path / "origin.git"), "branch", "--format=%(refname:short)"],
+                          capture_output=True, text=True, check=True).stdout.split()
+    assert (branch not in left) is deleted and "main" in left, (left, p.stdout, p.stderr)

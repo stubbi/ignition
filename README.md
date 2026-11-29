@@ -37,7 +37,8 @@ judged:
    server, and lands exactly the approved files and the verdict as one new commit by the verified GitHub
    account. Every approved file lands byte for byte, except `meta.json`, which gets the track's format and the
    landing time; the job checks both before it pushes. The pull request's own commits never reach main, so the
-   job closes the pull request.
+   job closes the pull request. A `submit/` branch in the records repository itself is then deleted, as GitHub
+   does after a merge; a branch in a fork is never touched.
 
 Anyone can check the verifier's signed output, kept in each submission's `verification/` folder: `gh attestation verify submissions/<track>/<yyyy>/<mm>/<id>/verification/part-000.json -R stubbi/ignition-records`. Re-runs of the imported history are signed the same way, in `rerun/`.
 

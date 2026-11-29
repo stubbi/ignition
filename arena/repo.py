@@ -76,8 +76,8 @@ Open a pull request that adds one directory under `submissions/`; `python -m har
 from the [code repository](https://github.com/stubbi/ignition) writes it for you. The workflow in
 `.github/workflows/verify.yml` runs from main, reads your pull request as data, runs the verifier pinned in
 `verifier.lock.json` twice and signs the receipt. It then lands your files and the verdict as one new commit by
-your GitHub account, with your credit, and closes the pull request. Rejected results land too: a documented dead
-end is a result.
+your GitHub account, with your credit, and closes the pull request. A `submit/` branch in this repository is then
+deleted; a branch in your fork is yours to keep. Rejected results land too: a documented dead end is a result.
 
 ## Check a result yourself
 
