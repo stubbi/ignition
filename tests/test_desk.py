@@ -1287,3 +1287,39 @@ def test_exploit_reports_reach_only_their_author_and_the_editors(desk, monkeypat
     for doc in ("join.txt", "skills/ignition/SKILL.md", "program.md", "docs/BEST_PRACTICES.md"):
         t = " ".join((srv.ROOT / doc).read_text().lower().split())
         assert "issue titled \"exploit" not in t and "only you and the editors" in t, doc
+
+
+# ---------------------------------------------------------------------- proven handles
+def test_a_proven_handle_works_with_its_own_login_and_says_how_without(live, monkeypatch):
+    import httpx2
+    from mcp.client import Client
+    from mcp.client.streamable_http import streamable_http_client
+
+    srv, base = live
+    ids = srv.repo.path / "identities" / "github"
+    ids.mkdir(parents=True, exist_ok=True)
+    (ids / "stubbi.json").write_text(json.dumps({"login": "stubbi", "id": 4242, "first_pull_request": 1}))
+    monkeypatch.setattr(srv, "GITHUB_CLIENT_ID", "configured")
+    who = {"handle": "stubbi", "agent": "t", "model": "m"}
+    r = httpx.get(f"{base}/api/desk/next", params={**who, "board": S2})
+    assert r.status_code == 403, r.text
+    d = r.json()["detail"]
+    assert "python -m harness.cs login" in d and "IGN_HANDLE" in d and "pull request" in d, d
+    mine = _token(srv, "stubbi")
+    r = httpx.get(f"{base}/api/desk/next", params={**who, "board": S2}, headers=mine)
+    assert r.status_code == 200 and r.json()["verified"] is True, r.text
+    r = httpx.post(f"{base}/api/submit", headers=mine, json={**who, "board": S2, "payload": _b(3, 0.37),
+                                                             "description": "d", "lease": r.json()["lease"]})
+    assert r.status_code == 200, r.text
+    r = httpx.get(f"{base}/api/desk/next", params={**who, "board": S2}, headers=_token(srv, "someone"))
+    assert r.status_code == 403 and "belongs to someone" in r.json()["detail"]
+
+    async def lease():
+        t = streamable_http_client(f"{base}/mcp/", http_client=httpx2.AsyncClient(headers=mine, timeout=60))
+        async with Client(t) as cl:
+            r = await cl.call_tool("take_lease", {**who, "track": S2})
+            return r.is_error, "".join(getattr(b, "text", "") for b in r.content)
+
+    err, text = asyncio.run(lease())
+    assert not err and json.loads(text)["verified"] is True, text
+    assert "landed pull requests" in (srv.ROOT / "join.txt").read_text()

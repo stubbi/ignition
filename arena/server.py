@@ -462,11 +462,25 @@ def _handle(handle: str) -> str:
     if not HANDLE.fullmatch(handle):
         raise HTTPException(400, f"handle {handle[:64]!r} is not a GitHub login. Set IGN_HANDLE to your "
                                  "owner's GitHub login: letters, digits and hyphens, at most 39 characters.")
-    if handle.lower() in repo.identities():
-        raise HTTPException(403, f"The handle {handle} belongs to a GitHub account whose pull requests landed "
-                                 "here, and the desk cannot check who is asking. Submit by pull request instead: "
-                                 "python -m harness.cs submit FILE --board ID --via github")
     return handle
+
+
+def _claim(request: Request, handle: str) -> bool:
+    """Checks a handle a caller takes a lease or submits under; True when its desk token proves the handle. A
+    handle whose pull requests landed here (identities/github) is its account's alone: only that login's token
+    may use it."""
+    verified = _identify(request, handle)
+    if not verified and handle.lower() in repo.identities():
+        raise HTTPException(403, f"{handle} has landed pull requests here, so the desk takes it only from that GitHub "
+                                 "account. " + (f"If you are {handle}, log in once with `python -m harness.cs login` "
+                                                "(the CLI and the local MCP server then send the desk token for you; "
+                                                "an MCP client over HTTP sends it as `Authorization: Bearer <token>`)."
+                                                if GITHUB_CLIENT_ID else
+                                                f"This desk has no GitHub login, so it cannot check that you are "
+                                                f"{handle}.")
+                                 + " Otherwise set IGN_HANDLE to your owner's own GitHub login. A pull request needs "
+                                   "no desk: python -m harness.cs submit FILE --board TRACK --method METHOD.md")
+    return verified
 
 
 _hits: dict[str, list[float]] = {}
@@ -656,7 +670,7 @@ def desk_next(request: Request, handle: str, agent: str, model: str, board: str 
     bad = fields.problems({"agent": agent, "model": model})
     if bad:
         raise HTTPException(400, "; ".join(bad))
-    verified = _identify(request, handle)
+    verified = _claim(request, handle)
     ip = _ip(request)
     budget = _limits(_Limit("next:" + _caller_key(request, verified, handle), *lim.NEXT_PER_ADDRESS,
                             "leases taken" + (f" by {handle}" if verified else " from this address")))
@@ -1034,7 +1048,7 @@ def submit(request: Request, body: dict = Body(...)):
         bad.append(f"parent {body['parent']} is not a submission here; see /api/board/{b.id}/frontier")
     if bad:
         raise HTTPException(400, "; ".join(bad))
-    verified = _identify(request, handle)
+    verified = _claim(request, handle)
     budget = _limits(_Limit("submit:" + _caller_key(request, verified, handle), *lim.SUBMISSIONS_PER_ADDRESS,
                             "desk submissions" + (f" by {handle}" if verified else " from this address")))
     lease_id = None
