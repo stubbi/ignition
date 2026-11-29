@@ -498,6 +498,12 @@ IMPORTS = [("hf-a9a9a9a9a9a9", "s1-geometrical", "hf:importer0", [bnd(0.006, 10,
            ("hf-c3c3c3c3c3c3", "s3-mhd-stable", "hf:importer9", [bnd(0.03, 37)]),
            # a large dominated set, re-run in part by records()
            ("hf-c4c4c4c4c4c4", "s3-mhd-stable", "hf:importer10", [bnd(0.0008, 40 + i) for i in range(20)])]
+def huge(b: dict) -> dict:
+    """A boundary in the track's format that the verifier rejects: the fake model overflows on it."""
+    b["z_sin"][2][3] = 40.0
+    return b
+
+
 PULLS = [("S-aaaa1111aaaa", "s1-geometrical", "alice", 4242, bnd(0.001, 14, minor=0.3), False),
          ("S-aaaa2222aaaa", "s1-geometrical", "alice", 4242, bnd(0.002, 15, minor=0.3), False),
          ("S-aaaa3333aaaa", "s1-geometrical", "bob", 5151, bnd(0.002, 16), False),
@@ -508,7 +514,7 @@ PULLS = [("S-aaaa1111aaaa", "s1-geometrical", "alice", 4242, bnd(0.001, 14, mino
           False),
          ("S-cccc2222cccc", "s3-mhd-stable", "bob", 5151, [bnd(0.001, 36, minor=0.3)], False),
          ("S-cccc3333cccc", "s3-mhd-stable", "carol", 6161, [bnd(0.03, 38)], False),
-         ("S-dddd4444dddd", "s2-simple-to-build", "alice", 4242, {**bnd(0.003, 27, zs=0.0), "evil": 1}, False)]
+         ("S-dddd4444dddd", "s2-simple-to-build", "alice", 4242, huge(bnd(0.003, 27, zs=0.0)), False)]
 STATES = {"s1-geometrical | record", "s1-geometrical | accepted", "s1-geometrical | infeasible",
           "s2-simple-to-build | record", "s2-simple-to-build | accepted", "s2-simple-to-build | infeasible",
           "s3-mhd-stable | record", "s3-mhd-stable | accepted", "s3-mhd-stable | infeasible"}
@@ -606,7 +612,7 @@ def test_the_fixture_renders_every_state(report):
     assert "differ" in text["/s/hf-b2b2b2b2b2b2/"]
     assert "The submitter's own commit" in text["/s/S-bbbb2222bbbb/"]
     assert "2 handles" in text["/board/s1-geometrical/"] and "/reports/2026-05-state-of-fusion/" in report["pages"]
-    assert "schema" in text["/s/S-dddd4444dddd/"], "a rejected pull request"
+    assert "forward model failed" in text["/s/S-dddd4444dddd/"], "a pull request the verifier rejected"
     assert "of 20 boundaries" in text["/s/hf-c4c4c4c4c4c4/"], "a partly re-run import"
 
 
