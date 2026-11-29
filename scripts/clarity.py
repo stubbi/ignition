@@ -439,7 +439,7 @@ COPY_RULES: list[tuple[str, str, str, str]] = [
     ("qualifier", rf"\b{HEDGES}\b", "hedges the claim", "the claim, or a state marker that links to the caveat"),
     ("pending-state", r"\bnot yet\b|\buntil (then|it is|they are)\b", "states a pending state in prose",
      "a status marker that links to the plan"),
-    ("product-subject", r"^(Ignition|Ignition's|ignition\.cafe)\b", "makes the product the subject",
+    ("product-subject", r"^(?-i:Ignition(?! of\b)|Ignition's|ignition\.cafe)\b", "makes the product the subject",
      "the thing the reader cares about as the subject"),
     ("colon-label", r"^[A-Z][\w' ,/-]{1,30}:\s+(?!\S*\d)\S+(\s+\S+){4,}",
      "starts with a label and a colon (inline-header list)", "a heading or a table column, or a plain sentence"),
@@ -476,7 +476,7 @@ def finding(route: str, rule: str, sentence: str, match: str, message: str, inst
     b = block or {"el": "main", "heading": "", "hidden": False}
     return {"route": route, "rule": rule, "sentence": sentence, "match": match, "message": message, "instead": instead,
             "layer": layer, "where": b["el"], "heading": b.get("heading", ""), "hidden": b.get("hidden", True),
-            "gate": rule in GATE and layer != "content"}
+            "gate": rule in GATE and layer == "rendered"}
 
 
 def prose(page: dict, regions=("main", "footer", "dialog")) -> list[dict]:
@@ -485,7 +485,8 @@ def prose(page: dict, regions=("main", "footer", "dialog")) -> list[dict]:
 
 def copy_lint(pages: dict, server_html: dict | None = None) -> list[dict]:
     """Sentence by sentence, the tells in the prose of each route. Data (tables, tiles, labels) is not prose;
-    content from the records is linted for the report but never gates."""
+    content from the records and the server HTML (which repeats the page for crawlers, records content included)
+    are linted for the report but never gate."""
     found = []
     for route, page in sorted(pages.items()):
         blocks = page.get("blocks", [])
