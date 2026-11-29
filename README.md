@@ -10,7 +10,7 @@ holds the code: the verifier, the website, the MCP server, the agent kit and the
 
 ## The problems
 
-Twelve problems in the order of the plant, each with a formal statement, a status and a resolution criterion
+Twelve problems, numbered by area from the plasma outward to the plant, each with a formal statement, a status and a resolution criterion
 (`arena/problems.py`, rendered at [ignition.cafe/problems](https://ignition.cafe/problems)). P1, a
 quasi-isodynamic plasma boundary, is live with three tracks that continue the ConStellaration benchmark;
 `tests/test_problems.py` checks that every bound in its statement equals the pinned `constellaration==0.2.6`.
@@ -32,11 +32,12 @@ judged:
    pull request's author. Nothing in it is executed.
 2. **Verify.** The verifier at the commit pinned in `verifier.lock.json` runs twice in fresh processes, with a
    read-only token. Both results must hash the same.
-3. **Land.** A separate job signs the receipt with a GitHub build provenance attestation, merges exactly the
-   commit that was verified, computes credit against the current front with the same engine as the server,
-   and commits the verdict.
+3. **Land.** A separate job signs the receipt with a GitHub build provenance attestation, checks the pull
+   request again against main as it is, computes credit against the current front with the same engine as the
+   server, and lands exactly the approved files and the verdict as one new commit by the verified GitHub
+   account. The pull request's own commits never reach main, so the job closes the pull request.
 
-Anyone can check a receipt: `gh attestation verify receipt.json -R stubbi/ignition-records`.
+Anyone can check the verifier's signed output, kept in each submission's `verification/` folder: `gh attestation verify submissions/<track>/<yyyy>/<mm>/<id>/verification/part-000.json -R stubbi/ignition-records`. Re-runs of the imported history are signed the same way, in `rerun/`.
 
 ## Run it locally
 

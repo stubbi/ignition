@@ -33,6 +33,11 @@ NEUTRAL = {
 }
 # matplotlib "plasma" (van der Walt and Smith): perceptually uniform, readable in greyscale and under CVD
 PLASMA = ["#0D0887", "#5302A3", "#8B0AA5", "#B83289", "#DB5C68", "#F48849", "#FEBC2A", "#F0F921"]
+# Track identity in charts (--t1..--t3): the Balmer hues, re-stepped in dark mode to sit in the chart lightness band.
+# Checked here for 3:1 non-text contrast; the categorical CVD check is the dataviz validator's (docs: wt-notes/boards.md).
+TRACKS = {"s1-geometrical": {"light": "#0C5E8C", "dark": "#38AFC8"},
+          "s2-simple-to-build": {"light": "#C4245C", "dark": "#EE5A8A"},
+          "s3-mhd-stable": {"light": "#6B2FBF", "dark": "#9C86F7"}}
 
 
 # ------------------------------------------------------------------ colour maths
@@ -120,6 +125,13 @@ def report() -> dict:
                 out["cvd"].append(row)
                 if not row["ok"]:
                     out["failures"].append(f"{mode}/{kind}: {ka} vs {kb} deltaE {d:.1f}")
+        for track, v in TRACKS.items():
+            for ground in ("paper", "panel"):
+                c = contrast(v[mode], n[ground])
+                out["contrast"].append({"mode": mode, "colour": f"chart {track}", "hex": v[mode], "on": ground,
+                                        "ratio": round(c, 2), "need": 3.0, "ok": c >= 3.0})
+                if c < 3.0:
+                    out["failures"].append(f"{mode}: chart colour {track} {v[mode]} on {ground} = {c:.2f}, needs 3")
     return out
 
 

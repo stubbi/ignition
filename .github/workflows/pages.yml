@@ -50,11 +50,13 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with: {python-version: "3.10", cache: pip, cache-dependency-path: requirements-site.txt}
       - if: steps.rev.outputs.changed == 'true'
-        run: pip install -r requirements-site.txt
+        run: python -I -m pip install -r requirements-site.txt
       - if: steps.rev.outputs.changed == 'true'
         name: Build the static site
+        # The token resolves each proved account's current login from its GitHub id (read-only, public data).
+        env: {GITHUB_TOKEN: "${{ github.token }}"}
         run: |
-          python scripts/build_static.py --records records --out _site --base "$SITE" \
+          python -I scripts/build_static.py --records records --out _site --base "$SITE" \
             --records-web "https://github.com/$RECORDS" --code-web "https://github.com/${{ github.repository }}" \
             --cname "${{ vars.CNAME || 'ignition.cafe' }}" \
             --code-sha "${{ steps.rev.outputs.code }}" --records-sha "${{ steps.rev.outputs.records }}"

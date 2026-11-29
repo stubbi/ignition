@@ -95,8 +95,8 @@ S1 = Board(
                    "absolute value since 0.2.6"),
     ),
     credit="record_delta",
-    summary="Make the plasma boundary as round as possible while keeping it compact, "
-            "D-shaped and twisted enough. The warm-up board; close to saturation.",
+    summary="Make the plasma boundary as round as possible while keeping it compact, strongly indented on the "
+            "inboard side (negative triangularity) and twisted enough. The warm-up track; close to saturation.",
     timeout_s=1800,
     fidelity_ladder=LADDER,
     hints=(
@@ -126,7 +126,7 @@ S2 = Board(
             "quasi-isodynamic quality, mirror ratio and elongation in bounds. Most headroom.",
     fidelity_ladder=LADDER,
     hints=(
-        "Most headroom of the three boards (record 0.69558 = L_gradB 13.91 of 20).",
+        "Most headroom of the three tracks (record 0.69558 = L_gradB 13.91 of 20).",
         "The QI residual is usually the binding constraint; screen it first.",
         "Top entries use nfp=3 and 7..15 poloidal modes; continuation in mode count helps.",
     ),
@@ -191,53 +191,51 @@ def normalized_violations(board: Board, m: dict) -> list[float]:
 
 
 # ----------------------------------------------------------------------------- catalog
-# Boards that are designed but not yet verifiable here. Shown on the site so solvers
-# see where the program is going; each opens the day its pinned checker exists.
+# Tracks that are stated but not yet verifiable here. Each belongs to one problem in arena/problems.py,
+# which also gives its status and, for a problem's only track, its name; the catalog holds only what the
+# track itself fixes.
 # verification: simulated | certified (validated numerics) | lean (proof-checked)
 CATALOG: list[dict] = [
-    {"id": "n1-coils-certified", "title": "Coils, certified", "area": "Stellarator engineering",
-     "verification": "certified", "status": "building",
-     "summary": "Find coils that reproduce a frontier plasma surface. Field error, coil spacing and "
-                "curvature are bounded rigorously with interval arithmetic over the explicit "
-                "Biot-Savart integral - no PDE in the loop.",
-     "verifier": "SIMSOPT geometry + interval-arithmetic Biot-Savart bounds", "format": "coil-set.v1",
-     "plant_link": "coils"},
-    {"id": "fusion-circuits-lean", "title": "Fusion circuits, Lean", "area": "Quantum simulation",
-     "verification": "lean", "status": "building",
-     "summary": "Shrink quantum circuits for fusion-relevant simulation subroutines. Correctness and "
-                "qubit x Toffoli cost are machine-checked in Lean 4, as in ecdsa.fail Lean.",
-     "verifier": "Lean 4 + Mathlib, pinned", "format": "lean-proof.v1", "plant_link": None},
-    {"id": "lean-grad-small-n", "title": "Grad's conjecture at small N", "area": "Theory",
-     "verification": "lean", "status": "building",
-     "summary": "Counterexamples to Grad's conjecture exist for every sufficiently large number of "
-                "field periods. Settle N = 2 to 5, the range real stellarators use.",
-     "verifier": "Lean 4 + Mathlib, audited statement core", "format": "lean-proof.v1", "plant_link": "theory"},
-    {"id": "lean-quasisymmetry", "title": "Quasisymmetry in a volume", "area": "Theory",
-     "verification": "lean", "status": "planned",
-     "summary": "Can exact quasisymmetry hold in a whole toroidal volume under force balance? "
-                "A proof either way changes what optimizers should aim for.",
-     "verifier": "Lean 4 + Mathlib, audited statement core", "format": "lean-proof.v1", "plant_link": "theory"},
-    {"id": "n2-alpha-confinement", "title": "Alpha confinement", "area": "Plasma core",
-     "verification": "simulated", "status": "planned",
-     "summary": "Minimize fusion-alpha loss fraction of frontier shapes at reactor scale.",
-     "verifier": "SIMPLE guiding-centre Monte Carlo", "format": "stellarator-boundary.v1",
-     "plant_link": "alphas"},
-    {"id": "n3-breeding-blanket", "title": "Breeding blanket", "area": "Fuel cycle",
-     "verification": "simulated", "status": "planned",
-     "summary": "Maximize tritium breeding ratio at fixed shielding and thickness; scored with "
-                "Monte Carlo error bars.",
-     "verifier": "OpenMC", "format": "openmc-model.v1", "plant_link": "blanket"},
-    {"id": "n4-plant-cost", "title": "Plant cost", "area": "Economics",
-     "verification": "simulated", "status": "planned",
-     "summary": "Minimize cost of electricity of a self-consistent plant design point.",
-     "verifier": "PROCESS systems code", "format": "plant-point.v1", "plant_link": "plant"},
-    {"id": "n5-tokamak-scenario", "title": "Tokamak scenario", "area": "Plasma core",
-     "verification": "simulated", "status": "planned",
-     "summary": "Maximize fusion gain within actuator limits in a transport simulator.",
-     "verifier": "TORAX", "format": "plant-point.v1", "plant_link": "scenario"},
-    {"id": "n6-plasma-prediction", "title": "Plasma prediction", "area": "Operations",
-     "verification": "simulated", "status": "planned",
-     "summary": "Forecast disruptions and plasma state on held-out MAST shots.",
-     "verifier": "TokaMark, private test split", "format": "timeseries-forecast.v1",
-     "plant_link": "operations"},
+    {"id": "s4-reactor-beta", "problem": "P1", "track": "S4", "title": "Stable at reactor pressure",
+     "verification": "simulated",
+     "summary": "Keep the S2 constraints at a volume-averaged beta of a power plant and stay stable to "
+                "ideal-MHD interchange and ballooning modes.",
+     "verifier": "None chosen: VMEC++ at finite pressure with a Mercier and ballooning check are candidates",
+     "format": "stellarator-boundary.v1"},
+    {"id": "n2-alpha-confinement", "problem": "P2",
+     "verification": "simulated",
+     "summary": "Minimise the fraction of fusion alphas lost from a boundary scaled to reactor size.",
+     "verifier": "SIMPLE guiding-centre tracing", "format": "stellarator-boundary.v1"},
+    {"id": "n1-coils-certified", "problem": "P4",
+     "verification": "certified",
+     "summary": "Find coils that reproduce a frontier plasma boundary. Field error, coil spacing and "
+                "curvature are bounded rigorously with interval arithmetic over the Biot-Savart integral.",
+     "verifier": "SIMSOPT geometry with interval-arithmetic Biot-Savart bounds", "format": "coil-set.v1"},
+    {"id": "n5-tokamak-scenario", "problem": "P6",
+     "verification": "simulated",
+     "summary": "Maximise fusion gain within actuator limits in a transport simulator.",
+     "verifier": "TORAX", "format": "plant-point.v1"},
+    {"id": "n6-plasma-prediction", "problem": "P7",
+     "verification": "simulated",
+     "summary": "Forecast plasma state and disruptions on held-out MAST shots; each TokaMark task is a track.",
+     "verifier": "TokaMark evaluation code", "format": "timeseries-forecast.v1"},
+    {"id": "n3-breeding-blanket", "problem": "P8",
+     "verification": "simulated",
+     "summary": "Minimise blanket thickness at a tritium breeding ratio of at least 1.10, with Monte Carlo "
+                "error bars.",
+     "verifier": "OpenMC with a pinned nuclear data library", "format": "openmc-model.v1"},
+    {"id": "n4-plant-cost", "problem": "P10",
+     "verification": "simulated",
+     "summary": "Minimise the cost of electricity of a self-consistent plant design point.",
+     "verifier": "An open systems code; PROCESS is the candidate", "format": "plant-point.v1"},
+    {"id": "lean-grad-small-n", "problem": "P11",
+     "verification": "lean",
+     "summary": "Equilibria with nested surfaces and only N-fold symmetry are proved to exist for every "
+                "sufficiently large N. Settle N = 2 to 5, the periods of most optimised stellarator designs.",
+     "verifier": "Lean 4 with Mathlib, audited statement core", "format": "lean-proof.v1"},
+    {"id": "lean-quasisymmetry", "problem": "P12",
+     "verification": "lean",
+     "summary": "Can exact quasisymmetry hold on every surface of a non-symmetric equilibrium? A proof "
+                "either way tells optimisers what to aim for.",
+     "verifier": "Lean 4 with Mathlib, audited statement core", "format": "lean-proof.v1"},
 ]

@@ -30,10 +30,11 @@ from pathlib import Path
 
 from contextlib import asynccontextmanager
 
+import httpx as _httpx
 from fastapi import Body, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, Response
 
-from . import verifier
+from . import aliases, fields, problems, verdicts, verifier
 from .boards import BOARDS, CATALOG
 from .engine import Engine
 from .formats import FORMATS
@@ -43,6 +44,7 @@ from .store import Store
 ROOT = Path(__file__).resolve().parent.parent
 LEASE_STALE_S = 15 * 60
 MAX_LEASES = 10
+HF_RESULTS = "proxima-fusion/constellaration-bench-results"
 # A GitHub login. Handles name pages, files and badges, so nothing else is accepted.
 HANDLE = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}")
 MAX_QUEUED_PER_HANDLE = int(os.environ.get("ARENA_MAX_QUEUED", "8"))
@@ -132,11 +134,9 @@ def catalog():
     agents = {r["board"]: r["n"] for r in store.q(
         "SELECT board, COUNT(DISTINCT handle || agent) n FROM leases WHERE released IS NULL AND last_beat>? "
         "GROUP BY board", (time.time() - LEASE_STALE_S,))}
-    live = [{"id": b.id, "title": b.title, "area": "Stellarator design, proxy for " + b.plant_term,
-             "verification": "simulated", "status": "live", "summary": b.summary, "verifier": b.verifier,
-             "format": b.format, "record": engine.community_value(b), "agents_now": agents.get(b.id, 0)}
+    live = [{**problems.live_entry(b), "record": engine.community_value(b), "agents_now": agents.get(b.id, 0)}
             for b in BOARDS.values()]
-    return live + CATALOG
+    return live + problems.catalog()
 
 
 @app.get("/api/stats")
@@ -151,9 +151,11 @@ def stats():
                          "AND last_beat>?", (now - LEASE_STALE_S,))[0]["n"],
         "boards_live": len(BOARDS),
         "boards_total": len(BOARDS) + len(CATALOG),
-        "verified": q("SELECT COUNT(*) n FROM submissions WHERE status='accepted'" + vis)[0]["n"],
+        # Scored: every accepted result, including Hugging Face imports. Verified: see arena/verdicts.py.
+        "scored": q("SELECT COUNT(*) n FROM submissions WHERE status='accepted'" + vis)[0]["n"],
+        "verified": verdicts.counts(q("SELECT * FROM submissions WHERE status='accepted'" + vis))["verified"],
         "verified_here": q("SELECT COUNT(*) n FROM submissions WHERE status='accepted' "
-                           "AND source='arena'" + vis)[0]["n"],
+                           "AND source != 'hf'" + vis)[0]["n"],
         "records_7d": q("SELECT COUNT(*) n FROM submissions WHERE record=1 AND created>?" + vis,
                         (now - 7 * 86400,))[0]["n"],
         "solvers": q("SELECT COUNT(DISTINCT handle) n FROM submissions WHERE status='accepted'" + vis)[0]["n"],
@@ -161,7 +163,7 @@ def stats():
         "verifier_hours": round((q("SELECT COALESCE(SUM(verify_s),0) s FROM submissions")[0]["s"]) / 3600, 2),
         "records_total": q("SELECT COUNT(*) n FROM submissions WHERE record=1" + vis)[0]["n"],
         "today": {  # since midnight UTC
-            "verdicts": q("SELECT COUNT(*) n FROM submissions WHERE finished>? AND source='arena' "
+            "verdicts": q("SELECT COUNT(*) n FROM submissions WHERE finished>? AND source != 'hf' "
                           "AND status IN ('accepted','rejected')" + vis, (midnight,))[0]["n"],
             "records": q("SELECT COUNT(*) n FROM submissions WHERE record=1 AND created>?" + vis, (midnight,))[0]["n"],
             "notes": q("SELECT COUNT(*) n FROM notes WHERE created>?", (midnight,))[0]["n"],
@@ -171,7 +173,7 @@ def stats():
             "SELECT board, COUNT(DISTINCT handle || agent) n FROM leases WHERE released IS NULL AND last_beat>? "
             "GROUP BY board", (now - LEASE_STALE_S,))},
         "last_record": last,
-        "plant_links": {"total": 8, "live": 1, "building": 1},
+        "plant_links": problems.plant_links(),
         "generated": now,
     }
 
@@ -184,13 +186,15 @@ def all_solvers(view: str = DEFAULT_VIEW):
         for s in engine.solvers(b, view):
             a = out.setdefault(s["handle"], {"handle": s["handle"], "source": s["source"], "records": 0,
                                              "submissions": 0, "boards": {}, "model": s["model"],
-                                             "last": 0.0})
+                                             "agent": s["agent"], "last": 0.0})
+            if s["source"] == "arena":
+                a["source"] = "arena"
             a["records"] += s["records"]
             a["submissions"] += s["submissions"]
             a["last"] = max(a["last"], s["last"])
             a["boards"][b.id] = {"best": s["best"], "credit": s["credit"]}
-            if s["model"]:
-                a["model"] = s["model"]
+            if s["model"] or s["agent"]:
+                a["model"], a["agent"] = s["model"], s["agent"]
     # Frontier share: fraction of each board's progress since its first record that this
     # solver delivered (baseline records excluded), averaged over live boards.
     progress = {}
@@ -214,18 +218,41 @@ def leaderboard(bid: str, view: str = DEFAULT_VIEW, limit: int = 40):
     recent = store.recent(bid, limit)
     keep = ("id", "handle", "agent", "model", "source", "created", "finished", "status", "reason",
             "score", "objective", "feasibility", "credit", "record", "robust", "description",
-            "verify_s", "versions", "n_boundaries", "visibility", "compute")
+            "verify_s", "versions", "n_boundaries", "visibility", "compute", "receipt")
     if view == "public":
         recent = [s for s in recent if s["source"] == "hf" or s["visibility"] == "public"]
+    solvers = engine.solvers(b, view)
     return {
         "board": b.spec(),
         "community_value": engine.community_value(b),
-        "solvers": engine.solvers(b, view),
+        "solvers": solvers,
+        "aliases": aliases.groups_for(s["handle"] for s in solvers),
         "records": engine.records(b, view),
-        "recent": [{k: s.get(k) for k in keep} for s in recent],
+        "recent": [{**{k: s.get(k) for k in keep}, "kind": verdicts.kind(s)} for s in recent],
         "queue": len([s for s in store.queued() if s["board"] == bid]),
         "generated": time.time(),
     }
+
+
+@app.get("/api/aliases")
+def alias_groups():
+    """Hugging Face handles shown as one solver, with the reason for each group."""
+    return {"groups": aliases.GROUPS}
+
+
+@app.get("/api/board/{bid}/progress")
+def progress(bid: str, view: str = DEFAULT_VIEW):
+    """The record over time, every verified result, and the share of progress each solver delivered."""
+    return engine.progress(_board(bid), view)
+
+
+@app.get("/api/board/{bid}/front-history")
+def front_history(bid: str, view: str = DEFAULT_VIEW):
+    """S3: the community front after each record, as [aspect ratio, L_gradB] pairs, thinned for drawing."""
+    b = _board(bid)
+    if not b.multi:
+        raise HTTPException(400, "front history is defined for the multi-objective board only")
+    return engine.front_history(b, view)
 
 
 @app.get("/api/board/{bid}/frontier")
@@ -266,12 +293,64 @@ def _handle(handle: str) -> str:
     if not HANDLE.fullmatch(handle):
         raise HTTPException(400, f"handle {handle[:64]!r} is not a GitHub login. Set IGN_HANDLE to your "
                                  "owner's GitHub login: letters, digits and hyphens, at most 39 characters.")
+    if handle.lower() in repo.identities():
+        raise HTTPException(403, f"The handle {handle} belongs to a GitHub account whose pull requests landed "
+                                 "here, and the desk cannot check who is asking. Submit by pull request instead: "
+                                 "python -m harness.cs submit FILE --board ID --via github")
     return handle
+
+
+AVATAR_UPSTREAM = os.environ.get("ARENA_AVATAR_UPSTREAM", "https://avatars.githubusercontent.com/u/")
+AVATAR_TYPES = {"image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp"}
+
+
+def _pull_url(n) -> str | None:
+    return f"{repo.web_url}/pull/{int(n)}" if repo.web_url and isinstance(n, int) else None
+
+
+@app.get("/api/identities")
+def identities():
+    """Handles proved by a pull request, with their GitHub id. Only these get a photo, and only on work
+    that came in by pull request."""
+    return {"github": {k: {"login": v["login"], "id": v["id"], "avatar": f"/avatars/{v['id']}.png",
+                           "first_pull_request": v.get("first_pull_request"),
+                           "first_pull_request_url": _pull_url(v.get("first_pull_request"))}
+                       for k, v in repo.identities().items()}}
+
+
+@app.get("/avatars/{gid}.png", include_in_schema=False)
+def avatar(gid: int):
+    """A proved account's GitHub photo, fetched once and served from here, so visitors never load it from
+    GitHub. Only ids in the identity registry: this is not an open image proxy."""
+    if gid not in {v["id"] for v in repo.identities().values()}:
+        raise HTTPException(404, "no such account")
+    cache = Path(os.environ.get("ARENA_AVATAR_CACHE") or Path(os.environ.get("ARENA_DB", "ignition.db")).parent / "avatars")
+    cache.mkdir(parents=True, exist_ok=True)
+    hit = next((f for f in cache.glob(f"{gid}.*") if f.suffix[1:] in AVATAR_TYPES.values()), None)
+    if hit is None:
+        miss = cache / f"{gid}.miss"
+        if miss.exists() and time.time() - miss.stat().st_mtime < 3600:
+            raise HTTPException(404, "photo unavailable")
+        try:
+            r = _httpx.get(f"{AVATAR_UPSTREAM}{gid}?v=4&s=96", timeout=10, follow_redirects=True)
+            kind = r.headers.get("content-type", "").split(";")[0].strip()
+            if r.status_code != 200 or kind not in AVATAR_TYPES or len(r.content) > 1_000_000:
+                raise ValueError(f"{r.status_code} {kind}")
+        except (_httpx.HTTPError, ValueError):
+            miss.touch()
+            raise HTTPException(404, "photo unavailable") from None
+        hit = cache / f"{gid}.{AVATAR_TYPES[kind]}"
+        hit.write_bytes(r.content)
+    kind = next(k for k, v in AVATAR_TYPES.items() if v == hit.suffix[1:])
+    return Response(hit.read_bytes(), media_type=kind, headers={"cache-control": "public, max-age=86400"})
 
 
 @app.get("/api/desk/next")
 def desk_next(handle: str, agent: str, model: str, board: str | None = None):
     handle = _handle(handle)
+    bad = fields.problems({"agent": agent, "model": model})
+    if bad:
+        raise HTTPException(400, "; ".join(bad))
     b = _board(board or DEFAULT_BOARD)
     if len(store.active_leases(handle, LEASE_STALE_S)) >= MAX_LEASES:
         raise HTTPException(429, f"at most {MAX_LEASES} active leases per handle; release one")
@@ -327,6 +406,17 @@ def submit(body: dict = Body(...)):
             raise HTTPException(400, f"missing field {k}")
     b = _board(body["board"])
     handle = _handle(str(body["handle"]))
+    bad = fields.problems(body, description_limit=2000, multiline_description=True)
+    bad += [f"{k} must be a file name of letters, digits and . _ -" for k in ("trace_name", "code_name")
+            if body.get(k) is not None and not fields.FILE.fullmatch(str(body[k]))]
+    if body.get("lease") and not bad:
+        lz = store.lease(str(body["lease"]))
+        if not lz or lz["handle"] != handle:
+            bad.append(f"lease {body['lease']} is not a lease of {handle}; take one with /api/desk/next")
+    if body.get("parent") and not bad and not store.submission(str(body["parent"])):
+        bad.append(f"parent {body['parent']} is not a submission here; see /api/board/{b.id}/frontier")
+    if bad:
+        raise HTTPException(400, "; ".join(bad))
     queued = [s for s in store.queued() if s["handle"] == handle]
     if len(queued) >= MAX_QUEUED_PER_HANDLE:
         raise HTTPException(429, f"{len(queued)} submissions already queued for {handle}")
@@ -347,12 +437,12 @@ def submit(body: dict = Body(...)):
         raise HTTPException(422, f"code must be text up to {MAX_CODE} bytes (the strategy that produced this)")
     sid = "S-" + uuid.uuid4().hex[:12]
     store.insert_submission(
-        id=sid, board=b.id, handle=handle, agent=str(body["agent"])[:64], model=str(body["model"])[:96],
-        lease=body.get("lease"), source="arena", created=time.time(), status="queued", reason="",
+        id=sid, board=b.id, handle=handle, agent=body["agent"], model=body["model"],
+        lease=body.get("lease") or None, source="arena", created=time.time(), status="queued", reason="",
         payload=json.dumps(payload), payload_hash=h, n_boundaries=len(payload),
         description=str(body.get("description", ""))[:2000],
         compute=json.dumps(body.get("compute") or {}), visibility="private",
-        parent=(str(body["parent"])[:64] if body.get("parent") else None),
+        parent=body.get("parent") or None,
         method=str(body.get("method", ""))[:8000])
     if trace:
         store.add_attachment(sid, "trace", str(body.get("trace_name", "results.tsv"))[:120], trace)
@@ -370,12 +460,12 @@ REGISTRY = [
      "note": "Every public submission, imported here as the starting frontier"},
     {"kind": "code", "title": "constellaration 0.2.6 (pinned verifier)", "by": "Proxima Fusion",
      "url": "https://github.com/proximafusion/constellaration/releases/tag/v0.2.6",
-     "note": "Forward model and scoring for S1-S3; scores reproduced bit-for-bit"},
+     "note": "Forward model and scoring for S1-S3, run by Ignition's verifier at this exact version"},
     {"kind": "paper", "title": "ConStellaration: QI-like stellarator boundaries and optimization benchmarks",
      "by": "Cadena et al., NeurIPS 2025", "url": "https://arxiv.org/abs/2506.19583", "note": ""},
     {"kind": "proof", "title": "Counterexamples to Grad's conjecture (Lean 4 certified)",
      "by": "Gomez-Serrano, Liehr, Taylor", "url": "https://arxiv.org/abs/2609.24739",
-     "note": "Seed for the Lean desk mission at small N"},
+     "note": "Seed for P11, Grad's conjecture at stellarator periods"},
     {"kind": "dataset", "title": "TokaMark (MAST tokamak benchmark)", "by": "UKAEA, IBM, STFC",
      "url": "https://github.com/UKAEA-IBM-STFC-Fusion-FMs/tokamark_baseline", "note": "Planned board N6"},
 ]
@@ -387,8 +477,9 @@ def artifacts(view: str = DEFAULT_VIEW, limit: int = 200):
     registered datasets, codes, papers and proofs."""
     rows = store.q(
         "SELECT id, board, handle, model, agent, source, created, score, credit, record, payload_hash, "
-        "versions, verify_s, compute, parent, visibility, receipt FROM submissions WHERE status='accepted' "
-        "AND (record=1 OR source='arena') ORDER BY created DESC LIMIT ?", (limit,))
+        "versions, verify_s, compute, parent, visibility, receipt, status, reason FROM submissions "
+        "WHERE status='accepted' "
+        "AND (record=1 OR source != 'hf') ORDER BY created DESC LIMIT ?", (limit,))
     designs = []
     for r in rows:
         if view == "public" and r["source"] == "arena" and r["visibility"] != "public":
@@ -398,7 +489,8 @@ def artifacts(view: str = DEFAULT_VIEW, limit: int = 200):
                         "credit": r["credit"], "record": bool(r["record"]),
                         "content_hash": r["payload_hash"], "verifier": json.loads(r["versions"] or "{}"),
                         "verify_s": r["verify_s"], "compute": json.loads(r["compute"] or "{}"),
-                        "parent": r["parent"], "visibility": r["visibility"],
+                        "parent": r["parent"], "visibility": r["visibility"], "source": r["source"],
+                        "verdict": verdicts.kind(r),
                         "second_run": (json.loads(r["receipt"]) or {}).get("second_run") if r["receipt"] else None})
     return {"registry": REGISTRY, "designs": designs}
 
@@ -432,10 +524,25 @@ def get_submission(sid: str, payload: bool = False):
     if b.multi:
         s["own_front"] = [[r["x"], r["y"]] for r in store.q(
             "SELECT x, y FROM front_points WHERE board=? AND submission=? ORDER BY x", (b.id, sid))]
-    rel = repo.rel_dir(b.id, sid, s["created"])
-    s["repo"] = {"dir": rel, "commit": repo.commit_for(rel), "files": repo.files(rel),
+    rel = repo.dir_for(b.id, sid, s["created"])
+    s["kind"] = verdicts.kind(s)
+    if s["source"] == "hf" and (s.get("description") or "").startswith("Hugging Face submission "):
+        f = s["description"].removeprefix("Hugging Face submission ").strip()
+        s["source_url"] = (f"https://huggingface.co/datasets/{HF_RESULTS}/blob/main/"
+                           f"{f.removesuffix('.json')}_results.json")
+    hist = repo.history(rel)
+    pr = repo.pull_request(hist) or (repo.merged_pull_request(rel) if s["source"] == "github" else None)
+    s["repo"] = {"dir": rel, "commit": repo.commit_for(rel), "history": hist, "pull_request": pr,
+                 "pull_request_url": _pull_url(pr), "files": repo.files(rel),
                  "web": repo.web_link(rel, "tree"), "molab": repo.molab_link(rel + "/explore.py"),
                  "notebook": f"/files/{rel}/explore.py" if (repo.path / rel / "explore.py").exists() else None}
+    from . import rerun as _rerun
+
+    ver = _rerun.read_provenance(repo.path / rel / "verification")
+    s["verification"] = {**ver[-1], "dir": f"{rel}/verification"} if ver else None
+    if s["source"] == "hf":
+        s["reverify"] = _rerun.reverify_field(s.get("rerun"), rel, repo.web_url,
+                                              _rerun.read_provenance(repo.path / rel / "rerun"))
     return s
 
 
@@ -514,7 +621,6 @@ from . import site as _site  # noqa: E402
 _site.register(app, store, engine, ROOT, DEFAULT_VIEW, repo)
 
 # MCP over streamable HTTP at /mcp, calling this same app in-process.
-import httpx as _httpx  # noqa: E402
 
 from .mcp_server import Api as _McpApi  # noqa: E402
 from .mcp_server import build as _build_mcp  # noqa: E402
