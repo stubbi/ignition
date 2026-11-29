@@ -572,7 +572,7 @@ def test_p1_states_what_the_checker_does_with_a_failed_or_slow_run():
     assert 'RunResult("fault", f"timeout after' in run and 'RunResult("rejected", f"forward model failed' in run
     assert "timeout_s=board.timeout_s" in inspect.getsource(verifier.run_each)
     assert "verifier.run_each(board, boundaries)" in inspect.getsource(engine.Engine.process)
-    assert '"fault" if any(r.status == "fault"' in inspect.getsource(github_verify.run_dir)
+    assert 'status = "ok" if bad is None else bad[1].status' in inspect.getsource(github_verify.run_dir)
     assert "single-threaded, each boundary in its own process" in p1["checker"]
 
 

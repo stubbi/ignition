@@ -154,14 +154,21 @@ def run(board: Board, boundaries: list[dict], fidelity: str = "official",
 
 
 def run_each(board: Board, boundaries: list[dict], fidelity: str = "official") -> RunResult:
-    """Every boundary in its own process with the board's time limit, as pull requests are verified, so the limit
-    that P1 states holds for each boundary of a set. The first boundary that is not ok decides for the set."""
+    """Every boundary in its own process with the board's time limit, so the limit P1 states holds for each boundary
+    of a set. As for a pull request, a boundary that fails rejects the set; otherwise a boundary stopped at its limit
+    leaves the set without a verdict."""
     runs: list[RunResult] = []
+    stopped = None
+    where = (lambda i: f"boundary {i + 1}: ") if len(boundaries) > 1 else (lambda i: "")
     for i, b in enumerate(boundaries):
         r = run(board, [b], fidelity, timeout_s=board.timeout_s)
         runs.append(r)
-        if r.status != "ok":
-            where = f"boundary {i + 1}: " if len(boundaries) > 1 else ""
-            return RunResult(r.status, where + r.reason, [], round(sum(x.elapsed_s for x in runs), 3), r.versions)
-    return RunResult("ok", "", [r.results[0] for r in runs], round(sum(r.elapsed_s for r in runs), 3),
-                     next((r.versions for r in runs if r.versions), {}))
+        elapsed = round(sum(x.elapsed_s for x in runs), 3)
+        if r.status == "rejected":
+            return RunResult("rejected", where(i) + r.reason, [], elapsed, r.versions)
+        if r.status != "ok" and stopped is None:
+            stopped = RunResult(r.status, where(i) + r.reason, [], 0.0, r.versions)
+    elapsed = round(sum(r.elapsed_s for r in runs), 3)
+    if stopped is not None:
+        return RunResult(stopped.status, stopped.reason, [], elapsed, stopped.versions)
+    return RunResult("ok", "", [r.results[0] for r in runs], elapsed, next((r.versions for r in runs if r.versions), {}))

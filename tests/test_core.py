@@ -140,6 +140,34 @@ def test_each_boundary_of_a_set_has_its_own_time_limit(monkeypatch):
     assert res.status == "rejected" and res.reason == "boundary 2: forward model failed: x" and not res.results
     assert len(calls) == 2, "the first boundary that fails decides; the rest are not run"
 
+    def times_out_then_fails(board, boundaries, fidelity="official", timeout_s=None):
+        i = next(n for n, q in enumerate(pts) if q is boundaries[0])
+        calls.append(i)
+        st = {0: "fault", 1: "rejected"}.get(i, "ok")
+        return verifier.RunResult(st, {"fault": "timeout after 3600s", "rejected": "forward model failed: y"}.get(st, ""),
+                                  [] if st != "ok" else [{"point": [0, 0]}], 1.0, {})
+
+    calls.clear()
+    monkeypatch.setattr(verifier, "run", times_out_then_fails)
+    res = verifier.run_each(b, pts)
+    assert res.status == "rejected" and res.reason == "boundary 2: forward model failed: y", "a failure decides"
+    calls.clear()
+    monkeypatch.setattr(verifier, "run", lambda board, bs, fidelity="official", timeout_s=None: (
+        calls.append(1), verifier.RunResult("fault" if bs[0] is pts[0] else "ok", "timeout after 3600s" if bs[0] is pts[0]
+                                            else "", [] if bs[0] is pts[0] else [{"point": [0, 0]}], 1.0, {}))[1])
+    res = verifier.run_each(b, pts)
+    assert res.status == "fault" and res.reason == "boundary 1: timeout after 3600s" and len(calls) == 3
+
+
+def test_a_pull_request_decides_a_set_as_the_desk_does():
+    import inspect
+
+    from arena import github_verify
+
+    src = inspect.getsource(github_verify.run_dir)
+    assert 'status = "ok" if bad is None else bad[1].status' in src
+    assert "rejected first, then a fault" in src
+
 
 def test_the_desk_runs_a_set_one_boundary_at_a_time(tmp_path, monkeypatch):
     store = Store(tmp_path / "t.db")

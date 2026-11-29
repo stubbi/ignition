@@ -252,8 +252,9 @@ def run_dir(d: str, board_id: str, out: str, part: int = 0, parts: int = 1, work
         with cf.ThreadPoolExecutor(workers) as pool:
             firsts = list(pool.map(lambda i: verifier.run(board, [payload[i]]), idx))
             seconds = list(pool.map(lambda i: verifier.run(board, [payload[i]]), idx))
-        bad = next(((i, r) for i, r in zip(idx, firsts) if r.status != "ok"), None)
-        status = "ok" if bad is None else ("fault" if any(r.status == "fault" for r in firsts) else "rejected")
+        # rejected first, then a fault: a boundary that fails rejects the set, as on the desk (verifier.run_each)
+        bad = next(((i, r) for want in ("rejected", "fault") for i, r in zip(idx, firsts) if r.status == want), None)
+        status = "ok" if bad is None else bad[1].status
         reason = "" if bad is None else (f"boundary {bad[0] + 1}: " if len(payload) > 1 else "") + bad[1].reason
         res1 = [r.results[0] for r in firsts] if status == "ok" else []
         res2 = [r.results[0] for r in seconds] if all(r.status == "ok" for r in seconds) else []
