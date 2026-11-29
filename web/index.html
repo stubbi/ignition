@@ -1798,12 +1798,13 @@ function verdictPills(s, b){
 const objMetric = b => (b.objective || {}).metric || b.objective_metric;
 /* The number formats of the summary text (num and sig in arena/explain.py), so a tile never disagrees with a sentence. */
 const numS = v => { if (v == null || Number.isNaN(v)) return "–"; if (v === 0) return "0"; const a = Math.abs(v);
+  if (a < 1e-6) { const [m, e] = v.toExponential(1).split("e"); return m.replace("-", "−") + " × 10" + String(+e).replace(/[-0-9]/g, c => "⁻⁰¹²³⁴⁵⁶⁷⁸⁹"["-0123456789".indexOf(c)]); }
   let t = a >= 100 ? v.toFixed(2) : a >= 1e-3 ? v.toFixed(4) : v.toFixed(Math.max(2, -Math.floor(Math.log10(a)) + 1));
   if (t.includes(".")) t = t.replace(/0+$/, "").replace(/\.$/, ""); return t.replace("-", "−"); };
 const sigS = v => v == null || Number.isNaN(v) ? "–" : String(Number(v.toPrecision(6))).replace("-", "−");
 /* A normalised violation, as num_near in arena/explain.py: more digits when it would print as the tolerance or
    the robust margin without being it (0.00800001, not 0.008). */
-const violS = (v, b) => { const s = numS(v); if (v == null || Number.isNaN(v)) return s;
+const violS = (v, b) => { const s = numS(v); if (v == null || Number.isNaN(v) || Math.abs(v) < 1e-6) return s;
   for (const m of [b.tolerance, b.robust_margin ?? 0.008]) if (v !== m && parseFloat(s.replace("−", "-")) === m)
     for (let d = 5; d <= 16; d++) { const x = v.toFixed(d).replace(/0+$/, "").replace(/\.$/, ""); if (parseFloat(x) !== m) return x.replace("-", "−"); }
   return s; };

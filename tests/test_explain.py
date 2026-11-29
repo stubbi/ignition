@@ -190,6 +190,8 @@ def test_a_completed_rerun_gives_an_import_what_a_pull_request_shows(sample):
         assert rr["verifier"] == doc["verifier"]["versions"] and rr["run_url"].endswith(doc["runner"]["run_id"])
         served = nb.data_of(sample.get(s["repo"]["notebook"]).text)
         assert served["results"][0]["metrics"] == ours["metrics"] and served["submission"]["receipt"]["rerun_file"]
+    assert get(sample, "hf-8b951f076bdd")["kind"] == "infeasible", "a re-run that confirms 0 is not a verified design"
+    assert ex.num(8.881784197001252e-16) == "8.9 × 10⁻¹⁶" and ex.num(-2.5e-7) == "−2.5 × 10⁻⁷" and ex.num(0.00012) == "0.00012"
     bad = get(sample, "hf-8b951f076bdd")["explain"]
     broken = [c for c in bad["checks"] if c["state"] == "broken"]
     assert max(c["violation"] for c in broken) == 1.0099502487562195
@@ -593,7 +595,7 @@ let buf = ""; process.stdin.on("data", d => buf += d).on("end", () => { const q 
   const B = {tolerance: 0.01, robust_margin: 0.008};
   const marks = q.marks.map(m => placeMarks(m.marks, m.obstacles, m.frame));
   console.log(JSON.stringify({viol: q.viol.map(v => violS(v, B)), marks, svg: marks[0].map(markSVG),
-    pairs: q.pairs.map(([x, y]) => sigPair(x, y)), small: q.small.map(sig3),
+    pairs: q.pairs.map(([x, y]) => sigPair(x, y)), small: q.small.map(sig3), tiny: [8.881784197001252e-16, 0.00012].map(numS),
     trace: q.trace.map(x => traceSVG(x.tsv, 600, 260, x.opts))})); });
 """
 HIT = lambda a, b: a["x0"] < b["x1"] and b["x0"] < a["x1"] and a["y0"] < b["y1"] and b["y0"] < a["y1"]  # noqa: E731
@@ -621,7 +623,7 @@ def test_chart_labels_and_numbers_on_the_page():
                                     {"tsv": tsv2, "opts": {"verified": 0.6936004100085861, "parent": True}}]})
     assert out["viol"] == ["0.00800001", "0.0092", "0.0077", "−0.00017", "0.01004"]
     assert out["pairs"] == [["6.60621", "6.60729"], ["0.330311", "0.330364"], ["1.0000001", "1.0000002"]]
-    assert out["small"] == ["0.0000000171", "0.0002"]
+    assert out["small"] == ["0.0000000171", "0.0002"] and out["tiny"] == ["8.9 × 10⁻¹⁶", "0.00012"]
     placed = out["marks"][0]
     assert [m["label"] for m in placed] == ["This entry", "Parent"]
     for m, other in ((placed[0], placed[1]), (placed[1], placed[0])):

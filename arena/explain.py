@@ -73,6 +73,9 @@ BOARD_TERMS = {
 TRACE_COLUMNS = ("step", "time", "fidelity", "objective", "score", "max_violation", "status", "note")
 
 
+SUPERSCRIPT = str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")
+
+
 def num(v: float | None, digits: int = 4) -> str:
     """A number as a reader expects it: fixed decimals, at least two significant digits, no exponent."""
     if v is None or (isinstance(v, float) and math.isnan(v)):
@@ -80,6 +83,9 @@ def num(v: float | None, digits: int = 4) -> str:
     if v == 0:
         return "0"
     a = abs(v)
+    if a < 1e-6:  # float residue such as 8.9e-16: two digits, not sixteen zeros
+        m, e = f"{v:.1e}".split("e")
+        return f"{m.replace('-', '−')} × 10{str(int(e)).translate(SUPERSCRIPT)}"
     if a >= 100:
         s = f"{v:.2f}"
     elif a >= 1e-3:
@@ -104,7 +110,7 @@ def num_near(v: float | None, marks=()) -> str:
     """num(v), with more digits when it would print as one of `marks` without being it: 0.008000009, not 0.008,
     beside a 0.008 robust margin."""
     s = num(v)
-    if v is None or (isinstance(v, float) and math.isnan(v)):
+    if v is None or (isinstance(v, float) and math.isnan(v)) or abs(v) < 1e-6:
         return s
     for m in marks:
         if v != m and float(s.replace("−", "-")) == m:
