@@ -573,7 +573,7 @@ def reindex(repo: RecordsRepo, store) -> dict:
             counts = _fill(repo, fresh, entries, skipped=skipped)
             fresh.x("PRAGMA wal_checkpoint(TRUNCATE)")
         finally:
-            fresh._db.close()
+            fresh.close()
         rows, parts, gone = _differences(store, tmp / "index.db")
         # Into an empty index there is nothing to keep consistent: copy a few records per transaction, so no
         # write holds the database for the seconds the whole copy takes.
@@ -708,7 +708,7 @@ def index_changed(repo: RecordsRepo, store, rev: str, changed: list[str], max_re
             counts = _fill(repo, fresh, entries, rev=rev, skipped=skipped)
             built = {r["id"] for r in fresh.q("SELECT id FROM submissions")}
         finally:
-            fresh._db.close()
+            fresh.close()
         touched = ids | {e["meta"]["id"] for e in entries}
         desk = {r["id"] for r in store.q(f"SELECT id FROM submissions WHERE {DESK_ROW} AND id IN "
                                          f"({','.join('?' * len(touched))})", tuple(touched))} if touched else set()

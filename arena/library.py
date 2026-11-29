@@ -283,8 +283,7 @@ def normalise(item: dict, added_by: str = "ignition") -> dict:
 
 
 def ensure(store: Store) -> None:
-    with store._lock:
-        store._db.executescript(SCHEMA)
+    store._write(lambda: store._db.executescript(SCHEMA))
 
 
 COLS = ("id", "kind", "title", "authors", "published", "source", "url", "doi", "arxiv", "code_url", "data_url",
@@ -293,7 +292,7 @@ COLS = ("id", "kind", "title", "authors", "published", "source", "url", "doi", "
 
 def _index(store: Store, it: dict) -> None:
     row = tuple(it.get(c) for c in COLS)
-    with store._lock:
+    with store.tx():
         store._db.execute(f"INSERT OR REPLACE INTO library ({','.join(COLS)}) VALUES ({','.join('?' * len(COLS))})", row)
         store._db.execute("DELETE FROM library_fts WHERE id=?", (it["id"],))
         store._db.execute("INSERT INTO library_fts (id, title, authors, summary, tags, source) VALUES (?,?,?,?,?,?)",

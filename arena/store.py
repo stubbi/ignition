@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import sys
 import threading
@@ -11,16 +12,47 @@ import uuid
 from contextlib import contextmanager
 from pathlib import Path
 
-# A write waits this long for another writer (another process on the file, or a thread of this one) before the
-# desk answers 503. It stays well above WRITE_MAX_S, the longest a write transaction may hold the database: the
-# requests and the index swap are built to stay under that, the tests measure it, and a slower one is logged.
+# Each thread has its own connection. In WAL mode a read never waits for a writer; a write waits for the one
+# writer at a time, in polls of POLL_S, at most BUSY_S, before the desk answers 503. BUSY_S stays well above
+# WRITE_MAX_S, the longest a write transaction may hold the database: requests and index swaps are built to stay
+# under it, the tests measure it, and a slower one is logged.
 BUSY_S = 10.0
+POLL_S = 0.2
 WRITE_MAX_S = 1.0
+OPEN_WAIT_S = 60.0  # how long opening the store waits for another writer before it gives up with a clear error
 KEEP_S = 30 * 86400  # how long a count without a window (notes per lease) is kept
 
 
 class Busy(Exception):
     """Another writer held the database longer than the busy timeout: try again shortly."""
+
+
+class InUse(Exception):
+    """Another desk process holds this database file."""
+
+
+_CLAIMS: dict[str, int] = {}
+
+
+def claim(path: str | Path) -> None:
+    """Holds the database file for this process: one desk process per file. The kernel keeps the lock (flock on
+    <file>.lock) and drops it when the process ends, however it ends. Raises InUse naming the other process."""
+    import fcntl
+
+    key = str(Path(path).resolve())
+    if key in _CLAIMS:
+        return
+    fd = os.open(key + ".lock", os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        other = os.pread(fd, 32, 0).decode(errors="replace").strip() or "unknown"
+        os.close(fd)
+        raise InUse(f"another desk process (pid {other}) uses {path}. One desk runs per database file: stop that "
+                    "process first, or set ARENA_DB to another file.") from None
+    os.ftruncate(fd, 0)
+    os.pwrite(fd, str(os.getpid()).encode(), 0)
+    _CLAIMS[key] = fd
 
 
 def _is_busy(e: BaseException) -> bool:
@@ -111,15 +143,58 @@ class Store:
     def _pub(self) -> str:
         return self.PUBLIC if self.public_only else ""
 
-    def __init__(self, path: str | Path):
+    def __init__(self, path: str | Path, open_wait_s: float = OPEN_WAIT_S):
         self.path = str(path)
         self.instance = uuid.uuid4().hex  # with changes(), a cache key no other database or store shares
-        self._lock = threading.RLock()
         self.busy_s = BUSY_S
-        self.tx_count = 0  # write transactions so far, and the longest hold: what the tests and logs check
+        self.stopping = False  # set on shutdown: a write that waits gives up at its next poll
+        self.tx_count = 0  # write transactions so far, the longest hold and the most rows: what tests and logs check
         self.tx_longest_s = 0.0
-        self._db = sqlite3.connect(self.path, check_same_thread=False, isolation_level=None, timeout=BUSY_S)
-        self._db.row_factory = sqlite3.Row
+        self.tx_most_rows = 0
+        self._local = threading.local()
+        self._conns: list[sqlite3.Connection] = []
+        self._conns_lock = threading.Lock()
+        deadline, said = time.monotonic() + open_wait_s, False
+        while True:
+            try:
+                self._setup()
+                return
+            except sqlite3.OperationalError as e:
+                if self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
+                if not _is_busy(e):
+                    raise
+                if time.monotonic() > deadline:
+                    raise Busy(f"{self.path} stayed locked by another writer for {open_wait_s:g} s: stop that writer "
+                               "(another desk, a sqlite3 shell, an import), then start again") from e
+                if not said:
+                    print(f"{self.path} is locked by another writer; waiting up to {open_wait_s:g} s", file=sys.stderr)
+                    said = True
+
+    @property
+    def _db(self) -> sqlite3.Connection:
+        """This thread's connection."""
+        c = getattr(self._local, "db", None)
+        if c is None:
+            c = sqlite3.connect(self.path, check_same_thread=False, isolation_level=None, timeout=POLL_S)
+            c.row_factory = sqlite3.Row
+            self._local.db = c
+            with self._conns_lock:
+                self._conns.append(c)
+        return c
+
+    def close(self) -> None:
+        with self._conns_lock:
+            for c in self._conns:
+                c.close()
+            self._conns.clear()
+        self._local = threading.local()
+
+    def stop_waiting(self) -> None:
+        """On shutdown: every write that waits for the database gives up at its next poll."""
+        self.stopping = True
+
+    def _setup(self) -> None:
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.executescript(SCHEMA)
         cols = {r[1] for r in self._db.execute("PRAGMA table_info(submissions)")}
@@ -156,36 +231,38 @@ class Store:
     # ------------------------------------------------------------------ helpers
     def set_busy_timeout(self, seconds: float) -> None:
         self.busy_s = seconds
-        with self._held():
-            self._db.execute(f"PRAGMA busy_timeout = {int(seconds * 1000)}")
 
-    def _acquire(self) -> None:
-        if not self._lock.acquire(timeout=self.busy_s):
-            raise Busy(f"the database stayed busy for {self.busy_s:g} s")
+    def _write(self, fn):
+        """Runs a write, polling while another connection holds the database, until busy_s or shutdown."""
+        deadline = time.monotonic() + self.busy_s
+        while True:
+            try:
+                return fn()
+            except sqlite3.OperationalError as e:
+                if not _is_busy(e):
+                    raise
+                if self.stopping or time.monotonic() >= deadline:
+                    raise Busy(f"the database stayed busy for {self.busy_s:g} s") from e
 
     @contextmanager
     def _held(self):
-        self._acquire()
         try:
             yield
         except sqlite3.OperationalError as e:
             if _is_busy(e):
                 raise Busy(str(e)) from e
             raise
-        finally:
-            self._lock.release()
 
     def q(self, sql: str, args: tuple = ()) -> list[dict]:
         with self._held():
             return [dict(r) for r in self._db.execute(sql, args).fetchall()]
 
     def x(self, sql: str, args: tuple = ()) -> None:
-        with self._held():
-            self._db.execute(sql, args)
+        self._write(lambda: self._db.execute(sql, args))
 
     def tx(self):
-        """One write transaction (BEGIN IMMEDIATE): it takes the database's write lock first, so no other thread or
-        process can write between a check and the insert it allows."""
+        """One write transaction (BEGIN IMMEDIATE) on this thread's connection: it takes the database's write lock
+        first, so no other writer can write between a check and the insert it allows."""
         return _Tx(self)
 
     # ------------------------------------------------------------------ rate limits
@@ -197,9 +274,8 @@ class Store:
 
     def hit(self, key: str, window_s: float | None) -> None:
         now = time.time()
-        with self._held():
-            self._db.execute("DELETE FROM limit_hits WHERE expires < ?", (now,))
-            self._db.execute("INSERT INTO limit_hits VALUES (?,?,?)", (key, now, now + (window_s or KEEP_S)))
+        self.x("DELETE FROM limit_hits WHERE expires < ?", (now,))
+        self.x("INSERT INTO limit_hits VALUES (?,?,?)", (key, now, now + (window_s or KEEP_S)))
 
     # ------------------------------------------------------------------ leases
     def new_lease(self, board: str, handle: str, agent: str, model: str, region: str | None = None,
@@ -231,13 +307,12 @@ class Store:
                  evidence: list | None = None, verified: bool = False) -> int:
         if kind == "EXPLOIT":
             raise ValueError("an EXPLOIT report goes to add_report, never among the notes")
-        with self._lock:
-            cur = self._db.execute(
-                "INSERT INTO notes (lease, board, handle, created, kind, text, region, evidence, verified) "
-                "VALUES (?,?,?,?,?,?,?,?,?)",
-                (lid, board, handle, time.time(), kind, text, region, json.dumps(evidence) if evidence else None,
-                 int(verified)))
-            return int(cur.lastrowid)
+        cur = self._write(lambda: self._db.execute(
+            "INSERT INTO notes (lease, board, handle, created, kind, text, region, evidence, verified) "
+            "VALUES (?,?,?,?,?,?,?,?,?)",
+            (lid, board, handle, time.time(), kind, text, region, json.dumps(evidence) if evidence else None,
+             int(verified))))
+        return int(cur.lastrowid)
 
     def notes(self, board: str, since: int = 0, limit: int = 50) -> list[dict]:
         return self.q("SELECT * FROM notes WHERE board=? AND id>? ORDER BY id DESC LIMIT ?", (board, since, limit))
@@ -322,10 +397,8 @@ class Store:
 
     # ------------------------------------------------------------------ S3 front
     def add_front_points(self, board: str, sid: str, pts: list[tuple[int, float, float, dict]]) -> None:
-        with self._lock:
-            self._db.executemany(
-                "INSERT OR IGNORE INTO front_points VALUES (?,?,?,?,?,?)",
-                [(board, sid, i, x, y, json.dumps(b)) for i, x, y, b in pts])
+        rows = [(board, sid, i, x, y, json.dumps(b)) for i, x, y, b in pts]
+        self._write(lambda: self._db.executemany("INSERT OR IGNORE INTO front_points VALUES (?,?,?,?,?,?)", rows))
 
     def front_points(self, board: str, with_boundary: bool = False) -> list[dict]:
         cols = "submission, idx, x, y" + (", boundary" if with_boundary else "")
@@ -342,15 +415,8 @@ class _Tx:
 
     def __enter__(self):
         s = self.s
-        s._acquire()
-        try:
-            s._db.execute("BEGIN IMMEDIATE")
-        except BaseException as e:  # the transaction never started: nothing else would release the lock
-            s._lock.release()
-            if _is_busy(e):
-                raise Busy(str(e)) from e
-            raise
-        self.t0 = time.monotonic()
+        s._write(lambda: s._db.execute("BEGIN IMMEDIATE"))
+        self.t0, self.rows0 = time.monotonic(), s._db.total_changes
         return s
 
     def __exit__(self, et, ev, tb):
@@ -368,7 +434,7 @@ class _Tx:
             held = time.monotonic() - self.t0
             s.tx_count += 1
             s.tx_longest_s = max(s.tx_longest_s, held)
-            s._lock.release()
+            s.tx_most_rows = max(s.tx_most_rows, s._db.total_changes - self.rows0)
             if held > WRITE_MAX_S:
                 print(f"slow write: a transaction held the database {held:.2f} s (bound {WRITE_MAX_S} s)",
                       file=sys.stderr)

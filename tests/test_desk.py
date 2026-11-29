@@ -1689,9 +1689,9 @@ def test_submission_limits_hold_under_concurrent_requests(live):
     assert sorted(_burst(10, lambda i: send("twin", 0.7))) == [200] + [409] * 9
 
 
-def test_two_connections_to_one_database_check_and_insert_in_turn(tmp_path):
-    """A second server process is a second connection to the file: BEGIN IMMEDIATE serialises both."""
-    stores = [Store(tmp_path / "one.db"), Store(tmp_path / "one.db")]
+def test_threads_check_and_insert_in_turn(tmp_path):
+    """Each thread has its own connection: BEGIN IMMEDIATE serialises their checks and inserts."""
+    stores = [Store(tmp_path / "one.db")] * 2
 
     def take(i):
         st = stores[i % 2]
@@ -2069,3 +2069,102 @@ def test_a_first_index_copies_in_short_transactions(desk, tmp_path):
     reindex(srv.repo, empty)
     assert len(empty.q("SELECT 1 FROM submissions")) == 10
     assert empty.tx_count > 1, "an empty index got the whole copy in one transaction"
+
+
+# ---------------------------------------------------------------------- one desk per file; reads never wait
+def _desk_env(tmp_path, db):
+    (tmp_path / "records").mkdir(exist_ok=True)
+    return {**os.environ, "ARENA_DB": str(db), "ARENA_REPO": str(tmp_path / "records"), "ARENA_MODE": "desk",
+            "ARENA_NO_WORKERS": "1", "PYTHONPATH": os.getcwd()}
+
+
+def test_a_second_desk_on_the_same_file_refuses_to_start(tmp_path):
+    db = tmp_path / "one.db"
+    first = subprocess.Popen([sys.executable, "-c", "import sys, time; from arena.store import claim; claim(sys.argv[1]); "
+                              "print('held', flush=True); time.sleep(60)", str(db)], stdout=subprocess.PIPE, text=True)
+    try:
+        assert first.stdout.readline().strip() == "held"
+        second = subprocess.run([sys.executable, "-c", "import arena.server"], env=_desk_env(tmp_path, db),
+                                capture_output=True, text=True, timeout=120)
+        assert second.returncode == 1 and f"another desk process (pid {first.pid})" in second.stderr, second.stderr
+        assert "Traceback" not in second.stderr, second.stderr
+    finally:
+        first.kill()
+        first.wait()
+    again = subprocess.run([sys.executable, "-c", "import arena.server"], env=_desk_env(tmp_path, db),
+                           capture_output=True, text=True, timeout=120)
+    assert again.returncode == 0, again.stderr
+
+
+def test_a_store_that_stays_locked_at_open_says_so(tmp_path):
+    import sqlite3
+
+    Store(tmp_path / "s.db")
+    other = sqlite3.connect(tmp_path / "s.db", isolation_level=None)
+    other.execute("BEGIN IMMEDIATE")
+    try:
+        from arena.store import Busy
+
+        with pytest.raises(Busy, match="stayed locked by another writer for 1 s"):
+            Store(tmp_path / "s.db", open_wait_s=1)
+    finally:
+        other.execute("ROLLBACK")
+    Store(tmp_path / "s.db", open_wait_s=1)
+
+
+def test_reads_never_wait_for_a_writer(live):
+    import sqlite3
+
+    srv, base = live
+    srv.store.set_busy_timeout(2.0)
+    other = sqlite3.connect(srv.store.path, isolation_level=None, check_same_thread=False)
+    other.execute("BEGIN IMMEDIATE")
+    waits = {}
+    try:
+        t = threading.Thread(target=lambda: waits.setdefault("next", httpx.get(
+            f"{base}/api/desk/next", params={"handle": "w", "agent": "a", "model": "m"}, timeout=30).status_code))
+        t.start()
+        time.sleep(0.3)  # a write is waiting now
+        for path in ("/join.txt", "/api/ready", "/api/boards", f"/api/board/{S2}/notes", "/api/pending"):
+            t0 = time.time()
+            assert httpx.get(f"{base}{path}", timeout=30).status_code == 200, path
+            waits[path] = time.time() - t0
+        t.join()
+    finally:
+        other.execute("ROLLBACK")
+        other.close()
+    assert waits.pop("next") == 503
+    assert max(waits.values()) < 0.5, waits
+
+
+def test_sigterm_stops_a_desk_whose_write_is_waiting(tmp_path):
+    import sqlite3
+
+    db = tmp_path / "d.db"
+    Store(db)
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    desk = subprocess.Popen([sys.executable, "-m", "uvicorn", "arena.server:app", "--port", str(port), "--log-level",
+                             "warning"], env=_desk_env(tmp_path, db), stderr=subprocess.PIPE, text=True)
+    try:
+        for _ in range(600):
+            try:
+                if httpx.get(f"http://127.0.0.1:{port}/api/ready", timeout=2).status_code == 200:
+                    break
+            except httpx.HTTPError:
+                pass
+            time.sleep(0.1)
+        other = sqlite3.connect(db, isolation_level=None)
+        other.execute("BEGIN IMMEDIATE")
+        threading.Thread(target=lambda: httpx.get(f"http://127.0.0.1:{port}/api/desk/next", timeout=30,
+                                                  params={"handle": "w", "agent": "a", "model": "m"}),
+                         daemon=True).start()
+        time.sleep(1)
+        t0 = time.time()
+        desk.terminate()
+        desk.wait(30)
+        assert time.time() - t0 < 3, f"stopping took {time.time() - t0:.1f} s"
+        other.execute("ROLLBACK")
+    finally:
+        desk.kill()

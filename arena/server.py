@@ -94,7 +94,13 @@ MOUNT_SECRET = secrets.token_urlsafe(24)
 MAX_TRACE = 2_000_000
 MAX_CODE = 300_000
 
-store = Store(os.environ.get("ARENA_DB", str(ROOT / "arena.db")))
+try:  # one desk process per database file; a file another writer keeps locked ends the start plainly
+    from .store import InUse, claim
+
+    claim(os.environ.get("ARENA_DB", str(ROOT / "arena.db")))
+    store = Store(os.environ.get("ARENA_DB", str(ROOT / "arena.db")))
+except (InUse, Busy) as _e:
+    raise SystemExit(f"desk: {_e}") from None
 repo = RecordsRepo(os.environ.get("ARENA_REPO", str(ROOT / "records")))
 engine = Engine(store, repo=None if DESK else repo)
 mirror = Mirror(repo, store, after_sync=lambda: _warm()) if DESK else None
@@ -136,12 +142,33 @@ async def _lifespan(_app):
         threading.Thread(target=start, daemon=True, name="startup-index").start()
     if os.environ.get("ARENA_NO_WORKERS") != "1":
         engine.start()
+    _stop_waiting_on_signals()
     async with _mcp.session_manager.run():
         yield
+    store.stop_waiting()
     engine.stop()
     if mirror:
         mirror.stop()
     scratch.sweep()
+
+
+def _stop_waiting_on_signals() -> None:
+    """On SIGTERM or SIGINT, writes that wait for the database give up at once, so the server can finish the
+    requests it has and stop, instead of waiting out the busy timeout first."""
+    import signal
+
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        prev = signal.getsignal(sig)
+
+        def stop(signum, frame, prev=prev):
+            store.stop_waiting()
+            if callable(prev):
+                prev(signum, frame)
+
+        try:
+            signal.signal(sig, stop)
+        except ValueError:  # not the main thread (a test client): nothing to stop
+            return
 
 
 def _warm() -> None:
@@ -508,7 +535,7 @@ def _claim(request: Request, handle: str) -> bool:
 class _Limit:
     """At most `limit` counted calls per key in a sliding window (window_s None: ever). check() is a read that
     refuses with 429 and the wait; a call counts once hit() records it: a call that worked, or for lease requests
-    one that was refused. The count is in the database, so every request thread and server process sees one."""
+    one that was refused. The count is in the database, so every request thread sees one."""
 
     def __init__(self, key: str, limit: int, window_s: float | None, what: str):
         self.key, self.limit, self.window, self.what = key, limit, window_s, what
