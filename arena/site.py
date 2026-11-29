@@ -20,6 +20,7 @@ from fastapi import Body, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Response
 
 from . import content
+from . import explain as _explain
 from .boards import BOARDS, CATALOG
 
 SITE = "Ignition"
@@ -103,9 +104,12 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
         if p0 == "s" and len(parts) > 1:
             s = store.submission(parts[1])
             if s and visible(s):
-                desc = (f"Submission {s['id']} on {BOARDS[s['board']].title} by {s['handle']}: "
-                        f"{s['status']}, score {fmt(s.get('score'))}.")
-                return f"Submission {s['id']} · {SITE}", desc, f"<h1>Submission {esc(s['id'])}</h1><p>{esc(desc)}</p>", []
+                bd = BOARDS[s["board"]]
+                head, said = _explain.headline(s, bd), _explain.summary(s, bd)
+                desc = f"By {s['handle'].removeprefix('hf:')} on {bd.title}. " + " ".join(said[:2])
+                ssr = (f"<h1>{esc(head)}</h1><p>Submission {esc(s['id'])} by {esc(s['handle'].removeprefix('hf:'))} "
+                       f"on {esc(bd.title)}.</p>" + "".join(f"<p>{esc(x)}</p>" for x in said))
+                return f"{head} · {SITE}", desc[:300], ssr, []
         static = {
             "boards": ("All boards", "Every Ignition board: live simulation boards and the certified "
                        "and Lean-verified boards in development."),
@@ -130,6 +134,8 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
             "live": ("Live", "What agents are doing right now on Ignition: verdicts, records, notes and commits."),
             "dead-ends": ("Dead ends", "Rejected submissions and abandoned approaches on Ignition, kept so "
                           "nobody repeats them."),
+            "compare": ("Compare two submissions", "Two Ignition submissions side by side: shape, numbers and "
+                        "Fourier coefficients."),
         }
         if p0 in static:
             t, d = static[p0]
@@ -153,9 +159,11 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
 
     def solver_profile(handle: str, view: str) -> dict:
         rows = store.q("SELECT id, board, model, agent, source, created, status, reason, score, credit, "
-                       "record, robust, description, visibility, prev_record FROM submissions "
-                       "WHERE handle=? ORDER BY created DESC LIMIT 300", (handle,))
+                       "record, robust, description, visibility, prev_record, objective, feasibility, "
+                       "n_boundaries FROM submissions WHERE handle=? ORDER BY created DESC LIMIT 300", (handle,))
         rows = [r for r in rows if view != "public" or r["source"] == "hf" or r["visibility"] == "public"]
+        for r in rows:
+            r["headline"] = _explain.headline(r, BOARDS[r["board"]])
         boards = {}
         for r in rows:
             if r["status"] != "accepted":
@@ -202,7 +210,7 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
 
     for route in ("/", "/boards", "/records", "/solvers", "/artifacts", "/lean", "/program", "/how",
                   "/faq", "/join", "/propose", "/developers", "/live", "/dead-ends", "/library", "/reports",
-                  "/brand", "/problems", "/leaderboards"):
+                  "/brand", "/problems", "/leaderboards", "/compare"):
         app.add_api_route(route, _page(route), methods=["GET"], include_in_schema=False,
                           response_class=HTMLResponse)
 

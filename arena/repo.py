@@ -439,7 +439,7 @@ def import_hf(repo: RecordsRepo, root: str) -> dict:
         sub = {"id": sid, "handle": "hf:" + str(d["user"]).strip(), "agent": "", "model": "", "lease": None,
                "source": "hf", "created": created, "finished": created, "status": "accepted",
                "reason": "Imported from the Hugging Face ConStellaration leaderboard (scored there with "
-                         "constellaration 0.2.6). Re-verify with scripts/reproduce.py.",
+                         "constellaration 0.2.6). Re-verify with python -m harness.cs reproduce " + sid + ".",
                "description": f"Hugging Face submission {d['submission_filename']}",
                "visibility": "public", "score": d.get("score"), "objective": d.get("objective"),
                "feasibility": d.get("feasibility"), "versions": {"constellaration": "0.2.6 (HF Space)"},

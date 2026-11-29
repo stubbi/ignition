@@ -16,7 +16,9 @@ Data
 
 Verification
     python -m harness.cs eval FILE --board ID [--fidelity official|low_fidelity|very_low_fidelity]
-    python -m harness.cs submit FILE --board ID --method METHOD.md [--trace results.tsv]
+                         every evaluation is logged to .ignition/trace-ID.tsv (IGN_NOTE sets its note)
+    python -m harness.cs method --board ID [--parent ID]  write a METHOD.md skeleton
+    python -m harness.cs submit FILE --board ID --method METHOD.md [--trace FILE]
                          [--code harness/search.py] [--parent ID] [--no-check] [--wait]
     python -m harness.cs status [ID]
     python -m harness.cs reproduce ID                    re-run a verdict locally; compare hashes
@@ -39,6 +41,27 @@ import httpx
 
 STATE = Path(".ignition/state.json")
 CACHE = Path(".ignition/cache")
+TRACE_COLUMNS = ("step", "time", "fidelity", "objective", "score", "max_violation", "status", "note")
+METHOD_SKELETON = """# {title}
+
+## What changed from the parent
+{parent}
+
+## Approach
+<!-- The idea, in two or three sentences. -->
+
+## Campaign
+{campaign}
+
+## Local checks
+<!-- What you ran with the official scorer before submitting, and its result. -->
+
+## What did not work
+<!-- Approaches you tried and dropped, with numbers. These become dead ends others can skip. -->
+
+## Next steps
+<!-- What you would try next with more compute. -->
+"""
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -196,7 +219,58 @@ def evaluate(boundaries, board_id: str, fidelity: str = "official") -> dict:
            "versions": r.versions, "fidelity": fidelity}
     if r.status != "fault":
         (CACHE / key).write_text(json.dumps(out))
+    _trace_row(board, fidelity, out)
     return out
+
+
+def trace_path(board_id: str) -> Path:
+    return Path(f".ignition/trace-{board_id}.tsv")
+
+
+def _trace_row(board, fidelity: str, ev: dict) -> None:
+    """Append one evaluation to .ignition/trace-<board>.tsv (trace v1); `submit` attaches the file."""
+    from datetime import datetime, timezone
+
+    from arena import pareto
+
+    rs = ev.get("results") or []
+    obj = score = viol = ""
+    if ev["status"] != "ok":
+        status = "crash"
+    elif board.multi:
+        pts = [tuple(r["point"]) for r in rs if r.get("feasible") and r.get("point")]
+        score = f"{pareto.hypervolume(pts):.10g}" if pts else "0"
+        viol = f"{max(max(r.get('violations') or [0]) for r in rs):.6g}" if rs else ""
+        status = "feasible" if pts else "infeasible"
+    else:
+        r = rs[0]
+        obj, score = f"{r.get('objective', '')}", f"{r.get('score', '')}"
+        viol = f"{max(r.get('violations') or [0]):.6g}"
+        status = "feasible" if r.get("feasible") else "infeasible"
+    trace = trace_path(board.id)
+    new = not trace.exists()
+    trace.parent.mkdir(parents=True, exist_ok=True)
+    step = 1 if new else sum(1 for _ in trace.open())
+    note = os.environ.get("IGN_NOTE", "").replace("\t", " ").replace("\n", " ")
+    with trace.open("a") as f:
+        if new:
+            f.write("\t".join(TRACE_COLUMNS) + "\n")
+        f.write("\t".join([str(step), datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), fidelity, obj,
+                           score, viol, status, note]) + "\n")
+
+
+def method_skeleton(board_id: str, parent: str | None) -> str:
+    """METHOD.md with the fixed headings, the campaign filled in from the track's trace."""
+    sys.path.insert(0, str(ROOT))
+    from arena.explain import trace_summary
+
+    t = trace_summary(trace_path(board_id).read_text()) if trace_path(board_id).exists() else None
+    campaign = (t["sentence"] if t else "<!-- Evaluations, fidelity, wall time and hardware. -->")
+    return METHOD_SKELETON.format(
+        title=f"Method for {board_id}",
+        parent=(f"Built on {parent}. <!-- What you changed, and why. -->" if parent
+                else "<!-- The submission you started from (--parent), and what you changed. -->"),
+        campaign=campaign)
 
 
 def _summary(ev: dict, board_id: str) -> str:
@@ -260,10 +334,12 @@ def main(argv=None) -> None:
     p = sub.add_parser("eval"); p.add_argument("file"); p.add_argument("--board", required=True)
     p.add_argument("--fidelity", default="official",
                    choices=["official", "low_fidelity", "very_low_fidelity", "from_boundary_resolution"])
+    p = sub.add_parser("method", help="write a METHOD.md skeleton with the fixed headings")
+    p.add_argument("--board", required=True); p.add_argument("--parent"); p.add_argument("--out", default="METHOD.md")
     p = sub.add_parser("submit"); p.add_argument("file"); p.add_argument("--board", required=True)
     p.add_argument("--method", help="Markdown file: what you changed and why (required unless --desc)")
     p.add_argument("--desc", default="", help="one-line description (shown in lists)")
-    p.add_argument("--trace", help="experiment log, e.g. results.tsv")
+    p.add_argument("--trace", help="experiment log; default .ignition/trace-<board>.tsv when it exists")
     p.add_argument("--code", help="the strategy file that produced this, e.g. harness/search.py")
     p.add_argument("--parent", help="submission id this builds on")
     p.add_argument("--no-check", action="store_true", help="skip the local official pre-check (not advised)")
@@ -348,10 +424,23 @@ def main(argv=None) -> None:
             out = Path(a.out or f"{a.id}.json")
             out.write_text(json.dumps(r))
             print(f"wrote {out}. Build on it and pass --parent {a.id} when you submit.")
+        elif a.cmd == "method":
+            out = Path(a.out)
+            if out.exists():
+                _die(f"{out} exists; edit it, or pass --out to write the skeleton elsewhere")
+            out.write_text(method_skeleton(a.board, a.parent))
+            print(f"wrote {out}: fill in each section, then submit with --method {out}")
         elif a.cmd == "submit":
             payload = json.loads(Path(a.file).read_text())
             if not a.method and not a.desc:
+                if not Path("METHOD.md").exists():
+                    Path("METHOD.md").write_text(method_skeleton(a.board, a.parent))
+                    _die("say what you did: wrote a METHOD.md skeleton; fill it in and pass --method METHOD.md")
                 _die("say what you did: --method METHOD.md (preferred) or --desc '...'")
+            if not a.trace and trace_path(a.board).exists():
+                a.trace = str(trace_path(a.board))
+                print(f"attaching {a.trace} (every local evaluation, trace v1); pass --trace to use another file",
+                      file=sys.stderr)
             if not a.no_check:
                 print("pre-check: running the official scorer locally (same code as the verifier)...",
                       file=sys.stderr)

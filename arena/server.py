@@ -33,6 +33,7 @@ from contextlib import asynccontextmanager
 from fastapi import Body, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, Response
 
+from . import explain as _explain
 from . import verifier
 from .boards import BOARDS, CATALOG
 from .engine import Engine
@@ -457,7 +458,76 @@ def get_submission(sid: str, payload: bool = False):
     s["repo"] = {"dir": rel, "commit": repo.commit_for(rel), "history": repo.history(rel), "files": repo.files(rel),
                  "web": repo.web_link(rel, "tree"), "molab": repo.molab_link(rel + "/explore.py"),
                  "notebook": f"/files/{rel}/explore.py" if (repo.path / rel / "explore.py").exists() else None}
+    if s.get("method") is None and (repo.path / rel / "METHOD.md").exists():
+        s["method"] = (repo.path / rel / "METHOD.md").read_text()
+    s["explain"] = _explain.explain(s, b, _explain_context(s, b, rel),
+                                    os.environ.get("ARENA_PUBLIC_URL") or "https://ignition.cafe")
+    trace = (repo.path / rel / "trace.tsv").read_text() if (repo.path / rel / "trace.tsv").exists() else next(
+        (a["content"] for a in store.attachments(sid) if a["kind"] == "trace"), None)
+    s["explain"]["trace"] = _explain.trace_summary(trace)
     return s
+
+
+def _set_rows(s: dict, b, rel: str) -> list[list]:
+    """Per boundary of a set, in submitted order: aspect ratio, L∇B, largest normalised violation, and the
+    boundary's position in the stored payload (None when its coefficients were not kept)."""
+    res = s.get("results") if isinstance(s.get("results"), list) else None
+    if res:
+        return [[r["metrics"].get("aspect_ratio"), r["metrics"].get("minimum_normalized_magnetic_gradient_scale_length"),
+                 max(r.get("violations") or [0.0]), i] for i, r in enumerate(res) if r.get("metrics")]
+    f = repo.path / rel / "objectives.json"
+    if f.exists():  # imports: [-L∇B, aspect ratio, violation, payload position or -1]
+        return [[o[1], -o[0], o[2], int(o[3]) if o[3] >= 0 else None] for o in json.loads(f.read_text())]
+    return []
+
+
+def _on_front_now(b) -> set:
+    """(submission, payload position) of every point on today's community front. front_points keeps every
+    point that was ever on the front; today's front is its non-dominated subset."""
+    from . import pareto
+
+    rows = store.front_points(b.id)
+    on = set(pareto.front([(r["x"], r["y"]) for r in rows]))
+    return {(r["submission"], r["idx"]) for r in rows if (r["x"], r["y"]) in on}
+
+
+def _explain_context(s: dict, b, rel: str) -> dict:
+    recs = [r for r in store.q("SELECT id, handle, source, visibility, score, credit, prev_record, created "
+                               "FROM submissions WHERE board=? AND record=1 AND status='accepted' ORDER BY created",
+                               (b.id,)) if not _hidden(r)]
+    before = [r for r in recs if r["created"] < s["created"] and r["id"] != s["id"]]
+    ctx: dict = {}
+    if before:
+        r = before[-1]
+        ctx["record_before"] = {"id": r["id"], "handle": r["handle"],
+                                "value": (r["prev_record"] or 0) + (r["credit"] or 0) if b.multi else r["score"]}
+    if recs:
+        r = recs[-1]
+        ctx["record_today"] = {"id": r["id"], "handle": r["handle"],
+                               "value": engine.community_value(b) if b.multi else r["score"]}
+    if b.multi:
+        ctx["points_on_front_now"] = sum(1 for sid, _ in _on_front_now(b) if sid == s["id"])
+        rows = _set_rows(s, b, rel)
+        if rows:
+            ctx["n_feasible"] = sum(1 for r in rows if r[2] is not None and r[2] <= b.tolerance)
+    return ctx
+
+
+@app.get("/api/submissions/{sid}/set")
+def get_set(sid: str):
+    """Every boundary of a set, in submitted order, with whether its coefficients are stored and whether it is
+    on the community front today."""
+    s = _visible_or_404(sid)
+    b = BOARDS[s["board"]]
+    if not b.multi:
+        raise HTTPException(400, f"{b.id} takes one boundary per submission; sets exist only on multi-objective tracks")
+    on = {i for x, i in _on_front_now(b) if x == sid}
+    g = lambda v: None if v is None else float(f"{v:.6g}")  # noqa: E731
+    rows = _set_rows(s, b, repo.rel_dir(b.id, sid, s["created"]))
+    return {"id": sid, "board": b.id, "tolerance": b.tolerance,
+            "columns": ["index", "aspect_ratio", "L_gradB", "max_violation", "on_front_now", "payload_index"],
+            "points": [[i, g(r[0]), g(r[1]), g(r[2]), r[3] is not None and r[3] in on, r[3]]
+                       for i, r in enumerate(rows)]}
 
 
 @app.get("/api/submissions/{sid}/payload")

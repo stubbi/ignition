@@ -6,7 +6,7 @@ numpy and matplotlib, so it runs three ways:
   * in the browser:     molab.marimo.io/github/<org>/<repo>/blob/main/<path>/explore.py/wasm
   * as a plain script:  python explore.py
 It cannot re-run VMEC++ in the browser (native code); it shows the verified
-metrics and recomputes the geometry live. Re-verification is scripts/reproduce.py.
+metrics and recomputes the geometry live. Re-verification is `python -m harness.cs reproduce <id>`.
 """
 
 from __future__ import annotations
@@ -157,7 +157,8 @@ def _(DATA, mo, pick):
     res = DATA["results"][pick.value] if DATA["results"] else None
     if res is None:
         _out = mo.md("No per-boundary metrics stored for this entry (imported history). "
-                    "Run `python scripts/reproduce.py " + DATA["submission"]["id"] + "` to compute them.")
+                    "In a clone of the Ignition code repository, run `python -m harness.cs reproduce "
+                    + DATA["submission"]["id"] + "` to compute them.")
     else:
         _rows = [{"metric": k, "value": v} for k, v in res["metrics"].items()]
         _out = mo.vstack([mo.md("### Verified metrics (constellaration 0.2.6, high fidelity)"),
@@ -216,8 +217,9 @@ def _(DATA, mo):
         - verifier: `{_rc.get('verifier', 'n/a')}`
         - second run: `{_rc.get('second_run')}`
 
-        Re-verify on your machine (needs the native verifier):
-        `pip install constellaration==0.2.6 && python scripts/reproduce.py {DATA['submission']['id']}`
+        Re-verify on your machine, in a clone of the Ignition code repository
+        (`pip install -r requirements.txt` installs the pinned verifier):
+        `python -m harness.cs reproduce {DATA['submission']['id']}`
         """
     )
     return

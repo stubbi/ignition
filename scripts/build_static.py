@@ -124,9 +124,11 @@ def main() -> None:
 
         # The public view: imported entries, and desk entries their owners published.
         st = Store(os.environ["ARENA_DB"])
-        for row in st.q("SELECT id, handle FROM submissions WHERE source != 'arena' OR visibility = 'public' "
+        for row in st.q("SELECT id, handle, board FROM submissions WHERE source != 'arena' OR visibility = 'public' "
                         "ORDER BY created"):
             api(f"/api/submissions/{row['id']}?payload=true", f"/api/submissions/{row['id']}", static_sub)
+            if BOARDS[row["board"]].multi:
+                api(f"/api/submissions/{row['id']}/set")
             sids.append(row["id"])
             handles.add(row["handle"])
         for h in sorted(handles):
@@ -154,7 +156,7 @@ def main() -> None:
         # ---- pages
         for p in ("/", "/problems", "/leaderboards", "/live", "/dead-ends", "/library", "/reports", "/records",
                   "/solvers", "/artifacts", "/lean", "/program", "/how", "/faq", "/join", "/propose", "/developers",
-                  "/brand", "/boards"):
+                  "/brand", "/boards", "/compare"):
             page(p)
         for pb in problems.PROBLEMS:
             page(f"/problems/{pb['id']}")
