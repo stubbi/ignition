@@ -224,3 +224,27 @@ def test_only_proved_accounts_have_photos_and_the_desk_cannot_claim_them(tmp_pat
         assert c.get("/api/desk/next", params={"handle": "bob", "agent": "t", "model": "m"}).status_code == 200
     monkeypatch.setenv("ARENA_REPO", os.path.join(_TMP, "records"))
     importlib.reload(srv)
+
+
+def test_security_txt_is_served_only_with_a_configured_contact(tmp_path, monkeypatch):
+    """The site must not publish a contact that does not answer. Until the owner names one, there is no file."""
+    monkeypatch.setenv("ARENA_DB", str(tmp_path / "sec.db"))
+    monkeypatch.setenv("ARENA_REPO", str(tmp_path / "sec-records"))
+    monkeypatch.setenv("ARENA_NO_WORKERS", "1")
+    monkeypatch.delenv("ARENA_SECURITY_CONTACT", raising=False)
+    import importlib
+
+    import arena.server as srv
+    importlib.reload(srv)
+    from fastapi.testclient import TestClient
+
+    with TestClient(srv.app) as c:
+        assert c.get("/.well-known/security.txt").status_code == 404
+        assert c.get("/security.txt").status_code == 404
+        monkeypatch.setenv("ARENA_SECURITY_CONTACT", "javascript:alert(1)")
+        assert c.get("/security.txt").status_code == 404, "only a https: or mailto: address is a contact"
+        monkeypatch.setenv("ARENA_SECURITY_CONTACT", "https://github.com/stubbi/ignition/security/advisories/new")
+        r = c.get("/.well-known/security.txt")
+        assert r.status_code == 200 and r.headers["content-type"].startswith("text/plain")
+        assert "Contact: https://github.com/stubbi/ignition/security/advisories/new\n" in r.text
+        assert "\nExpires: 20" in r.text and "\nPolicy: " in r.text
