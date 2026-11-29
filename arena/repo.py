@@ -67,7 +67,7 @@ every change.
       trace.tsv, code/  the experiment log and the strategy (optional)
       explore.py        a marimo notebook to explore the result
     frontier/<track>.json   the standing record everyone builds on
-    notes/<track>/<id>.md   a short note on each record, from computed claims a model chose; notes/ledger/ counts the calls
+    notes/<track>/<id>.md   a short note on each record, computed from the records
     library/<kind>/<id>.json  papers, codes, datasets and news, tagged by problem
     reports/<slug>/         the monthly State of fusion and technical notes, with data and figures
 
@@ -472,7 +472,7 @@ def replay(entries: list[dict]) -> None:
     for e in entries:
         m, rc = e["meta"], e["receipt"]
         b = BOARDS[m["board"]]
-        der = {"record": 0, "credit": 0.0, "prev_record": None, "front_idx": []}
+        der = {"record": 0, "credit": 0.0, "prev_record": None, "front_idx": [], "front_new": 0}
         e["derived"] = der
         if rc.get("status") != "accepted":
             continue
@@ -508,8 +508,9 @@ def replay(entries: list[dict]) -> None:
             if record:
                 der.update(record=1, credit=credit)
             merged = pareto.front(base + [p for p, _ in pts])
-            on = set(merged)
+            on, before = set(merged), set(base)
             der["front_idx"] = [(i, p) for p, i in pts if p in on and i >= 0]
+            der["front_new"] = len({p for p, _ in pts if p in on and p not in before})
             fronts[b.id] = merged
 
 

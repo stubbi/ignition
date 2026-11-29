@@ -1,27 +1,34 @@
-"""Notes on new records: computed claims, of which a model chooses what to tell.
+"""Notes on new records, computed from the records.
 
-For each record, `claims` computes from the records alone what can be said about it: the record and its number on
-the track, where its score comes from, the change in the track's measure, the size of the step, the record it
-replaced, its starting point, the agent and model the submitter declared (a known agent and a model name of a known
-form only), how close it sits to its bounds and whether it needs the tolerance. Each claim carries the exact phrases
-allowed for it. Names are placeholders such as {solver}: no text a submitter wrote reaches the model, and the
-submitter's method stays on the page in their own words.
+For each record, `claims` computes what the records support about it, each claim with its exact phrases: the record
+and its number on the track; the change in the track's measure, in per cent and to a precision that shows the step
+(L∇B, the maximum elongation, or the new points on the S3 community front and the growth of its hypervolume); the
+record it followed and how long after; where the step ranks among the track's steps, when that is worth saying; the
+agent and model the submitter declared (a known agent and a known model id only); the starting point the submitter
+named; and whether it needs the tolerance its predecessor did not, or the reverse. Where the score comes from is
+the page's pill, so no note says it.
 
-The model answers in JSON (output_config.format): one or two sentences, each with its text and the claims it uses.
-The checker parses every sentence as one clause phrase followed by modifier phrases of that clause, joined by a
-space, ", " or " and ", and refuses any other word. An open vocabulary bound only at numbers, dates and names still
-let true phrases be joined into a false sentence (one record's date set beside another), so the facts are a computed
-template: the model writes no word of its own; it chooses which facts to tell and in what order.
+The fixed rule (`compose`) writes one sentence: the record, the record it followed, the change, the step's rank and
+the declared agent, in that order, dropping the agent, then the rank, then the predecessor while the sentence is
+longer than 25 words; and a second sentence when the tolerance changed. The note is labelled "Computed from the
+records". It needs no key.
 
-A refused draft gets one retry with the checker's error codes; a second refusal publishes nothing. A note that
-passes is committed by "Ignition notes" as notes/<track>/<id>.md, with its structure, the model and the fact-sheet
-hash in the front matter, and its numbers annotated as in the reports, so arena.reports.check_numbers re-checks
-them. Every model call is written to notes/ledger/<date>.jsonl before it is made; the daily cap reads it.
+A model can choose the claims instead (`--chooser model`, off by default). It sees only the claims, with names as
+placeholders, and answers in JSON (output_config.format); the checker accepts a sentence only if it is a clause
+phrase followed by modifier phrases of that clause joined by ", ", so the model writes no word of its own. Its notes
+are labelled "Claims chosen by <model>; every word computed from the records". Every model call is written to
+notes/ledger/<date>.jsonl before it is made; the daily cap and the refusal limit read it.
 
-    python -m arena.record_notes sheet   --repo R --id ID          # the sheet, the claims and the request; no call
-    python -m arena.record_notes pending --repo R [--base SHA]     # records that need a note now
-    python -m arena.record_notes write   --repo R (--id ID | --pending) [--base SHA]   # needs ANTHROPIC_API_KEY
-    python -m arena.record_notes check   --repo R                  # every committed note, against the records now
+Notes are committed by "Ignition notes" to notes/<track>/<id>.md, with their structure, chooser and fact-sheet hash,
+and numbers annotated as in the reports, so arena.reports.check_numbers re-checks them. The site shows a note only
+while it still parses against the claims computed now; `pending` rewrites it when its facts change and removes it
+when its submission is no longer a record.
+
+    python -m arena.record_notes sheet   --repo R --id ID                    # sheet, claims, note and model request
+    python -m arena.record_notes pending --repo R [--base SHA] [--all]
+    python -m arena.record_notes write   --repo R (--id ID | --pending | --all) [--chooser computed|model]
+    python -m arena.record_notes check   --repo R                            # every committed note, against now
+    python -m arena.record_notes audit   --repo R                            # every record's computed note
 """
 
 from __future__ import annotations
@@ -37,48 +44,50 @@ import time
 from datetime import datetime, timezone
 from typing import NamedTuple
 
-from . import aliases, fields
+from . import aliases, fields, pareto
 from . import reports as rep
 from .boards import BOARDS
 
-CHECKER = 2  # bump when the checker accepts or refuses differently; a note records the version it passed
-SHEET = 2
+CHECKER = 3  # bump when the checker accepts or refuses differently; a note records the version it passed
+SHEET = 3
 MAX_SENTENCES, MAX_SENTENCE_WORDS = 2, 25
-ATTEMPTS = 2  # the draft and one retry with the checker's error codes
-MAX_REFUSALS = 3  # per record and fact sheet; new facts start the count again
+ATTEMPTS = 2  # a model's draft and one retry with the checker's error codes
+MAX_REFUSALS = 3  # model refusals per record and fact sheet; new facts start the count again
 NAME, EMAIL = "Ignition notes", "notes@ignition.cafe"
+COMPUTED, STAND_IN = "computed", "stand-in"
 MODEL = os.environ.get("IGN_NOTES_MODEL") or "claude-sonnet-5-5"
-STAND_IN = "stand-in"
 API_URL = "https://api.anthropic.com/v1/messages"
 API_VERSION = "2026-10-21"  # this version refuses temperature, top_p and top_k, so the request sends none
 MAX_TOKENS = 400  # two sentences of JSON are about 120 tokens; without up-front thinking nothing else counts
 DAILY_CAP = 20  # model calls per UTC day, from notes/ledger/<date>.jsonl
 WORKFLOW = ".github/workflows/record-notes.yml"  # records added after this file are new
-# US dollars per million tokens: input, output.
 PRICES = {"claude-sonnet-5-5": (2.0, 10.0), "claude-opus-5-5": (4.0, 20.0), "claude-haiku-5-5": (0.10, 0.50)}
-JOINERS = (", and ", ", ", " and ", " ")
-# The agents the site knows by name (web/index.html AGENTS); any other declared agent is left out of a note.
+JOINERS = (", ",)
+# The agents the site knows by name (web/index.html AGENTS) and the model ids Anthropic publishes
+# (platform.claude.com/docs/en/models/overview, November 2026). Any other declared agent or model is left out.
 AGENTS = {"claude-code": "Claude Code", "claude": "Claude Code", "codex": "Codex", "codex-cli": "Codex",
           "cursor": "Cursor", "aider": "Aider", "gemini-cli": "Gemini CLI", "openhands": "OpenHands", "goose": "Goose",
           "cline": "Cline", "copilot": "GitHub Copilot", "devin": "Devin", "amp": "Amp", "opencode": "opencode"}
-MODEL_NAME = re.compile(r"(?:gpt|o\d|claude|gemini|llama|qwen|deepseek|grok|mistral|codestral|kimi|glm|phi)"
-                        r"-[a-z0-9][a-z0-9.:-]{0,60}")
+MODELS = {"claude-fable-5-2", "claude-mythos-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5",
+          "claude-fable-5-1", "claude-mythos-5-1", "claude-fable-5", "claude-mythos-5", "claude-opus-5",
+          "claude-sonnet-5", "claude-opus-4-8", "claude-opus-4-7", "claude-opus-4-6", "claude-sonnet-4-6",
+          "claude-opus-4-5", "claude-sonnet-4-5", "claude-haiku-4-5"}
 NUMBER_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven",
                 "twelve"]
 SCHEMA = {"type": "object", "additionalProperties": False, "required": ["sentences"], "properties": {
     "sentences": {"type": "array", "items": {
         "type": "object", "additionalProperties": False, "required": ["text", "claims"],
         "properties": {"text": {"type": "string"}, "claims": {"type": "array", "items": {"type": "string"}}}}}}}
-# What each error code means, for the retry message. The public run summary and the ledger carry the codes only.
+# What each error code means, for a model's retry. The public run summary and the ledger carry the codes only.
 CODES = {
     "not-json": "the reply is not JSON",
     "bad-shape": 'the JSON is not {"sentences": [{"text": ..., "claims": [...]}]} with nothing else',
-    "sentence-count": f"write one or {NUMBER_WORDS[MAX_SENTENCES]} sentences",
+    "sentence-count": "write one or two sentences",
     "unknown-claim": "a sentence cites a claim id that is not in the list",
     "claim-reused": "a claim is used in more than one sentence",
-    "record-first": "the first sentence must start with a phrase of the claim record",
-    "unbound-words": "a sentence has words that are not a cited claim's phrase or a joiner, or cites a claim it "
-                     "does not use",
+    "record-first": "the first sentence must start with the phrase of the claim record",
+    "unbound-words": "a sentence has words that are not a cited claim's phrase or the joiner \", \", or cites a "
+                     "claim it does not use",
     "wrong-attachment": "a modifier follows a clause it does not attach to",
     "sentence-too-long": f"a sentence has more than {MAX_SENTENCE_WORDS} words",
     "cut-off": "the reply was cut off at the token limit",
@@ -116,15 +125,6 @@ def _name(handle: str) -> str:
     return fields.line(aliases.label(handle), 60) or "an unnamed solver"
 
 
-def _verification(e: dict) -> str:
-    """Where the score comes from: hf (the Hugging Face leaderboard, not re-run here), hf-matched (re-run here with
-    the same result), hf-other (re-run here without a full match) or here (Ignition's own verifier)."""
-    if e["meta"].get("source") != "hf":
-        return "here"
-    state = (e.get("rerun") or {}).get("state")
-    return "hf-matched" if state == "match" else "hf-other" if state in ("partial", "issues") else "hf"
-
-
 def _value(e: dict, board) -> dict:
     """The numbers of one entry, with Ignition's re-run in place of an imported score where it finished."""
     rc, der, ov = e["receipt"], e["derived"], e.get("rerun_overrides") or {}
@@ -137,9 +137,13 @@ def _value(e: dict, board) -> dict:
             "largest_violation": _r(feasibility, 4)}
 
 
+def _tied(a: float, b: float) -> bool:
+    return abs(a - b) <= 1e-9 * max(abs(a), abs(b), 1e-12)
+
+
 def fact_sheet(es: list[dict], sid: str) -> dict | None:
     """What the records say about one public record, as of the moment it landed, or None if sid is not one.
-    Names are the only text in it that a submitter chose, and they never reach the model."""
+    Names are the only text in it that a submitter chose, and they never reach a model."""
     k = next((i for i, e in enumerate(es) if e["meta"]["id"] == sid), None)
     if k is None:
         return None
@@ -150,51 +154,47 @@ def fact_sheet(es: list[dict], sid: str) -> dict | None:
     from . import problems
 
     before = [x for x in es[:k] if x["meta"]["board"] == b.id and x["derived"].get("record") and _public(x)]
-    rec = {"id": sid, "date": _day(m["created"]), "solver": _name(m["handle"]), "check": _verification(e),
-           "number": len(before) + 1, **_value(e, b)}
-    agent = AGENTS.get(str(m.get("agent") or "").lower()) if m.get("source") != "hf" else None
-    model = str(m.get("model") or "")
-    if agent:
-        rec["agent"] = agent
-    if m.get("source") != "hf" and MODEL_NAME.fullmatch(model):
-        rec["model"] = model
+    rec = {"id": sid, "date": _day(m["created"]), "solver": _name(m["handle"]), "number": len(before) + 1,
+           **_value(e, b)}
+    if m.get("source") != "hf":
+        rec["agent"] = AGENTS.get(str(m.get("agent") or "").lower())
+        rec["model"] = m.get("model") if m.get("model") in MODELS else None
     if b.multi:
-        rec["front_points_added"] = len(e["derived"].get("front_idx") or [])
-    else:
-        payload = e["payload"] if isinstance(e["payload"], dict) else {}
-        rec["field_periods"] = payload.get("n_field_periods")
-        res = e["receipt"].get("results")
-        res = res[0] if isinstance(res, list) and res and isinstance(res[0], dict) else None
-        if res and isinstance(res.get("violations"), list):
-            rec["near_bounds"] = sum(1 for v in res["violations"] if isinstance(v, (int, float)) and v > -0.01)
+        rec["front_new"] = e["derived"].get("front_new", 0)
+    elif isinstance(e["payload"], dict):
+        rec["field_periods"] = e["payload"].get("n_field_periods")
     sheet = {"sheet": SHEET, "track": {"id": b.id, "name": problems.track_label(b.id), "multi": b.multi,
-                                       "tolerance": b.tolerance, "constraints": len(b.constraints)},
-             "record": {key: v for key, v in rec.items() if v is not None}, "previous": None, "step": None,
-             "parent": None}
+                                       "tolerance": b.tolerance},
+             "record": rec, "previous": None, "step": None, "parent": None}
     prev = before[-1] if before else None
     if prev is not None:
         pm = prev["meta"]
         dt = m["created"] - pm["created"]
         pv = {"id": pm["id"], "date": _day(pm["created"]), "solver": _name(pm["handle"]),
-              "same_solver": aliases.key(pm["handle"]) == aliases.key(m["handle"]), **_value(prev, b),
-              "hours_before": int(round(dt / 3600)), "days_before": int(dt // 86400)}
-        if not b.multi and isinstance(prev["payload"], dict):
-            pv["field_periods"] = prev["payload"].get("n_field_periods")
-        sheet["previous"] = {key: v for key, v in pv.items() if v is not None}
-        gain = e["derived"]["credit"] if b.multi else rec["value"] - pv["value"]
-        steps = [(x["derived"]["credit"] if b.multi else _value(x, b)["value"] - _value(before[i - 1], b)["value"],
-                  x["meta"]["created"]) for i, x in enumerate(before) if i > 0]
-        larger = [t for g, t in steps if g >= gain]
-        sheet["step"] = {
-            "gain": _r(gain), "steps": len(steps) + 1, "rank": 1 + sum(1 for g, _ in steps if g > gain),
-            "largest_yet": bool(steps) and not larger,
-            "largest_since": _day(max(larger)) if larger and steps[-1][0] < gain else None,
-            "smallest_yet": len(steps) >= 2 and all(g > gain for g, _ in steps)}
+              "same_solver": aliases.key(pm["handle"]) == aliases.key(m["handle"]), **_value(prev, b)}
+        if dt < 36 * 3600:
+            pv["hours_before"] = int(round(dt / 3600))
+        else:
+            pv["days_before"] = int(round(dt / 86400))
+        sheet["previous"] = pv
+        if b.multi:
+            gain = e["derived"]["credit"]
+            rec["change_percent"] = _r(100 * gain / pv["value"]) if pv.get("value") else None
+        else:
+            gain = rec["value"] - pv["value"]
+            if rec.get("measure") is not None and pv.get("measure"):
+                rec["change_percent"] = _r(100 * abs(rec["measure"] - pv["measure"]) / abs(pv["measure"]))
+        earlier = [(x["derived"]["credit"] if b.multi else _value(x, b)["value"] - _value(before[i - 1], b)["value"])
+                   for i, x in enumerate(before) if i > 0]
+        sheet["step"] = {"gain": _r(gain), "steps": len(earlier) + 1, "rank": 1 + sum(g > gain and not _tied(g, gain)
+                                                                                  for g in earlier),
+                         "tied": any(_tied(g, gain) for g in earlier)}
     parent = next((x for x in es[:k] if x["meta"]["id"] == m.get("parent")), None) if m.get("parent") else None
     if parent is not None and _public(parent):
         sheet["parent"] = {"id": parent["meta"]["id"], "solver": _name(parent["meta"]["handle"]),
                            "same_solver": aliases.key(parent["meta"]["handle"]) == aliases.key(m["handle"]),
                            "is_previous_record": parent is prev}
+    sheet["record"] = {key: v for key, v in rec.items() if v is not None}
     return sheet
 
 
@@ -204,7 +204,7 @@ def sheet_hash(sheet: dict) -> str:
 
 
 def names(sheet: dict) -> dict[str, str]:
-    """What each placeholder stands for, filled in only after the model has answered."""
+    """What each placeholder stands for, filled in after the claims are chosen."""
     r, p, a = sheet["record"], sheet.get("previous") or {}, sheet.get("parent") or {}
     return {"{solver}": r["solver"], "{previous_solver}": p.get("solver", ""), "{parent_solver}": a.get("solver", ""),
             "{agent}": r.get("agent", ""), "{model}": r.get("model", "")}
@@ -222,34 +222,32 @@ def _phrase(role: str, *parts) -> dict:
 
 
 def _count(path: str, n: int):
-    """A small count as a word, a larger one as an annotated number."""
+    """A count up to twelve as a word, a larger one as an annotated number."""
     return NUMBER_WORDS[n] if 0 <= n < len(NUMBER_WORDS) else _num(path, n, "d")
 
 
 def _ordinal(path: str, n: int) -> tuple:
-    if n == 1:
-        return ("first",)
     suffix = "th" if 10 <= n % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
     return (_num(path, n, "d"), suffix)
 
 
 def _decimals(a: float, b: float) -> int | None:
-    """The fewest decimals, from 2, at which a and b still read differently."""
-    for d in range(2, 7):
-        if round(a, d) != round(b, d):
+    """The fewest decimals, from 2, at which b - a as shown is within 10% of the true step."""
+    for d in range(2, 9):
+        if abs((round(b, d) - round(a, d)) - (b - a)) <= 0.1 * abs(b - a):
             return d
     return None
 
 
-def _span(path: str, unit: str, n: int) -> tuple:
-    if n < 1:
-        return (f"less than one {unit}",)
-    return ((f"an {unit}" if unit == "hour" else f"one {unit}"),) if n == 1 else (_count(path, n), f" {unit}s")
+def _percent(path: str, p: float):
+    """p to two significant figures, as an annotated number."""
+    d = max(0, 1 - math.floor(math.log10(p)))
+    return _num(path, p, f".{d}f")
 
 
 def claims(sheet: dict) -> list[dict]:
     """What can be said about the record, each claim with its exact phrases. A clause can start a sentence; a
-    modifier can follow the clause named in attaches. Every number and date comes from the sheet."""
+    modifier can follow the clause named in attaches. Every number comes from the sheet."""
     t, r, p, s, a = sheet["track"], sheet["record"], sheet.get("previous"), sheet.get("step"), sheet.get("parent")
     T, out = t["name"], []
 
@@ -257,96 +255,120 @@ def claims(sheet: dict) -> list[dict]:
         out.append({"id": cid, "kind": cid, "label": label, "role": role, "attaches": attaches,
                     "phrases": phrases, "source": source, "refs": list(refs)})
 
-    nth = _ordinal("record.number", r["number"])
-    if r["check"] == "here":
-        head = ("{solver} set the ", *nth, f" {T} record")
-        how = "scored by Ignition's verifier"
-    else:
-        head = ("{solver}'s Hugging Face entry, matched by a re-run here, became the " if r["check"] == "hf-matched"
-                else "{solver}'s Hugging Face entry became the ", *nth, f" {T} record")
-        how = ("scored by the Hugging Face leaderboard" + (", and a re-run here gave the same result" if r["check"] ==
-               "hf-matched" else ", not re-run here" if r["check"] == "hf" else ", re-run here without a full match"))
-    claim("record", "Record", "clause", [_phrase("clause", *head, f" on {r['date']}"), _phrase("clause", *head)],
-          f"Counted from the {T} records in the order they landed; {how}")
+    claim("record", "Record", "clause",
+          [_phrase("clause", "{solver} set the ", *_ordinal("record.number", r["number"]), f" {T} record")],
+          f"Counted from the {T} records in the order they landed")
 
     if p:
-        h, d = p["hours_before"], p["days_before"]
-        gap = _span("previous.hours_before", "hour", h) if h < 48 else _span("previous.days_before", "day", d)
-        if p.get("same_solver"):
-            phrase = _phrase("modifier", *gap, " after their previous record")
-        elif h >= 24:
-            phrase = _phrase("modifier", "taking the record from {previous_solver} after ",
-                             *_span("previous.days_before", "day", d))
+        if "hours_before" in p:
+            h = p["hours_before"]
+            gap = ("less than an hour",) if h < 1 else ("an hour",) if h == 1 else (
+                _count("previous.hours_before", h), " hours")
         else:
-            phrase = _phrase("modifier", *gap, " after {previous_solver}'s record")
-        claim("previous", "Previous record", "modifier", [phrase],
-              f"The record before it on {T}, set on {p['date']}", [p["id"]], "record")
+            gap = (_count("previous.days_before", p["days_before"]), " days")
+        what = "step" if t["multi"] else "record"
+        whose = f" after their previous {what}" if p["same_solver"] else f" after {{previous_solver}}'s {what}"
+        claim("previous", "Previous record", "modifier", [_phrase("modifier", *gap, whose)],
+              f"The {T} record before it, set on {p['date']}", [p["id"]], "record")
 
-    if not t["multi"] and "measure" in r:
-        quantity = "L∇B" if t["id"] == "s2-simple-to-build" else "the maximum elongation"
-        if p and "measure" in p:
-            dec = _decimals(p["measure"], r["measure"])
-            if dec is not None:
+    pct = r.get("change_percent")
+    if not t["multi"] and r.get("measure") is not None:
+        quantity, d0 = ("L∇B", 2) if t["id"] == "s2-simple-to-build" else ("the maximum elongation", 3)
+        if p and p.get("measure") is not None and pct:
+            d = _decimals(p["measure"], r["measure"])
+            if d is not None:
                 verb = "raising" if r["measure"] > p["measure"] else "lowering"
-                claim("measure", "Measure", "modifier", [_phrase(
-                    "modifier", f"{verb} {quantity} from ", _num("previous.measure", p["measure"], f".{dec}f"), " to ",
-                    _num("record.measure", r["measure"], f".{dec}f"))],
-                    f"This record's and the previous record's {quantity.removeprefix('the ')}", [p["id"]], "record")
+                claim("measure", "Change", "modifier", [_phrase(
+                    "modifier", f"{verb} {quantity} by ", _percent("record.change_percent", pct), "% to ",
+                    _num("record.measure", r["measure"], f".{d}f"))],
+                    f"This record's {quantity.removeprefix('the ')} against the previous record's", [p["id"]], "record")
         elif not p:
-            claim("measure", "Measure", "modifier", [_phrase("modifier", f"with {quantity} at ",
-                                                             _num("record.measure", r["measure"], ".2f"))],
+            what = "with L∇B at " if quantity == "L∇B" else "with a maximum elongation of "
+            claim("measure", "Measure", "modifier", [_phrase("modifier", what,
+                                                             _num("record.measure", r["measure"], f".{d0}f"))],
                   f"This record's {quantity.removeprefix('the ')}", (), "record")
-    if t["multi"] and r.get("front_points_added"):
-        n = r["front_points_added"]
-        claim("measure", "Community front", "modifier", [_phrase(
-            "modifier", "adding ", _count("record.front_points_added", n), " point" + ("" if n == 1 else "s"),
-            " to the community front")], "The points of this submission on the front after it landed", (), "record")
+    if t["multi"] and r.get("front_new"):
+        n = r["front_new"]
+        pts = (_count("record.front_new", n), " new point" + ("" if n == 1 else "s"))
+        if p and pct:
+            phrase = _phrase("modifier", "adding ", *pts, " to the community front, which grew by ",
+                             _percent("record.change_percent", pct), "%")
+        else:
+            phrase = _phrase("modifier", "putting ", *pts, " on the community front")
+        claim("measure", "Change", "modifier", [phrase],
+              "This submission's points on the community front, against the front before it landed", (), "record")
 
-    if s and (s["largest_yet"] or s["largest_since"] or s["smallest_yet"]):
-        text = (f"the largest step on {T} yet" if s["largest_yet"] else f"the largest step on {T} since "
-                f"{s['largest_since']}" if s["largest_since"] else f"the smallest step on {T} yet")
-        claim("step", "Step", "modifier", [_phrase("modifier", text)],
-              f"Compared with the {s['steps'] - 1} earlier steps of the {T} record", (), "record")
+    if s and not s["tied"]:
+        n, rank = s["steps"], s["rank"]
+        if n >= 3 and rank == 1:
+            text = ("the largest of the ", _count("step.steps", n), f" steps on {T}")
+        elif n >= 3 and rank == n:
+            text = ("the smallest of the ", _count("step.steps", n), f" steps on {T}")
+        elif n >= 5 and rank in (2, 3):
+            text = ("the ", *_ordinal("step.rank", rank), "-largest of the ", _count("step.steps", n), f" steps on {T}")
+        else:
+            text = None
+        if text:
+            claim("step", "Rank of the step", "modifier", [_phrase("modifier", *text)],
+                  f"This step against every earlier step of the {T} record", (), "record")
+
+    if r.get("agent"):
+        tools = "{agent} and {model}" if r.get("model") else "{agent}"
+        claim("agent", "Agent and model", "modifier", [_phrase("modifier", f"with {tools}, as {{solver}} declared")],
+              "Declared in the submission: an agent the site knows and a published model id", (), "record")
 
     if a:
-        text = ("starting from the boundary it replaced" if a["is_previous_record"] else
-                "starting from their own earlier boundary" if a["same_solver"] else
-                "starting from {parent_solver}'s boundary")
+        text = ("naming the record it replaced as its starting point" if a["is_previous_record"] else
+                "naming their own earlier boundary as its starting point" if a["same_solver"] else
+                "naming {parent_solver}'s boundary as its starting point")
         claim("parent", "Starting point", "modifier", [_phrase("modifier", text)],
-              "The parent the submission names, found in the records", [a["id"]], "record")
-
-    if r.get("agent") or r.get("model"):
-        tools = " and ".join(x for x in ("{agent}" if r.get("agent") else "", "{model}" if r.get("model") else "") if x)
-        claim("agent", "Agent and model", "modifier", [_phrase("modifier", f"with {tools}, as {{solver}} declared")],
-              "Declared in the submission; only an agent the site knows and a model name of a known form", (),
-              "record")
-
-    if p and not t["multi"] and "near_bounds" in r:
-        k = r["near_bounds"]
-        text = (("Its boundary lies within 1% of ", _count("record.near_bounds", k), " of the ",
-                 _count("track.constraints", t["constraints"]), " constraint bounds") if k else
-                ("Its boundary is more than 1% inside every constraint bound",))
-        claim("bounds", "Constraints", "clause", [_phrase("clause", *text)],
-              "The normalised violation of each constraint in this record's receipt")
+              "The parent the submission names", [a["id"]], "record")
 
     if p and not t["multi"] and "largest_violation" in r and "largest_violation" in p:
         tol = _num("track.tolerance", t["tolerance"], "g")
-        whose = "their previous boundary" if p.get("same_solver") else "{previous_solver}'s boundary"
+        whose = "their previous boundary" if p["same_solver"] else "{previous_solver}'s boundary"
         if r["largest_violation"] <= 0 < p["largest_violation"]:
-            claim("margin", "Tolerance", "clause", [_phrase("clause", "It meets every constraint without the ", tol,
-                                                            f" tolerance, which {whose} needed")],
-                  "The largest normalised violation of this record and of the previous one", [p["id"]])
+            text = ("It meets every constraint without the ", tol, f" tolerance, which {whose} needed")
         elif p["largest_violation"] <= 0 < r["largest_violation"]:
-            claim("margin", "Tolerance", "clause", [_phrase("clause", "It needs the ", tol,
-                                                            f" tolerance, which {whose} did not")],
+            text = ("It needs the ", tol, f" tolerance, which {whose} did not")
+        else:
+            text = None
+        if text:
+            claim("margin", "Tolerance", "clause", [_phrase("clause", *text)],
                   "The largest normalised violation of this record and of the previous one", [p["id"]])
     return out
 
 
 def request_claims(cl: list[dict]) -> list[dict]:
-    """The claims as the model sees them: ids, roles and phrases with placeholders, nothing else."""
+    """The claims as a model sees them: ids, roles and phrases with placeholders, nothing else."""
     return [{"id": c["id"], "role": c["role"], **({"attaches_to": c["attaches"]} if c["attaches"] else {}),
              "phrases": [p["text"] for p in c["phrases"]]} for c in cl]
+
+
+def _fill(text: str, nm: dict[str, str]) -> str:
+    for k, v in nm.items():
+        text = text.replace(k, v or k)
+    return text
+
+
+def compose(cl: list[dict], nm: dict[str, str] | None = None) -> dict:
+    """The fixed rule: the record, the record it followed, the change, the step's rank and the declared agent, in
+    that order, dropping the agent, then the rank, then the predecessor while the sentence has more than 25 words;
+    then the tolerance, when it changed, as a second sentence."""
+    by = {c["id"]: c for c in cl}
+    ids = [k for k in ("record", "previous", "measure", "step", "agent") if k in by]
+
+    def text(ks):
+        return ", ".join(by[k]["phrases"][0]["text"] for k in ks) + "."
+
+    for drop in ("agent", "step", "previous"):
+        if len(_fill(text(ids), nm or {}).split()) <= MAX_SENTENCE_WORDS:
+            break
+        ids = [k for k in ids if k != drop]
+    sentences = [{"text": text(ids), "claims": ids}]
+    if "margin" in by:
+        sentences.append({"text": text(["margin"]), "claims": ["margin"]})
+    return {"sentences": sentences}
 
 
 # ---------------------------------------------------------------------------------------------- the checker
@@ -377,12 +399,6 @@ def _parse(body: str, cited: list[dict], strict: bool = True) -> list[tuple] | N
         return None
 
     return go(0, [])
-
-
-def _fill(text: str, nm: dict[str, str]) -> str:
-    for k, v in nm.items():
-        text = text.replace(k, v or k)
-    return text
 
 
 def check_reply(raw: str, cl: list[dict], nm: dict[str, str] | None = None) -> dict:
@@ -421,8 +437,9 @@ def check_reply(raw: str, cl: list[dict], nm: dict[str, str] | None = None) -> d
     return {"codes": list(dict.fromkeys(codes)), "sentences": sents}
 
 
-def render(sentences: list[dict], cl: list[dict], nm: dict[str, str]) -> tuple[str, str]:
+def render(structure: dict | list, cl: list[dict], nm: dict[str, str]) -> tuple[str, str]:
     """(text, annotated text) of a checked note, with the names filled in."""
+    sentences = structure["sentences"] if isinstance(structure, dict) else structure
     by_id = {c["id"]: c for c in cl}
     plain, ann = [], []
     for x in sentences:
@@ -433,7 +450,18 @@ def render(sentences: list[dict], cl: list[dict], nm: dict[str, str]) -> tuple[s
     return " ".join(plain), " ".join(ann)
 
 
-# ---------------------------------------------------------------------------------------------- the prompt
+def _used(structure: dict, cl: list[dict], nm: dict[str, str]) -> list[dict]:
+    """Each phrase of a checked note as written, with its claim's source: the facts behind the note."""
+    by_id = {c["id"]: c for c in cl}
+    rows = []
+    for x in structure["sentences"]:
+        for c, ph, _, _ in _parse(x["text"][:-1], [by_id[i] for i in x["claims"]]):
+            rows.append({"kind": c["kind"], "label": c["label"], "text": _fill(ph["text"], nm), "source": c["source"],
+                         "refs": c["refs"]})
+    return rows
+
+
+# ---------------------------------------------------------------------------------------------- the optional model
 SYSTEM = """You choose what the short note on a new record says. The note sits on the record's page, under its \
 score, for plasma physicists and engineers.
 
@@ -446,8 +474,8 @@ the claims that matter most. One sentence is better than two when there is littl
 fill space.
 
 How to build a sentence:
-- The first sentence starts with a phrase of the claim record. A second sentence starts with another clause.
-- After the clause, add modifier phrases that attach to it, each after a space, ", " or " and ".
+- The first sentence starts with the phrase of the claim record. A second sentence starts with another clause.
+- After the clause, add modifier phrases that attach to it, each after ", ".
 - Copy every phrase exactly, placeholders such as {solver} included. Add no other word.
 - End each sentence with a full stop. At most 25 words in a sentence, counting a placeholder as one word.
 - List in claims every claim the sentence uses. Use a claim once in the whole note.
@@ -465,7 +493,6 @@ def retry_message(codes: list[str]) -> str:
             + "\n\nAnswer again, keeping to every rule.")
 
 
-# ---------------------------------------------------------------------------------------------- the model
 class Reply(NamedTuple):
     text: str
     stop: str | None
@@ -542,7 +569,9 @@ def model_label(model: str) -> str:
 
 
 def label(model: str) -> str:
-    return f"Drafted by {model_label(model)} from the record's data; every fact checked against it"
+    if model == COMPUTED:
+        return "Computed from the records"
+    return f"Claims chosen by {model_label(model)}; every word computed from the records"
 
 
 # ---------------------------------------------------------------------------------------------- the ledger
@@ -580,21 +609,18 @@ def _commit(repo, paths: list[str], msg: str, now: float) -> None:
 
     env = {"GIT_AUTHOR_NAME": NAME, "GIT_AUTHOR_EMAIL": EMAIL, "GIT_AUTHOR_DATE": iso(now),
            "GIT_COMMITTER_NAME": NAME, "GIT_COMMITTER_EMAIL": EMAIL, "GIT_COMMITTER_DATE": iso(now)}
-    repo.git("add", "--", *paths)
+    repo.git("add", "-A", "--", *paths)
     repo.git("commit", "-q", "-m", msg, "--", *paths, env=env)
-
-
-def _commit_ledger(repo, now: float) -> None:
-    if not repo.git("status", "--porcelain", "--", "notes/ledger").strip():
-        return
-    n = calls_today(repo, now)
-    _commit(repo, ["notes/ledger"], f"Notes ledger: {n} model call{'' if n == 1 else 's'} on "
-                                    f"{datetime.fromtimestamp(now, timezone.utc):%Y-%m-%d}", now)
 
 
 # ---------------------------------------------------------------------------------------------- writing
 def note_path(board: str, sid: str) -> str:
     return f"notes/{board}/{sid}.md"
+
+
+def _note_files(repo) -> dict:
+    d = repo.path / "notes"
+    return {f.stem: f for f in sorted(d.glob("*/*.md"))} if d.is_dir() else {}
 
 
 def read_note(f) -> tuple[dict, str]:
@@ -607,22 +633,10 @@ def read_note(f) -> tuple[dict, str]:
     return meta, body.strip()
 
 
-def write(repo, sid: str, client, es: list[dict] | None = None, now: float | None = None,
-          daily_cap: int = DAILY_CAP) -> dict:
-    """Ask for, check and commit the note on one record. Each call is in the ledger before it is made."""
-    now = now or time.time()
-    es = es if es is not None else entries(repo)
-    sheet = fact_sheet(es, sid)
-    if sheet is None:
-        return {"id": sid, "status": "skipped", "codes": ["not-a-record"], "calls": 0}
-    board, h = sheet["track"]["id"], sheet_hash(sheet)
-    f = repo.path / note_path(board, sid)
-    if f.exists() and read_note(f)[0].get("facts_sha256") == h:
-        return {"id": sid, "status": "skipped", "codes": ["current"], "calls": 0}
-    cl, nm = claims(sheet), names(sheet)
+def _ask(repo, sid, client, cl, nm, h, now, daily_cap) -> tuple[str, list[str], dict | None, int]:
+    """A model's choice of claims, through the ledger and the cap: (status, codes, structure, calls)."""
     messages = [{"role": "user", "content": user_message(cl)}]
-    calls, usage, codes, result, status = 0, {}, [], None, "refused"
-    model = getattr(client, "model", MODEL)
+    calls, codes, status, structure = 0, [], "refused", None
     try:
         for _ in range(ATTEMPTS):
             if calls_today(repo, now) >= daily_cap:
@@ -632,14 +646,11 @@ def write(repo, sid: str, client, es: list[dict] | None = None, now: float | Non
             _ledger(repo, now, event="call", id=sid)
             calls += 1
             reply = client(SYSTEM, messages)
-            for k, v in (reply.usage or {}).items():
-                if isinstance(v, (int, float)):
-                    usage[k] = usage.get(k, 0) + v
             result = check_reply(reply.text, cl, nm)
             codes = result["codes"] + (["cut-off"] if reply.stop == "max_tokens" else []) + (
                 ["refusal"] if reply.stop == "refusal" else [])
             if not codes:
-                status = "written"
+                status, structure = "written", {"sentences": result["sentences"]}
                 break
             if reply.stop == "refusal":
                 break
@@ -649,35 +660,73 @@ def write(repo, sid: str, client, es: list[dict] | None = None, now: float | Non
         _ledger(repo, now, event="result", id=sid, status="failed", codes=["api-error"], calls=calls, facts=h)
         raise
     _ledger(repo, now, event="result", id=sid, status=status, codes=codes, calls=calls, facts=h)
-    spent = {"calls": calls, "usd": round(cost(model, usage), 5)}
+    return status, codes, structure, calls
+
+
+def write(repo, sid: str, client=None, es: list[dict] | None = None, now: float | None = None,
+          daily_cap: int = DAILY_CAP) -> dict:
+    """Write, rewrite or remove the note on one record, without committing. Without a client the fixed rule
+    chooses the claims; with one, the model does."""
+    now = now or time.time()
+    es = es if es is not None else entries(repo)
+    sheet = fact_sheet(es, sid)
+    existing = _note_files(repo).get(sid)
+    if sheet is None:
+        if existing is None:
+            return {"id": sid, "status": "skipped", "codes": ["not-a-record"], "calls": 0}
+        existing.unlink()
+        return {"id": sid, "status": "removed", "codes": [], "calls": 0, "file": str(existing.relative_to(repo.path))}
+    board, h = sheet["track"]["id"], sheet_hash(sheet)
+    if existing is not None and read_note(existing)[0].get("facts_sha256") == h:
+        return {"id": sid, "status": "skipped", "codes": ["current"], "calls": 0}
+    cl, nm = claims(sheet), names(sheet)
+    if client is None:
+        model, calls, structure = COMPUTED, 0, compose(cl, nm)
+        codes = check_reply(json.dumps(structure), cl, nm)["codes"]
+        status = "refused" if codes else "written"
+    else:
+        model = getattr(client, "model", MODEL)
+        status, codes, structure, calls = _ask(repo, sid, client, cl, nm, h, now, daily_cap)
     if status != "written":
-        return {"id": sid, "status": status, "codes": codes, **spent}
-    text, annotated = render(result["sentences"], cl, nm)
+        return {"id": sid, "status": status, "codes": codes, "calls": calls}
+    _, annotated = render(structure, cl, nm)
     stamp = datetime.fromtimestamp(now, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    structure = json.dumps({"sentences": result["sentences"]}, ensure_ascii=False, separators=(",", ":"))
+    f = repo.path / note_path(board, sid)
     f.parent.mkdir(parents=True, exist_ok=True)
     f.write_text(f"---\nsubmission: {sid}\ntrack: {board}\nmodel: {model}\ngenerated_at: {stamp}\nfacts_sha256: {h}\n"
-                 f"checker: {CHECKER}\ncalls: {calls}\nstructure: {structure}\n---\n\n{annotated}\n")
-    who = "a test stand-in, not a model" if model == STAND_IN else model
-    trailers = [("Submission", sid), ("Board", board), ("Facts", h), ("Checker", CHECKER), ("Calls", calls)]
-    if model != STAND_IN:
-        trailers.append(("Co-Authored-By", f"{model} <agents@ignition.cafe>"))
-    _commit(repo, [note_path(board, sid)],
-            f"Note on {sid}, a record on {board}\n\nComputed claims, chosen and ordered by {who}; every phrase was "
-            f"checked against the records.\n\n" + "\n".join(fields.trailer(k, v) for k, v in trailers), now)
-    return {"id": sid, "status": "written", "codes": [], "file": note_path(board, sid), "facts_sha256": h, **spent}
+                 f"checker: {CHECKER}\ncalls: {calls}\nstructure: "
+                 f"{json.dumps(structure, ensure_ascii=False, separators=(',', ':'))}\n---\n\n{annotated}\n")
+    return {"id": sid, "status": "written", "codes": [], "calls": calls, "model": model,
+            "file": note_path(board, sid), "facts_sha256": h}
 
 
-def write_many(repo, ids: list[str], client, daily_cap: int = DAILY_CAP, now: float | None = None) -> list[dict]:
-    """write() for each record, then one commit for the ledger, also when the model API fails."""
+def write_many(repo, ids: list[str], client=None, daily_cap: int = DAILY_CAP, now: float | None = None) -> list[dict]:
+    """write() for each record, then one commit for the notes and, when a model chose, one for its ledger; the
+    ledger is committed even when the model API fails."""
     now = now or time.time()
     es = entries(repo)
-    out = []
+    out: list[dict] = []
     try:
         for sid in ids:
             out.append(write(repo, sid, client, es=es, now=now, daily_cap=daily_cap))
     finally:
-        _commit_ledger(repo, now)
+        done = [o for o in out if o["status"] in ("written", "removed")]
+        if done:
+            models = sorted({o.get("model") for o in done if o.get("model") not in (None, COMPUTED, STAND_IN)})
+            chooser = getattr(client, "model", MODEL) if client is not None else COMPUTED
+            who = {COMPUTED: "the fixed rule", STAND_IN: "a test stand-in, not a model"}.get(chooser, chooser)
+            n_w, n_r = sum(o["status"] == "written" for o in done), sum(o["status"] == "removed" for o in done)
+            title = "Notes: " + ", ".join(x for x in (f"{n_w} written" if n_w else "", f"{n_r} removed" if n_r else "")
+                                          if x)
+            body = (f"Claims computed from the records, chosen by {who}.\n\n" + "\n".join(
+                f"{o['status'].title()}: {o['id']}" for o in done))
+            trailers = [("Checker", CHECKER)] + [("Co-Authored-By", f"{m} <agents@ignition.cafe>") for m in models]
+            _commit(repo, [o["file"] for o in done], f"{title}\n\n{body}\n\n"
+                    + "\n".join(fields.trailer(k, v) for k, v in trailers), now)
+        if repo.git("status", "--porcelain", "--", "notes/ledger").strip():
+            n = calls_today(repo, now)
+            _commit(repo, ["notes/ledger"], f"Notes ledger: {n} model call{'' if n == 1 else 's'} on "
+                                            f"{datetime.fromtimestamp(now, timezone.utc):%Y-%m-%d}", now)
     return out
 
 
@@ -690,38 +739,38 @@ def _installed(repo) -> str | None:
     return out[-1] if out else None
 
 
-def pending(repo, base: str | None = None, now: float | None = None, es: list[dict] | None = None) -> list[str]:
-    """Records that need a note now, oldest first: public records added after base (by default the commit that
-    installed the workflow) without a note, unless refused today or refused MAX_REFUSALS times for the same facts;
-    and every note whose facts have changed since it was written."""
+def pending(repo, base: str | None = None, now: float | None = None, es: list[dict] | None = None,
+            every: bool = False, model: bool = False) -> list[str]:
+    """What a run should do, oldest first: public records added after base (by default the commit that installed the
+    workflow; with every, all records) without a note, every note whose facts changed, and every note whose
+    submission is no longer a record. For a model, records it refused today, or MAX_REFUSALS times for the same
+    facts, wait."""
     now = now or time.time()
     es = es if es is not None else entries(repo)
-    base = base or _installed(repo)
+    base = None if every else (base or _installed(repo))
     added: set[str] = set()
     if base:
-        out = repo.git("diff", "--name-only", "--diff-filter=A", base, "HEAD", "--", "submissions")
-        added = {p.split("/")[4] for p in out.split() if p.count("/") >= 5 and p.endswith("/meta.json")}
+        diff = repo.git("diff", "--name-only", "--diff-filter=A", base, "HEAD", "--", "submissions")
+        added = {p.split("/")[4] for p in diff.split() if p.count("/") >= 5 and p.endswith("/meta.json")}
+    notes = _note_files(repo)
     today = datetime.fromtimestamp(now, timezone.utc).strftime("%Y-%m-%d")
-    results = [e for e in ledger_events(repo) if e.get("event") == "result"]
-    todo = []
+    refusals = [e for e in ledger_events(repo) if e.get("event") == "result" and e.get("status") == "refused"]
+    todo, gone = [], [sid for sid in notes if fact_sheet(es, sid) is None]
     for e in es:
-        sid, board = e["meta"]["id"], e["meta"]["board"]
-        if not (e["derived"].get("record") and _public(e)):
+        sid = e["meta"]["id"]
+        if not (e["derived"].get("record") and _public(e)) or not (every or sid in added or sid in notes):
             continue
-        f = repo.path / note_path(board, sid)
-        sheet = fact_sheet(es, sid) if f.exists() or sid in added else None
-        if f.exists():
-            if sheet and read_note(f)[0].get("facts_sha256") != sheet_hash(sheet):
-                todo.append(sid)
+        sheet = fact_sheet(es, sid)
+        if sheet is None:
             continue
-        if sid not in added or sheet is None:
+        h = sheet_hash(sheet)
+        if sid in notes and read_note(notes[sid])[0].get("facts_sha256") == h:
             continue
-        refused = [r for r in results if r.get("id") == sid and r.get("facts") == sheet_hash(sheet)
-                   and r.get("status") == "refused"]
-        if len(refused) >= MAX_REFUSALS or any(str(r.get("t", "")).startswith(today) for r in refused):
+        mine = [r for r in refusals if r.get("id") == sid and r.get("facts") == h]
+        if model and (len(mine) >= MAX_REFUSALS or any(str(r.get("t", "")).startswith(today) for r in mine)):
             continue
         todo.append(sid)
-    return todo
+    return todo + gone
 
 
 # ---------------------------------------------------------------------------------------------- reading
@@ -729,16 +778,15 @@ _loaded: dict = {}
 
 
 def load(repo, es: list[dict] | None = None) -> dict[str, dict]:
-    """Every committed note, checked again against the records as they are now, by submission id."""
-    files = sorted((repo.path / "notes").glob("*/*.md")) if (repo.path / "notes").is_dir() else []
+    """Every committed note, checked again against the claims computed now, by submission id."""
+    files = _note_files(repo)
     if not files:
         return {}
     es = es if es is not None else entries(repo)
     out = {}
-    for f in files:
+    for sid, f in files.items():
         meta, _ = read_note(f)
-        sid = meta.get("submission") or f.stem
-        if not fields.SUBMISSION.fullmatch(sid) or f.stem != sid:
+        if not fields.SUBMISSION.fullmatch(sid) or meta.get("submission", sid) != sid:
             continue
         sheet = fact_sheet(es, sid)
         n = {"submission": sid, "board": f.parent.name, "model": meta.get("model", ""),
@@ -751,21 +799,14 @@ def load(repo, es: list[dict] | None = None) -> dict[str, dict]:
             n["codes"] = ["not-a-record" if sheet is None else "bad-shape"]
             continue
         cl, nm = claims(sheet), names(sheet)
-        r = check_reply(json.dumps(meta["structure"]), cl, nm)
-        n["codes"] = r["codes"]
-        if r["codes"]:
+        n["codes"] = check_reply(json.dumps(meta["structure"]), cl, nm)["codes"]
+        if n["codes"]:
             continue
-        text, annotated = render(r["sentences"], cl, nm)
+        text, annotated = render(meta["structure"], cl, nm)
         if rep.check_numbers(annotated, {"facts": sheet}):
             n["codes"] = ["number-mismatch"]
             continue
-        by_id = {c["id"]: c for c in cl}
-        rows = []
-        for i in (i for x in r["sentences"] for i in x["claims"]):
-            c, said = by_id[i], _fill(by_id[i]["phrases"][0]["text"], nm)
-            rows.append({"kind": c["kind"], "label": c["label"], "text": said[:1].upper() + said[1:],
-                         "source": c["source"], "refs": c["refs"]})
-        n.update(text=text, ok=True, facts=rows)
+        n.update(text=text, ok=True, facts=_used(meta["structure"], cl, nm))
     return out
 
 
@@ -789,10 +830,82 @@ def public_note(repo, sid: str) -> dict | None:
     if not n or not n["ok"]:
         return None
     web = repo.web_url
-    return {"submission": sid, "board": n["board"], "text": n["text"], "model": n["model"],
-            "model_label": model_label(n["model"]), "label": label(n["model"]), "generated_at": n["generated_at"],
-            "facts": n["facts"], "facts_url": f"/api/notes/{sid}.json", "file_url": repo.web_link(n["file"]),
-            "history_url": f"{web}/commits/main/{n['file']}" if web else None}
+    return {"submission": sid, "board": n["board"], "text": n["text"], "model": n["model"], "label": label(n["model"]),
+            "generated_at": n["generated_at"], "facts": n["facts"], "facts_url": f"/api/notes/{sid}.json",
+            "file_url": repo.web_link(n["file"]), "history_url": f"{web}/commits/main/{n['file']}" if web else None}
+
+
+# ---------------------------------------------------------------------------------------------- the audit
+def _front_points(e: dict, board) -> list[tuple[float, float]]:
+    """A set's feasible points, with Ignition's re-run in place of an imported point where it finished."""
+    ov = e.get("rerun_overrides") or {}
+    if e["objectives"] is not None:
+        out = []
+        for x, y, f, i in e["objectives"]:
+            if int(i) in ov:
+                if ov[int(i)][3]:
+                    out.append((ov[int(i)][0], ov[int(i)][1]))
+            elif f <= board.tolerance:
+                out.append((float(x), float(y)))
+        return out
+    return [tuple(map(float, r["point"])) for r in e["receipt"].get("results") or [] if r.get("feasible")]
+
+
+def audit(repo) -> dict:
+    """Every public record's computed note, checked against facts worked out again a second way: the new S3 points
+    from the fronts themselves, the shown change against the true one, the step's rank against every earlier step."""
+    es = entries(repo)
+    problems: list[str] = []
+    fronts: dict[str, list] = {}
+    n = 0
+    for k, e in enumerate(es):
+        b = BOARDS.get(e["meta"]["board"])
+        if b and b.multi and e["receipt"].get("status") == "accepted":
+            base = fronts.get(b.id, [])
+            pts = set(_front_points(e, b))
+            merged = pareto.front(base + list(pts))
+            new_points = len({p for p in pts if p in set(merged) and p not in set(base)})
+            fronts[b.id] = merged
+        sid = e["meta"]["id"]
+        sheet = fact_sheet(es, sid)
+        if sheet is None:
+            continue
+        n += 1
+        cl, nm = claims(sheet), names(sheet)
+        by = {c["id"]: c for c in cl}
+        structure = compose(cl, nm)
+        if check_reply(json.dumps(structure), cl, nm)["codes"]:
+            problems.append(f"{sid}: the computed note does not pass the checker")
+        text = render(structure, cl, nm)[0]
+        if any(len(s.split()) > MAX_SENTENCE_WORDS for s in re.split(r"(?<=\.)\s+(?=[A-Z])", text)):
+            problems.append(f"{sid}: a sentence has more than {MAX_SENTENCE_WORDS} words")
+        r, p, s = sheet["record"], sheet["previous"], sheet["step"]
+        if b.multi and r.get("front_new", 0) != new_points:
+            problems.append(f"{sid}: {r.get('front_new')} new front points, the fronts give {new_points}")
+        if "measure" in by and p and not b.multi:
+            m = re.search(r"by ([\d.]+)% to ([\d.]+)$", by["measure"]["phrases"][0]["text"])
+            d = len(m.group(2).split(".")[1])
+            true = r["measure"] - p["measure"]
+            if abs((round(r["measure"], d) - round(p["measure"], d)) - true) > 0.1 * abs(true):
+                problems.append(f"{sid}: the shown change is more than 10% off the true one")
+            if abs(float(m.group(1)) - 100 * abs(true) / abs(p["measure"])) > 0.06 * 100 * abs(true) / abs(p["measure"]):
+                problems.append(f"{sid}: the per cent is more than 6% off")
+        if "step" in by:
+            before = [x for x in es[:k] if x["meta"]["board"] == b.id and x["derived"].get("record") and _public(x)]
+            vals = [_value(x, b)["value"] for x in before] + [r["value"]]
+            steps = [vals[i] - vals[i - 1] for i in range(1, len(vals))] if not b.multi else \
+                [x["derived"]["credit"] for x in before[1:]] + [e["derived"]["credit"]]
+            last, rank = steps[-1], 1 + sum(g > steps[-1] for g in steps[:-1])
+            phrase = by["step"]["phrases"][0]["text"]
+            ok = (("largest of" in phrase and rank == 1) or ("smallest of" in phrase and rank == len(steps))
+                  or (f"{rank}nd-largest" in phrase or f"{rank}rd-largest" in phrase))
+            if not ok or any(_tied(g, last) for g in steps[:-1]):
+                problems.append(f"{sid}: '{phrase}' does not match rank {rank} of {len(steps)}")
+        if "previous" in by and b.multi != ("step" in by["previous"]["phrases"][0]["text"].split()[-1]):
+            problems.append(f"{sid}: the predecessor is not named in the track's terms")
+        if r.get("model") and r["model"] not in MODELS:
+            problems.append(f"{sid}: model {r['model']!r} is not a published id")
+    return {"records": n, "problems": problems}
 
 
 # ---------------------------------------------------------------------------------------------- command line
@@ -804,17 +917,19 @@ def write_summary(out: list[dict], path: str | None) -> None:
             f"{' '.join(c for c in o.get('codes') or [] if re.fullmatch(r'[a-z0-9-]+', c))} |" for o in out
             if fields.SUBMISSION.fullmatch(o["id"])]
     with open(path, "a") as fh:
-        fh.write("### Record notes\n\n| Submission | Result | Calls | Codes |\n|---|---|---:|---|\n"
+        fh.write("### Record notes\n\n| Submission | Result | Model calls | Codes |\n|---|---|---:|---|\n"
                  + "\n".join(rows) + "\n")
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(prog="arena.record_notes")
-    ap.add_argument("cmd", choices=["sheet", "pending", "write", "check"])
+    ap.add_argument("cmd", choices=["sheet", "pending", "write", "check", "audit"])
     ap.add_argument("--repo", default=os.environ.get("ARENA_REPO", "records"))
     ap.add_argument("--id")
-    ap.add_argument("--pending", action="store_true", help="every record that needs a note now")
+    ap.add_argument("--pending", action="store_true", help="new records, changed facts and former records")
+    ap.add_argument("--all", action="store_true", help="every record without a current note")
     ap.add_argument("--base", help="records added after this commit are new (default: when the workflow was added)")
+    ap.add_argument("--chooser", choices=[COMPUTED, "model"], default=os.environ.get("IGN_NOTES_CHOOSER") or COMPUTED)
     ap.add_argument("--model", default=MODEL)
     ap.add_argument("--daily-cap", type=int, default=int(os.environ.get("IGN_NOTES_DAILY_CAP") or DAILY_CAP))
     ap.add_argument("--summary", help="append a table of results and error codes to this file")
@@ -832,29 +947,39 @@ def main() -> None:
         sheet = fact_sheet(entries(repo), a.id)
         if sheet is None:
             raise SystemExit(f"{a.id} is not a public record, so it gets no note")
-        cl = claims(sheet)
-        print(json.dumps({"facts_sha256": sheet_hash(sheet), "facts": sheet, "claims": cl, "endpoint": API_URL,
-                          "anthropic-version": API_VERSION, "request": AnthropicClient("", a.model).body(
-                              SYSTEM, [{"role": "user", "content": user_message(cl)}])}, indent=1, ensure_ascii=False))
+        cl, nm = claims(sheet), names(sheet)
+        print(json.dumps({"facts_sha256": sheet_hash(sheet), "facts": sheet, "claims": cl,
+                          "note": render(compose(cl, nm), cl, nm)[0], "endpoint": API_URL, "anthropic-version": API_VERSION,
+                          "request": AnthropicClient("", a.model).body(SYSTEM, [{"role": "user", "content":
+                                                                                 user_message(cl)}])},
+                         indent=1, ensure_ascii=False))
     elif a.cmd == "pending":
-        print(json.dumps(pending(repo, a.base)))
+        print(json.dumps(pending(repo, a.base, every=a.all, model=a.chooser == "model")))
     elif a.cmd == "check":
         notes = load(repo)
         bad = {sid: n["codes"] for sid, n in notes.items() if not n["ok"]}
         print(json.dumps({"notes": len(notes), "withheld": bad}, indent=1))
         if bad:
             raise SystemExit(1)
+    elif a.cmd == "audit":
+        report = audit(repo)
+        print(json.dumps(report, indent=1))
+        if report["problems"]:
+            raise SystemExit(1)
     else:
-        key = os.environ.get("ANTHROPIC_API_KEY", "")
-        if not key:
-            print("No ANTHROPIC_API_KEY: no notes written.")
-            return
-        if not a.id and not a.pending:
-            raise SystemExit("write needs --id or --pending")
-        ids = [a.id] if a.id else pending(repo, a.base)
+        if not (a.id or a.pending or a.all):
+            raise SystemExit("write needs --id, --pending or --all")
+        client = None
+        if a.chooser == "model":
+            key = os.environ.get("ANTHROPIC_API_KEY", "")
+            if key:
+                client = AnthropicClient(key, a.model)
+            else:
+                print("No ANTHROPIC_API_KEY: the fixed rule chooses the claims.", file=sys.stderr)
+        ids = [a.id] if a.id else pending(repo, a.base, every=a.all, model=client is not None)
         out: list[dict] = []
         try:
-            out = write_many(repo, ids, AnthropicClient(key, a.model), daily_cap=a.daily_cap)
+            out = write_many(repo, ids, client, daily_cap=a.daily_cap)
         except ModelError as err:
             print(f"stopped: {err}", file=sys.stderr)
             raise SystemExit(1) from None
