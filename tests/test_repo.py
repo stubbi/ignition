@@ -1,9 +1,6 @@
 """The records repo is the source of truth: replaying it must reproduce the live engine exactly."""
 
-import json
 import os
-import subprocess
-import time
 
 os.environ.setdefault("ARENA_FAKE_EVAL", "1")
 
@@ -53,24 +50,3 @@ def test_engine_commits_and_reindex_matches(tmp_path):
     e2 = Engine(fresh, 1)
     for bd in BOARDS.values():
         assert abs(eng.community_value(bd) - e2.community_value(bd)) < 1e-12
-
-
-def test_verify_pr_writes_receipts(tmp_path):
-    rp = repomod.RecordsRepo(tmp_path / "records")
-    rp.git("checkout", "-q", "-b", "pr")
-    t = time.time()
-    rel = rp.rel_dir("s2-simple-to-build", "S-pr1", t)
-    d = rp.path / rel
-    d.mkdir(parents=True)
-    (d / "meta.json").write_text(json.dumps({"id": "S-pr1", "board": "s2-simple-to-build", "handle": "alice",
-                                             "agent": "claude-code", "model": "m", "created": t}))
-    (d / "submission.json").write_text(json.dumps(_boundary(0.002, 3)))
-    rp.git("add", "-A")
-    rp._commit("s2: submit", "alice", "alice@users.noreply.github.com", t, t)
-    code = repomod.verify_pr(rp, "main")
-    assert code == 0
-    rc = json.loads((d / "receipt.json").read_text())
-    assert rc["status"] == "accepted" and rc["score"] is not None
-    assert (d / "explore.py").exists()
-    out = subprocess.run(["git", "-C", str(rp.path), "log", "-1", "--format=%s"], capture_output=True, text=True)
-    assert out.stdout.startswith("verifier: receipts")

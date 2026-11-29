@@ -24,7 +24,6 @@ CLI:
     python -m arena.repo init      --repo records
     python -m arena.repo import-hf --repo records --snapshot hf_results
     python -m arena.repo reindex   --repo records --db ignition.db
-    python -m arena.repo verify-pr --repo . --base origin/main      (CI on pull requests)
 """
 
 from __future__ import annotations
@@ -433,55 +432,14 @@ def import_hf(repo: RecordsRepo, root: str) -> dict:
     return {"imported": n}
 
 
-# ---------------------------------------------------------------------- CI on pull requests
-def verify_pr(repo: RecordsRepo, base: str) -> int:
-    """Verify every submission directory added in this PR; write receipt.json and explore.py.
-    Exit status 0 only if every new submission was verified (accepted or rejected, not faulted)."""
-    changed = repo.git("diff", "--name-only", f"{base}...HEAD").split()
-    dirs = sorted({str(Path(p).parent) for p in changed if p.startswith("submissions/") and p.endswith("meta.json")})
-    bad = 0
-    for rel in dirs:
-        d = repo.path / rel
-        meta = json.loads((d / "meta.json").read_text())
-        b = BOARDS[meta["board"]]
-        try:
-            raw = json.loads((d / "submission.json").read_text())
-            payload = verifier.canonical_payload(raw, b)
-        except (verifier.SchemaError, FileNotFoundError, json.JSONDecodeError) as e:
-            res = verifier.RunResult("rejected", f"schema: {e}", [], 0.0, {})
-            payload = None
-        else:
-            res = verifier.run(b, payload)
-        sub = {**meta, "payload": payload, "payload_hash": verifier.payload_hash(payload) if payload else None,
-               "status": {"ok": "accepted", "rejected": "rejected", "fault": "fault"}[res.status],
-               "reason": res.reason or "verified", "results": res.results, "versions": res.versions,
-               "verify_s": res.elapsed_s, "finished": time.time()}
-        if res.status == "ok" and not b.multi:
-            r = res.results[0]
-            sub.update(score=r["score"], objective=r["objective"], feasibility=r["feasibility"])
-        rc = {k: sub.get(k) for k in ("status", "reason", "score", "objective", "feasibility", "verify_s",
-                                       "versions", "finished", "results", "payload_hash")}
-        (d / "receipt.json").write_text(json.dumps(rc, indent=1, default=str) + "\n")
-        if payload:
-            (d / "explore.py").write_text(make_notebook(sub, b, payload, res.results or None))
-        bad += res.status == "fault"
-        print(f"{rel}: {sub['status']} {sub.get('reason')}")
-    if dirs:
-        repo.git("add", "-A", "--", *dirs)
-        repo._commit("verifier: receipts for " + ", ".join(Path(x).name for x in dirs),
-                     BOT_NAME, BOT_EMAIL, time.time(), time.time())
-    return 1 if bad else 0
-
-
 def main() -> None:
     ap = argparse.ArgumentParser(prog="arena.repo")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for c in ("init", "import-hf", "reindex", "verify-pr"):
+    for c in ("init", "import-hf", "reindex"):
         p = sub.add_parser(c)
         p.add_argument("--repo", default=os.environ.get("ARENA_REPO", "records"))
         p.add_argument("--db", default=os.environ.get("ARENA_DB", "ignition.db"))
         p.add_argument("--snapshot", default=None)
-        p.add_argument("--base", default="origin/main")
     a = ap.parse_args()
     repo = RecordsRepo(a.repo)
     if a.cmd == "init":
@@ -494,8 +452,6 @@ def main() -> None:
         from .store import Store
 
         print(json.dumps(reindex(repo, Store(a.db))))
-    elif a.cmd == "verify-pr":
-        raise SystemExit(verify_pr(repo, a.base))
 
 
 if __name__ == "__main__":

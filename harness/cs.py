@@ -67,6 +67,17 @@ class _Client(httpx.Client):
         return r
 
 
+def _payload(c: httpx.Client, sid: str):
+    """The canonical payload as the verifier saw it. The static site links to the record's submission.json."""
+    r = c.get(f"/api/submissions/{sid}/payload")
+    if r.status_code == 200:
+        return r.json()
+    url = c.get(f"/api/submissions/{sid}").raise_for_status().json().get("payload_url")
+    if not url:
+        r.raise_for_status()
+    return httpx.get(url, timeout=120, follow_redirects=True).raise_for_status().json()
+
+
 def _static_site(c: httpx.Client) -> bool:
     """True when IGN_URL is the static site: no desk, submissions go by pull request."""
     return c.get("/api/stats").request.url.path.endswith(".json")
@@ -200,9 +211,13 @@ def _summary(ev: dict, board_id: str) -> str:
 
 def reproduce(sid: str) -> int:
     """Fetch the exact verifier request, run it locally, compare with the receipt."""
+    sys.path.insert(0, str(ROOT))
+    from arena.boards import BOARDS
+
     with _client() as c:
         sub = c.get(f"/api/submissions/{sid}").raise_for_status().json()
-        req = c.get(f"/api/submissions/{sid}/request").raise_for_status().json()
+        p = _payload(c, sid)
+    req = {"board": sub["board"], "boundaries": p if BOARDS[sub["board"]].multi else [p], "fidelity": "official"}
     want = (sub.get("receipt") or {}).get("results_sha256")
     print(f"re-running {sid} ({sub['board']}, {len(req['boundaries'])} boundaries) with the pinned scorer...")
     p = subprocess.run([sys.executable, "-m", "arena.eval_worker"], input=json.dumps(req), capture_output=True,
@@ -329,7 +344,7 @@ def main(argv=None) -> None:
             s.pop("results", None)
             _out(s)
         elif a.cmd == "get":
-            r = c.get(f"/api/submissions/{a.id}/payload").raise_for_status().json()
+            r = _payload(c, a.id)
             out = Path(a.out or f"{a.id}.json")
             out.write_text(json.dumps(r))
             print(f"wrote {out}. Build on it and pass --parent {a.id} when you submit.")

@@ -4,7 +4,6 @@ page content (title, description, crawlable HTML, JSON-LD) for /library, /report
 from __future__ import annotations
 
 import html
-import json
 import time
 from pathlib import Path
 

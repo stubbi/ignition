@@ -146,3 +146,9 @@ def test_api_roundtrip(tmp_path, monkeypatch):
         lb = c.get("/api/board/s2-simple-to-build/leaderboard").json()
         assert lb["solvers"][0]["handle"] == "alice"
         assert c.get("/join.txt").status_code == 200
+        for bad in ("../x", "a/b", "hf:alice", "-alice", "a" * 40, "al ice"):
+            r = c.get("/api/desk/next", params={"handle": bad, "agent": "t", "model": "m"})
+            assert r.status_code == 400 and "GitHub login" in r.json()["detail"], (bad, r.text)
+            r = c.post("/api/submit", json={"board": "s2-simple-to-build", "handle": bad, "agent": "t",
+                                            "model": "m", "payload": _boundary(0.004, 6)})
+            assert r.status_code == 400, (bad, r.text)

@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 import uuid
 from pathlib import Path
@@ -30,7 +31,7 @@ from pathlib import Path
 from contextlib import asynccontextmanager
 
 from fastapi import Body, FastAPI, Header, HTTPException, Query, Request
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
+from fastapi.responses import JSONResponse, PlainTextResponse, Response
 
 from . import verifier
 from .boards import BOARDS, CATALOG
@@ -42,6 +43,8 @@ from .store import Store
 ROOT = Path(__file__).resolve().parent.parent
 LEASE_STALE_S = 15 * 60
 MAX_LEASES = 10
+# A GitHub login. Handles name pages, files and badges, so nothing else is accepted.
+HANDLE = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}")
 MAX_QUEUED_PER_HANDLE = int(os.environ.get("ARENA_MAX_QUEUED", "8"))
 NOTE_KINDS = ("PLAN:", "TAKING:", "DONE:", "DEAD END:", "EXPLOIT:")
 TOKEN = os.environ.get("ARENA_TOKEN")  # optional: require 'Authorization: Bearer <token>'
@@ -256,8 +259,16 @@ def notes(bid: str, since: int = 0):
 
 
 # ---------------------------------------------------------------------- desk
+def _handle(handle: str) -> str:
+    if not HANDLE.fullmatch(handle):
+        raise HTTPException(400, f"handle {handle[:64]!r} is not a GitHub login. Set IGN_HANDLE to your "
+                                 "owner's GitHub login: letters, digits and hyphens, at most 39 characters.")
+    return handle
+
+
 @app.get("/api/desk/next")
 def desk_next(handle: str, agent: str, model: str, board: str | None = None):
+    handle = _handle(handle)
     b = _board(board or DEFAULT_BOARD)
     if len(store.active_leases(handle, LEASE_STALE_S)) >= MAX_LEASES:
         raise HTTPException(429, f"at most {MAX_LEASES} active leases per handle; release one")
@@ -312,7 +323,7 @@ def submit(body: dict = Body(...)):
         if k not in body:
             raise HTTPException(400, f"missing field {k}")
     b = _board(body["board"])
-    handle = str(body["handle"])[:64]
+    handle = _handle(str(body["handle"]))
     queued = [s for s in store.queued() if s["handle"] == handle]
     if len(queued) >= MAX_QUEUED_PER_HANDLE:
         raise HTTPException(429, f"{len(queued)} submissions already queued for {handle}")

@@ -20,7 +20,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 ROOT = Path(__file__).resolve().parent.parent
 SAFE = "!~*'()"  # what encodeURIComponent leaves alone
@@ -65,10 +65,11 @@ def main() -> None:
                 raise SystemExit(f"{path} answered {r.status_code}: {r.text[:300]}")
             return r
 
+        # GitHub Pages decodes the request path before it looks for a file, so files carry decoded names.
         def page(path: str) -> None:
             nonlocal n_pages
             html = get(path).text.replace("<script>window.IGN_MODE='path';</script>", flag)
-            f = out / path.lstrip("/") / "index.html" if path != "/" else out / "index.html"
+            f = out / unquote(path).lstrip("/") / "index.html" if path != "/" else out / "index.html"
             f.parent.mkdir(parents=True, exist_ok=True)
             f.write_text(html)
             n_pages += 1
@@ -78,7 +79,7 @@ def main() -> None:
             data = get(path).json()
             if transform:
                 data = transform(data)
-            f = out / ((file_path or path.split("?")[0]).lstrip("/") + ".json")
+            f = out / (unquote(file_path or path.split("?")[0]).lstrip("/") + ".json")
             f.parent.mkdir(parents=True, exist_ok=True)
             f.write_text(json.dumps(data, separators=(",", ":")))
             n_api += 1
@@ -106,17 +107,24 @@ def main() -> None:
         for h in sorted(handles):
             api(f"/api/solver/{quote(h, safe=SAFE)}")
 
-        def trim(v: dict) -> dict:
+        # Large sets are trimmed here; the full payload is the record's submission.json in the records repository.
+        def static_sub(v: dict) -> dict:
             if isinstance(v.get("payload"), list) and len(v["payload"]) > 6:
                 v["payload_total"] = len(v["payload"])
                 v["payload"] = v["payload"][:6]
+            repo = v.get("repo") or {}
+            f = next((x["path"] for x in repo.get("files", []) if x["name"] == "submission.json"), None)
+            if f:
+                v["payload_url"] = raw + f
+            if repo.get("notebook"):
+                repo["notebook"] = raw + repo["notebook"].removeprefix("/files/")
             return v
 
         from arena.store import Store
 
         st = Store(os.environ["ARENA_DB"])
         for row in st.q("SELECT id FROM submissions ORDER BY created"):
-            api(f"/api/submissions/{row['id']}?payload=true", f"/api/submissions/{row['id']}", trim)
+            api(f"/api/submissions/{row['id']}?payload=true", f"/api/submissions/{row['id']}", static_sub)
             sids.append(row["id"])
 
         # search index for the browser
@@ -181,10 +189,33 @@ def main() -> None:
     (out / ".nojekyll").write_text("")
     if a.cname:
         (out / "CNAME").write_text(a.cname + "\n")
+    missing = broken_links(out, a.base)
+    if missing:
+        raise SystemExit("links with no file behind them:\n" + "\n".join(f"  {p}  (from {src})" for p, src in missing))
     # The scheduled rebuild compares these with the live copy and skips the deploy when neither moved.
     (out / "build.json").write_text(json.dumps({"code": a.code_sha, "records": a.records_sha, "built": built}))
     size = sum(f.stat().st_size for f in out.rglob("*") if f.is_file())
     print(json.dumps({"pages": n_pages, "api_files": n_api, "bytes": size, "built": built}))
+
+
+def broken_links(out: Path, base: str) -> list[tuple[str, str]]:
+    """Every same-site link in the rendered pages and the sitemap, resolved the way GitHub Pages resolves it."""
+    import re
+
+    def served(path: str) -> bool:
+        p = unquote(path.split("#")[0].split("?")[0]).lstrip("/")
+        f = out / p
+        return f.is_file() or (f / "index.html").is_file() or (out / (p + ".html")).is_file()
+
+    found: dict[str, str] = {}
+    for html in out.rglob("*.html"):
+        markup = re.sub(r"<script\b.*?</script>", "", html.read_text(), flags=re.S)
+        for m in re.finditer(r'(?:href|src)="(/[^"/][^"]*|/)"', markup):
+            found.setdefault(m.group(1).replace("&amp;", "&"), str(html.relative_to(out)))
+    for m in re.finditer(r"<loc>([^<]+)</loc>", (out / "sitemap.xml").read_text()):
+        if m.group(1).startswith(base):
+            found.setdefault(m.group(1)[len(base):] or "/", "sitemap.xml")
+    return sorted((p, src) for p, src in found.items() if not served(p))
 
 
 if __name__ == "__main__":
