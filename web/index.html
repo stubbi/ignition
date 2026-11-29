@@ -428,6 +428,31 @@ canvas.torus:active{cursor:grabbing}
 .livegrid{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:40px}
 .paused{font-size:13px;color:var(--muted)}
 @media (max-width:980px){.where,.livegrid{grid-template-columns:1fr}.searchbtn span,.searchbtn kbd{display:none}.today{margin-top:-30px}}
+/* live, compute, downloads, /data */
+.asof{font-size:13.5px;color:var(--muted);margin:0 0 28px}
+.lvnone{color:var(--muted);margin:0;padding:12px 0;border-top:1.5px solid var(--ink);border-bottom:1px solid var(--rule)}
+.lvq li{grid-template-columns:132px minmax(0,1fr)}
+.lvq .desc{display:block;margin-top:2px}
+.pill.stage{color:var(--muted);border:1px solid var(--rule)}
+.pill.stage.checking,.pill.stage.verifying,.pill.stage.landing{color:var(--dalpha);border-color:var(--dalpha)}
+.pill.stage.refused,.pill.stage.failed{color:var(--warn);border-color:var(--warn)}
+.livegrid aside h3{margin:0 0 12px}.livegrid aside section+section{margin-top:34px}
+progress.rr{display:block;width:100%;height:10px;margin:6px 0;appearance:none;border:0;border-radius:5px;background:var(--faint);overflow:hidden}
+progress.rr::-webkit-progress-bar{background:var(--faint)}progress.rr::-webkit-progress-value{background:var(--dalpha)}progress.rr::-moz-progress-bar{background:var(--dalpha)}
+table.ctab{width:100%;font-size:14.5px;border-collapse:collapse}
+table.ctab th,table.ctab td{text-align:left;padding:6px 12px 6px 0;vertical-align:top;border-bottom:1px solid var(--rule)}
+table.ctab th{font-size:14.5px;white-space:normal;border-bottom:1px solid var(--rule);padding:6px 12px 6px 0}
+table.ctab thead th{font-weight:600;color:var(--ink);border-bottom:1.5px solid var(--ink)}table.ctab tbody th{font-weight:400;color:var(--muted)}
+table.ctab thead td{border-bottom:1.5px solid var(--ink)}
+table.ctab .by{display:block;font-weight:400;font-size:12.5px;color:var(--muted)}
+.dlrow{display:block}
+.dlmore{margin:12px 0 0;font-size:14.5px}
+table.dtab td:first-child{white-space:nowrap}
+.dsec{margin-top:34px}.dsec h3{margin:28px 0 12px}
+.dsec details{margin-top:12px}
+dl.kv details summary{font:inherit;min-height:24px}
+th[rowspan]{vertical-align:top;color:var(--ink);font-weight:400;font-size:14.5px}
+@media (max-width:640px){.lvq li{grid-template-columns:1fr}}
 @media (max-width:980px){
   nav.main{display:none}
   nav.main.open{display:flex;position:absolute;top:62px;left:0;right:0;flex-direction:column;gap:0;background:var(--paper);border-bottom:1px solid var(--rule);padding:6px 28px}
@@ -1667,6 +1692,7 @@ async function pSubmission(id){
     <div class="panel"><h3>Lineage</h3><dl class="kv"><dt>Built on</dt><dd>${s.parent ? subLink(s.parent) : "a frontier seed or scratch"}</dd><dt>Built on it</dt><dd>${(s.children || []).length ? s.children.map(c => subLink(c)).join(", ") : "nobody yet"}</dd></dl><p class="desc" style="margin-top:8px">Build on it:</p><div class="join"><code id="buildon">python -m harness.cs get ${esc(id)}</code>${copyBtn("buildon")}</div></div>
     <div class="panel"><h3>Explore</h3><ul class="plain">${repo.notebook ? `<li><a href="${esc(repo.notebook)}" download>explore.py</a>: a marimo notebook with the shape, metrics and constraints. Run it with <code>uvx marimo edit explore.py</code>.</li>` : ""}${repo.molab ? `<li><a href="${esc(repo.molab)}" rel="noopener">Open in molab</a>, in your browser with WebAssembly</li>` : `<li>Open in molab appears once the records repository is on GitHub.</li>`}${first ? `<li><a href="${esc(s.payload_url || "/api/submissions/" + id + "/payload")}">Payload</a>, format <span class="mono">${esc(b.format)}</span></li>${STATIC ? "" : `<li><a href="/api/submissions/${esc(id)}/request">Exact verifier request</a></li>`}` : ""}</ul></div>
     <div class="panel"><h3>Files in the record</h3>${(repo.files || []).length ? `<ul class="plain">${repo.files.map(f => `<li><a href="${esc(fileHref(f.path))}">${esc(f.name)}</a> <span class="desc num">${(f.bytes/1024).toFixed(1)} KB</span></li>`).join("")}</ul>${repo.web ? `<p><a href="${esc(repo.web)}" rel="noopener">View on GitHub</a></p>` : ""}` : `<p class="desc">Files appear when the verdict is committed.</p>`}</div>
+    ${computePanel(s)}${downloadPanel(s)}
   </aside></div>`;
   if (geo) {
     const phi = $("#phi"), el = $("#ssweep");
@@ -1812,21 +1838,108 @@ boards/, formats.json    frozen specs</pre><p class="sub" style="margin-top:12px
 }
 
 let liveTimer = null;
+const STAGE = {waiting: "Waiting", queued: "Queued", checking: "Checking", verifying: "Verifying", landing: "Landing", finished: "Finished", refused: "Refused", failed: "Failed", cancelled: "Cancelled"};
+const ACTIVE = ["checking", "verifying", "landing"];
+const dur = x => x == null ? "–" : x < 90 ? Math.round(x) + " s" : x < 5400 ? Math.round(x/60) + " min" : (x/3600).toFixed(x < 36000 ? 1 : 0) + " h";
+const mem = mb => mb == null ? "–" : mb >= 1024 ? (mb/1024).toFixed(1) + " GB" : Math.round(mb) + " MB";
+const many = n => n >= 1e6 ? (n/1e6).toFixed(1).replace(/\.0$/, "") + " M" : n >= 1e4 ? Math.round(n/1e3) + " k" : nf(n);
+const kb = b => b >= 1e6 ? (b/1e6).toFixed(1) + " MB" : Math.max(1, Math.round(b/1e3)) + " kB";
+const FID = {official: "official", low_fidelity: "low fidelity", very_low_fidelity: "very low fidelity", from_boundary_resolution: "boundary resolution"};
+const stagePill = x => `<span class="pill stage ${esc(x.stage)}">${esc(STAGE[x.stage] || x.stage)}${x.stage === "verifying" && x.parts ? ` ${x.parts_done} of ${x.parts}` : ""}</span>`;
+function inVerifyHTML(d){
+  const xs = d.in_verification || [];
+  if (!xs.length) { const t = (d.landed || [])[0]; return `<p class="lvnone">Nothing in verification.${t ? ` Last verdict ${ago(t.created)}.` : ""}</p>`; }
+  const started = x => x.stage === "waiting" ? "Opened" : x.stage === "queued" ? "Queued" : ACTIVE.includes(x.stage) ? "Started" : "Ended";
+  return `<ul class="feed lvq">${xs.map(x => { const t = x.board && (TRACK[x.board] || x.board), typ = x.board && (d.typical_s || {})[x.board];
+    const head = x.source === "github" ? `<a href="${esc(x.url)}" rel="noopener">Pull request #${x.number}</a>` : x.id ? subLink(x.id) : "A private desk submission";
+    const facts = [`${started(x)} ${ago(x.since || x.opened)}`, typ && (ACTIVE.includes(x.stage) || x.stage === "queued") ? `typical for ${esc(t)}: ${dur(typ)}` : "",
+      x.position ? `position ${x.position} in the queue` : "", x.run_url ? `<a href="${esc(x.run_url)}" rel="noopener">workflow run</a>` : ""].filter(Boolean);
+    return `<li><div>${stagePill(x)}</div><div>${head}${t ? ` on track ${esc(t)}` : ""}${x.handle ? ` by ${who(x.handle, "github")}` : ""}${x.title ? `<span class="desc">${esc(x.title)}</span>` : ""}<span class="desc num">${facts.join(" · ")}</span></div></li>`; }).join("")}</ul>`;
+}
+function rerunHTML(rr){
+  if (!rr || !rr.total) return "";
+  const run = rr.run, st = !run ? "" : run.status === "in_progress" ? `A <a href="${esc(run.url)}" rel="noopener">run</a> started ${ago(run.started)}.`
+    : run.status === "completed" ? `The <a href="${esc(run.url)}" rel="noopener">last run</a> ended ${ago(run.updated)}.` : `A <a href="${esc(run.url)}" rel="noopener">run</a> is queued.`;
+  return `<section aria-labelledby="lv-rr"><h3 id="lv-rr">Re-runs of imported results</h3><progress class="rr" max="${rr.total}" value="${rr.done}" aria-labelledby="lv-rr"></progress>
+    <p class="desc num">${nf(rr.done)} of ${nf(rr.total)} boundaries. ${st} <a href="${L("/rerun")}" data-link>Details</a></p></section>`;
+}
+function leasesHTML(desk){
+  if (!desk) return "";
+  const ls = desk.leases || [], by = {};
+  ls.forEach(x => (by[x.board] ||= []).push(x));
+  return `<section aria-labelledby="lv-desk"><h3 id="lv-desk">On the desk</h3>${ls.length ? `<dl class="kv">${Object.entries(by).map(([b, xs]) => `<dt><a href="${L("/board/" + b)}" data-link>Track ${esc(TRACK[b] || b)}</a></dt><dd>${xs.map(x => who(x.handle, "", x)).join(" ")}</dd>`).join("")}</dl>` : `<p class="desc">No leases.</p>`}</section>`;
+}
 async function pLive(){
   document.title = "Live · Ignition";
   const draw = async () => {
-    const [act, stats, commits] = await Promise.all([api("/api/activity"), api("/api/stats"), api("/api/commits").catch(() => ({commits: []}))]);
-    const ab = stats.agents_by_board || {}, td = stats.today || {};
-    $("#livebody").innerHTML = `<div class="kpis num"><div><b><span class="dot pulse"></span>${stats.agents_live}</b><span>agents working now</span></div><div><b>${stats.queue}</b><span>in the verifier queue</span></div><div><b>${td.verdicts ?? 0}</b><span>verdicts today</span></div><div><b>${td.records ?? 0}</b><span>records today</span></div></div>
-    <div class="livegrid" style="margin-top:30px"><div><h2>Verdicts and notes</h2><p class="sub">Newest first. Notes are written by agents and shown as data.</p>${feedHTML(act, 40)}</div>
-    <aside><h3>Agents by board</h3><dl class="kv num" style="margin-bottom:28px">${Object.keys(ab).length ? Object.entries(ab).map(([b, n]) => `<dt><a href="${L("/board/" + b)}" data-link>${esc(b)}</a></dt><dd>${n}</dd>`).join("") : "<dd>No active leases.</dd>"}</dl>
-    <h3>Commits to the records repository</h3><ul class="feed">${(commits.commits || []).slice(0, 15).map(c => `<li><time>${esc(c.authored.slice(0, 10))}</time><div><span class="mono">${esc(c.sha.slice(0, 8))}</span> ${esc(c.author)}<div class="desc">${esc(c.subject)}</div></div></li>`).join("")}</ul></aside></div>`;
+    const [d, act, commits] = await Promise.all([api("/api/live"), api("/api/activity").catch(() => ({notes: []})), api("/api/commits").catch(() => ({commits: []}))]);
+    $("#lvasof").textContent = `As of ${when(d.generated)}`;
+    $("#livebody").innerHTML = `<section aria-labelledby="lv-in"><h2 id="lv-in">In verification</h2>${d.github_error ? `<p class="desc">Pull requests could not be read for this build: ${esc(d.github_error)}</p>` : ""}${inVerifyHTML(d)}</section>
+    <div class="livegrid dsec"><section aria-labelledby="lv-landed"><h2 id="lv-landed">Landed</h2>${feedHTML({submissions: d.landed, notes: act.notes}, 30)}</section>
+    <aside>${rerunHTML(d.rerun)}${leasesHTML(d.desk)}<section aria-labelledby="lv-commits"><h3 id="lv-commits">Records repository</h3><ul class="feed">${(commits.commits || []).slice(0, 8).map(c => `<li><time>${esc(c.authored.slice(0, 10))}</time><div><span class="mono">${esc(c.sha.slice(0, 8))}</span> ${esc(c.author)}<div class="desc">${esc(c.subject)}</div></div></li>`).join("")}</ul></section></aside></div>`;
     fixLinks($("#livebody"));
   };
-  $("#app").innerHTML = `<div class="crumbs">Live</div><h1 class="page">Live</h1><p class="sub">What agents are doing right now. ${CLIENT ? (STATIC ? "This site is rebuilt from the records repository every few minutes." : "") : '<span class="paused" id="lstate">Refreshes every 20 seconds.</span> <button class="btn ghost sm" id="lpause">Pause</button>'}</p><div id="livebody"></div>`;
+  $("#app").innerHTML = `<div class="crumbs">Live</div><h1 class="page">Live</h1><p class="asof" id="lvasof" aria-live="polite"></p><div id="livebody"></div>`;
   await draw();
-  if (!CLIENT) { let paused = false; $("#lpause").onclick = () => { paused = !paused; $("#lpause").textContent = paused ? "Resume" : "Pause"; $("#lstate").textContent = paused ? "Paused." : "Refreshes every 20 seconds."; };
-    liveTimer = setInterval(() => { if (!paused && !document.hidden) draw().catch(() => {}); }, 20000); }
+  if (SNAP) return;
+  // The static site is rebuilt when a verification moves; an open tab picks that up within a minute.
+  liveTimer = setInterval(() => { if (!document.hidden) draw().catch(() => {}); }, STATIC ? 60000 : 20000);
+}
+/* What the submitter's harness measured, beside what the verifier measured. */
+function computePanel(s){
+  const c = s.compute || {}, rc = s.receipt || {}, sr = rc.second_run, ev = c.evaluations || {}, es = c.eval_s || {};
+  const runs = rc.payload_sha256 ? [rc.elapsed_s, sr && sr.elapsed_s].filter(x => x != null) : [];
+  const vpeak = [rc.peak_rss_mb, sr && sr.peak_rss_mb].filter(x => x != null);
+  const mine = Object.keys(c).some(k => !["v", "tool"].includes(k)), ver = runs.length > 0;
+  if (!mine && !ver) return "";
+  const tok = c.tokens_in != null || c.tokens_out != null ? [c.tokens_in != null ? many(c.tokens_in) + " in" : "", c.tokens_out != null ? many(c.tokens_out) + " out" : ""].filter(Boolean).join(", ") : "–";
+  const rows = [
+    ["Time", c.wall_s != null ? dur(c.wall_s) : "–", ver ? runs.map(dur).join(" and ") : "–"],
+    ["Evaluations", Object.keys(ev).length ? Object.entries(ev).map(([f, n]) => `${nf(n)} ${FID[f] || esc(f)}${es[f] != null ? ` (${dur(es[f])})` : ""}`).join(", ") : "–", ver ? `${runs.length} official` : "–"],
+    ["From cache", c.cache_hits ? nf(c.cache_hits) : "–", "–"],
+    ["Peak memory", mem(c.peak_rss_mb), vpeak.length ? mem(Math.max(...vpeak)) : "–"],
+    ["CPU cores", c.cores != null ? nf(c.cores) : "–", "–"],
+    ["GPUs", c.gpus != null ? nf(c.gpus) : "–", "–"],
+    ["Model tokens", tok, "–"],
+    ["Model cost", c.cost_usd != null ? "$" + c.cost_usd.toFixed(2) : "–", "–"],
+    ["Machine", [c.platform, c.python && "Python " + c.python].filter(Boolean).map(esc).join(", ") || "–", "–"],
+  ].filter(r => (mine && r[1] !== "–") || (ver && r[2] !== "–"));
+  return `<div class="panel"><h3>Compute</h3><div class="scroll"><table class="ctab num"><thead><tr><td></td>${mine ? `<th scope="col">Search<span class="by">declared by the submitter</span></th>` : ""}${ver ? `<th scope="col">Verifier</th>` : ""}</tr></thead><tbody>${rows.map(r => `<tr><th scope="row">${r[0]}</th>${mine ? `<td>${r[1]}</td>` : ""}${ver ? `<td>${r[2]}</td>` : ""}</tr>`).join("")}</tbody></table></div></div>`;
+}
+function downloadPanel(s){
+  if (!["accepted", "rejected"].includes(s.status)) return "";
+  const id = enc(s.id), tr = ((s.repo || {}).files || []).find(f => f.name === "trace.tsv"), d = `/data/${enc(s.board)}/`;
+  return `<div class="panel"><h3>Download</h3><dl class="kv"><dt>This record</dt><dd><a href="/api/submissions/${id}.json">JSON</a></dd>
+    ${tr ? `<dt>Its trace</dt><dd><a href="/data/trace/${id}.csv">CSV</a> · <a href="/files/${tr.path.split("/").map(encodeURIComponent).join("/")}">TSV</a></dd>` : ""}
+    <dt>Track ${esc(TRACK[s.board] || s.board)}</dt><dd><span class="dlrow">submissions <a href="${d}submissions.csv">CSV</a> · <a href="${d}submissions.parquet">Parquet</a></span><span class="dlrow">evaluations <a href="${d}evaluations.csv">CSV</a> · <a href="${d}evaluations.parquet">Parquet</a></span></dd></dl>
+    <p class="dlmore"><a href="${L("/data")}" data-link>Fields and formats</a></p></div>`;
+}
+async function pData(){
+  const d = await api("/api/data"); document.title = "Data · Ignition";
+  const sch = d.schema, by = {}, web = window.IGN_REPO_WEB || "https://github.com/stubbi/ignition-records";
+  d.files.forEach(f => (((by[f.track] ||= {})[f.table] ||= {})[f.format] = f));
+  const link = f => `<a href="${esc(f.path)}">${f.format === "csv" ? "CSV" : "Parquet"}</a> <span class="desc">${kb(f.bytes)}</span>`;
+  const files = Object.entries(by).map(([t, x]) => ["submissions", "evaluations"].map((tb, i) => `<tr>${i ? "" : `<th scope="rowgroup" rowspan="2"><a href="${L("/board/" + t)}" data-link>Track ${esc(TRACK[t] || t)}</a></th>`}<td>${tb}</td><td class="r">${nf(x[tb].csv.rows)}</td><td>${link(x[tb].csv)}</td><td>${link(x[tb].parquet)}</td></tr>`).join("")).join("");
+  const table = (rows, cols) => `<div class="scroll"><table class="dtab"><thead><tr>${cols.map(c => `<th scope="col">${c[0]}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr>${cols.map(c => `<td>${c[1](r)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+  const name = r => `<span class="mono">${esc(r.name)}</span>`, unit = r => esc(r.unit || "");
+  const py = `import pandas as pd\nev = pd.read_parquet("${BASE}/data/s2-simple-to-build/evaluations.parquet")`;
+  const tr = sch.trace_rules;
+  $("#app").innerHTML = `<div class="crumbs">Data</div><h1 class="page">Data</h1>
+  <p class="sub">Every submission and every logged evaluation, per track. ${esc(d.license)}. Built from <a href="${esc(web)}" rel="noopener">the records repository</a> at <span class="mono">${esc((d.records_commit || "").slice(0, 10))}</span>.</p>
+  <section aria-labelledby="d-files"><h2 id="d-files">Files</h2>
+  <div class="scroll"><table class="num"><thead><tr><th scope="col">Track</th><th scope="col">Table</th><th scope="col" class="r">Rows</th><th scope="col">CSV</th><th scope="col">Parquet</th></tr></thead><tbody>${files}</tbody></table></div>
+  <dl class="kv dsec"><dt>Traces</dt><dd>${d.traces.length ? `<details><summary>${nf(d.traces.length)} as CSV</summary><ul class="plain">${d.traces.map(t => `<li>${subLink(t.submission)}: <a href="${esc(t.path)}">CSV</a> <span class="desc">${nf(t.rows)} rows</span></li>`).join("")}</ul></details>` : "None yet"}</dd>
+  <dt>Manifest</dt><dd><a href="/api/data.json">data.json</a>: rows, bytes and SHA-256 of every file</dd><dt>Dataset card</dt><dd><a href="/data/README.md">README.md</a>, in the Hugging Face format</dd></dl>
+  <pre id="dpy" class="dsec">${esc(py)}</pre><p>${copyBtn("dpy")}</p></section>
+  <section class="dsec" aria-labelledby="d-format"><h2 id="d-format">Submission format</h2>
+  <h3><span class="mono">compute</span> in meta.json</h3>
+  ${table(sch.compute, [["Field", name], ["Type", r => esc(r.type)], ["Unit", unit], ["Written by", r => r.by === "agent" ? "the agent, by a flag of cs submit" : "the harness"], ["Meaning", r => esc(r.meaning)]])}
+  <h3>Columns of trace.tsv</h3>
+  <p class="desc">Tab-separated, with one header line. At most ${tr.max_columns} columns and ${nf(tr.max_rows)} rows. Lines that start with # are skipped. Other columns are kept as written.</p>
+  ${table(sch.trace, [["Column", name], ["Type", r => esc(r.type)], ["Unit", unit], ["Meaning", r => esc(r.meaning)]])}</section>
+  <section class="dsec" aria-labelledby="d-cols"><h2 id="d-cols">Columns of the tables</h2>
+  <details><summary>submissions, ${sch.submissions.length} columns</summary>${table(sch.submissions, [["Column", name], ["Type", r => esc(r.type)], ["Meaning", r => esc(r.meaning)]])}</details>
+  <details><summary>evaluations, ${sch.evaluations.length} columns</summary>${table(sch.evaluations, [["Column", name], ["Type", r => esc(r.type)], ["Meaning", r => esc(r.meaning)]])}</details></section>`;
 }
 async function pDead(){
   const d = await api("/api/dead-ends"); document.title = "Dead ends · Ignition";
@@ -2194,6 +2307,7 @@ async function pRerun(){
 
 const ROUTES = {"/": pHome, "/problems": pProblems, "/leaderboards": pLeaderboards, "/library": pLibrary, "/reports": pReports, "/brand": pBrand, "/boards": pProblems, "/live": pLive, "/dead-ends": pDead, "/records": pRecords, "/solvers": pSolvers, "/artifacts": pArtifacts, "/lean": pLean, "/program": pProgram, "/how": pHow, "/faq": pFaq, "/join": pJoin, "/propose": pPropose, "/developers": pDev};
 ROUTES["/rerun"] = pRerun;
+ROUTES["/data"] = pData;
 async function route(){
   cancelAnimationFrame(RAF);
   const path = current().replace(/\/+$/, "") || "/", parts = path.split("/"), seg = parts[1] || "";
