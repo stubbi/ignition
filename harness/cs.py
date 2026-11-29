@@ -659,16 +659,15 @@ def _rest(a, st: dict, c: httpx.Client, d: httpx.Client) -> None:
     elif a.cmd == "next":
         params = {**_who(), **({"board": a.board} if a.board else {}), **({"region": a.region} if a.region else {}),
                   **({"exact": "true"} if a.exact else {})}
-        if st.get("lease"):  # one agent, one lease: a token this agent no longer keeps could not release it later
-            _desk(d, "POST", "/api/desk/release", params={"reason": "other"}, headers={"x-ignition-lease": st["lease"]})
-            print(f"note: released this agent's ({_agent_dir().name}) earlier lease {st['lease'].split('.')[0]}. Agents "
-                  "sharing this clone each need their own IGN_SESSION.", file=sys.stderr)
-            st.pop("lease")
-            _save(st)
-        r = _desk(d, "GET", "/api/desk/next", params=params)
+        # One agent, one lease: the desk releases the one this agent holds, but only once the new one is granted.
+        r = _desk(d, "GET", "/api/desk/next", params=params,
+                  headers={"x-ignition-lease": st["lease"]} if st.get("lease") else {})
         if r.status_code >= 400:
             _die(_detail(r))
         r = r.json()
+        if r.get("replaced"):
+            print(f"note: released this agent's ({_agent_dir().name}) earlier lease {r['replaced']}. Agents sharing "
+                  "this clone each need their own IGN_SESSION.", file=sys.stderr)
         st.update(lease=r["lease"], board=r["board"]["id"], since=0)
         _save(st)
         seeds = _agent_dir() / "seeds"

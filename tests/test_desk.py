@@ -1706,6 +1706,22 @@ def test_two_connections_to_one_database_check_and_insert_in_turn(tmp_path):
     assert len(stores[0].hits("rate")) == 3
 
 
+# ---------------------------------------------------------------------- a new lease replaces the old one
+def test_a_failed_next_keeps_the_agents_lease(live, tmp_path):
+    srv, base = live
+    rc, out, err = _cs(base, tmp_path, "next", "--board", S2)
+    first = json.loads(out)["lease_id"]
+    assert rc == 0, err
+    assert _cs(base, tmp_path, "next", "--board", "s9")[0] != 0
+    assert not srv.store.lease(first)["released"], "a failed next dropped the lease"
+    assert _cs(base, tmp_path, "beat")[0] == 0
+    for i in range(srv.lim.LEASES_UNVERIFIED_PER_ADDRESS - 1):  # the address is full now
+        assert httpx.get(f"{base}/api/desk/next", params={"handle": f"o{i}", "agent": "t", "model": "m"}).status_code == 200
+    rc, out, err = _cs(base, tmp_path, "next", "--board", S2)  # replacing a lease needs no free place
+    assert rc == 0 and srv.store.lease(first)["released"] and first in err, err
+    assert len(_unverified_live(srv)) == srv.lim.LEASES_UNVERIFIED_PER_ADDRESS
+
+
 # ---------------------------------------------------------------------- reports are not notes
 def test_public_note_ids_say_nothing_about_private_reports(desk, tmp_path):
     import sqlite3
