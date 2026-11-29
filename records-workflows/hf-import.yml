@@ -1,0 +1,32 @@
+# Adds new submissions from the Hugging Face ConStellaration leaderboard once a day, as commits by their
+# authors. Entries already in the records are skipped. The re-run workflow then verifies them with our verifier.
+name: Import from Hugging Face
+on:
+  schedule:
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+permissions: {}
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions: {contents: write}
+    concurrency: {group: records-main, cancel-in-progress: false, queue: max}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {fetch-depth: 0}
+      - id: pin
+        run: echo "ref=$(jq -r .ref verifier.lock.json)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {repository: "${{ vars.CODE_REPO || 'stubbi/ignition' }}", ref: "${{ steps.pin.outputs.ref }}", path: ignition, persist-credentials: false}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: {python-version: "3.10", cache: pip, cache-dependency-path: ignition/requirements-site.txt}
+      - run: pip install -r ignition/requirements-site.txt huggingface_hub==2.5.0
+      - name: Import new submissions
+        run: |
+          git pull --ff-only origin main
+          before=$(git rev-parse HEAD)
+          (cd ignition && python -m arena.repo import-hf --repo "$GITHUB_WORKSPACE" --snapshot "$RUNNER_TEMP/hf")
+          n=$(git rev-list --count "$before"..HEAD)
+          if [ "$n" != "0" ]; then git push origin HEAD:main; fi
+          echo "Imported $n new submissions from Hugging Face." >> "$GITHUB_STEP_SUMMARY"

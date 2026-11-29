@@ -1,0 +1,110 @@
+# When verifier.lock.json changes, re-runs every record and every boundary on the S3 community front with the
+# new verifier, whoever submitted it, and fails if any number the boards use would change. Such a change needs a
+# decision before it reaches the boards; the signed results are kept in audits/<verifier>/ either way.
+name: Audit the records
+on:
+  push:
+    branches: [main]
+    paths: [verifier.lock.json]
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: audit
+  cancel-in-progress: false
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions: {contents: read}
+    outputs:
+      shards: ${{ steps.plan.outputs.shards }}
+      commit: ${{ steps.plan.outputs.commit }}
+      ref: ${{ steps.pin.outputs.ref }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - id: pin
+        run: echo "ref=$(jq -r .ref verifier.lock.json)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {repository: "${{ vars.CODE_REPO || 'stubbi/ignition' }}", ref: "${{ steps.pin.outputs.ref }}", path: ignition, persist-credentials: false}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: {python-version: "3.10", cache: pip, cache-dependency-path: ignition/requirements-site.txt}
+      - run: pip install -r ignition/requirements-site.txt
+      - id: plan
+        run: |
+          (cd ignition && python -m arena.rerun plan --audit --repo "$GITHUB_WORKSPACE" --out "$RUNNER_TEMP/plan.json" --shards 200)
+          { echo "shards=$(jq -c '[range(.shards | length)]' "$RUNNER_TEMP/plan.json")"; echo "commit=$(jq -r .commit "$RUNNER_TEMP/plan.json")"; } >> "$GITHUB_OUTPUT"
+          jq -r '"Auditing \(.planned) record boundaries in \(.shards | length) shards."' "$RUNNER_TEMP/plan.json" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: {name: audit-plan, path: "${{ runner.temp }}/plan.json", retention-days: 30}
+
+  verify:
+    needs: plan
+    if: needs.plan.outputs.shards != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    permissions: {contents: read}
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {ref: "${{ needs.plan.outputs.commit }}", persist-credentials: false}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {repository: "${{ vars.CODE_REPO || 'stubbi/ignition' }}", ref: "${{ needs.plan.outputs.ref }}", path: ignition, persist-credentials: false}
+      - run: sudo apt-get update && sudo apt-get install -y libnetcdf-dev
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: {python-version: "3.10", cache: pip, cache-dependency-path: ignition/requirements.txt}
+      - run: pip install -r ignition/requirements.txt
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: {name: audit-plan, path: "${{ runner.temp }}"}
+      - env:
+          SHARD: ${{ matrix.shard }}
+          IGN_VERIFIER_REF: ${{ needs.plan.outputs.ref }}
+          IGN_VERIFIER_CODE: https://github.com/${{ vars.CODE_REPO || 'stubbi/ignition' }}
+          OMP_NUM_THREADS: "1"
+        run: |
+          (cd ignition && python -m arena.rerun run --repo "$GITHUB_WORKSPACE" --plan "$RUNNER_TEMP/plan.json" \
+            --shard "$SHARD" --out "$RUNNER_TEMP/out" --workers 4 --budget-s 17000)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: {name: "audit-out-${{ matrix.shard }}", path: "${{ runner.temp }}/out", if-no-files-found: ignore, retention-days: 30}
+
+  land:
+    needs: [plan, verify]
+    if: ${{ !cancelled() && needs.plan.outputs.shards != '[]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions: {contents: write, id-token: write, attestations: write}
+    concurrency: {group: records-main, cancel-in-progress: false, queue: max}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {fetch-depth: 0}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {repository: "${{ vars.CODE_REPO || 'stubbi/ignition' }}", ref: "${{ needs.plan.outputs.ref }}", path: ignition, persist-credentials: false}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: {python-version: "3.10", cache: pip, cache-dependency-path: ignition/requirements-site.txt}
+      - run: pip install -r ignition/requirements-site.txt
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: {pattern: "audit-out-*", path: "${{ runner.temp }}/out", merge-multiple: true}
+      - id: attest
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with: {subject-path: "${{ runner.temp }}/out/*.json"}
+      - name: Keep the signed results
+        env:
+          REF: ${{ needs.plan.outputs.ref }}
+          IGN_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          IGN_ATTESTATION: ${{ steps.attest.outputs.attestation-url }}
+        run: |
+          git pull --ff-only origin main
+          (cd ignition && python -m arena.rerun land --repo "$GITHUB_WORKSPACE" --in "$RUNNER_TEMP/out" --audit-ref "$REF")
+          git push origin HEAD:main
+      - name: Compare with the numbers the boards use
+        env: {REF: "${{ needs.plan.outputs.ref }}"}
+        run: |
+          status=0
+          (cd ignition && python -m arena.rerun audit-report --repo "$GITHUB_WORKSPACE" --dir "$GITHUB_WORKSPACE/audits/${REF:0:12}") \
+            > "$RUNNER_TEMP/report.json" || status=$?
+          { echo '```'; cat "$RUNNER_TEMP/report.json"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit $status

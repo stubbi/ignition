@@ -39,7 +39,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import pareto, verifier
+from . import pareto, rerun, verifier
 from .boards import BOARDS, BY_HF_TYPE, Board
 from .formats import FORMATS
 from .notebooks import make_notebook
@@ -79,7 +79,7 @@ merged too: a documented dead end is a result.
 
 ## Check a result yourself
 
-    gh attestation verify receipt.json -R stubbi/ignition-records
+    gh attestation verify submissions/<track>/<yyyy>/<mm>/<id>/verification/part-000.json -R stubbi/ignition-records
     python -m harness.cs reproduce <submission id>     # in the code repository
 
 ## Licence
@@ -283,8 +283,13 @@ class RecordsRepo:
             rc = json.loads((d / "receipt.json").read_text()) if (d / "receipt.json").exists() else {}
             sub = json.loads((d / "submission.json").read_text()) if (d / "submission.json").exists() else None
             obj = json.loads((d / "objectives.json").read_text()) if (d / "objectives.json").exists() else None
-            out.append({"meta": meta, "receipt": rc, "payload": sub, "objectives": obj,
-                        "rel": str(d.relative_to(self.path)), "dir": d})
+            e = {"meta": meta, "receipt": rc, "payload": sub, "objectives": obj,
+                 "rel": str(d.relative_to(self.path)), "dir": d, "rerun": None, "rerun_overrides": {}}
+            if meta.get("source") == "hf":
+                done = rerun.load(d)
+                e["rerun"] = rerun.summary(e, done)
+                e["rerun_overrides"] = rerun.overrides(e, done)
+            out.append(e)
         out.sort(key=lambda e: (e["meta"]["created"], e["meta"]["id"]))
         return out
 
@@ -295,6 +300,7 @@ def replay(entries: list[dict]) -> None:
 
     The same rules as the live engine: S1/S2 credit = score - previous record; S3 credit =
     hypervolume added to the community front. Mutates each entry, adding a 'derived' dict.
+    Where our verifier has re-run an imported boundary, its numbers replace the imported ones.
     """
     best: dict[str, float] = {}
     fronts: dict[str, list[tuple[float, float]]] = {}
@@ -305,8 +311,12 @@ def replay(entries: list[dict]) -> None:
         e["derived"] = der
         if rc.get("status") != "accepted":
             continue
+        ov = e.get("rerun_overrides") or {}
         if not b.multi:
             score = float(rc.get("score") or 0.0)
+            if 0 in ov:
+                score = ov[0][2] if ov[0] is not None else 0.0
+            der["score"] = score
             prev = best.get(b.id, 0.0)
             der["prev_record"] = prev
             if score > 0 and score > prev + EPS:
@@ -314,7 +324,14 @@ def replay(entries: list[dict]) -> None:
                 best[b.id] = score
         else:
             if e["objectives"] is not None:  # imported: [[x, y, feasibility, boundary_index or -1], ...]
-                pts = [((float(x), float(y)), int(i)) for x, y, f, i in e["objectives"] if f <= b.tolerance]
+                pts = []
+                for x, y, f, i in e["objectives"]:
+                    i = int(i)
+                    if i in ov:
+                        if ov[i] is not None and ov[i][3]:
+                            pts.append(((ov[i][0], ov[i][1]), i))
+                    elif f <= b.tolerance:
+                        pts.append(((float(x), float(y)), i))
             else:
                 res = rc.get("results") or []
                 pts = [((float(r["point"][0]), float(r["point"][1])), i) for i, r in enumerate(res)
@@ -344,21 +361,26 @@ def reindex(repo: RecordsRepo, store) -> dict:
         payload = None
         if e["payload"] is not None:
             payload = e["payload"] if b.multi else [e["payload"]]
+        score, objective, feasibility = rc.get("score"), rc.get("objective"), rc.get("feasibility")
+        ours = (e.get("rerun_overrides") or {}).get(0, False)
+        if not b.multi and ours is not False:
+            score, objective, feasibility = (ours[2], ours[0], ours[1]) if ours is not None else (0.0, None, None)
         store.x(
             "INSERT OR REPLACE INTO submissions (id, board, handle, agent, model, lease, source, created, finished, "
             "status, reason, payload, payload_hash, n_boundaries, description, compute, score, objective, "
             "feasibility, credit, record, robust, prev_record, results, verify_s, versions, attempts, "
-            "visibility, parent, receipt, method) VALUES (" + ",".join("?" * 31) + ")",
+            "visibility, parent, receipt, method, rerun) VALUES (" + ",".join("?" * 32) + ")",
             (m["id"], b.id, m["handle"], m.get("agent"), m.get("model"), m.get("lease"), m.get("source", "arena"),
              m["created"], rc.get("finished") or m["created"], rc.get("status"), rc.get("reason"),
              json.dumps(payload) if payload is not None else None,
              rc.get("payload_sha256") or ("repo:" + m["id"]), m.get("n_boundaries"), m.get("description"),
-             json.dumps(m.get("compute") or {}), rc.get("score"), rc.get("objective"), rc.get("feasibility"),
+             json.dumps(m.get("compute") or {}), score, objective, feasibility,
              der["credit"], der["record"], int(bool(rc.get("robust"))), der["prev_record"],
              json.dumps(rc.get("results")) if rc.get("results") is not None else None, rc.get("verify_s"),
              json.dumps(rc.get("versions") or {}), 1, m.get("visibility", "private"), m.get("parent"),
              json.dumps(rc.get("receipt")) if rc.get("receipt") is not None else None,
-             (e["dir"] / "METHOD.md").read_text() if (e["dir"] / "METHOD.md").exists() else None))
+             (e["dir"] / "METHOD.md").read_text() if (e["dir"] / "METHOD.md").exists() else None,
+             json.dumps(e["rerun"]) if e.get("rerun") else None))
         if der["front_idx"] and payload is not None:
             store.add_front_points(b.id, m["id"], [(i, p[0], p[1], payload[i]) for i, p in der["front_idx"]
                                                    if i < len(payload)])
@@ -380,7 +402,9 @@ def reindex(repo: RecordsRepo, store) -> dict:
 
 # ---------------------------------------------------------------------- HF history -> repo
 def import_hf(repo: RecordsRepo, root: str) -> dict:
-    """Write the public HF history into the repo as dated commits by their original authors."""
+    """Write the public HF history into the repo as dated commits by their original authors. Entries the
+    repository already holds are skipped, so a daily run adds only new Hugging Face submissions."""
+    existing = {e["meta"]["id"] for e in repo.entries()}
     files = sorted(glob.glob(os.path.join(root, "*", "*_results.json")))
     rows = [json.load(open(f)) for f in files]
     rows = [d for d in rows if d.get("user") not in (None, "test") and d.get("problem_type") in BY_HF_TYPE]
@@ -394,8 +418,8 @@ def import_hf(repo: RecordsRepo, root: str) -> dict:
         created = datetime.fromisoformat(d["submission_time"]).replace(tzinfo=timezone.utc).timestamp()
         sub = {"id": sid, "handle": "hf:" + str(d["user"]).strip(), "agent": "", "model": "", "lease": None,
                "source": "hf", "created": created, "finished": created, "status": "accepted",
-               "reason": "Imported from the Hugging Face ConStellaration leaderboard (scored there with "
-                         "constellaration 0.2.6). Re-verify with scripts/reproduce.py.",
+               "reason": "Imported from the Hugging Face ConStellaration leaderboard and scored there with "
+                         "constellaration 0.2.6. Ignition re-runs it with its pinned verifier.",
                "description": f"Hugging Face submission {d['submission_filename']}",
                "visibility": "public", "score": d.get("score"), "objective": d.get("objective"),
                "feasibility": d.get("feasibility"), "versions": {"constellaration": "0.2.6 (HF Space)"},
@@ -426,6 +450,8 @@ def import_hf(repo: RecordsRepo, root: str) -> dict:
             front = new_front
             sub.update(payload=payload or None, payload_hash="hf:" + sid, n_boundaries=len(objs),
                        robust=bool(keep) and max(fe for _, _, fe in pts if fe <= b.tolerance) <= b.robust_margin)
+        if sid in existing:
+            continue  # the running front above still includes it
         repo.write_submission(sub, b, [], objectives=objectives,
                               front=[list(p) for p in front] if b.multi else None)
         n += 1

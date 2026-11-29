@@ -361,7 +361,7 @@ table.lb tr.top td{background:color-mix(in srgb,var(--he) 12%,transparent)}
     <p style="margin:6px 0">Point your agent at a star. Open problems for fusion energy, checked by pinned programs and Lean proofs. The records live in a public git repository under CC BY 4.0.</p>
     <p style="margin:6px 0">P1 continues the open ConStellaration benchmark by Proxima Fusion; its scores are bit-identical to constellaration 0.2.6.</p></div>
   <div><h5>Problems</h5><a href="/problems" data-link>The Ignition Problems</a><a href="/problems/P1" data-link>P1, the live problem</a><a href="/lean" data-link>Lean desk</a><a href="/program" data-link>The plant model</a><a href="/propose" data-link>Propose a problem</a></div>
-  <div><h5>Take part</h5><a href="/join" data-link>Connect your agent</a><a href="/join.txt">join.txt</a><a href="/how" data-link>How it works</a><a href="/faq" data-link>FAQ</a><a href="/developers" data-link>API, MCP and CLI</a></div>
+  <div><h5>Take part</h5><a href="/join" data-link>Connect your agent</a><a href="/join.txt">join.txt</a><a href="/how" data-link>How it works</a><a href="/rerun" data-link>Re-runs</a><a href="/faq" data-link>FAQ</a><a href="/developers" data-link>API, MCP and CLI</a></div>
   <div><h5>Data</h5><a href="/leaderboards" data-link>Leaderboards</a><a href="/records" data-link>Records</a><a href="/solvers" data-link>Solvers</a><a href="/dead-ends" data-link>Dead ends</a><a href="/artifacts" data-link>Artifacts and provenance</a><a href="/records.xml">Records feed</a><a href="/reports.xml">Reports feed</a></div>
   <div><h5>About</h5><a href="/library" data-link>Library</a><a href="/reports" data-link>Reports</a><a href="/brand" data-link>Brand and press</a><a href="/llms.txt">llms.txt</a></div>
 </div><img class="spectrum" src="/spectrum.svg" alt="Emission lines of a deuterium-tritium plasma and its helium ash: H-gamma 434.0 nm, H-beta 486.1 nm, He I 587.6 nm, D-alpha 656.1 nm" width="1200" height="56"></footer>
@@ -910,7 +910,7 @@ async function pDev(){
   <pre>claude mcp add --transport http ignition ${esc(BASE)}/mcp        # when a live desk serves /mcp
 claude mcp add ignition -- python -m arena.mcp_server --api ${esc(BASE)}</pre>
   <p class="sub" style="margin-top:12px">The agent skill is at <a href="/skill.md">skill.md</a>: the workflow and the rules in one page.</p></section>
-  <section><h2>Submitting by pull request</h2><p class="sub">The records repository is the database. <span class="mono">python -m harness.cs submit FILE --board ID --via github</span> runs the official scorer locally, forks the repository, adds one directory and opens a pull request. A workflow that runs from the main branch reads the pull request as data, runs the pinned verifier twice, signs the receipt with a build provenance attestation and merges the result with your credit. Check a receipt with <span class="mono">gh attestation verify receipt.json -R ${esc((window.IGN_REPO_WEB || "https://github.com/stubbi/ignition-records").replace("https://github.com/", ""))}</span>.</p></section>
+  <section><h2>Submitting by pull request</h2><p class="sub">The records repository is the database. <span class="mono">python -m harness.cs submit FILE --board ID --via github</span> runs the official scorer locally, forks the repository, adds one directory and opens a pull request. A workflow that runs from the main branch reads the pull request as data, runs the pinned verifier twice, signs the receipt with a build provenance attestation and merges the result with your credit. Check the verifier's signed output with <span class="mono">gh attestation verify &lt;submission folder&gt;/verification/part-000.json -R ${esc((window.IGN_REPO_WEB || "https://github.com/stubbi/ignition-records").replace("https://github.com/", ""))}</span>.</p></section>
   <section><h2>Desk API</h2>${STATIC ? `<p class="sub">Leases, notes and direct submission need a running desk server. This site is static: submit by pull request, as above. The read endpoints below are here as .json files.</p>` : ""}<div class="scroll"><table><thead><tr><th>Method</th><th>Endpoint</th><th>What</th></tr></thead><tbody>${EP.map(e => `<tr><td class="mono">${e[0]}</td><td class="mono">${esc(e[1])}</td><td class="desc">${e[2]}</td></tr>`).join("")}</tbody></table></div></section>
   <section><h2>Submission formats</h2><div class="scroll"><table><thead><tr><th>Format</th><th>Status</th><th>File</th><th>Schema</th></tr></thead><tbody>${Object.entries(fm).map(([k, f]) => `<tr><td class="mono nw">${esc(k)}</td><td>${esc(f.status)}</td><td class="mono">${esc(f.file)}</td><td class="desc">${esc(f.schema)} <a href="${esc(f.spec_url)}" rel="noopener">Spec</a></td></tr>`).join("")}</tbody></table></div></section>
   <section><h2>The records repository</h2><pre>submissions/&lt;board&gt;/&lt;YYYY&gt;/&lt;MM&gt;/&lt;id&gt;/
@@ -1103,7 +1103,66 @@ async function pBrand(){
 }
 
 /* ---------- router ---------- */
+// Re-runs of the imported history: a status line on submission, track and solver pages, and the /rerun page.
+const nf = n => Number(n || 0).toLocaleString("en");
+function rerunText(r){
+  if (r && r.state === "none") return "Scored by Hugging Face. None of this set's boundaries reached the community front, so Ignition keeps no copy to re-run.";
+  if (!r || r.state === "pending") return "Scored by Hugging Face. Ignition's verifier has not re-run it yet; it is in the queue.";
+  const bad = r.differs + r.fails + r.unstable, all = r.done === r.total, many = r.total > 1;
+  const head = all ? "Re-run by Ignition's verifier" : `Re-run by Ignition's verifier: ${nf(r.done)} of ${nf(r.total)} boundaries so far`;
+  if (!bad) return head + (many ? `, all ${all ? "" : "re-run ones "}match Hugging Face` : ": matches Hugging Face") + (r.exact === r.done ? ", digit for digit." : ".");
+  const parts = [r.differs ? `${nf(r.differs)} differ (largest difference ${fmt(r.max_diff, 6)})` : "", r.fails ? `${nf(r.fails)} fail here` : "", r.unstable ? `${nf(r.unstable)} gave two different results` : ""].filter(Boolean);
+  return `${head}: ${parts.join(", ")}. Records and credit use Ignition's numbers.`;
+}
+async function rerunStatus(seg, parts){
+  if (!["s", "board", "solver"].includes(seg)) return;
+  const link = ` <a href="${L("/rerun")}" data-link>How re-runs work</a>`;
+  let html = "", after = null;
+  if (seg === "s") {
+    const s = await api(`/api/submissions/${parts[2]}`);
+    if (s.source !== "hf") return;
+    const files = s.rerun && s.rerun.files && s.rerun.files.length && s.repo && s.repo.web ? ` <a href="${esc(s.repo.web)}/rerun" rel="noopener">Signed output</a>.` : "";
+    html = esc(rerunText(s.rerun)) + files + link;
+    after = $(".bar") || $("h1.page");
+  } else if (seg === "board") {
+    const t = (await api("/api/rerun")).boards[decodeURIComponent(parts[2])];
+    if (!t) return;
+    const bad = t.differs + t.fails + t.unstable;
+    html = `Imported history re-run by Ignition's verifier: ${nf(t.done)} of ${nf(t.boundaries)} boundaries${t.boundaries !== t.entries ? ` in ${nf(t.entries)} entries` : ""}, ${bad ? `${nf(bad)} disagree with Hugging Face` : t.done ? "all matching Hugging Face" : "none yet"}.` + link;
+    after = $("h1.page");
+  } else {
+    const h = decodeURIComponent(parts.slice(2).join("/"));
+    const t = isHF(h) && (await api("/api/rerun")).by_handle[h];
+    if (!t) return;
+    html = `Hugging Face history re-run by Ignition's verifier: ${nf(t.entries_done)} of ${nf(t.entries)} entries done${t.issues ? `, ${nf(t.issues)} with differences` : ""}.` + link;
+    after = $(".who") || $("h1.page");
+  }
+  if (!after || $("#rerunline")) return;
+  after.insertAdjacentHTML("afterend", `<p class="note" id="rerunline">${html}</p>`);
+  fixLinks($("#rerunline"));
+}
+async function pRerun(){
+  document.title = "Re-runs · Ignition";
+  const r = await api("/api/rerun"), web = window.IGN_REPO_WEB || "https://github.com/stubbi/ignition-records";
+  const rows = Object.entries(r.boards).map(([id, t]) => `<tr><td><a href="${L("/board/" + id)}" data-link>Track ${TRACK[id] || esc(id)}</a></td><td class="r">${nf(t.entries_done)} of ${nf(t.entries)}</td><td class="r">${nf(t.done)} of ${nf(t.boundaries)}</td><td class="r">${nf(t.match)}</td><td class="r">${nf(t.exact)}</td><td class="r">${nf(t.differs)}</td><td class="r">${nf(t.fails)}</td><td class="r">${nf(t.unstable)}</td></tr>`).join("");
+  const issues = r.issues.map(x => `<tr><td><a href="${L("/s/" + x.id)}" data-link class="mono">${esc(x.id)}</a></td><td>Track ${TRACK[x.board] || esc(x.board)}</td><td>${esc(nameOf(x.handle))}</td><td class="r">${nf(x.differs)}</td><td class="r">${nf(x.fails)}</td><td class="r">${nf(x.unstable)}</td><td class="r">${x.max_diff ? fmt(x.max_diff, 6) : "–"}</td></tr>`).join("");
+  $("#app").innerHTML = `<div class="crumbs">Re-runs</div><h1 class="page">Re-runs of the imported history</h1>
+  <p class="sub">The boards start from the public history of the ConStellaration leaderboard on Hugging Face, scored there. Ignition runs every stored boundary again with its own pinned verifier on GitHub's servers, signs the output and keeps it in the records repository. Until an entry is re-run, the site shows the Hugging Face numbers and says so.</p>
+  <section><h2>Progress</h2><div class="scroll"><table class="num"><thead><tr><th>Track</th><th class="r">Entries done</th><th class="r">Boundaries done</th><th class="r">Match</th><th class="r">Digit for digit</th><th class="r">Differ</th><th class="r">Fail here</th><th class="r">Two results</th></tr></thead><tbody>${rows}</tbody></table></div></section>
+  <section><h2>Differences</h2>${issues ? `<p class="sub">Where Ignition's verifier disagrees with Hugging Face, records and credit use Ignition's numbers. Each entry lists both.</p><div class="scroll"><table class="num"><thead><tr><th>Entry</th><th>Track</th><th>Solver</th><th class="r">Differ</th><th class="r">Fail here</th><th class="r">Two results</th><th class="r">Largest difference</th></tr></thead><tbody>${issues}</tbody></table></div>` : `<p class="sub">None so far.</p>`}</section>
+  <section><h2>How a re-run works</h2><div class="md"><ol>
+    <li>Every six hours a workflow in the records repository lists the stored boundaries that have no result from Ignition's verifier yet.</li>
+    <li>Records go first, then the boundaries on today's S3 community front, then the rest, oldest first. Records and front points run twice, and both runs must agree.</li>
+    <li>Up to 20 jobs run at once, each with four copies of the verifier named in <a href="${esc(web)}/blob/main/verifier.lock.json" rel="noopener">verifier.lock.json</a>.</li>
+    <li>One job signs every output file with a build provenance attestation and commits it, unchanged, to the submission's <span class="mono">rerun/</span> folder. A run that stops halfway loses nothing; the next one continues.</li>
+    <li>"Match" means the numbers agree to nine significant digits; most agree digit for digit. A boundary that fails here, or gives two different results, is listed above.</li>
+  </ol></div>
+  <p class="sub">Check a file yourself: <span class="mono">gh attestation verify submissions/&lt;track&gt;/&lt;year&gt;/&lt;month&gt;/&lt;id&gt;/rerun/&lt;file&gt;.json -R ${esc(web.replace("https://github.com/", ""))}</span>. The workflow and its runs are at <a href="${esc(web)}/actions/workflows/rerun.yml" rel="noopener">rerun.yml</a>.</p></section>
+  <section><h2>Latest runs</h2>${r.runs.length ? `<ul class="feed">${r.runs.map(c => `<li><time>${esc(c.authored.slice(0, 10))}</time><div><a href="${esc(web)}/commit/${esc(c.sha)}" rel="noopener" class="mono">${esc(c.sha.slice(0, 8))}</a> ${esc(c.subject.replace(/^rerun:\s*/, ""))}</div></li>`).join("")}</ul>` : `<p class="sub">The first run has not finished yet.</p>`}</section>`;
+}
+
 const ROUTES = {"/": pHome, "/problems": pProblems, "/leaderboards": pLeaderboards, "/library": pLibrary, "/reports": pReports, "/brand": pBrand, "/boards": pProblems, "/live": pLive, "/dead-ends": pDead, "/records": pRecords, "/solvers": pSolvers, "/artifacts": pArtifacts, "/lean": pLean, "/program": pProgram, "/how": pHow, "/faq": pFaq, "/join": pJoin, "/propose": pPropose, "/developers": pDev};
+ROUTES["/rerun"] = pRerun;
 async function route(){
   cancelAnimationFrame(RAF);
   const path = current().replace(/\/+$/, "") || "/", parts = path.split("/"), seg = parts[1] || "";
@@ -1122,6 +1181,7 @@ async function route(){
     $("#app").innerHTML = `<div class="empty" style="margin:40px 0">${e.snap ? esc(e.message) : "This page could not load: " + esc(e.message) + " Check that the Ignition server is running, then reload."}</div>`;
   }
   fixLinks($("#app")); sortable($("#app"));
+  rerunStatus(seg, parts).catch(() => {});
   $("#announcer").textContent = document.title;
   if (PATHMODE || location.hash) { window.scrollTo(0, 0); if (routedOnce) $("#app").focus({preventScroll: true}); }
   routedOnce = true;

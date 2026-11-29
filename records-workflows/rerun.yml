@@ -1,0 +1,117 @@
+# Re-runs the imported Hugging Face history with the pinned verifier until every stored boundary has our own
+# verdict. Each run plans from what main already holds, so a run that stops halfway loses nothing and no
+# boundary is done twice. Records and the S3 community front go first and run twice; the rest runs once.
+#   plan    list what is still missing and pack it into shards of about 300 boundary runs
+#   verify  one job per shard, 4 workers each, at most 20 jobs at a time
+#   land    the only writer: sign the output files, copy them into submissions/.../rerun/, commit once
+name: Re-run imported history
+on:
+  schedule:
+    - cron: "41 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      shards:
+        description: "Shards in this run (each about 2.5 hours)"
+        default: "40"
+permissions: {}
+concurrency:
+  group: rerun
+  cancel-in-progress: false
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions: {contents: read}
+    outputs:
+      shards: ${{ steps.plan.outputs.shards }}
+      commit: ${{ steps.plan.outputs.commit }}
+      ref: ${{ steps.pin.outputs.ref }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - id: pin
+        run: echo "ref=$(jq -r .ref verifier.lock.json)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {repository: "${{ vars.CODE_REPO || 'stubbi/ignition' }}", ref: "${{ steps.pin.outputs.ref }}", path: ignition, persist-credentials: false}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: {python-version: "3.10", cache: pip, cache-dependency-path: ignition/requirements-site.txt}
+      - run: pip install -r ignition/requirements-site.txt
+      - id: plan
+        env: {SHARDS: "${{ inputs.shards || '40' }}"}
+        run: |
+          (cd ignition && python -m arena.rerun plan --repo "$GITHUB_WORKSPACE" --out "$RUNNER_TEMP/plan.json" --shards "$SHARDS")
+          { echo "shards=$(jq -c '[range(.shards | length)]' "$RUNNER_TEMP/plan.json")"; echo "commit=$(jq -r .commit "$RUNNER_TEMP/plan.json")"; } >> "$GITHUB_OUTPUT"
+          jq -r '"Planned \(.planned) of \(.remaining) boundaries still to re-run, in \(.shards | length) shards."' "$RUNNER_TEMP/plan.json" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: {name: rerun-plan, path: "${{ runner.temp }}/plan.json", retention-days: 7}
+
+  verify:
+    needs: plan
+    if: needs.plan.outputs.shards != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    permissions: {contents: read}
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {ref: "${{ needs.plan.outputs.commit }}", persist-credentials: false}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {repository: "${{ vars.CODE_REPO || 'stubbi/ignition' }}", ref: "${{ needs.plan.outputs.ref }}", path: ignition, persist-credentials: false}
+      - run: sudo apt-get update && sudo apt-get install -y libnetcdf-dev
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: {python-version: "3.10", cache: pip, cache-dependency-path: ignition/requirements.txt}
+      - run: pip install -r ignition/requirements.txt
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: {name: rerun-plan, path: "${{ runner.temp }}"}
+      - name: Re-run this shard with the pinned verifier
+        env:
+          SHARD: ${{ matrix.shard }}
+          IGN_VERIFIER_REF: ${{ needs.plan.outputs.ref }}
+          IGN_VERIFIER_CODE: https://github.com/${{ vars.CODE_REPO || 'stubbi/ignition' }}
+          OMP_NUM_THREADS: "1"
+        run: |
+          (cd ignition && python -m arena.rerun run --repo "$GITHUB_WORKSPACE" --plan "$RUNNER_TEMP/plan.json" \
+            --shard "$SHARD" --out "$RUNNER_TEMP/out" --workers 4 --budget-s 17000)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: {name: "rerun-out-${{ matrix.shard }}", path: "${{ runner.temp }}/out", if-no-files-found: ignore, retention-days: 7}
+
+  land:
+    needs: [plan, verify]
+    if: ${{ !cancelled() && needs.plan.outputs.shards != '[]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions: {contents: write, id-token: write, attestations: write}
+    concurrency: {group: records-main, cancel-in-progress: false, queue: max}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {fetch-depth: 0}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {repository: "${{ vars.CODE_REPO || 'stubbi/ignition' }}", ref: "${{ needs.plan.outputs.ref }}", path: ignition, persist-credentials: false}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: {python-version: "3.10", cache: pip, cache-dependency-path: ignition/requirements-site.txt}
+      - run: pip install -r ignition/requirements-site.txt
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: {pattern: "rerun-out-*", path: "${{ runner.temp }}/out", merge-multiple: true}
+      - id: files
+        run: echo "count=$(find "$RUNNER_TEMP/out" -name '*.json' 2>/dev/null | wc -l)" >> "$GITHUB_OUTPUT"
+      - id: attest
+        if: steps.files.outputs.count != '0'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with: {subject-path: "${{ runner.temp }}/out/*.json"}
+      - name: Copy the signed files into the records and commit
+        if: steps.files.outputs.count != '0'
+        env:
+          IGN_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          IGN_ATTESTATION: ${{ steps.attest.outputs.attestation-url }}
+        run: |
+          git pull --ff-only origin main
+          (cd ignition && python -m arena.rerun land --repo "$GITHUB_WORKSPACE" --in "$RUNNER_TEMP/out") | tee landed.json
+          git push origin HEAD:main
+          jq -r '"Landed \(.boundaries) boundaries in \(.files) files." + (if (.refused | length) > 0 then " Refused: " + (.refused | join("; ")) else "" end)' landed.json >> "$GITHUB_STEP_SUMMARY"
+      - name: Progress
+        run: |
+          { echo '```'; (cd ignition && python -m arena.rerun status --repo "$GITHUB_WORKSPACE"); echo '```'; } >> "$GITHUB_STEP_SUMMARY"

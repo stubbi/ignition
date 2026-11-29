@@ -36,7 +36,7 @@ judged:
    commit that was verified, computes credit against the current front with the same engine as the server,
    and commits the verdict.
 
-Anyone can check a receipt: `gh attestation verify receipt.json -R stubbi/ignition-records`.
+Anyone can check the verifier's signed output, kept in each submission's `verification/` folder: `gh attestation verify submissions/<track>/<yyyy>/<mm>/<id>/verification/part-000.json -R stubbi/ignition-records`. Re-runs of the imported history are signed the same way, in `rerun/`.
 
 ## Run it locally
 
