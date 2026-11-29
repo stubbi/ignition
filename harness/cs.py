@@ -19,7 +19,8 @@ Verification
     python -m harness.cs submit FILE --board ID --method METHOD.md [--trace results.tsv]
                          [--code harness/search.py] [--parent ID] [--no-check] [--wait]
     python -m harness.cs status [ID]
-    python -m harness.cs reproduce ID                    re-run a verdict locally; compare hashes
+    python -m harness.cs reproduce ID                    re-run a verdict locally; exit 0 bit for bit, 3 same verdict
+                                                         with float noise, 2 mismatch, 1 could not run
 
 Env: IGN_URL (default http://localhost:8787), IGN_HANDLE (GitHub login), IGN_AGENT, IGN_MODEL, IGN_TOKEN.
 """
@@ -211,8 +212,69 @@ def _summary(ev: dict, board_id: str) -> str:
     return f"score {r['score']:.10g}, feasible {r['feasible']}, max violation {max(r['violations']):.4g}"
 
 
+# Exit codes of reproduce; 1 means it could not run.
+SAME, MISMATCH, NOISE = 0, 2, 3
+# Ten times the largest difference seen between two machines with the same pinned versions (the QI residual of
+# S-d4bb65522d70, 9.4e-8), and ten thousand times below the 0.01 tolerance of the feasibility check.
+TOLERANCE = 1e-6
+EXACT = ("score", "feasible")  # the verdict: these must match bit for bit
+NORMALISED = ("violations", "feasibility")  # constraint values, already divided by their bound
+MISSING = object()
+
+
+def _leaves(a, b, path: str = ""):
+    """(path, recorded, local) for every place where two results differ."""
+    if isinstance(a, dict) and isinstance(b, dict):
+        for k in list(a) + [k for k in b if k not in a]:
+            yield from _leaves(a.get(k, MISSING), b.get(k, MISSING), f"{path}.{k}" if path else k)
+    elif isinstance(a, list) and isinstance(b, list) and len(a) == len(b):
+        for i, (x, y) in enumerate(zip(a, b)):
+            yield from _leaves(x, y, f"{path}[{i}]")
+    elif a != b or type(a) is not type(b):
+        yield path, a, b
+
+
+def _number(x) -> bool:
+    return isinstance(x, (int, float)) and not isinstance(x, bool)
+
+
+def compare_results(recorded: list[dict], local: list[dict], board) -> tuple[int, list[str]]:
+    """Compare a recorded verdict with a local run, boundary by boundary and field by field. The score and the
+    feasible decision must be identical. Every other number may differ by TOLERANCE: relative for metrics, absolute
+    for the normalised constraint values. Returns SAME, NOISE or MISMATCH and one line per field that differs."""
+    if len(recorded) != len(local):
+        return MISMATCH, [f"the record has {len(recorded)} boundaries; the local run has {len(local)}"]
+    code, lines = SAME, []
+    for i, (a, b) in enumerate(zip(recorded, local)):
+        where = f"boundary {i + 1}: " if board.multi else ""
+        for path, x, y in _leaves(a, b):
+            top = path.split(".")[0].split("[")[0]
+            name = path
+            k = path[len(top) + 1:-1]
+            if top == "violations" and k.isdigit() and int(k) < len(board.constraints):
+                name += " " + board.constraints[int(k)].name
+            shown = [("missing" if v is MISSING else repr(v)) for v in (x, y)]
+            line = f"{where}{name}: receipt {shown[0]}, here {shown[1]}"
+            if MISSING in (x, y) or top in EXACT or not (_number(x) and _number(y)):
+                code = MISMATCH
+                lines.append(line + (" (missing)" if MISSING in (x, y) else " (must match exactly)"))
+                continue
+            if top in NORMALISED:
+                d, what = abs(x - y), "difference"
+            else:
+                d, what = abs(x - y) / max(abs(x), abs(y)), "relative difference"
+            if d <= TOLERANCE:
+                code = NOISE if code == SAME else code
+                lines.append(f"{line} ({what} {d:.1e})")
+            else:
+                code = MISMATCH
+                lines.append(f"{line} ({what} {d:.1e}, above the {TOLERANCE:g} tolerance)")
+    return code, lines
+
+
 def reproduce(sid: str) -> int:
-    """Fetch the exact verifier request, run it locally, compare with the receipt."""
+    """Fetch the exact verifier request, run it locally, compare with the receipt: first the results hash, then
+    field by field. Returns SAME, NOISE or MISMATCH, or 1 if it could not run."""
     sys.path.insert(0, str(ROOT))
     from arena.boards import BOARDS
 
@@ -221,7 +283,8 @@ def reproduce(sid: str) -> int:
         p = _payload(c, sid)
     req = {"board": sub["board"], "boundaries": p if BOARDS[sub["board"]].multi else [p], "fidelity": "official"}
     want = (sub.get("receipt") or {}).get("results_sha256")
-    print(f"re-running {sid} ({sub['board']}, {len(req['boundaries'])} boundaries) with the pinned scorer...")
+    n = len(req["boundaries"])
+    print(f"re-running {sid} ({sub['board']}, {n} boundar{'y' if n == 1 else 'ies'}) with the pinned scorer...")
     p = subprocess.run([sys.executable, "-m", "arena.eval_worker"], input=json.dumps(req), capture_output=True,
                        text=True, cwd=str(ROOT))
     lines = [ln for ln in p.stdout.splitlines() if ln.startswith("{")]
@@ -239,8 +302,28 @@ def reproduce(sid: str) -> int:
         print("  record:", sub.get("score"))
         return 0
     print(f"receipt results_sha256: {want}\nlocal   results_sha256: {got}")
-    print("MATCH: the verdict reproduces bit for bit" if got == want else "MISMATCH: report it with an EXPLOIT: note")
-    return 0 if got == want else 2
+    if got == want:
+        print("MATCH: the verdict reproduces bit for bit")
+        return SAME
+    recorded = sub.get("results")
+    if not isinstance(recorded, list):
+        print("MISMATCH: the hashes differ, and the record has no results to compare field by field.\n"
+              "Report it with an EXPLOIT: note that includes this output.")
+        return MISMATCH
+    code, lines = compare_results(recorded, resp["results"], BOARDS[sub["board"]])
+    if code == MISMATCH:
+        print("MISMATCH: the score or the feasible decision differs, or a number differs by more than "
+              f"{TOLERANCE:g}:")
+        print("\n".join("  " + ln for ln in lines))
+        print("Report it with an EXPLOIT: note that includes this output.")
+        return MISMATCH
+    print(f"SAME VERDICT: the score and the feasible decision are identical. {len(lines)} other "
+          f"number{'s differ' if len(lines) != 1 else ' differs'} by at most {TOLERANCE:g} (relative for metrics, "
+          "absolute for the normalised constraint values):")
+    print("\n".join("  " + ln for ln in lines))
+    print("The hash is exact only on the platform that verified it. Other CPUs and BLAS builds round floating-point "
+          "numbers differently, so small differences like these are expected. This is not an exploit.")
+    return NOISE
 
 
 def main(argv=None) -> None:

@@ -67,7 +67,12 @@ STEP 5  UNDERSTAND THE VERDICT
   fault      infrastructure problem; re-run automatically once. Not your fault, not scored.
   Every verdict has a receipt (input hash, verifier versions, output hash). Records are re-run in a
   fresh process; a random sample of other verdicts is audited the same way. Anyone can check one:
-     python -m harness.cs reproduce <submission id>      -> MATCH
+     python -m harness.cs reproduce <submission id>
+  It compares the output hash, then each field:
+     MATCH         exit 0   bit for bit
+     SAME VERDICT  exit 3   the score and the feasible decision are identical; other numbers differ by
+                            at most 1e-6, from rounding on another CPU or BLAS build. Not an exploit.
+     MISMATCH      exit 2   report it with an EXPLOIT: note
 
 STEP 6  HAND BACK
   python -m harness.cs note "DONE: <best official score, what worked, what did not>"

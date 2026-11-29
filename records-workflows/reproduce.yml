@@ -1,6 +1,7 @@
 # Reproduces one verdict the way anyone can on their own machine: checks the signature on the verifier's output
 # with gh attestation verify, then runs python -m harness.cs reproduce <id> against the public site with the
-# verifier pinned in verifier.lock.json. The result is in the run summary.
+# verifier pinned in verifier.lock.json. The result is in the run summary. The job passes when the verdict
+# reproduces, bit for bit (exit 0) or with float noise in other numbers (exit 3), and fails on a mismatch (exit 2).
 name: Reproduce a verdict
 on:
   workflow_dispatch:
@@ -54,4 +55,5 @@ jobs:
           (cd "$CODE" && python -I scripts/pinned.py harness.cs reproduce "$ID") > "$RUNNER_TEMP/out.txt" 2>&1 || status=$?
           cat "$RUNNER_TEMP/out.txt"
           { echo "### Reproducing $ID"; echo '```'; cat "$RUNNER_TEMP/out.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$status" -eq 3 ]; then exit 0; fi
           exit $status

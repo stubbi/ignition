@@ -1,0 +1,132 @@
+"""The agent command line: reproduce compares a verdict field by field, frontier gives the seeds asked for."""
+
+import copy
+import os
+
+os.environ.setdefault("ARENA_FAKE_EVAL", "1")
+
+import pytest  # noqa: E402
+
+from arena import verifier  # noqa: E402
+from arena.boards import BOARDS  # noqa: E402
+from arena.engine import _results_hash  # noqa: E402
+from harness import cs  # noqa: E402
+
+S2, S3 = BOARDS["s2-simple-to-build"], BOARDS["s3-mhd-stable"]
+
+# S-d4bb65522d70 (records pull request #4): the receipt from the GitHub runner, and the same request run on a
+# 2-vCPU Xeon with the same pinned constellaration, vmecpp, numpy, scipy and booz_xform. Score, objective and
+# feasible are identical; the QI residual differs by 9.4e-8 relative, and with it its constraint and feasibility.
+RECEIPT = {"metrics": {"aspect_ratio": 9.998319999999996, "aspect_ratio_over_edge_rotational_transform": 10.770448354509083,
+                       "max_elongation": 4.420934510374591,
+                       "axis_rotational_transform_over_n_field_periods": 0.44171807047933226,
+                       "edge_rotational_transform_over_n_field_periods": 0.4641552362030577,
+                       "axis_magnetic_mirror_ratio": 0.17245934570339527, "edge_magnetic_mirror_ratio": 0.20097182332081326,
+                       "average_triangularity": 0.057562914296733714, "vacuum_well": -0.03695399196582765,
+                       "minimum_normalized_magnetic_gradient_scale_length": 6.606214137520437,
+                       "qi": 0.00010881059315168085, "flux_compression_in_regions_of_bad_curvature": 1.0252875578045846},
+           "violations": [-0.00016800000000039006, -0.8566209448122308, 0.009167794436525378, 0.004859116604066238,
+                          -0.11581309792508172],
+           "feasibility": 0.009167794436525378, "feasible": True, "objective": 6.606214137520437,
+           "score": 0.3303107068760219, "point": None}
+HERE = copy.deepcopy(RECEIPT)
+HERE["metrics"].update(max_elongation=4.4209345103745905, qi=0.00010881058293251135)
+HERE["violations"][2] = HERE["feasibility"] = 0.009167784239611176
+HERE["violations"][4] = -0.1158130979250819
+
+
+def test_float_noise_keeps_the_verdict_and_names_every_number_that_moved():
+    code, lines = cs.compare_results([RECEIPT], [HERE], S2)
+    assert code == cs.NOISE
+    text = "\n".join(lines)
+    for field in ("metrics.qi", "metrics.max_elongation", "violations[2] log10 QI residual", "violations[4]",
+                  "feasibility"):
+        assert field in text, (field, text)
+    assert "relative difference 9.4e-08" in text and "difference 1.0e-08" in text
+    assert len(lines) == 5 and not any(x.startswith(("score", "objective")) for x in lines)
+
+
+@pytest.mark.parametrize("change,field", [
+    (lambda r: r.update(score=0.33031070687602194), "score"),
+    (lambda r: r.update(feasible=False), "feasible"),
+    (lambda r: r["metrics"].update(qi=0.00010881059315168085 * (1 + 3e-6)), "metrics.qi"),
+    (lambda r: r["violations"].__setitem__(1, -0.8566209448122308 + 2e-6), "violations[1]"),
+    (lambda r: r["metrics"].pop("vacuum_well"), "metrics.vacuum_well"),
+])
+def test_a_verdict_field_or_a_number_beyond_the_tolerance_is_a_mismatch(change, field):
+    here = copy.deepcopy(HERE)
+    change(here)
+    code, lines = cs.compare_results([RECEIPT], [here], S2)
+    assert code == cs.MISMATCH
+    assert any(x.startswith(field) and ("exactly" in x or "above" in x or "missing" in x) for x in lines), lines
+
+
+def test_s3_compares_each_boundary_on_its_own():
+    a = {**copy.deepcopy(RECEIPT), "score": None, "objective": None, "point": [-6.606214137520437, 9.998319999999996]}
+    b = copy.deepcopy(a)
+    b["point"][0] *= 1 + 1e-4
+    code, lines = cs.compare_results([a, a], [a, b], S3)
+    assert code == cs.MISMATCH and lines == [lines[0]] and lines[0].startswith("boundary 2: point[0]")
+    assert cs.compare_results([a], [a, a], S3)[0] == cs.MISMATCH
+
+
+class _Response:
+    def __init__(self, doc):
+        self.doc = doc
+
+    def raise_for_status(self):
+        return self
+
+    def json(self):
+        return self.doc
+
+
+class _Site:
+    """Answers every read with one document, as the static site's JSON files do."""
+
+    def __init__(self, doc):
+        self.doc = doc
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def get(self, url, params=None):
+        return _Response(self.doc)
+
+
+BOUNDARY = {"r_cos": [[0.0, 0.0, 1.0, 0.05, 0.0], [0.0, 0.02, 0.15, 0.01, 0.0]],
+            "z_sin": [[0.0, 0.0, 0.0, -0.05, 0.0], [0.0, 0.01, 0.15, 0.01, 0.0]], "n_field_periods": 3,
+            "is_stellarator_symmetric": True}
+
+
+def _verified(raw_payload):
+    """What the verifier records: the pinned worker on the canonical payload."""
+    return verifier.run(S2, verifier.canonical_payload(raw_payload, S2)).results
+
+
+def _reproduce(monkeypatch, capsys, results, raw=BOUNDARY):
+    sub = {"id": "S-0123456789ab", "board": S2.id, "status": "accepted", "results": results,
+           "receipt": {"results_sha256": _results_hash(results)}}
+    monkeypatch.setattr(cs, "_client", lambda: _Site(sub))
+    monkeypatch.setattr(cs, "_payload", lambda c, sid: raw)
+    code = cs.reproduce(sub["id"])
+    return code, capsys.readouterr().out
+
+
+def test_reproduce_has_three_outcomes_and_only_a_mismatch_asks_for_an_exploit_note(monkeypatch, capsys):
+    exact = _verified(BOUNDARY)
+    code, out = _reproduce(monkeypatch, capsys, exact)
+    assert code == cs.SAME == 0 and "MATCH: the verdict reproduces bit for bit" in out and "EXPLOIT" not in out
+    noisy = copy.deepcopy(exact)
+    noisy[0]["metrics"]["qi"] *= 1 + 1e-8
+    code, out = _reproduce(monkeypatch, capsys, noisy)
+    assert code == cs.NOISE == 3 and "SAME VERDICT" in out and "metrics.qi" in out
+    assert "not an exploit" in out and "EXPLOIT:" not in out
+    assert out.index("results_sha256") < out.index("SAME VERDICT"), "the hash comparison comes first"
+    wrong = copy.deepcopy(exact)
+    wrong[0]["score"] = 0.5
+    code, out = _reproduce(monkeypatch, capsys, wrong)
+    assert code == cs.MISMATCH == 2 and "MISMATCH" in out and "score" in out and "EXPLOIT:" in out
