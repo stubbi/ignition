@@ -213,7 +213,7 @@ def test_frontier_refuses_k_below_one(monkeypatch, k):
     monkeypatch.setattr(cs, "_client", lambda: _StaticSite())
     with pytest.raises(SystemExit) as e:
         cs.main(["frontier", "--board", S2.id, "-k", k])
-    assert e.value.code == 2
+    assert e.value.code == 1
 
 
 def test_the_frontier_endpoint_honours_k(tmp_path, monkeypatch):
@@ -251,8 +251,74 @@ def test_reproduce_runs_the_canonical_payload_when_submission_json_was_kept_as_s
 
 def test_reproduce_still_runs_imported_history_beyond_the_submission_limits(monkeypatch, capsys):
     many = [copy.deepcopy(BOUNDARY) for _ in range(S3.max_boundaries + 1)]
-    sub = {"id": "hf-0123456789ab", "board": S3.id, "status": "accepted", "score": None, "results": None, "receipt": {}}
+    for i, b in enumerate(many):
+        b["r_cos"][1][2] = 0.15 + i / 1000
+    local = verifier.run(S3, many).results
+    objectives = [[*r["point"], r["feasibility"], i] for i, r in enumerate(local)] + [[-1.0, 19.0, 0.5, -1]]
+    sub = {"id": "hf-0123456789ab", "board": S3.id, "source": "hf", "status": "accepted", "score": None,
+           "results": None, "receipt": None, "record": 0, "credit": 0.0}
     monkeypatch.setattr(cs, "_client", lambda: _Site(sub))
     monkeypatch.setattr(cs, "_payload", lambda c, sid: many)
-    assert cs.reproduce(sub["id"]) == 0
-    assert f"{len(many)} boundaries" in capsys.readouterr().out
+    monkeypatch.setattr(cs, "_record_file", lambda c, s, name: objectives if name == "objectives.json" else None)
+    assert cs.reproduce(sub["id"]) == cs.SAME
+    out = capsys.readouterr().out
+    assert f"{len(many)} boundaries" in out and "Hugging Face" in out
+
+
+def _run_as(monkeypatch, capsys, sub, worker, raw=BOUNDARY):
+    """reproduce against a record, with the local worker answering `worker`."""
+    import subprocess
+
+    monkeypatch.setattr(cs, "_client", lambda: _Site(sub))
+    monkeypatch.setattr(cs, "_payload", lambda c, sid: raw)
+    monkeypatch.setattr(cs, "_record_file", lambda c, s, name: None)
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, json.dumps(worker) + "\n", ""))
+    code = cs.reproduce(sub["id"])
+    return code, capsys.readouterr().out
+
+
+REJECTED = {"id": "S-0123456789ab", "board": S2.id, "source": "github", "status": "rejected",
+            "reason": "forward model failed: RuntimeError: VMEC++ did not converge", "receipt": None, "results": None}
+FAILED_HERE = {"ok": False, "error": "RuntimeError: VMEC++ did not converge"}
+
+
+def test_a_rejection_that_passes_here_is_a_mismatch(monkeypatch, capsys):
+    code, out = _run_as(monkeypatch, capsys, REJECTED, {"ok": True, "results": _verified(BOUNDARY)})
+    assert code == cs.MISMATCH and "rejected" in out and "EXPLOIT:" in out, out
+    assert "imported" not in out
+
+
+def test_a_rejection_that_fails_here_too_reproduces(monkeypatch, capsys):
+    code, out = _run_as(monkeypatch, capsys, REJECTED, FAILED_HERE)
+    assert code == cs.SAME and "EXPLOIT" not in out, out
+    code, out = _run_as(monkeypatch, capsys, {**REJECTED, "reason": "boundary 2: " + REJECTED["reason"]},
+                        {"ok": False, "error": "RuntimeError: another message"})
+    assert code == cs.NOISE and "EXPLOIT" not in out, out
+
+
+def test_an_accepted_verdict_that_fails_here_is_a_mismatch(monkeypatch, capsys):
+    results = _verified(BOUNDARY)
+    sub = {"id": "S-0123456789ab", "board": S2.id, "source": "github", "status": "accepted", "results": results,
+           "receipt": {"results_sha256": _results_hash(results)}, "record": 0, "prev_record": 0.9}
+    code, out = _run_as(monkeypatch, capsys, sub, FAILED_HERE)
+    assert code == cs.MISMATCH and "EXPLOIT:" in out, out
+    code, out = _run_as(monkeypatch, capsys, sub, {"ok": False, "error": "ModuleNotFoundError: No module named 'vmecpp'"})
+    assert code == 1 and "pip install -r requirements.txt" in out, out
+
+
+@pytest.mark.parametrize("factor,code", [(1, cs.SAME), (1 + 1e-9, cs.NOISE), (1.01, cs.MISMATCH)])
+def test_imported_history_compares_the_numbers_the_leaderboard_kept(monkeypatch, capsys, factor, code):
+    r = _verified(BOUNDARY)[0]
+    sub = {"id": "hf-0123456789ab", "board": S2.id, "source": "hf", "status": "accepted", "receipt": None,
+           "results": None, "score": r["score"], "objective": r["objective"] * factor,
+           "feasibility": r["feasibility"], "record": 0, "prev_record": 0.9}
+    got, out = _run_as(monkeypatch, capsys, sub, {"ok": True, "results": [r]})
+    assert got == code, out
+    assert "Hugging Face" in out and "EXPLOIT" not in out
+
+
+@pytest.mark.parametrize("argv", [["reproduce"], ["reproduce", "a", "b"], ["frontier", "-k", "x"]])
+def test_a_usage_error_exits_1_never_the_mismatch_code(argv, capsys):
+    with pytest.raises(SystemExit) as e:
+        cs.main(argv)
+    assert e.value.code == 1 and "usage:" in capsys.readouterr().err

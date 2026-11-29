@@ -245,7 +245,7 @@ def _number(x) -> bool:
     return isinstance(x, (int, float)) and not isinstance(x, bool)
 
 
-def _decision(recorded: list[dict], local: list[dict], board, sub: dict) -> list[str]:
+def _decision(recorded: list[dict], local: list[dict], board, sub: dict, common: list) -> list[str]:
     """What would change in the record and credit decision; empty when it stays as recorded. S1 and S2 apply the
     record rule to the local score and the standing record the verdict was decided against. S3 cannot rebuild the
     front the set was added to, so it bounds how far the local points can move the hypervolume the set added: by
@@ -261,8 +261,8 @@ def _decision(recorded: list[dict], local: list[dict], board, sub: dict) -> list
         return [] if now == was else [f"record: {'a record' if was else 'not a record'} in the receipt, "
                                       f"{'a record' if now else 'not a record'} here (standing record "
                                       f"{sub['prev_record']!r})"]
-    p = [tuple(r["point"]) for r in recorded if r.get("feasible") and r.get("point")]
-    q = [tuple(r["point"]) for r in local if r.get("feasible") and r.get("point")]
+    p = [tuple(r["point"]) for r in recorded if r.get("feasible") and r.get("point")] + common
+    q = [tuple(r["point"]) for r in local if r.get("feasible") and r.get("point")] + common
     both = pareto.hypervolume(p + q)
     up, down = both - pareto.hypervolume(p), both - pareto.hypervolume(q)
     gain = float(sub.get("credit") or 0.0)
@@ -272,11 +272,13 @@ def _decision(recorded: list[dict], local: list[dict], board, sub: dict) -> list
             f"{_e(max(up, down))}, enough to change whether it {'is' if was else 'would be'} a record"]
 
 
-def compare_results(recorded: list[dict], local: list[dict], board, sub: dict | None = None) -> tuple[int, list[str]]:
+def compare_results(recorded: list[dict], local: list[dict], board, sub: dict | None = None,
+                    common: list | None = None) -> tuple[int, list[str]]:
     """Compare a recorded verdict with a local run, boundary by boundary and field by field. The feasible decision
     must be identical, and so must the record and credit decision when sub gives the recorded one. Every number may
     differ by TOLERANCE: relative for metrics and the score, and for the normalised constraint values relative
-    above 1 and absolute below. Returns SAME, NOISE or MISMATCH and one line per field that differs."""
+    above 1 and absolute below. common: S3 points of the set that were not re-run. Returns SAME, NOISE or MISMATCH
+    and one line per field that differs."""
     if len(recorded) != len(local):
         return MISMATCH, [f"the record has {len(recorded)} boundaries; the local run has {len(local)}"]
     code, lines = SAME, []
@@ -304,13 +306,60 @@ def compare_results(recorded: list[dict], local: list[dict], board, sub: dict | 
             else:
                 code = MISMATCH
                 lines.append(f"{line} ({what} {_e(d)}, above the {_e(TOLERANCE, 0)} tolerance)")
-    changed = _decision(recorded, local, board, sub) if sub is not None and code != MISMATCH else []
+    changed = _decision(recorded, local, board, sub, common or []) if sub is not None and code != MISMATCH else []
     return (MISMATCH, lines + changed) if changed else (code, lines)
 
 
+def _record_file(c: httpx.Client, sub: dict, name: str):
+    """A JSON file of the record: from the server, or beside the payload the static site links to."""
+    rel = (sub.get("repo") or {}).get("dir")
+    if rel:
+        r = c.get(f"/files/{rel}/{name}")
+        if r.status_code == 200:
+            return r.json()
+    url = sub.get("payload_url")
+    if not url:
+        return None
+    r = httpx.get(url.rsplit("/", 1)[0] + "/" + name, timeout=120, follow_redirects=True)
+    return r.json() if r.status_code == 200 else None
+
+
+def _imported(c: httpx.Client, sub: dict, board, n: int) -> tuple[list[dict], list]:
+    """What the Hugging Face leaderboard recorded for an imported entry, per stored boundary, and the feasible points
+    of its set that were not stored. S1 and S2 keep the score, objective and feasibility; S3 keeps each point and its
+    feasibility in objectives.json."""
+    if not board.multi:
+        keys = ("score", "objective", "feasibility")
+        return [{k: sub.get(k) for k in keys} | {"feasible": (sub.get("feasibility") or 0.0) <= board.tolerance}], []
+    rows, common = {}, []
+    for x, y, f, i in _record_file(c, sub, "objectives.json") or []:
+        r = {"point": [x, y], "feasibility": f, "feasible": f <= board.tolerance}
+        if int(i) >= 0:
+            rows[int(i)] = r
+        elif r["feasible"]:
+            common.append((x, y))
+    return [rows.get(i, {"point": None}) for i in range(n)], common
+
+
+ENVIRONMENT = ("ModuleNotFoundError", "ImportError", "MemoryError", "OSError")  # the local setup, not the boundary
+
+
+def _local(req: dict) -> tuple[dict | None, str]:
+    """The pinned worker on this machine: its answer, or why it gave none."""
+    p = subprocess.run([sys.executable, "-m", "arena.eval_worker"], input=json.dumps(req), capture_output=True,
+                       text=True, cwd=str(ROOT))
+    lines = [ln for ln in p.stdout.splitlines() if ln.startswith("{")]
+    if lines:
+        return json.loads(lines[-1]), ""
+    if p.returncode in (-9, 137):
+        return None, ("the OS stopped the local worker (exit -9), most likely for memory. An official S2 or S3 run "
+                      "needs about 5 GB: close other programs, or run it on a larger machine.")
+    return None, f"the local worker stopped with exit {p.returncode} and no result: {(p.stderr or '')[-400:]}"
+
+
 def reproduce(sid: str) -> int:
-    """Fetch the exact verifier request, run it locally, compare with the receipt: first the results hash, then
-    field by field. Returns SAME, NOISE or MISMATCH, or 1 if it could not run."""
+    """Run the exact verifier request locally and compare with the record: first the results hash, then field by
+    field. Returns SAME, NOISE or MISMATCH, or 1 if it could not run."""
     sys.path.insert(0, str(ROOT))
     from arena import verifier
     from arena.boards import BOARDS
@@ -318,52 +367,78 @@ def reproduce(sid: str) -> int:
     with _client() as c:
         sub = c.get(f"/api/submissions/{sid}").raise_for_status().json()
         p = _payload(c, sid)
-    board = BOARDS[sub["board"]]
-    try:  # submission.json is kept as the submitter wrote it; the verifier scores its canonical form
-        p = verifier.canonical_payload(p, board)
-    except verifier.SchemaError:  # imported history can hold more boundaries than a submission may
-        p = p if board.multi else [p]
-    req = {"board": sub["board"], "boundaries": p, "fidelity": "official"}
-    want = (sub.get("receipt") or {}).get("results_sha256")
-    n = len(req["boundaries"])
+        board = BOARDS[sub["board"]]
+        imported = sub.get("source") == "hf" and not (sub.get("receipt") or {}).get("results_sha256")
+        try:  # submission.json is kept as the submitter wrote it; the verifier scores its canonical form
+            p = verifier.canonical_payload(p, board)
+        except verifier.SchemaError as e:
+            if not imported:
+                return _rejected_here(sub, f"schema: {e}")
+            p = p if board.multi else [p]  # imported history can hold more boundaries than a submission may
+        n = len(p)
+        recorded, common = _imported(c, sub, board, n) if imported else (sub.get("results"), [])
     print(f"re-running {sid} ({sub['board']}, {n} boundar{'y' if n == 1 else 'ies'}) with the pinned scorer...")
-    p = subprocess.run([sys.executable, "-m", "arena.eval_worker"], input=json.dumps(req), capture_output=True,
-                       text=True, cwd=str(ROOT))
-    lines = [ln for ln in p.stdout.splitlines() if ln.startswith("{")]
-    if not lines:
-        print(f"local worker crashed (exit {p.returncode})")
+    resp, why = _local({"board": sub["board"], "boundaries": p, "fidelity": "official"})
+    if resp is None:
+        print(f"could not run: {why}")
         return 1
-    resp = json.loads(lines[-1])
     if not resp.get("ok"):
-        print(f"local run: {resp.get('error')}\nrecorded verdict: {sub['status']}: {sub.get('reason')}")
-        return 0 if sub["status"] == "rejected" else 1
-    got = hashlib.sha256(json.dumps(resp["results"], sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-    if want is None:
-        print("This entry has no receipt hash (imported history). Comparing scores:")
-        print("  local :", [r.get("score") for r in resp["results"]][:5])
-        print("  record:", sub.get("score"))
-        return 0
-    print(f"receipt results_sha256: {want}\nlocal   results_sha256: {got}")
-    if got == want:
-        print("MATCH: the verdict reproduces bit for bit")
-        return SAME
-    recorded = sub.get("results")
-    if not isinstance(recorded, list):
-        print("MISMATCH: the hashes differ, and the record has no results to compare field by field.\n"
+        err = str(resp.get("error") or "")
+        if err.startswith(ENVIRONMENT):
+            print(f"could not run: {err}\nInstall the pinned verifier first: pip install -r requirements.txt")
+            return 1
+        return _rejected_here(sub, f"forward model failed: {err}")
+    if sub["status"] == "rejected":
+        print(f"MISMATCH: the record rejected it ({sub.get('reason')}), but the pinned scorer accepts it here.\n"
               "Report it with an EXPLOIT: note that includes this output.")
         return MISMATCH
-    code, lines = compare_results(recorded, resp["results"], board, sub)
-    if code == MISMATCH:
+    local = resp["results"]
+    if imported:
+        print("Imported from the Hugging Face leaderboard, which kept no results hash. Comparing the numbers it "
+              "recorded:")
+        local = [{k: r.get(k) for k in rec} for rec, r in zip(recorded, local)]
+    else:
+        want = (sub.get("receipt") or {}).get("results_sha256")
+        got = hashlib.sha256(json.dumps(local, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        print(f"receipt results_sha256: {want}\nlocal   results_sha256: {got}")
+        if got == want:
+            print("MATCH: the verdict reproduces bit for bit")
+            return SAME
+        if not isinstance(recorded, list):
+            print("MISMATCH: the hashes differ, and the record has no results to compare field by field.\n"
+                  "Report it with an EXPLOIT: note that includes this output.")
+            return MISMATCH
+    code, lines = compare_results(recorded, local, board, sub, common)
+    if code == SAME:
+        print("MATCH: the recorded numbers reproduce exactly")
+    elif code == MISMATCH:
         print(f"MISMATCH: the feasible or record decision differs, or a number differs by more than "
               f"{_e(TOLERANCE, 0)}:")
+    else:
+        print(f"SAME VERDICT: the feasible and record decisions are identical. {len(lines)} "
+              f"number{'s differ' if len(lines) != 1 else ' differs'} by at most {_e(TOLERANCE, 0)}:")
+    if lines:
         print("\n".join("  " + ln for ln in lines))
-        print("Report it with an EXPLOIT: note that includes this output.")
+    if code == MISMATCH:
+        print("Hugging Face did not record the constellaration version it scored this entry with, so the version can "
+              "explain a difference. The scheduled re-run records it on the entry's page." if imported else
+              "Report it with an EXPLOIT: note that includes this output.")
+    elif code == NOISE:
+        print("Other CPUs and BLAS builds round differently, so differences this small are expected. "
+              "This is not an exploit.")
+    return code
+
+
+def _rejected_here(sub: dict, reason: str) -> int:
+    """The local run rejected the payload: the verdict reproduces when the record rejected it too."""
+    if sub["status"] != "rejected":
+        print(f"MISMATCH: the record accepted it, but here {reason}\n"
+              "Report it with an EXPLOIT: note that includes this output.")
         return MISMATCH
-    print(f"SAME VERDICT: the feasible and record decisions are identical. {len(lines)} "
-          f"number{'s differ' if len(lines) != 1 else ' differs'} by at most {_e(TOLERANCE, 0)}:")
-    print("\n".join("  " + ln for ln in lines))
-    print("Other CPUs and BLAS builds round differently, so differences this small are expected. "
-          "This is not an exploit.")
+    if reason == sub.get("reason"):
+        print(f"MATCH: rejected here too, for the same reason: {reason}")
+        return SAME
+    print(f"SAME VERDICT: rejected here too.\n  receipt: {sub.get('reason')}\n  here:    {reason}")
     return NOISE
 
 
@@ -373,8 +448,16 @@ def _positive(v: str) -> int:
     return int(v)
 
 
+class _Parser(argparse.ArgumentParser):
+    """Usage errors exit 1 like every other error, because exit 2 of reproduce means a mismatch."""
+
+    def error(self, message):
+        self.print_usage(sys.stderr)
+        self.exit(1, f"{self.prog}: error: {message}\n")
+
+
 def main(argv=None) -> None:
-    ap = argparse.ArgumentParser(prog="harness.cs", description=__doc__,
+    ap = _Parser(prog="harness.cs", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("boards")
