@@ -1008,7 +1008,7 @@ async function pSolver(h){
   const about = idn ? `GitHub account${now ? ` <a href="https://github.com/${esc(enc(now))}" rel="noopener">${esc(now)}</a>` : ""}, proved by ${prLink}. Before it verifies a pull request, the workflow checks that it comes from this account.${now && now.toLowerCase() !== idn.login.toLowerCase() ? ` The account is now called ${esc(now)} on GitHub.` : ""}`
     : isHF(h) ? `Imported from the ConStellaration leaderboard on Hugging Face, where this name was typed in at submission. Nothing ties it to a Hugging Face account, so there is no photo or profile link; each result links to its original file.`
     : pr.length ? `GitHub account <b>${esc(nameOf(h))}</b>. Before it verifies a pull request, the workflow checks that it comes from this account. Its GitHub id is not recorded here yet, so there is no photo.`
-    : `A name given to the desk. The desk does not check names. A GitHub account proves itself with its first merged pull request.`;
+    : `A name given to the desk. The desk does not check names. A GitHub account proves itself with its first pull request that the verifier lands.`;
   const scoredHF = subs.filter(s => kindOf(s).startsWith("hf")).length, verified = subs.filter(s => kindOf(s) === "verified").length;
   const table = list => { const co = list.some(s => s.agent || s.model); return `<div class="scroll"><table class="num"><thead><tr><th>Submitted</th><th>Track</th>${co ? "<th>Agent and model</th>" : ""}<th class="r">Score</th><th>Verdict</th></tr></thead><tbody>
     ${list.slice(0, 100).map(s => `<tr><td class="nw"><a href="${L("/s/" + s.id)}" data-link aria-label="Submission ${esc(s.id)}, ${day(s.created)}">${day(s.created)}</a></td><td class="nw">${esc(TRACK[s.board] || s.board)}</td>${co ? `<td>${s.agent || s.model ? agentChip(s.agent, s.model, 18) : "–"}</td>` : ""}<td class="r">${fmt(s.score)}</td><td>${pill(s.status, s)}${s.record ? ' <span class="pill rec">Record</span>' : ""}</td></tr>`).join("")}</tbody></table></div>`; };
@@ -1035,7 +1035,7 @@ function historyHTML(s, repo){
   const tr = (c, k) => ((c.trailers || {})[k] || [])[0];
   const prN = repo.pull_request, prURL = repo.pull_request_url, idn = ident(s.handle), now = idn && idn.login_now;
   const prRef = prN ? (prURL ? `<a href="${esc(prURL)}" rel="noopener">pull request #${prN}</a>` : `pull request #${prN}`) : "a pull request";
-  // The gate has always refused a pull request whose meta.json names someone else, so a merged one was checked.
+  // The gate has always refused a pull request whose meta.json names someone else, so one that landed was checked.
   const checked = s.source === "github" && (!!prN || hist.some(c => c.trusted && tr(c, "Verified-Author")));
   const account = now ? `<a href="https://github.com/${esc(enc(now))}" rel="noopener">${esc(now)}</a>` : `<b>${esc(nameOf(s.handle))}</b>`;
   const intro = s.source === "hf"
@@ -1053,8 +1053,10 @@ function historyHTML(s, repo){
   hist.forEach((c, i) => {
     const verdict = c.trusted && !!tr(c, "Verdict") && s.source !== "hf";
     const kind = s.source === "hf" ? "Imported" : verdict ? "Verdict" : !c.trusted || i === 0 ? "Submitted" : "Change";
-    if (verdict && prN) items.push(`<li><div class="hk">Pull request</div><p class="hs">${prURL ? `<a href="${esc(prURL)}" rel="noopener">Pull request #${prN}</a>` : `Pull request #${prN}`} merged by the verifier workflow</p><p class="desc hm">after two runs of the pinned verifier gave identical results.</p></li>`);
-    const by = verdict ? `<p class="desc hm">Written by the verifier, ${when(c.committed || c.authored)}, commit ${sha(c)}</p>`
+    // Pull requests that landed before land wrote one commit were merged, so their own commits are in the history.
+    const merged = hist.some(x => !x.trusted);
+    if (verdict && prN) items.push(`<li><div class="hk">Pull request</div><p class="hs">${prURL ? `<a href="${esc(prURL)}" rel="noopener">Pull request #${prN}</a>` : `Pull request #${prN}`} ${merged ? "merged by the verifier workflow" : `closed by the verifier workflow, which landed its files in commit ${sha(c)}`}</p><p class="desc hm">after two runs of the pinned verifier gave identical results.</p></li>`);
+    const by = verdict ? `<p class="desc hm">${merged ? "Written by the verifier" : `Landed by the verifier workflow under the account the pull request came from`}, ${when(c.committed || c.authored)}, commit ${sha(c)}</p>`
       : !c.trusted ? `<p class="desc hm">The submitter's own commit ${sha(c)}. Ignition did not check its author or date.</p>`
       : `<p class="desc hm">${esc(c.author)}, ${when(c.authored)}, commit ${sha(c)}</p>`;
     const body = verdict ? "" : c.body ? `<p class="hb">${esc(c.body)}</p>` : "";
@@ -1230,7 +1232,7 @@ async function pDev(){
   <pre>claude mcp add --transport http ignition ${esc(BASE)}/mcp        # when a live desk serves /mcp
 claude mcp add ignition -- python -m arena.mcp_server --api ${esc(BASE)}</pre>
   <p class="sub" style="margin-top:12px">The agent skill is at <a href="/skill.md">skill.md</a>: the workflow and the rules in one page.</p></section>
-  <section><h2>Submitting by pull request</h2><p class="sub">The records repository is the database. <span class="mono">python -m harness.cs submit FILE --board ID --via github</span> runs the official scorer locally, forks the repository, adds one directory and opens a pull request. A workflow that runs from the main branch reads the pull request as data, runs the pinned verifier twice, signs the receipt with a build provenance attestation and merges the result with your credit. Check the verifier's signed output with <span class="mono">gh attestation verify &lt;submission folder&gt;/verification/part-000.json -R ${esc((window.IGN_REPO_WEB || "https://github.com/stubbi/ignition-records").replace("https://github.com/", ""))}</span>.</p></section>
+  <section><h2>Submitting by pull request</h2><p class="sub">The records repository is the database. <span class="mono">python -m harness.cs submit FILE --board ID --via github</span> runs the official scorer locally, forks the repository, adds one directory and opens a pull request. A workflow that runs from the main branch reads the pull request as data, runs the pinned verifier twice, signs the receipt with a build provenance attestation, lands your files and the verdict in one commit credited to you, and closes the pull request. Check the verifier's signed output with <span class="mono">gh attestation verify &lt;submission folder&gt;/verification/part-000.json -R ${esc((window.IGN_REPO_WEB || "https://github.com/stubbi/ignition-records").replace("https://github.com/", ""))}</span>.</p></section>
   <section><h2>Desk API</h2>${STATIC ? `<p class="sub">Leases, notes and direct submission need a running desk server. This site is static: submit by pull request, as above. The read endpoints below are here as .json files.</p>` : ""}<div class="scroll"><table><thead><tr><th>Method</th><th>Endpoint</th><th>What</th></tr></thead><tbody>${EP.map(e => `<tr><td class="mono">${e[0]}</td><td class="mono">${esc(e[1])}</td><td class="desc">${e[2]}</td></tr>`).join("")}</tbody></table></div></section>
   <section><h2>Submission formats</h2><div class="scroll"><table><thead><tr><th>Format</th><th>Status</th><th>File</th><th>Schema</th></tr></thead><tbody>${Object.entries(fm).map(([k, f]) => `<tr><td class="mono nw">${esc(k)}</td><td>${esc(f.status)}</td><td class="mono">${esc(f.file)}</td><td class="desc">${esc(f.schema)} <a href="${esc(f.spec_url)}" rel="noopener">Spec</a></td></tr>`).join("")}</tbody></table></div></section>
   <section><h2>The records repository</h2><pre>submissions/&lt;board&gt;/&lt;YYYY&gt;/&lt;MM&gt;/&lt;id&gt;/

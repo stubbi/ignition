@@ -109,14 +109,25 @@ def pull_request(repo, tmp, sid, handle, n, author_id, method="", old=False, sca
     g = gv.gate(str(repo.path), base, head, handle, author_id=author_id)
     assert g["ok"], g["errors"]
     rc = tmp / f"receipts{n}" / sid
-    gv.run_dir(str(work), b.id, str(rc / "receipt.json"))
+    gv.run_dir(str(work), b.id, str(rc / "part-000.json"))
     (rc / "submission.ref.json").write_text(json.dumps({"dir": rel}))
+    before = repo.git("rev-parse", "HEAD").strip()
+    gv.land(str(repo.path), n, head, str(tmp / f"receipts{n}"), handle, author_id)
     if old:
-        gv.land(str(repo.path), n, head, str(tmp / f"receipts{n}"))
-        msg = repo.git("log", "-1", "--format=%B").replace(f"Pull-Request: #{n}\n", "")
-        repo.git("commit", "-q", "--amend", "-m", msg)
-    else:
-        gv.land(str(repo.path), n, head, str(tmp / f"receipts{n}"), handle, author_id)
+        # The shape pull request #2 has in production: the pull request merged as "Merge pull request #N",
+        # then a verdict commit with no Pull-Request trailer, and no identities/ entry.
+        landed = repo.git("rev-parse", "HEAD").strip()
+        msg = "\n".join(ln for ln in repo.git("log", "-1", "--format=%B").splitlines()
+                         if not ln.startswith(("Pull-Request:", "Verified-Author:")))
+        repo.git("reset", "-q", "--hard", before)
+        repo.git("-c", "user.name=Ignition verifier", "-c", "user.email=verifier@ignition.cafe",
+                 "merge", "--no-ff", "-q", "-m", f"Merge pull request #{n}", head)
+        repo.git("checkout", landed, "--", rel)
+        frontier = repo.git("diff", "--name-only", before, landed, "--", "frontier").split()
+        if frontier:
+            repo.git("checkout", landed, "--", *frontier)
+        repo.git("add", "--", rel, *frontier)
+        repo._commit(msg, "Ignition verifier", "verifier@ignition.cafe", 1795917200.0, 1795917200.0)
 
 
 def records(tmp: Path) -> Path:
@@ -204,9 +215,10 @@ def test_the_submitters_commit_cannot_claim_a_pull_request_or_an_author(site):
     _, url = site
     pr = dom(url + "/s/S-aaaaaaaaaaaa/")
     assert "torvalds" not in "".join(re.findall(r'href="([^"]+)"', pr))
-    assert 'href="https://github.com/stubbi/ignition-records/pull/7"' in pr and ">Pull request #7</a> merged" in pr
+    assert 'href="https://github.com/stubbi/ignition-records/pull/7"' in pr and ">Pull request #7</a> closed by the verifier" in pr
     t = text(pr)
-    assert "Fields the submitter wrote in the commit" in t and "Ignition did not check its author or date" in t
+    assert "landed its files in commit" in t
+    assert "Fields the submitter wrote in the commit" not in t, "the pull request's own commits never reach main"
     assert "The submitter declared the agent Claude Code and the model claude-opus-5-5" in t
 
 

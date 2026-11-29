@@ -9,9 +9,8 @@ from pathlib import Path
 
 os.environ.setdefault("ARENA_FAKE_EVAL", "1")
 
-from arena import github_verify as gv  # noqa: E402
 from arena.repo import RecordsRepo  # noqa: E402
-from tests.test_github_verify import _land_fixture  # noqa: E402
+from tests.test_github_verify import make_pr  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 import backfill_identities  # noqa: E402
@@ -40,11 +39,17 @@ def api():
 
 
 def landed_the_old_way(tmp_path):
-    repo, base, head, rel = _land_fixture(tmp_path)
-    gv.land(str(repo.path), 7, head, str(tmp_path / "receipts"))  # no author: as before the registry
-    # Verdicts of that time had no Pull-Request trailer (production records, pull request #2).
-    msg = repo.git("log", "-1", "--format=%B").replace("Pull-Request: #7\n", "")
-    repo.git("commit", "-q", "--amend", "-m", msg)
+    """Pull request #2 in production landed before land wrote one commit: the pull request was merged as
+    "Merge pull request #N", then a verdict commit without a Pull-Request trailer followed."""
+    repo, base, head, rel = make_pr(tmp_path)
+    repo.git("-c", "user.name=Ignition verifier", "-c", "user.email=verifier@ignition.cafe",
+             "merge", "--no-ff", "-q", "-m", "Merge pull request #7", head)
+    meta = json.loads((repo.path / rel / "meta.json").read_text())
+    (repo.path / rel / "meta.json").write_text(json.dumps({**meta, "source": "github", "visibility": "public"}))
+    (repo.path / rel / "receipt.json").write_text(json.dumps({"status": "accepted", "score": 0.5, "feasibility": 0.0}))
+    repo.git("add", "--", str(rel))
+    repo._commit("s2-simple-to-build: accepted 0.5\n\nBoard: s2-simple-to-build\nSubmission: S-0123456789ab\n"
+                 "Verdict: accepted", "Ignition verifier", "verifier@ignition.cafe", 1795900100.0, 1795900100.0)
     assert repo.identities() == {} and "Pull-Request" not in repo.git("log", "-1", "--format=%B")
     return repo, rel
 

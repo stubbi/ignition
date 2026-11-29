@@ -218,3 +218,46 @@ def test_rerun_files_have_provenance_and_a_reverify_field(tmp_path, monkeypatch)
     assert f["runs"] == ["https://github.com/o/r/actions/runs/1"] and f["receipt"][0].startswith(e["rel"] + "/rerun/")
     pending = rerun.reverify_field(rerun.summary({**e, "dir": tmp_path / "nowhere"}, {}), e["rel"], None, [])
     assert pending["status"] == "pending"
+
+
+def _rerun_file(e: dict, name: str, results=(), faults=()) -> None:
+    (e["dir"] / "rerun").mkdir(exist_ok=True)
+    (e["dir"] / "rerun" / name).write_text(json.dumps({"kind": rerun.KIND, "submission": e["meta"]["id"],
+                                                       "finished": len(name), "results": list(results),
+                                                       "faults": list(faults)}))
+
+
+def test_a_rerun_that_did_not_complete_keeps_the_imported_record(tmp_path):
+    """Crashes, a second run that disagrees, or a forward model that fails here never remove or lower a record:
+    the imported numbers stay, marked as not re-run. Only a completed run that matches or differs replaces them."""
+    repo = RecordsRepo(tmp_path / "records")
+    t = 1751000000.0
+    for k, sid in enumerate(("hf-unfin", "hf-unstab", "hf-fails")):
+        _hf(repo, sid, "s2-simple-to-build", [_boundary(20 + k)], t + 100 * k, tamper=0.5 + 0.1 * k)
+    _hf(repo, "hf-s3u", "s3-mhd-stable", [_boundary(30, 0.003)], t + 400, tamper=-3.0)
+    by = {e["meta"]["id"]: e for e in repo.entries()}
+    ok = {"status": "ok", "result": verifier.run(BOARDS["s2-simple-to-build"], [by["hf-unstab"]["payload"]]).results[0]}
+    for k in range(rerun.MAX_FAULTS):
+        _rerun_file(by["hf-unfin"], f"{k}.json", faults=[{"index": 0, "reason": "timeout after 1200s"}])
+    _rerun_file(by["hf-unstab"], "a.json", [{"index": 0, **ok, "second": {"status": "ok", "match": False}}])
+    _rerun_file(by["hf-fails"], "a.json", [{"index": 0, "status": "rejected", "reason": "VMEC++ did not converge"}])
+    s3 = verifier.run(BOARDS["s3-mhd-stable"], by["hf-s3u"]["payload"]).results[0]
+    _rerun_file(by["hf-s3u"], "a.json", [{"index": 0, "status": "ok", "result": s3, "second": {"match": False}}])
+    entries = repo.entries()
+    replay(entries)
+    by = {e["meta"]["id"]: e for e in entries}
+    assert [by[s]["derived"]["record"] for s in ("hf-unfin", "hf-unstab", "hf-fails", "hf-s3u")] == [1, 1, 1, 1]
+    for sid in ("hf-unfin", "hf-unstab", "hf-fails"):
+        assert by[sid]["derived"]["score"] == by[sid]["receipt"]["score"], sid
+        s = by[sid]["rerun"]
+        assert s["done"] == 1 and s["replaced"] == 0 and s["not_rerun"] == 1, (sid, s)
+        assert s["issues"][0]["numbers"] == "imported", s["issues"]
+    assert by["hf-s3u"]["derived"]["front_idx"], "the imported front point stays on the front"
+    from arena.store import Store
+    from arena.repo import reindex
+
+    store = Store(tmp_path / "index.db")
+    reindex(repo, store)
+    assert store.submission("hf-fails")["score"] == by["hf-fails"]["receipt"]["score"]
+    f = rerun.reverify_field(by["hf-unstab"]["rerun"], by["hf-unstab"]["rel"], None, [])
+    assert f["status"] == "unstable" and f["replaced"] == 0
