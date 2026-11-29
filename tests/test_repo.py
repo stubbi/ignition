@@ -220,6 +220,11 @@ def test_a_build_that_would_lose_a_served_record_or_many_records_does_not_deploy
     live.write_text(json.dumps({"served": ["S-00000000000a", "S-00000000000b"]}))
     one = {"S-00000000000c": "new and broken"}
     assert bs.too_many_left_out(one, str(live)) == "" and bs.too_many_left_out(one, None) == ""
+    from arena import github_verify as gv
+
+    one_pull_request = {f"S-0000000001{k:02d}": "x" for k in range(gv.MAX_SUBMISSIONS)}
+    assert bs.too_many_left_out(one_pull_request, str(live)) == "", "one pull request never stops the deploys"
+    assert bs.MAX_LEFT_OUT >= 2 * gv.MAX_SUBMISSIONS
     assert "the live site serves S-00000000000b" in bs.too_many_left_out({"S-00000000000b": "x"}, str(live))
     many = {f"S-0000000000{k:02d}": "x" for k in range(bs.MAX_LEFT_OUT + 1)}
     assert f"more than {bs.MAX_LEFT_OUT}" in bs.too_many_left_out(many, None)
@@ -250,8 +255,10 @@ def test_the_api_serves_the_front_each_set_was_added_to(tmp_path, monkeypatch):
 
     importlib.reload(srv)
     with TestClient(srv.app) as c:
-        first, second = (c.get(f"/api/submissions/{s}/front-before").json() for s in ("S-0000000000a1", "S-0000000000a2"))
+        first, second = (c.get(f"/api/front-before/{s}").json() for s in ("S-0000000000a1", "S-0000000000a2"))
         assert first["points"] == [] and first["hypervolume"] == 0.0
         own = [[p["x"], p["y"]] for p in srv.store.front_points(b.id) if p["submission"] == "S-0000000000a1"]
         assert second["points"] == own and own
-        assert c.get("/api/submissions/S-0000000000zz/front-before").status_code == 404
+        assert c.get("/api/front-before/S-0000000000zz").status_code == 404
+        # Not below /api/submissions/<id>: on a static server that path would be a folder, not the file <id>.json.
+        assert c.get("/api/submissions/S-0000000000a2/front-before").status_code == 404

@@ -561,7 +561,7 @@ def get_payload(sid: str):
     return JSONResponse(p, headers={"content-disposition": f'attachment; filename="{sid}.json"'})
 
 
-@app.get("/api/submissions/{sid}/front-before")
+@app.get("/api/front-before/{sid}")
 def get_front_before(sid: str):
     """S3: the community front this set was added to, from the replay of the records. Its marginal hypervolume
     decides the record and the credit, so `harness.cs reproduce` checks the decision against it."""

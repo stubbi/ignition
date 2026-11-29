@@ -26,7 +26,9 @@ from urllib.parse import quote, unquote
 
 ROOT = Path(__file__).resolve().parent.parent
 SAFE = "!~*'()"  # what encodeURIComponent leaves alone
-MAX_LEFT_OUT = 3  # records one build may leave out; more means the build itself is broken
+# Records one build may leave out: two pull requests' worth of submissions (arena.github_verify.MAX_SUBMISSIONS), so
+# no one pull request can stop the deploys. More means the build itself is broken.
+MAX_LEFT_OUT = 8
 
 
 def main() -> None:
@@ -145,7 +147,7 @@ def main() -> None:
             try:
                 v = api(f"/api/submissions/{row['id']}?payload=true", f"/api/submissions/{row['id']}", static_sub)
                 if BOARDS[v["board"]].multi and v.get("status") == "accepted":
-                    api(f"/api/submissions/{row['id']}/front-before")
+                    api(f"/api/front-before/{row['id']}")
             except (SystemExit, Exception) as err:
                 leave_out(row["id"], err)
                 continue
