@@ -32,6 +32,7 @@ import json
 import os
 import re
 import secrets
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -87,11 +88,19 @@ async def _lifespan(_app):
         engine.start()
     if mirror:
         mirror.start()
+    threading.Thread(target=_warm, daemon=True, name="warm-regions").start()
     async with _mcp.session_manager.run():
         yield
     engine.stop()
     if mirror:
         mirror.stop()
+
+
+def _warm() -> None:
+    """Regions and S3 seeds take seconds to compute from tens of thousands of boundaries; do it before the first agent."""
+    for b in BOARDS.values():
+        reg.regions(store, engine, b)
+        reg.seeds(store, engine, b, 20)
 
 
 app = FastAPI(title="Ignition desk API", version="0.2", lifespan=_lifespan,
@@ -314,7 +323,7 @@ def _seed(sid: str) -> dict | None:
 def _region_seeds(b, r: dict) -> list[dict]:
     if r.get("seeds"):
         return [x for x in (_seed(i) for i in r["seeds"]) if x]
-    sample = engine.seeds(b, 20)
+    sample = reg.seeds(store, engine, b, 20)
     if b.multi and r.get("aspect_ratio"):
         mid = sum(r["aspect_ratio"]) / 2
         sample.sort(key=lambda p: abs(p["aspect_ratio"] - mid))

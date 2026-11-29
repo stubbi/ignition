@@ -43,12 +43,44 @@ def _nfp(boundary: dict) -> int:
     return int(boundary.get("n_field_periods") or 0)
 
 
+def _periods(n: int) -> str:
+    return f"{n} field period" + ("" if n == 1 else "s")
+
+
 def _who(handle: str) -> str:
     return handle.removeprefix("hf:").replace(" ", "")
 
 
+_cache: dict[str, tuple[tuple, list[dict]]] = {}
+
+
 def regions(store, engine, board: Board) -> list[dict]:
-    """Every region of a track, with its seeds (submission ids) and a plain label."""
+    """Every region of a track, with its seeds (submission ids) and a plain label. Recomputed only when the
+    accepted submissions change: the S3 front has tens of thousands of boundaries."""
+    key = tuple(store.q("SELECT COUNT(*) n, MAX(created) t FROM submissions WHERE board=? AND status='accepted'",
+                        (board.id,))[0].values())
+    hit = _cache.get(board.id)
+    if hit and hit[0] == key:
+        return [dict(r) for r in hit[1]]
+    out = _regions(store, engine, board)
+    _cache[board.id] = (key, out)
+    return [dict(r) for r in out]
+
+
+_seed_cache: dict[str, tuple[tuple, list[dict]]] = {}
+
+
+def seeds(store, engine, board: Board, k: int) -> list[dict]:
+    """engine.seeds, cached like the regions (on S3 it decodes every front boundary)."""
+    key = (tuple(store.q("SELECT COUNT(*) n, MAX(created) t FROM submissions WHERE board=? AND status='accepted'",
+                         (board.id,))[0].values()), k)
+    hit = _seed_cache.get(board.id)
+    if not hit or hit[0] != key:
+        _seed_cache[board.id] = hit = (key, engine.seeds(board, k))
+    return [dict(x) for x in hit[1]]
+
+
+def _regions(store, engine, board: Board) -> list[dict]:
     if board.multi:
         out = []
         for lo, hi, need, area in pareto.gaps([(p["x"], p["y"]) for p in store.front_points(board.id)], top=GAPS):
@@ -63,10 +95,10 @@ def regions(store, engine, board: Board) -> list[dict]:
         for n in NFPS:
             if by_nfp.get(n, 0) / total < 0.05:
                 out.append({"id": f"nfp{n}-new", "kind": "explore",
-                            "label": f"{n} field periods: few or no points on the front ({by_nfp.get(n, 0)})",
+                            "label": f"{_periods(n)}: few or no points on the front ({by_nfp.get(n, 0)})",
                             "nfp": n, "seeds": []})
         return out
-    accepted = [s for s in store.accepted(board.id) if s.get("payload")]
+    accepted = [s for s in store.accepted(board.id) if s.get("payload") and (s.get("score") or 0) > 0]
     by_nfp: dict[int, list[dict]] = defaultdict(list)
     for s in accepted:
         by_nfp[_nfp(s["payload"][0])].append(s)
@@ -78,14 +110,15 @@ def regions(store, engine, board: Board) -> list[dict]:
             families.setdefault(s["handle"], []).append(s)
         for handle, fam in list(families.items())[:FAMILIES_PER_NFP]:
             out.append({"id": f"nfp{n}-{_who(handle)}", "kind": "family", "nfp": n,
-                        "label": f"{n} field periods, the family of {fam[0]['id']} by {handle.removeprefix('hf:')} "
+                        "label": f"{_periods(n)}, the family of {fam[0]['id']} by {handle.removeprefix('hf:')} "
                                  f"(score {fam[0].get('score') or 0:.6g})",
                         "seeds": [x["id"] for x in fam[:3]], "best": fam[0].get("score")})
         if len(subs) < 3:
             best = max(accepted, key=lambda s: s.get("score") or 0, default=None)
             out.append({"id": f"nfp{n}-new", "kind": "explore", "nfp": n,
-                        "label": f"{n} field periods: {len(subs)} accepted design(s) so far; start from scratch or "
-                                 "adapt the record to this field-period count",
+                        "label": f"{_periods(n)}: " + (f"{len(subs)} feasible design{'s' if len(subs) != 1 else ''} so far"
+                                                         if subs else "no feasible design yet")
+                                 + "; start from scratch or adapt the record to this field-period count",
                         "seeds": [x["id"] for x in subs[:3]] or ([best["id"]] if best else [])})
     return out
 
@@ -249,7 +282,7 @@ def fair_order(queued: list[dict], running: list[dict], cap: dict[str, int] | in
 
 
 def seconds_per_boundary(store) -> float:
-    rows = store.q("SELECT verify_s, n_boundaries FROM submissions WHERE verify_s > 0 AND n_boundaries > 0 "
+    rows = store.q("SELECT verify_s, n_boundaries FROM submissions WHERE verify_s >= 1 AND n_boundaries > 0 "
                    "ORDER BY finished DESC LIMIT 50")
     vals = sorted(r["verify_s"] / r["n_boundaries"] for r in rows)
     return vals[len(vals) // 2] if vals else DEFAULT_SECONDS_PER_BOUNDARY

@@ -193,7 +193,9 @@ def _detail(r: httpx.Response) -> str:
         j = r.json()
         return str(j.get("detail") or j.get("error") or j) if isinstance(j, dict) else str(j)
     except ValueError:
-        return r.text[:300]
+        if r.status_code == 404:
+            return "not found. Check the id or the track name (python -m harness.cs boards lists the tracks)"
+        return r.text[:300] if "<html" not in r.text[:500].lower() else r.reason_phrase
 
 
 def _pr_number(url: str) -> int | None:
@@ -514,7 +516,7 @@ def _rest(a, st: dict, c: httpx.Client, d: httpx.Client) -> None:
         _out((d if not _static_site(d) else c).get(f"/api/board/{bid}/notes").raise_for_status().json())
     elif a.cmd == "deadends":
         bid = a.board or st.get("board", "s2-simple-to-build")
-        _out(c.get(f"/api/board/{bid}/deadends", params={"region": a.region} if a.region else {})
+        _out((d if not _static_site(d) else c).get(f"/api/board/{bid}/deadends", params={"region": a.region} if a.region else {})
              .raise_for_status().json())
     elif a.cmd == "release":
         if "lease" not in st:

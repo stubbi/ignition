@@ -28,6 +28,10 @@ def text(h: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", html.unescape(h)).strip()
 
 
+def _abs(base: str, url: str) -> str:
+    return base + url if url.startswith("/") else url
+
+
 def _wrap(s: str, indent: str = "  ") -> str:
     return "\n".join(indent + ln if ln else "" for ln in s.splitlines())
 
@@ -40,7 +44,7 @@ def _minutes(store, n: int) -> str:
 def track_brief(store, engine, board: Board, base: str, payload_url: Callable[[str], str],
                 reading: list[dict] | None = None, desk: str | None = None) -> str:
     p = prob.for_board(board.id)
-    best = engine.seeds(board, 1)
+    best = reg.seeds(store, engine, board, 20)[:1]
     record = engine.community_value(board)
     table = reg.crowding(store, engine, board)
     dead = reg.dead_ends(store, board.id, limit=8)
@@ -84,7 +88,7 @@ def track_brief(store, engine, board: Board, base: str, payload_url: Callable[[s
     lines += [f"  - [{d['region'] or 'track'}] {d['text'][:300]}" for d in dead] or ["  None recorded yet."]
     if reading:
         lines += ["", "READING LIST"]
-        lines += [f"  - {r['title']} ({r.get('published', '')[:4]}): {r.get('url', '')}" for r in reading[:8]]
+        lines += [f"  - {r['title']}" + (f" ({str(r['published'])[:4]})" if r.get('published') else '') + f": {_abs(base, r.get('url') or '')}" for r in reading[:8]]
     lines += ["", "ROLES (the desk assigns one per region; each has one job)"]
     lines += [f"  {role:9s} {task}" for role, task in reg.ROLE_TASK.items()]
     desk_line = (f"  export IGN_DESK={desk}                       # coordination: leases, notes, dead ends"

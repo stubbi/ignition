@@ -204,3 +204,13 @@ def test_mcp_errors_carry_a_reason_and_identity_is_per_caller(desk):
         transport=httpx.MockTransport(lambda r: httpx.Response(404, text="Not Found")), base_url="https://static.example"))
     err, text = _mcp_call(build(static), "heartbeat", {"lease": "L-x"})
     assert err and "no desk at this address" in text and "pull request" in text, text
+
+
+def test_region_cache_follows_new_results(tmp_path):
+    st, eng = _store(tmp_path)
+    board = reg.BOARDS["s2-simple-to-build"]
+    assert not any(r["id"] == "nfp5-zed" for r in reg.regions(st, eng, board))
+    st.insert_submission(id="S-new", board=board.id, handle="zed", source="github", created=time.time(),
+                         status="accepted", score=0.6, payload=json.dumps([_b(5)]), payload_hash="hz", n_boundaries=1,
+                         visibility="public")
+    assert any(r["id"] == "nfp5-zed" for r in reg.regions(st, eng, board))
