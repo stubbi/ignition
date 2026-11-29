@@ -1665,8 +1665,7 @@ def test_lease_limits_hold_under_concurrent_requests(live, monkeypatch):
     per_region = Counter(x["region"] for x in _unverified_live(srv))
     assert per_region[family] == max(per_region.values()) == srv.reg.CAP_UNVERIFIED, per_region
     _release_all(srv)
-    for name, value in (("LEASES_UNVERIFIED_PER_ADDRESS", 1000),):
-        monkeypatch.setattr(srv.lim, name, value)
+    monkeypatch.setattr(srv.lim, "LEASES_UNVERIFIED_PER_ADDRESS", 1000)
     monkeypatch.setattr(srv.reg, "CAP", 1000)
     monkeypatch.setattr(srv.reg, "CAP_UNVERIFIED", 1000)  # only the rate per address is left to bind
     codes = _burst(60, lambda i: take(f"q{i}", "203.0.113.7"))
