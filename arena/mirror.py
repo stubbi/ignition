@@ -18,11 +18,12 @@ import json
 import os
 import shutil
 import subprocess
-import tempfile
 import threading
 import time
 import traceback
 from pathlib import Path
+
+from . import scratch
 
 INDEXED = "mirror_indexed_commit"  # desk_meta key: the commit the index describes
 SKIPPED = "mirror_skipped"  # desk_meta key: records the index left out, with the reason
@@ -187,7 +188,7 @@ class Mirror:
         """Rebuild the whole index from a separate checkout of `target`; the served tree stays where it is."""
         from .repo import RecordsRepo, reindex
 
-        tmp = tempfile.mkdtemp(prefix="ignition-mirror-")
+        tmp = scratch.make("mirror")
         tree = Path(tmp) / "tree"
         try:
             self._git("worktree", "add", "--quiet", "--detach", str(tree), target)

@@ -577,7 +577,8 @@ def _temp_dirs():
     import tempfile
     from pathlib import Path
 
-    return {str(x) for pat in ("ignition-index-*", "ignition-mirror-*") for x in Path(tempfile.gettempdir()).glob(pat)}
+    return {str(x) for pat in ("ignition-*-index-*", "ignition-*-mirror-*", "ignition-*-entries-*")
+            for x in Path(tempfile.gettempdir()).glob(pat)}
 
 
 def _push(seed, message):
@@ -1892,3 +1893,23 @@ def test_a_desk_answers_503_while_another_writer_holds_the_database_and_recovers
         other.close()
     r = httpx.get(f"{base}/api/desk/next", params={"handle": "waiter", **who}, timeout=10)
     assert r.status_code == 200, r.text
+
+
+def test_a_desk_removes_the_scratch_folders_of_processes_that_are_gone(tmp_path, monkeypatch):
+    import tempfile
+
+    from arena import scratch
+
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    dead = subprocess.Popen([sys.executable, "-c", "pass"])
+    dead.wait()
+    mine = scratch.make("index")
+    left = tmp_path / f"ignition-{dead.pid}-index-abc"  # a desk killed in the middle of a reindex
+    other = tmp_path / f"ignition-{os.getppid()}-index-def"  # a desk that is still running
+    old = tmp_path / "ignition-index-x1"  # from before folders were named by their process
+    for d in (left, other, old):
+        (d / "index.db").parent.mkdir()
+        (d / "index.db").write_text("x")
+    os.utime(old / "index.db", (time.time() - 7200, time.time() - 7200))
+    scratch.sweep()
+    assert not left.exists() and not old.exists() and not mine.exists() and other.exists()

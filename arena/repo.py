@@ -42,7 +42,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import engine, fields, pareto, rerun, verifier
+from . import engine, fields, pareto, rerun, scratch, verifier
 from .boards import BOARDS, BY_HF_TYPE, Board
 from .formats import FORMATS
 from .notebooks import make_notebook
@@ -559,11 +559,10 @@ def reindex(repo: RecordsRepo, store) -> dict:
     half-built index. Submissions that are not in the repo and not committed yet (queued, running, or private desk
     verdicts) are kept."""
     import shutil
-    import tempfile
 
     from .store import Store
 
-    tmp = Path(tempfile.mkdtemp(prefix="ignition-index-"))
+    tmp = scratch.make("index")
     try:
         fresh = Store(tmp / "index.db")
         try:
@@ -612,9 +611,8 @@ def index_changed(repo: RecordsRepo, store, rev: str, changed: list[str], max_re
     gains a re-run. Raises NeedsFullIndex when that would re-read more than max_replay entries. One short
     transaction: readers wait milliseconds, not the seconds a full swap takes."""
     import shutil
-    import tempfile
 
-    root = Path(tempfile.mkdtemp(prefix="ignition-mirror-entries-"))
+    root = scratch.make("entries")
     try:
         skipped: list[dict] = []
         new = repo.entries_at(rev, changed, root, skipped)

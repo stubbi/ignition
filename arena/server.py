@@ -51,7 +51,7 @@ import httpx as _httpx
 from fastapi import Body, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, Response
 
-from . import aliases, fields, problems, verdicts, verifier
+from . import aliases, fields, problems, scratch, verdicts, verifier
 from . import limits as lim
 from . import regions as reg
 from .boards import BOARDS, CATALOG
@@ -129,6 +129,7 @@ async def _lifespan(_app):
         if mirror:
             mirror.start()
 
+    scratch.sweep()  # what a desk killed in the middle of an index build left behind
     if not DESK or store.q("SELECT 1 FROM submissions LIMIT 1") or not (repo.path / "submissions").exists():
         start()
     else:
@@ -140,6 +141,7 @@ async def _lifespan(_app):
     engine.stop()
     if mirror:
         mirror.stop()
+    scratch.sweep()
 
 
 def _warm() -> None:
