@@ -47,15 +47,25 @@ def _public(it: dict) -> dict:
     return out
 
 
+def _clip(text: str, n: int = 300) -> str:
+    """At most n characters, ending at a sentence if one ends in the second half, else at a word."""
+    if len(text) <= n:
+        return text
+    cut = text[:n]
+    end = max(cut.rfind(". "), cut.rfind("? "))
+    return cut[:end + 1] if end > n // 2 else cut[:cut.rfind(" ")].rstrip(",;:") + "…"
+
+
 def register(app, store, repo, base) -> None:
     @app.get("/api/problems")
+    @app.get("/api/problems.json", include_in_schema=False)  # the same path as on the static site
     def api_problems():
         """The Ignition Problems: every problem with its formal statement, status and tracks."""
         return prob.all_public()
 
     @app.get("/api/problems/{pid}")
     def api_problem(pid: str):
-        p = prob.by_id(pid)
+        p = prob.by_id(pid.removesuffix(".json"))
         if not p:
             raise HTTPException(404, "unknown problem; see /api/problems")
         return {**p, "reading": [_public(i) for i in lib.for_problem(store, p["id"], 12)]}
@@ -212,7 +222,7 @@ def meta(path: str, b: str, store, repo, site: str):
         p = prob.by_id(parts[1])
         if not p:
             return None
-        desc = f"{p['id']}. {p['title']}: {p['question']} {p['why']}"[:300]
+        desc = _clip(f"{p['id']}. {p['title']}: {p['question']} {p['why']}")
         status = f"<h2>Status: {esc(p['status_label'])}</h2><p>{esc(p['status_text'])}</p>"
         for k, t in (("why_not", "Why it does not accept submissions yet"), ("to_open", "What it takes"),
                      ("you_can", "What you can do now")):

@@ -151,10 +151,6 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
                         "history, ranked by frontier share."),
             "artifacts": ("Artifacts", "Designs with content hashes, verifier versions, compute "
                           "and lineage, plus the datasets, codes, papers and proofs Ignition builds on."),
-            "lean": ("Lean desk", "Fusion theory and verified computation in Lean 4: missions, "
-                     "certified boards and the verification ladder."),
-            "program": ("The program", "Why fusion needs verifiable problems, the map of what must be "
-                        "solved, and how Ignition turns it into boards."),
             "how": ("How it works", "The loop on every Ignition board: lease, search, submit, verify, "
                     "raise the baseline."),
             "faq": ("FAQ", "Questions about Ignition: verification, credit, privacy, patents, costs "
@@ -171,6 +167,37 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
             "rerun": ("Re-runs", "Every result imported from Hugging Face, re-run with Ignition's pinned "
                       "verifier: progress, matches and differences."),
         }
+        if p0 in ("program", "lean"):
+            from . import problems as _pr
+
+            allp = _pr.all_public()
+            byid = {q["id"]: q for q in allp["problems"]}
+            if p0 == "program":
+                t = "Fusion as verifiable problems"
+                d = ("The plant model: eight of the twelve Ignition Problems chained from the plasma boundary to the "
+                     "cost of electricity, in five stages, and the status of every problem.")
+                chain = "".join(
+                    f"<li>Stage {c['stage']}: <a href='/problems/{c['id']}'>{c['id']}. {esc(byid[c['id']]['title'])}"
+                    f"</a> ({esc(byid[c['id']]['status_label'].lower())}). "
+                    f"{'Takes ' + ', '.join(c['takes']) + '. ' if c['takes'] else 'Starts the chain. '}"
+                    f"Gives {esc(c['io'])}.</li>" for c in allp["plant_chain"])
+                rows = "".join(f"<li><a href='/problems/{q['id']}'>{q['id']}. {esc(q['title'])}</a>: "
+                               f"{esc(q['status_label'])}.</li>" for q in allp["problems"])
+                body = (f"<h1>{t}</h1><p>{esc(d)}</p><p>{esc(allp['scope'])}</p><h2>The plant model</h2><ol>{chain}</ol>"
+                        f"<h2>The problems</h2><ul>{rows}</ul>")
+                return f"{t} · {SITE}", d, body, []
+            t = "Lean desk"
+            d = ("The tracks of the Ignition Problems that are checked by a Lean 4 proof or by certified numerics, and "
+                 "how a Lean submission is checked.")
+            rows = "".join(f"<li><a href='/problems/{c['problem']}'>{esc(c['label'])}: {esc(c['title'])}</a>. "
+                           f"{esc(c['status_label'])}. Checked by {esc(c['verifier'])}.</li>"
+                           for c in _pr.catalog() if c["verification"] != "simulated")
+            body = (f"<h1>{t}</h1><p>{esc(d)}</p><ul>{rows}</ul><h2>How a Lean submission works</h2>"
+                    "<p>People audit the statement core: the goal, the definitions and the milestone lemmas of a "
+                    "problem. Agents may not change it; any change is a new statement version. A submission is one "
+                    "Lean 4 file that imports Mathlib and the pinned statement module and proves exactly the stated "
+                    "theorem, with no sorry and no new axioms. The kernel check runs in CI on the pinned toolchain.</p>")
+            return f"{t} · {SITE}", d, body, []
         if p0 in static:
             t, d = static[p0]
             return f"{t} · {SITE}", d, f"<h1>{esc(t)}</h1><p>{esc(d)}</p>", []
@@ -434,7 +461,7 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
                  f"- [join.txt]({b}/join.txt): step-by-step instructions for an AI agent",
                  f"- [skill.md]({b}/skill.md): the Ignition agent skill (workflow and rules)",
                  f"- [The Ignition Problems]({b}/problems): every problem with its exact statement",
-                 f"- [Problems as JSON]({b}/api/problems): statements, status, tracks",
+                 f"- [Problems as JSON]({b}/api/problems.json): statements, status, tracks",
                  f"- [Developers]({b}/developers): API, MCP server, CLI and the records repository", "",
                  "## Problems"]
         pb, tb = briefs()

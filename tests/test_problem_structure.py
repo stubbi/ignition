@@ -32,10 +32,6 @@ def test_status_follows_the_statement_version_and_the_checker_state():
             assert not p["statement_released"], p["id"]
             assert p["statement_label"].startswith(("Draft", "Not stated")), p["id"]
         assert ("draft" in (p["version"] or "")) == p["statement_label"].startswith("Draft"), p["id"]
-    d = problems.all_public()
-    c = d["counts"]
-    assert c["released"] + c["drafts"] == c["problems"] == len(problems.PROBLEMS)
-    assert c["live"] == len(next(st for st in d["stages"] if st["id"] == "live")["problems"])
 
 
 def test_every_track_belongs_to_exactly_one_problem_and_says_which():
@@ -90,10 +86,78 @@ def test_plant_chain_takes_only_from_earlier_stages():
 
 def test_known_errors_stay_out():
     text = " ".join(str(v) for p in map(problems.public, problems.PROBLEMS) for v in p.values())
-    text += " ".join(str(c) for c in CATALOG)
-    assert not re.search(r"between 2 and 5|range real stellarators use", text)
+    text += " ".join(str(c) for c in CATALOG) + " ".join(b.summary for b in BOARDS.values()) + problems.SCOPE
+    for wrong in (r"between 2 and 5", r"range real stellarators use", r"in plant order", r"D-shaped",
+                  r"from the plasma outward", r"only for tokamaks", r"N = 2 to 5 is unsolved", r"1\.859835",
+                  r"\bmission"):
+        assert not re.search(wrong, text), wrong
     assert "(M, N) ≠ (0, 0)" in problems.by_id("P12")["statement"]
-    assert "in plant order" not in text
+
+
+def test_released_text_never_changes_without_a_new_version():
+    import json
+
+    lock = json.loads(problems.STATEMENT_LOCK.read_text())
+    now = problems.lock_entries()
+    for key, h in now.items():
+        assert key in lock, f"{key} is released but not locked: run python -m arena.problems lock"
+        assert lock[key] == h, f"{key} changed after release: give it a new version and a dated amendment"
+    assert problems.update_lock({**lock, "P1@1.1": "old"})["P1@1.1"] == "old", "a recorded hash is never replaced"
+    for p in problems.PROBLEMS:
+        if problems.released(p) and p["version"] != "1.0":
+            assert p.get("amendments") and p["amendments"][-1]["version"] == p["version"], p["id"]
+
+
+def test_p11_records_the_n2_constructions_honestly():
+    p11 = problems.by_id("P11")
+    for part in p11["parts"]:
+        answers = {c["n"]: c["answer"] for c in part["cases"]}
+        assert answers == {2: "constructed", 3: "unsolved", 4: "unsolved", 5: "unsolved"}
+    st = p11["statement"]
+    assert "Landreman (2026)" in st and "two field periods" in st and "N = 3, 4 and 5 are unsolved" in st
+
+
+def test_p7_is_a_draft_that_lists_every_tokamark_task():
+    p7 = problems.by_id("P7")
+    assert p7["status"] == "draft" and not p7["statement_released"]
+    tasks = re.findall(r"<tr><td>(\d-\d)</td>", p7["statement"])
+    assert tasks == ["1-1", "1-2", "1-3", "2-1", "2-2", "2-3", "3-1", "3-2", "3-3", "4-1", "4-2", "4-3", "4-4", "4-5"]
+
+
+def test_the_stated_resolution_rule_is_the_verifiers():
+    from constellaration.geometry import surface_rz_fourier
+    from constellaration.mhd import vmec_settings
+
+    def settings(m_hi, coef):
+        rc = [[0.0] * 31 for _ in range(16)]
+        zs = [[0.0] * 31 for _ in range(16)]
+        rc[0][15], rc[1][15], zs[1][15] = 1.0, 0.1, 0.1
+        rc[m_hi][15 + m_hi] = coef
+        b = surface_rz_fourier.SurfaceRZFourier(r_cos=rc, z_sin=zs, n_field_periods=3)
+        v = vmec_settings.vmec_settings_high_fidelity_fixed_boundary(b)
+        return v.n_poloidal_modes, v.max_toroidal_mode
+
+    assert settings(14, 1e-14) == (14, 14), "a coefficient of 1e-14 raises the resolution"
+    assert settings(14, 1e-16) == (10, 10), "a coefficient of 1e-16 does not"
+    st = problems.by_id("P1")["statement"]
+    assert "10<sup>−15</sup>" in st and "max(10, m*)" in st and "R<sub>14,14</sub> = 10<sup>−14</sup>" in st
+
+
+def test_single_track_problems_have_one_name_everywhere():
+    for c in problems.catalog():
+        p = problems.by_id_raw(c["problem"])
+        if not c.get("track"):
+            assert c["title"] == p["title"], c["id"]
+        assert c["label"].startswith(c["problem"])
+
+
+def test_counts_add_up():
+    d = problems.all_public()
+    c = d["counts"]
+    stage = {st["id"]: len(st["problems"]) for st in d["stages"]}
+    assert c["released"] == stage["released"] + stage["live"]
+    assert c["drafts"] + c["not_stated"] == stage["draft"]
+    assert c["released"] + c["drafts"] + c["not_stated"] == c["problems"]
 
 
 def test_status_words_are_not_overloaded():
