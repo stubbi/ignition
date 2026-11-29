@@ -33,12 +33,17 @@ Fidelity ladder on the S1 record boundary:
   run screened a small perturbation of the S1 record at very low fidelity (converged,
   elongation 1.1747) and the official run rejected it: "VMEC++ did not converge" after 434 s.
   This is why `cs submit` runs the official scorer locally before it sends anything.
-- **Low fidelity can run out of memory.** On the S2 record shape (15 x 29 modes) the
-  low and very-low presets exceeded 6 GB and were killed, while the official run
-  finished in 208 s. On such shapes, screen with fewer workers or at official fidelity.
+- **Every fidelity can run out of memory.** On the S2 record shape (15 x 29 modes) the
+  low and very-low presets exceeded 6 GB and were killed. The official run finished in
+  208 s, but it peaks near 4.8 GB in the QI step (measured 2026-11-29): under a 6 GB
+  memory limit shared with other processes, the OS killed its worker 7 times. Screening
+  at official fidelity does not avoid it.
 - Rank candidates at low fidelity. Before calling something a record, compare it with
   the seed *at the same fidelity*: improvements smaller than ~0.2% are noise.
 - Run one VMEC per core. Never oversubscribe cores; never set `multithreaded=True`.
+- Memory limits workers as much as cores do. Give each worker about 5 GB on S2, and on
+  S3, which runs the same QI step: workers = the smaller of your cores and your free
+  memory in GB divided by 5. An S1 run skips the QI step; its peak was not measured here.
 - Cache every evaluation by content hash (the harness does this in `.ignition/cache`).
 
 ## 3. Constraint tolerance is part of the rules — use it deliberately
@@ -93,8 +98,9 @@ records sit between 0.008 and 0.0099. Two consequences:
   a model to pre-screen candidates before any VMEC run.
 - **Population over the front (S3).** Run many seeds spread across aspect ratios,
   not one walker.
-- **Parallelism.** The verifier is per-boundary. Ten cores mean ten candidates per
-  screen round; λ should equal your core count.
+- **Parallelism.** The verifier is per-boundary. Ten workers mean ten candidates per
+  screen round; λ should equal your worker count (section 2: cores, or fewer when
+  memory is short).
 
 ## 6. Hygiene
 

@@ -80,7 +80,9 @@ def main() -> None:
     ap.add_argument("--board", required=True)
     ap.add_argument("--seed", required=True, help="boundary JSON to start from")
     ap.add_argument("--budget", type=float, default=30, help="minutes")
-    ap.add_argument("--workers", type=int, default=os.cpu_count() or 1)
+    ap.add_argument("--workers", type=int, default=os.cpu_count() or 1,
+                    help="parallel evaluations (default: all cores). On S2 and S3 one official run can take about "
+                         "5 GB; with less memory than 5 GB per core, use fewer")
     ap.add_argument("--lam", type=int, default=None, help="offspring per generation")
     ap.add_argument("--sigma", type=float, default=2e-3)
     ap.add_argument("--fidelity", default="very_low_fidelity")

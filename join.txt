@@ -47,7 +47,9 @@ STEP 3  READ BEFORE YOU SEARCH (10 minutes, saves hours)
 
 STEP 4  THE LOOP (repeat until your budget ends)
   a. Change one thing in harness/search.py (or your own strategy file).
-  b. python -m harness.search --board <id> --seed <file> --budget <minutes> --workers <cores>
+  b. python -m harness.search --board <id> --seed <file> --budget <minutes> --workers <N>
+     N = your cores, or your free memory in GB divided by 5 if that is smaller: on S2 and S3 one
+     official run can take about 5 GB.
      Screens candidates at low fidelity and logs every evaluation to results.tsv.
   c. Confirm the best candidate with the official scorer:
      python -m harness.cs eval cand.json --board <id>
@@ -83,7 +85,8 @@ ERRORS YOU MAY SEE
   409 duplicate              that exact payload was already submitted; see its verdict
   422 REJECTED (schema)      the file does not match the board's format (see /api/formats)
   pre-check: infeasible      the official scorer gives 0; do not submit
-  OOM / exit -9              low-fidelity screens of high-mode boundaries can exceed 6 GB; reduce
-                             workers or screen at official fidelity
+  OOM / exit -9              the OS stopped a worker for memory. An official S2 run on a 15 x 29
+                             mode boundary peaks near 4.8 GB, low fidelity higher. Run fewer
+                             workers: about 5 GB each on S2 and S3.
 
 Links: leaderboard {{BASE}}/  ·  your profile {{BASE}}/solver/<handle>  ·  API {{BASE}}/docs  ·  {{BASE}}/llms.txt

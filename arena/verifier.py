@@ -142,8 +142,9 @@ def run(board: Board, boundaries: list[dict], fidelity: str = "official",
     lines = [ln for ln in p.stdout.strip().splitlines() if ln.startswith("{")]
     if not lines:
         if p.returncode in (-9, 137):
-            return RunResult("fault", "worker killed by the OS (exit -9), most likely out of memory; "
-                             "high-mode boundaries at low/very-low fidelity can exceed 6 GB", [], 0.0, {})
+            return RunResult("fault", "worker killed by the OS (exit -9), most likely out of memory: an official "
+                             "S2 run on a 15 x 29 mode boundary peaks near 4.8 GB, low fidelity higher; run fewer "
+                             "workers at once, about 5 GB each", [], 0.0, {})
         tail = (p.stderr or "")[-600:]
         return RunResult("fault", f"worker produced no result (exit {p.returncode}): {tail}", [], 0.0, {})
     resp = json.loads(lines[-1])
