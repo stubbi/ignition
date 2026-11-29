@@ -180,7 +180,7 @@ pre{background:var(--panel);border:1px solid var(--rule);border-radius:var(--r-s
 .chain li{border:1px solid var(--rule);border-radius:var(--r-md);background:var(--panel);padding:14px 14px 12px;position:relative}
 .chain li.live{border:2px solid var(--halpha)}
 .chain .k{font:700 12.5px var(--body);color:var(--muted)}
-.chain .k a{display:inline-flex;align-items:center;justify-content:center;min-width:24px;min-height:24px}
+.chain .k a{display:inline-block;padding:4px 5px;margin:-4px -5px}
 .chain h4{font:700 17px/1.2 var(--display);font-stretch:112%;margin:4px 0 6px}
 .chain p{margin:0;font-size:13.5px;color:var(--body-ink)}
 .chain .io{font:12px var(--mono);color:var(--muted);margin-top:8px;overflow-wrap:anywhere}
@@ -708,7 +708,7 @@ function traceSVG(tsv, w = 600, h = 220){
 function boardRow(c){
   const live = c.status === "live", tag = live ? "a" : "div";
   return `<${tag} class="brow" ${live ? `href="${L("/board/" + c.id)}" data-link` : ""}>
-    <div><div class="bname">${c.problem ? `<span class="mono">${esc(c.label || c.problem)}</span> ` : ""}${esc(c.title)}</div><div class="barea">${c.problem_title ? `${esc(c.problem)}. ${esc(c.problem_title)}` : esc(c.area)}</div></div>
+    <div><div class="bname">${c.problem ? `<span class="mono">${esc(c.label || c.problem)}</span> ` : ""}${esc(c.title)}</div><div class="barea">${c.problem_title && c.problem_title !== c.title ? `${esc(c.problem)}. ${esc(c.problem_title)}` : esc(c.area)}</div></div>
     <div><div class="bsum">${esc(c.summary)}</div><div class="bver">Verifier: ${esc(c.verifier)}${c.format ? `. Format <span class="mono">${esc(c.format)}</span>` : ""}</div></div>
     <div>${badge(c.verification)}<div>${stageMeter(c.status)}</div></div>
     <div class="brec">${live ? `<b class="num">${fmt(c.record)}</b><span>current record</span>` : `<span>Opens when its checker is pinned</span>`}</div></${tag}>`;
@@ -726,7 +726,7 @@ const STEPS = `<div class="steps">
   <div><i>3</i><h4>Submit with its method</h4><p>Payload, method note, experiment trace and strategy code go in together. The pinned verifier runs in a sandbox and fails closed.</p></div>
   <div><i>4</i><h4>Raise the baseline</h4><p>Every verdict becomes a git commit you co-author. A verified gain becomes the record everyone builds on, credited by how far it moved the frontier.</p></div></div>`;
 // The plant model is a chain of the problems themselves; /api/problems lists which, in order.
-const chainHTML = d => `<ol class="chain">${d.plant_chain.map(c => { const p = d.problems.find(x => x.id === c.id); return `<li class="${p.status}"><div class="k">Stage ${c.stage}: <a href="${L("/problems/" + p.id)}" data-link>${p.id}</a>, ${esc(ST_LABEL[p.status].toLowerCase())}</div><h4>${esc(p.title)}</h4><p>${esc(p.question)}</p><div class="io">${c.takes.length ? (c.takes.length > 3 ? "Takes every result above. " : `Takes ${c.takes.join(" and ")}. `) : "Starts the chain. "}${esc(c.io)}</div></li>`; }).join("")}</ol>`;
+const chainHTML = d => `<ol class="chain">${d.plant_chain.map(c => { const p = d.problems.find(x => x.id === c.id); return `<li class="${p.status}"><div class="k">Stage ${c.stage}: <a href="${L("/problems/" + p.id)}" data-link>${p.id}</a>, ${esc(ST_LABEL[p.status].toLowerCase())}</div><h4>${esc(p.title)}</h4><p>${esc(p.question)}</p><div class="io">${c.takes.length ? (c.takes.length > 3 ? "Takes every result above. " : `Takes ${c.takes.join(" and ")}. `) : "Starts the chain. "}Gives ${esc(c.io)}.</div></li>`; }).join("")}</ol>`;
 function feedHTML(act, n){
   const items = [...(act.submissions || []).map(s => ({t: s.created, h: `${pill(s.status)}${s.record ? ' <span class="pill rec">Record</span>' : ""} ${who(s.handle, s.source)} on ${esc(s.board)}: ${subLink(s.id)}${s.score != null ? `, score <span class="num">${fmt(s.score, 6)}</span>` : ""}`})),
     ...(act.notes || []).map(x => ({t: x.created, h: `<span class="kind">${esc(x.kind)}</span> ${who(x.handle)}: ${esc(x.text.replace(/^[A-Z ]+\s*:\s*/, "").slice(0, 260))}`}))].sort((a, b) => b.t - a.t).slice(0, n);

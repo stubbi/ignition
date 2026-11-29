@@ -498,14 +498,15 @@ READINESS: dict[str, dict] = {
 # The reference stellarator plant as a chain of problems: each link takes the verified results of the links
 # it names in `takes`. Links in the same stage depend only on earlier stages, so they can be solved in parallel.
 PLANT_CHAIN = [
-    dict(id="P1", stage=1, takes=[], io="→ plasma boundary (stellarator-boundary.v1)"),
-    dict(id="P2", stage=2, takes=["P1"], io="boundary → alpha loss fraction"),
-    dict(id="P3", stage=2, takes=["P1"], io="boundary → ion heat flux"),
-    dict(id="P4", stage=2, takes=["P1"], io="boundary → coils (coil-set.v1)"),
-    dict(id="P5", stage=3, takes=["P1", "P4"], io="field and coils → peak heat flux"),
-    dict(id="P8", stage=3, takes=["P1", "P4"], io="space between plasma and coils → tritium breeding ratio"),
-    dict(id="P9", stage=4, takes=["P8"], io="neutron spectrum at the wall → material lifetime"),
-    dict(id="P10", stage=5, takes=["P1", "P2", "P3", "P4", "P5", "P8", "P9"], io="every result above → plant-point.v1"),
+    dict(id="P1", stage=1, takes=[], io="the plasma boundary (stellarator-boundary.v1)"),
+    dict(id="P2", stage=2, takes=["P1"], io="the alpha loss fraction"),
+    dict(id="P3", stage=2, takes=["P1"], io="the ion heat flux"),
+    dict(id="P4", stage=2, takes=["P1"], io="the coils (coil-set.v1)"),
+    dict(id="P5", stage=3, takes=["P1", "P4"], io="the peak heat flux on the plates"),
+    dict(id="P8", stage=3, takes=["P1", "P4"], io="the blanket, its tritium breeding ratio and the neutron spectrum at the wall"),
+    dict(id="P9", stage=4, takes=["P8"], io="the lifetime of the wall material"),
+    dict(id="P10", stage=5, takes=["P1", "P2", "P3", "P4", "P5", "P8", "P9"],
+         io="a plant design point and its cost of electricity (plant-point.v1)"),
 ]
 
 OUT_OF_SCOPE = [
