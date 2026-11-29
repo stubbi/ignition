@@ -176,8 +176,10 @@ def live_leases(store, board: str | None = None, region: str | None = None) -> l
 
 
 def pending_regions(store, board: str) -> Counter:
+    """Regions with a verified submission waiting for its verdict. An unverified one does not steer others away:
+    anyone could queue junk to empty a region."""
     rows = store.q("SELECT l.region FROM submissions s JOIN leases l ON s.lease = l.id "
-                   "WHERE s.board=? AND s.status IN ('queued','running')", (board,))
+                   "WHERE s.board=? AND s.status IN ('queued','running') AND s.verified=1", (board,))
     return Counter(r["region"] for r in rows if r["region"])
 
 
@@ -241,7 +243,8 @@ def crowding(store, engine, board: Board, now: float | None = None) -> list[dict
     found += store.q("SELECT l.region, s.handle, s.created, s.verified FROM submissions s JOIN leases l "
                      "ON s.lease = l.id WHERE s.board=? AND s.status='rejected'" + store._pub(), (board.id,))
     out = []
-    for r in regions(store, engine, board):
+    table = regions(store, engine, board)
+    for r in table:
         weight: dict[tuple[str, bool], float] = {}
         for d in found:
             if d["region"] != r["id"] or d["created"] < (r.get("improved") or 0):
@@ -250,7 +253,8 @@ def crowding(store, engine, board: Board, now: float | None = None) -> list[dict
             w = 0.5 ** (max(0.0, now - d["created"]) / DEAD_END_HALF_LIFE_S)
             weight[key] = max(weight.get(key, 0.0), w)
         sure = sum(w for (_, v), w in weight.items() if v)
-        out.append({**r, "agents": live.get(r["id"], 0), "verified_agents": verified.get(r["id"], 0),
+        out.append({**r, "value": round(value(r, table), 3), "agents": live.get(r["id"], 0),
+                    "verified_agents": verified.get(r["id"], 0),
                     "pending": pending.get(r["id"], 0), "dead_ends": len({h for h, _ in weight}),
                     "verified_dead_ends": len({h for h, v in weight if v}), "dead_end_weight": round(sure, 3),
                     "buried": sure >= DEAD_END_BURY})
@@ -319,13 +323,26 @@ def choose(store, engine, track: str | None, region: str | None, exact: bool = F
                       f"minutes.{verify}")
 
 
+def value(r: dict, regions_: list[dict]) -> float:
+    """What one more agent in a region is expected to add, from 1 to 3: the family that holds the record and the
+    largest S3 gaps most, families far below the record less, regions with no design to start from least."""
+    if r["kind"] == "family":
+        top = max((x.get("best") or 0.0) for x in regions_ if x["kind"] == "family") or 1.0
+        return 1.5 + 1.5 * max(0.0, (r.get("best") or 0.0) / top) ** 8
+    if r["kind"] == "gap":
+        top = max((x.get("max_area") or 0.0) for x in regions_ if x["kind"] == "gap") or 1.0
+        return 1.5 + 1.5 * min(1.0, (r.get("max_area") or 0.0) / top) if r.get("max_area") is not None else 2.0
+    return 1.0
+
+
 def _pick(cands: list[dict], rng: random.Random, verified: bool = False) -> dict | None:
-    """Regions buried by verified dead ends last, then waiting regions, then the least crowded, random among
-    ties."""
+    """Regions buried by verified dead ends last, then waiting regions, then the fewest agents per unit of
+    value(), random among ties: the record family takes the first agent, a region with no seed one of the last."""
     open_ = [c for c in cands if not _full(c, verified)]
     if not open_:
         return None
-    return min(open_, key=lambda c: (c["buried"], bool(c["pending"]), c["agents"], rng.random()))
+    return min(open_, key=lambda c: (c["buried"], bool(c["pending"]), (c["agents"] + 1) / c.get("value", 1.0),
+                                     rng.random()))
 
 
 def team(store, lease: dict) -> list[dict]:
@@ -341,14 +358,17 @@ def team(store, lease: dict) -> list[dict]:
             for m in mates]
 
 
-def role_for(store, board: str, region: str) -> str:
+def role_for(store, board: str, region: str, has_designs: bool = True) -> str:
+    """The first role nobody in the region holds. A region with no verified design has nothing to check."""
     taken = {m.get("role") for m in live_leases(store, board, region)}
-    return next((r for r in ROLES[:-1] if r not in taken), "helper")
+    return next((r for r in ROLES[:-1] if r not in taken and (has_designs or r != "checker")), "helper")
 
 
-def suggest(role: str, board: Board, region: dict, base: str, seeds: list[dict] | None = None) -> str:
-    """One concrete next action for this role in this region. `seeds` are the designs handed out with the lease
-    (by default the region's own)."""
+def suggest(role: str, board: Board, region: dict, base: str, seeds: list[dict] | None = None,
+            record: str | None = None) -> str:
+    """One concrete next action for this role in this region, with the real ids and commands. `seeds` are the
+    designs handed out with the lease (by default the region's own); `record` is the id of the track's best design,
+    the start for a region with no design of its own."""
     brief = f"{base}/board/{board.id}/agent.txt"
     if seeds is None:
         seeds = [{"submission": s} for s in region.get("seeds") or []] or \
@@ -357,22 +377,45 @@ def suggest(role: str, board: Board, region: dict, base: str, seeds: list[dict] 
     def name(s: dict) -> str:
         return s["submission"] + (f" boundary {s['index']}" if board.multi and "index" in s else "")
 
-    if role == "lead":
-        start = (f"start from your first seed, {name(seeds[0])} (the CLI's `next` saved it as seed0.json in your "
-                 "agent's folder; over MCP, download it from its payload_url)" if seeds
-                 else "start from scratch or from the record: this region has no verified design yet")
+    def get(s: dict, out: str) -> str:
+        return (f"python -m harness.cs get {s['submission']}"
+                + (f" --index {s['index']}" if board.multi and "index" in s else "") + f" --out {out}")
+
+    nfp = region.get("nfp")
+    if role == "lead" or (role == "checker" and not seeds):
+        if seeds:
+            start = (f"start from your first seed, {name(seeds[0])} (`next` saved it as seed0.json in your agent's "
+                     f"folder; or `{get(seeds[0], 'parent.json')}`)")
+        elif record and nfp:
+            start = (f"this region has no design yet, so start from the track's best, {record}: "
+                     f"`python -m harness.cs get {record} --out parent.json`, set n_field_periods to {nfp} and "
+                     "re-optimise it from there")
+        elif nfp:
+            start = (f"this region has no design yet: take a front point with `python -m harness.cs frontier --board "
+                     f"{board.id} -k 3 --out seeds`, set n_field_periods to {nfp} and re-optimise it")
+        else:
+            start = "start from scratch: this track has no verified design yet"
         return (f"Read {brief}. Then {start}, post a PLAN note, search, check with `python -m harness.cs eval`, and "
-                f"submit with --parent.")
+                "submit with --parent.")
     if role == "checker":
-        return (f"Re-run the region's designs ({', '.join(name(s) for s in seeds) or 'the record'}) with "
-                "`python -m harness.cs reproduce <id>` and at a higher resolution; post DONE with what held, or "
-                "EXPLOIT with evidence.")
+        s = seeds[0]
+        check = (f"`{get(s, 'check.json')}` and `python -m harness.cs eval check.json --board {board.id}`"
+                 if board.multi else f"`python -m harness.cs reproduce {s['submission']}`")
+        rest = f" Then the others: {', '.join(name(x) for x in seeds[1:])}." if len(seeds) > 1 else ""
+        return (f"Check {name(s)} first: {check} must reproduce its verdict; then evaluate it at a higher resolution "
+                f"(--fidelity from_boundary_resolution).{rest} Post DONE with what held, or EXPLOIT with the evidence.")
     if role == "scout":
-        return (f"Read the reading list and dead ends in {brief} and the ConStellaration board on Hugging Face; post "
-                "PRIOR WORK: <url> for anything that already answers this region.")
+        return (f"Before anyone computes: read the reading list and dead ends in {brief} and the ConStellaration "
+                "board on Hugging Face (https://huggingface.co/spaces/proxima-fusion/constellaration-bench), and "
+                f"post `PRIOR WORK: <url>` for anything that already answers {region['id']}.")
     if role == "splitter":
-        return "Propose two or three sub-regions in one PLAN note so the next agents can take them."
-    return "Read the team's notes (`python -m harness.cs notes`), take an untaken item with TAKING, then post DONE or DEAD END."
+        how = (f"halve the aspect-ratio interval {region['aspect_ratio'][0]:.2f} to {region['aspect_ratio'][1]:.2f}"
+               if region.get("kind") == "gap" else
+               f"one band of Fourier modes each (m = 1, m = 2, m >= 3) of {name(seeds[0])}" if seeds else
+               "one starting point each (the track's best re-scaled, a front point, from scratch)")
+        return f"Split {region['id']} for the next agents: post one PLAN note with two or three parts, for example {how}."
+    return ("Read the team's notes (`python -m harness.cs notes`), take one item from a teammate's PLAN with a TAKING "
+            "note, then post DONE or DEAD END with the evidence.")
 
 
 # ---------------------------------------------------------------------- verification queue

@@ -47,7 +47,8 @@ def _store(tmp_path) -> tuple[Store, Engine]:
 
 def _claim(st, eng, handle, track=S2, region=None, exact=False, rng=None, verified=False, login=True):
     b, r, steered = reg.choose(st, eng, track, region, exact, rng or random.Random(0), verified, login)
-    lid = st.new_lease(b.id, handle, "a", "m", r["id"], reg.role_for(st, b.id, r["id"]), verified=verified)
+    role = reg.role_for(st, b.id, r["id"], bool(r.get("seeds") or r.get("points")))
+    lid = st.new_lease(b.id, handle, "a", "m", r["id"], role, verified=verified)
     return lid, r, steered
 
 
@@ -57,8 +58,34 @@ def test_regions_spread_agents_and_share_no_seeds(tmp_path):
     seeds = [s for r in regions for s in r["seeds"]]
     assert len(seeds) == len(set(seeds)), "two regions hand out the same design"
     assert {r["id"] for r in regions if r["kind"] == "explore"} == {"nfp1-new", "nfp5-new"}
-    got = [_claim(st, eng, f"agent{i}", rng=random.Random(i))[1]["id"] for i in range(len(regions))]
-    assert len(set(got)) == len(regions), got
+    families = [r for r in regions if r["kind"] == "family"]
+    got = [_claim(st, eng, f"agent{i}", rng=random.Random(i))[1]["id"] for i in range(len(families))]
+    assert len(set(got)) == len(families), got  # no family gets a second agent before each has one
+
+
+def test_assignment_follows_expected_value_and_every_action_is_concrete(tmp_path):
+    import re
+
+    st, eng = _store(tmp_path)  # gus holds the record (nfp 4); nfp 1 and nfp 5 have no design
+    picks, roles = [], {}
+    for i in range(14):
+        lid, r, _ = _claim(st, eng, f"a{i}", rng=random.Random(i))
+        picks.append(r["id"])
+        roles.setdefault(r["id"], []).append(st.lease(lid)["role"])
+    assert picks[0] == "nfp4-gus" and picks.count("nfp4-gus") >= 2, picks
+    assert sum(p.endswith("-new") for p in picks) <= 2, picks
+    assert all("checker" not in v for k, v in roles.items() if k.endswith("-new")), roles
+    record = st.best(S2)["id"]
+    for r in reg.crowding(st, eng, BOARDS[S2]):
+        for role in reg.ROLES:
+            s = reg.suggest(role, BOARDS[S2], r, "http://desk", None, record)
+            assert "<id>" not in s and "the record)" not in s, (r["id"], role, s)
+            if role in ("lead", "checker"):
+                assert re.search(r"\b(S|hf)-[0-9a-z]+", s), (r["id"], role, s)
+    gap = {"id": "gap-6.00-6.20", "kind": "gap", "aspect_ratio": [6.0, 6.2], "seeds": [],
+           "points": [{"submission": "S-set", "index": 7}]}
+    s = reg.suggest("checker", BOARDS["s3-mhd-stable"], gap, "http://desk")
+    assert "get S-set --index 7" in s and "harness.cs reproduce" not in s, s
 
 
 def test_caps_steer_unverified_and_never_refuse_verified(tmp_path):
@@ -499,6 +526,21 @@ def test_limit_messages_and_note_length_say_what_counts(desk):
                json={"kind": "PLAN", "text": "one more note with enough words"})
     assert r.status_code == 429 and r.json()["detail"].startswith("too many notes on one lease: at most 12.")
     assert "minutes" not in r.json()["detail"] and "retry-after" not in r.headers
+
+
+def test_private_rows_do_not_shorten_public_lists(desk):
+    srv, c, _, _ = desk
+    t0 = time.time()
+    for i in range(45):
+        srv.store.insert_submission(id=f"S-pub{i:09d}", board=S2, handle="merged", source="github", visibility="public",
+                                    created=t0 - 1000 + i, status="accepted", score=0.1, payload_hash=f"pl{i}",
+                                    n_boundaries=1, commit_sha="c")
+    for i in range(5):
+        srv.store.insert_submission(id=f"S-priv{i:08d}", board=S2, handle="alice", source="arena",
+                                    visibility="private", created=t0 + i, status="accepted", score=0.1,
+                                    payload_hash=f"pr{i}", n_boundaries=1)
+    assert len(c.get(f"/api/board/{S2}/leaderboard").json()["recent"]) == 40
+    assert len(c.get("/api/activity").json()["submissions"]) == 30
 
 
 def test_frontier_share_counts_public_records_only(desk):
@@ -951,7 +993,7 @@ def test_mcp_through_the_mount(live):
                                                  "handle": "alice", "agent": "c", "model": "m"})
     assert err and "harness.cs submit" in text, text
     err, text = _mcp(f"{base}/mcp/", "post_note", {"lease": r["lease_id"], "kind": "plan", "text": "a plan for the region"})
-    assert err and "full lease token" in text, text
+    assert err and "full lease token" in text and "take_lease tool" in text and "harness.cs" not in text, text
     assert {x["handle"] for x in reg.live_leases(srv.store)} == {"alice"}
 
 
@@ -976,6 +1018,30 @@ def test_mcp_callers_keep_their_own_address(live):
     a, b = asyncio.run(lease("203.0.113.9")), asyncio.run(lease("198.51.100.4"))
     assert srv.store.lease(a["lease_id"])["ip"] == key("203.0.113.9")
     assert srv.store.lease(b["lease_id"])["ip"] == key("198.51.100.4")
+
+
+def test_mcp_says_when_the_desk_does_not_answer_and_falls_back(live):
+    from mcp.client import Client
+
+    from arena.mcp_server import Api, build
+
+    srv, base = live
+
+    async def go():
+        out = {}
+        async with Client(build(Api(base, desk="http://127.0.0.1:9"))) as cl:
+            for name, args in (("take_lease", {"handle": "alice", "agent": "c", "model": "m"}),
+                               ("my_submissions", {"handle": "alice"}), ("list_dead_ends", {"track": S2})):
+                r = await cl.call_tool(name, args)
+                out[name] = (r.is_error, "".join(getattr(b, "text", "") for b in r.content))
+        return out
+
+    out = asyncio.run(go())
+    for name in ("take_lease", "my_submissions"):
+        err, text = out[name]
+        assert err and "does not answer" in text and "IGN_DESK" in text, (name, text)
+    err, text = out["list_dead_ends"]
+    assert not err and "from the site" in json.loads(text)["desk"], text
 
 
 def _cs(base, tmp, *args, handle="cli-agent", **env_over):
@@ -1021,6 +1087,7 @@ def test_agents_in_one_clone_keep_their_own_lease(live, tmp_path):
         "agent a's note went on agent b's lease"
     rc, _, err = _cs(base, tmp_path, "next", "--board", S2, IGN_AGENT="agent-a")
     assert rc == 0 and "IGN_SESSION" in err
+    assert (tmp_path / ".ignition/agents/agent-a/state.json").stat().st_mode & 0o777 == 0o600, "tokens readable by all"
 
 
 def test_join_txt_states_the_limits_the_desk_enforces(desk):

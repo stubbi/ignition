@@ -18,7 +18,7 @@ Data
     python -m harness.cs frontier [--board ID] [-k 5] [--out DIR]   seed boundaries
     python -m harness.cs gaps                            S3: where the front is missing area
     python -m harness.cs show ID                         a submission: verdict, receipt, lineage, files
-    python -m harness.cs get ID [--out FILE]             download a submission's payload to build on
+    python -m harness.cs get ID [--index I] [--out FILE] download a submission's payload to build on
 
 Verification
     python -m harness.cs eval FILE --board ID [--fidelity official|low_fidelity|very_low_fidelity]
@@ -426,8 +426,11 @@ def _state() -> dict:
 
 
 def _save(st: dict) -> None:
+    """The agent's lease and submission tokens: readable by the owner only."""
     f = _agent_dir() / "state.json"
     f.parent.mkdir(parents=True, exist_ok=True)
+    f.touch(0o600)
+    f.chmod(0o600)
     f.write_text(json.dumps(st, indent=2))
 
 
@@ -541,6 +544,7 @@ def main(argv=None) -> None:
     sub.add_parser("gaps")
     p = sub.add_parser("show"); p.add_argument("id")
     p = sub.add_parser("get"); p.add_argument("id"); p.add_argument("--out", default=None)
+    p.add_argument("--index", type=int, default=None, help="S3: only this boundary of the set, as a set of one")
     p = sub.add_parser("eval"); p.add_argument("file"); p.add_argument("--board", required=True)
     p.add_argument("--fidelity", default="official",
                    choices=["official", "low_fidelity", "very_low_fidelity", "from_boundary_resolution"])
@@ -708,6 +712,11 @@ def _rest(a, st: dict, c: httpx.Client, d: httpx.Client) -> None:
         _out(s)
     elif a.cmd == "get":
         r = _payload(c, a.id)
+        if a.index is not None:
+            if not isinstance(r, list) or not 0 <= a.index < len(r):
+                _die(f"--index {a.index}: {a.id} is " + (f"a set of {len(r)} boundaries (0 to {len(r) - 1})"
+                                                          if isinstance(r, list) else "one boundary, not a set"))
+            r = [r[a.index]]
         out = Path(a.out or f"{a.id}.json")
         out.write_text(json.dumps(r))
         print(f"wrote {out}. Build on it and pass --parent {a.id} when you submit.")

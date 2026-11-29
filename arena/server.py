@@ -565,6 +565,12 @@ def _seed(request: Request, b, sid: str, index: int | None = None) -> dict | Non
             "boundary": x["payload"][i], "payload_url": f"{_base(request)}/api/submissions/{sid}/payload"}
 
 
+def _record_id(b) -> str | None:
+    """The track's best public design (S1, S2), where a region with no design of its own starts."""
+    best = None if b.multi else store.best(b.id)
+    return best["id"] if best else None
+
+
 def _region_seeds(request: Request, b, r: dict) -> list[dict]:
     """The region's own seeds: designs of its family (S1, S2) or the front points next to its gap (S3)."""
     if r.get("seeds"):
@@ -664,7 +670,7 @@ def desk_next(request: Request, handle: str, agent: str, model: str, board: str 
         b, r, steered = reg.choose(store, engine, board, region, exact, verified=verified, login=bool(GITHUB_CLIENT_ID))
     except LookupError as e:
         raise HTTPException(409, str(e)) from e
-    role = reg.role_for(store, b.id, r["id"])
+    role = reg.role_for(store, b.id, r["id"], has_designs=bool(r.get("seeds") or r.get("points")))
     secret = secrets.token_urlsafe(18)
     lid = store.new_lease(b.id, handle, agent, model, r["id"], role, _sha(secret), verified, ip)
     for x in budget:
@@ -681,7 +687,7 @@ def desk_next(request: Request, handle: str, agent: str, model: str, board: str 
             "agents_before_you": r["agents"], "waiting": r["pending"], "dead_ends": r["dead_ends"]},
         "role": role,
         "role_task": reg.ROLE_TASK[role],
-        "suggest": reg.suggest(role, b, r, base, seeds),
+        "suggest": reg.suggest(role, b, r, base, seeds, _record_id(b)),
         "team": reg.team(store, lz),
         "record": engine.community_value(b),
         "seeds": seeds,
@@ -706,7 +712,9 @@ def desk_beat(request: Request, response: Response, lease: str | None = Query(No
     b = BOARDS[lz["board"]]
     lapsed = time.time() - lz["last_beat"] > LEASE_STALE_S
     if lapsed:  # someone else may lead the region now: come back with a free role
-        store.x("UPDATE leases SET role=? WHERE id=?", (reg.role_for(store, b.id, lz["region"]), lz["id"]))
+        r0 = next((x for x in reg.regions(store, engine, b) if x["id"] == lz["region"]), {})
+        store.x("UPDATE leases SET role=? WHERE id=?",
+                (reg.role_for(store, b.id, lz["region"], bool(r0.get("seeds") or r0.get("points"))), lz["id"]))
     store.beat(lz["id"])
     lz = store.lease(lz["id"])
     mates = reg.team(store, lz)
@@ -714,7 +722,7 @@ def desk_beat(request: Request, response: Response, lease: str | None = Query(No
     r = next((x for x in reg.regions(store, engine, b) if x["id"] == lz.get("region")), {"id": lz.get("region")})
     return {"ok": True, "record": engine.community_value(b), "region": lz.get("region"), "role": role,
             **({"lapsed": f"your lease had lapsed (no heartbeat for 15 minutes); you are back as {role}"} if lapsed else {}),
-            "role_task": reg.ROLE_TASK.get(role, ""), "suggest": reg.suggest(role, b, r, _base(request)),
+            "role_task": reg.ROLE_TASK.get(role, ""), "suggest": reg.suggest(role, b, r, _base(request), record=_record_id(b)),
             "team": mates, "notes": _region_notes(b.id, lz.get("region"), since, 20),
             **_deprecated(response, "lease", "X-Ignition-Lease"), **_stale()}
 
