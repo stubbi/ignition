@@ -177,7 +177,7 @@ def read_submission(data: bytes, board) -> tuple[list[dict] | None, str]:
     try:
         return verifier.canonical_payload(raw, board), ""
     except verifier.SchemaError as e:
-        return None, f"submission.json does not match the track's format: {e}. The formats are at https://ignition.cafe/developers"
+        return None, f"submission.json does not match the track's format: {e}. The formats are at {_site()}/developers"
 
 
 def _show(repo: str, ref: str, path: str) -> bytes | None:
@@ -794,7 +794,7 @@ def comment_body(stage: str, gate_doc: dict | None = None, landed: list | None =
         ids = sorted({j["id"] for j in (gate_doc or {}).get("jobs", []) if j.get("id")})
         return (f"{MARKERS['done']}\n**Landed** on main as commit [`{sha[:12]}`](https://github.com/{repo_full}/commit/"
                 f"{sha}), authored by your GitHub account. The run stopped before it posted the verdict table here; "
-                "each record has its verdict: " + ", ".join(f"[`{i}`](https://ignition.cafe/s/{i})" for i in ids)
+                "each record has its verdict: " + ", ".join(f"[`{i}`]({_site()}/s/{i})" for i in ids)
                 + ". The site shows it after its next build, within about 10 minutes. This pull request is closed: its "
                 f"files are in that commit.{follow}")
     if stage == "failed":
@@ -805,7 +805,7 @@ def comment_body(stage: str, gate_doc: dict | None = None, landed: list | None =
         sc = "–" if x.get("score") is None else f"{x['score']:.10g}"
         fe = "–" if x.get("feasibility") is None else f"{x['feasibility']:.4g}"
         cr = f"+{x['credit']:.6g}" + (" (record)" if x.get("record") else "") if x.get("credit") else "0"
-        rows.append(f"| [`{x['id']}`](https://ignition.cafe/s/{x['id']}) | {x['board']} | **{x['status']}** | {sc} | {fe} | "
+        rows.append(f"| [`{x['id']}`]({_site()}/s/{x['id']}) | {x['board']} | **{x['status']}** | {sc} | {fe} | "
                     f"{cr} | {'reproduced' if x.get('second_match') else 'did not reproduce'} | "
                     f"{round(x.get('verify_s') or 0)} s |")
     why = "".join(f"\n- `{x['id']}`: {x['reason']}" for x in landed or [] if x.get("status") == "rejected" and x.get("reason"))
@@ -827,6 +827,8 @@ def comment_body(stage: str, gate_doc: dict | None = None, landed: list | None =
 # Re-running the failed jobs of an older run would cancel a newer run of the same pull request (verify.yml's
 # concurrency), so no message suggests it.
 CANCEL_REASONS = ((re.compile(r"The run was cancell?ed by @([A-Za-z0-9-]{1,39})"), "The run was cancelled by {0}.", ""),
+                  (re.compile(r"higher priority waiting request for 'verify-slot-"), "Too many jobs were waiting for "
+                   "a verifier slot, so GitHub cancelled one of this run's.", ""),
                   (re.compile(r"higher priority waiting request"), "A newer run for this pull request replaced it.",
                    "The newer run posts the verdict here."))
 TIMED_OUT_JOB = re.compile(r"exceeded the maximum execution time of (\d+) minutes")
@@ -834,6 +836,11 @@ VERIFIER_FAILED = "The verifier job stopped with an error, so nothing was record
 LANDING_FAILED = ("The verdicts were ready, but landing them on main failed before anything was written, so nothing "
                   "was recorded.")
 LANDING_SKIPPED = "The verdicts were ready, but the landing job did not start, so nothing was recorded."
+
+
+def _site() -> str:
+    """The site that shows the records: vars.SITE_URL in verify.yml."""
+    return (os.environ.get("SITE_URL") or "https://ignition.cafe").rstrip("/")
 
 
 def _owner(repo_full: str) -> str:

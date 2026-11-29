@@ -870,6 +870,8 @@ def test_a_cancelled_run_leaves_the_status_comment_in_a_final_state(monkeypatch)
 @pytest.mark.parametrize("message,reason,push", [
     ("Canceling since a higher priority waiting request for 'verify-3' exists", "A newer run for this pull request",
      False),
+    ("Canceling since a higher priority waiting request for 'verify-slot-long-1' exists",
+     "Too many jobs were waiting for a verifier slot", True),
     ("Something GitHub has not said before.", None, True),
 ])
 def test_the_cancelled_comment_says_why_and_what_to_do(monkeypatch, message, reason, push):
@@ -911,12 +913,13 @@ LANDED = [{"dir": DIR, "sha": "42a3e71e641ca26446f8b11dd2a7d3ed50019ec7",
 @pytest.mark.parametrize("verify,land", [("success", "cancelled"), ("success", "failure")])
 def test_a_run_that_stopped_after_landing_says_it_landed_and_closes_the_pull_request(monkeypatch, verify, land):
     """The push to main comes before the verdict comment: a run cancelled or failing in between has landed."""
+    monkeypatch.setenv("SITE_URL", "https://staging.example/")
     calls = _report(monkeypatch, verify, land, commits=LANDED)
     (_, status), = _patches(calls)
     (body,) = _posts(calls)
     assert status.startswith(gv.MARKERS["finished"])
     assert body.startswith(gv.MARKERS["done"]) and "nothing was recorded" not in body and "push" not in body
-    assert "42a3e71e641c" in body and "https://ignition.cafe/s/S-d4bb65522d70" in body
+    assert "42a3e71e641c" in body and "https://staging.example/s/S-d4bb65522d70" in body and "ignition.cafe" not in body
     assert ("-X", "PATCH", "repos/o/records/pulls/3", "-f", "state=closed") in calls
 
 
