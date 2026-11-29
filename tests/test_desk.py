@@ -2168,3 +2168,40 @@ def test_sigterm_stops_a_desk_whose_write_is_waiting(tmp_path):
         other.execute("ROLLBACK")
     finally:
         desk.kill()
+
+
+def test_a_commit_that_edits_every_record_is_written_in_short_transactions(desk, tmp_path, monkeypatch):
+    import arena.repo
+    from arena.repo import reindex
+
+    srv, c, mirror, seed = desk
+    for i in range(10):
+        _publish_s3(seed, f"S-all{i:02d}", [(-8.0 - i - 0.01 * j, 6.0 + 0.05 * j) for j in range(40)])
+    _publish(seed, "S-pub2", 3, 60.0)
+    assert srv.mirror.sync() is True
+    monkeypatch.setattr(arena.repo, "SWAP_ROWS", 100)
+    for meta in seed.path.glob("submissions/*/*/*/*/meta.json"):  # one commit that touches every record
+        m = json.loads(meta.read_text())
+        meta.write_text(json.dumps({**m, "description": m.get("description", "") + " (edited)"}))
+    _push(seed, "edit every description")
+    points = "SELECT board, submission, idx, x, y FROM front_points ORDER BY submission, idx"
+    before, n0 = srv.store.q(points), srv.store.tx_count
+    srv.store.tx_most_rows = 0
+    assert srv.mirror.sync() is True and srv.mirror.last["mode"] == "incremental"
+    # SQLite counts each copied row once and the two change counters it moves twice: at most 3 x SWAP_ROWS.
+    assert srv.store.q(points) == before and srv.store.tx_most_rows <= 3 * 100, srv.store.tx_most_rows
+    for rc in seed.path.glob("submissions/s3-mhd-stable/*/*/*/receipt.json"):  # every front point moves
+        r = json.loads(rc.read_text())
+        for x in r.get("results") or []:
+            x["point"] = [x["point"][0] - 0.5, x["point"][1]]
+            x["metrics"]["minimum_normalized_magnetic_gradient_scale_length"] += 0.5
+        rc.write_text(json.dumps(r))
+    _push(seed, "re-run every S3 set")
+    srv.store.tx_most_rows = 0
+    assert srv.mirror.sync() is True
+    assert srv.store.tx_count - n0 >= 10 and srv.store.tx_most_rows <= 3 * 100, (srv.store.tx_count - n0,
+                                                                                 srv.store.tx_most_rows)
+    full = Store(tmp_path / "full.db")
+    reindex(srv.repo, full)
+    for sql in ("SELECT * FROM submissions WHERE commit_sha IS NOT NULL ORDER BY id", points):
+        assert srv.store.q(sql) == full.q(sql), sql

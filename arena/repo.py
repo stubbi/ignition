@@ -555,9 +555,9 @@ def reindex(repo: RecordsRepo, store) -> dict:
     """Rebuild the submissions index and S3 front points from the repo. Records that cannot be read or indexed
     are left out and listed under "skipped".
 
-    The new index is built in a separate database and compared with the current one there; one short transaction
-    then writes only the rows that differ, so readers never see a half-built index and writers wait milliseconds,
-    not the seconds a copy of the whole index takes. Submissions that are not in the repo and not committed yet
+    The new index is built in a separate database and compared with the current one there; _swap_in then writes
+    only what differs, a few records per transaction, so no write holds the database for the seconds a copy of
+    the whole index takes. Submissions that are not in the repo and not committed yet
     (queued, running, or private desk verdicts) are kept."""
     import shutil
 
@@ -575,10 +575,7 @@ def reindex(repo: RecordsRepo, store) -> dict:
         finally:
             fresh.close()
         rows, parts, gone = _differences(store, tmp / "index.db")
-        # Into an empty index there is nothing to keep consistent: copy a few records per transaction, so no
-        # write holds the database for the seconds the whole copy takes.
-        cold = not store.q(f"SELECT 1 FROM submissions WHERE NOT {DESK_ROW} LIMIT 1")
-        _swap_in(store, tmp / "index.db", rows, parts, gone, batch=COLD_BATCH if cold else None)
+        _swap_in(store, tmp / "index.db", rows, parts, gone)
         counts["rewritten"] = len(rows | parts | gone)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -586,14 +583,14 @@ def reindex(repo: RecordsRepo, store) -> dict:
 
 
 DESK_ROW = "(source = 'arena' AND commit_sha IS NULL)"  # a desk's own submission: never one from the records
-COLD_BATCH = 4  # records per transaction when filling an empty index
+SWAP_ROWS = 1000  # rows one swap transaction copies at most; a record with more goes in one of its own
 INDEXED = {"submissions": "id", "front_points": "submission", "attachments": "submission"}
 
 
-def _differences(store, built: Path) -> tuple[set[str], set[str], set[str]]:
-    """What the index built at `built` changes in the store: ids whose submission row is new or differs, ids whose
-    front points or attachments differ, and ids of records the build no longer has. Read on a connection of its
-    own: the store answers meanwhile."""
+def _differences(store, built: Path, only: set[str] | None = None) -> tuple[set[str], set[str], set[str]]:
+    """What the index built at `built` changes in the store, among the ids `only` (default: every record of either):
+    ids whose submission row is new or differs, ids whose front points or attachments differ, and ids of records
+    the build no longer has. Read on a connection of its own: the store answers meanwhile."""
     import sqlite3
 
     from .store import BUSY_S
@@ -601,53 +598,89 @@ def _differences(store, built: Path) -> tuple[set[str], set[str], set[str]]:
     con = sqlite3.connect(store.path, timeout=BUSY_S)
     try:
         con.execute("ATTACH DATABASE ? AS fresh", (str(built),))
+        con.execute("CREATE TEMP TABLE scope (id TEXT PRIMARY KEY)")
+        if only is None:
+            con.execute(f"INSERT INTO temp.scope SELECT id FROM main.submissions WHERE NOT {DESK_ROW} "
+                        "UNION SELECT id FROM fresh.submissions")
+        else:
+            con.executemany("INSERT OR IGNORE INTO temp.scope VALUES (?)", [(i,) for i in only])
         cols = [r[1] for r in con.execute("PRAGMA fresh.table_info(submissions)")]
         both = ", ".join(f"f.{c}" for c in cols), ", ".join(f"m.{c}" for c in cols)
         rows = {r[0] for r in con.execute(
             f"SELECT f.id FROM fresh.submissions f LEFT JOIN main.submissions m ON m.id = f.id "
-            f"WHERE m.id IS NULL OR ({both[0]}) IS NOT ({both[1]})")}
+            f"WHERE f.id IN (SELECT id FROM temp.scope) AND (m.id IS NULL OR ({both[0]}) IS NOT ({both[1]}))")}
         parts: set[str] = set()
-        ours = f"SELECT id FROM main.submissions WHERE NOT {DESK_ROW} UNION SELECT id FROM fresh.submissions"
         for table, keys in (("front_points", "board, submission, idx, x, y"),
                             ("attachments", "submission, kind, name, sha256")):
             for a, b in (("fresh", "main"), ("main", "fresh")):
                 parts |= {r[0] for r in con.execute(
-                    f"SELECT submission FROM (SELECT {keys} FROM {a}.{table} WHERE submission IN ({ours}) EXCEPT "
-                    f"SELECT {keys} FROM {b}.{table} WHERE submission IN ({ours}))")}
-        gone = {r[0] for r in con.execute(f"SELECT id FROM main.submissions WHERE NOT {DESK_ROW} AND id NOT IN "
-                                          "(SELECT id FROM fresh.submissions)")}
+                    f"SELECT submission FROM (SELECT {keys} FROM {a}.{table} WHERE submission IN "
+                    f"(SELECT id FROM temp.scope) EXCEPT SELECT {keys} FROM {b}.{table} WHERE submission IN "
+                    "(SELECT id FROM temp.scope))")}
+        gone = {r[0] for r in con.execute(
+            f"SELECT id FROM main.submissions WHERE id IN (SELECT id FROM temp.scope) AND NOT {DESK_ROW} "
+            "AND id NOT IN (SELECT id FROM fresh.submissions)")}
     finally:
         con.close()
     return rows, parts - gone, gone
 
 
-def _swap_in(store, built: Path, rows: set[str], parts: set[str], gone: set[str], batch: int | None = None) -> None:
-    """In one transaction that touches nothing else (with `batch`, one per that many records): the submission rows
-    of `rows` and the front points and attachments of `parts` copied from the index built at `built`; everything
-    of `gone` deleted."""
+def _swap_in(store, built: Path, rows: set[str], parts: set[str], gone: set[str]) -> None:
+    """Copies what changed from the index built at `built`, in transactions of at most SWAP_ROWS rows, so none
+    holds the database long. First the front points and attachments of `parts` (those of `gone` deleted), a few
+    records at a time; then the submission rows one track at a time, so a track's records and credit chain change
+    together (a track with more than SWAP_ROWS changed rows changes in parts)."""
     if not rows and not parts and not gone:
         return
-    if batch:
-        ids = sorted(rows | parts | gone)
-        for i in range(0, len(ids), batch):
-            part = set(ids[i:i + batch])
-            _swap_in(store, built, rows & part, parts & part, gone & part)
-        return
-    with store._held():  # ATTACH cannot run inside a transaction; the lock keeps other threads off the connection
+    from collections import Counter
+
+    def chunks(ids: list[str], cost: dict[str, int]):
+        batch, n = [], 0
+        for i in ids:
+            if batch and n + cost[i] > SWAP_ROWS:
+                yield batch
+                batch, n = [], 0
+            batch.append(i)
+            n += cost[i]
+        if batch:
+            yield batch
+
+    with store._held():
         db = store._db
         db.execute("ATTACH DATABASE ? AS fresh", (str(built),))
         try:
-            for name, ids in (("swap_rows", rows | gone), ("swap_parts", parts | gone)):
-                db.execute(f"CREATE TEMP TABLE IF NOT EXISTS {name} (id TEXT PRIMARY KEY)")
-                db.execute(f"DELETE FROM temp.{name}")
-                db.executemany(f"INSERT INTO temp.{name} VALUES (?)", [(i,) for i in ids])
-            with store.tx():
-                for table, col in INDEXED.items():
-                    ids = "temp.swap_rows" if table == "submissions" else "temp.swap_parts"
-                    cols = ",".join(r[1] for r in db.execute(f"PRAGMA fresh.table_info({table})"))
-                    db.execute(f"DELETE FROM main.{table} WHERE {col} IN (SELECT id FROM {ids})")
-                    db.execute(f"INSERT INTO main.{table} ({cols}) SELECT {cols} FROM fresh.{table} "
-                               f"WHERE {col} IN (SELECT id FROM {ids})")
+            every = json.dumps(sorted(rows | parts | gone))
+            track: dict[str, str] = {}
+            for schema in ("main", "fresh"):
+                track.update({r[0]: r[1] for r in db.execute(
+                    f"SELECT id, board FROM {schema}.submissions WHERE id IN (SELECT value FROM json_each(?))",
+                    (every,))})
+            cost: Counter = Counter()
+            for schema in ("main", "fresh"):
+                for table in ("front_points", "attachments"):
+                    for r in db.execute(f"SELECT submission, COUNT(*) FROM {schema}.{table} WHERE submission IN "
+                                        "(SELECT value FROM json_each(?)) GROUP BY submission", (every,)):
+                        cost[r[0]] += r[1]
+
+            def copy(tables: tuple[str, ...], ids: list[str]) -> None:
+                j = json.dumps(ids)
+                with store.tx():
+                    for table in tables:
+                        col = INDEXED[table]
+                        cols = ",".join(r[1] for r in db.execute(f"PRAGMA fresh.table_info({table})"))
+                        db.execute(f"DELETE FROM main.{table} WHERE {col} IN (SELECT value FROM json_each(?))", (j,))
+                        db.execute(f"INSERT INTO main.{table} ({cols}) SELECT {cols} FROM fresh.{table} "
+                                   f"WHERE {col} IN (SELECT value FROM json_each(?))", (j,))
+
+            def order(ids) -> list[str]:
+                return sorted(ids, key=lambda i: (track.get(i, ""), i))
+
+            for batch in chunks(order(parts | gone), {i: max(1, cost[i]) for i in parts | gone}):
+                copy(("front_points", "attachments"), batch)
+            for board in sorted({track.get(i, "") for i in rows | gone}):
+                ids = order(i for i in rows | gone if track.get(i, "") == board)
+                for batch in chunks(ids, dict.fromkeys(ids, 1)):
+                    copy(("submissions",), batch)
         finally:
             db.execute("DETACH DATABASE fresh")
 
@@ -706,13 +739,10 @@ def index_changed(repo: RecordsRepo, store, rev: str, changed: list[str], max_re
         fresh = Store(root / "index.db")  # built outside the store: reading files and git needs no lock
         try:
             counts = _fill(repo, fresh, entries, rev=rev, skipped=skipped)
-            built = {r["id"] for r in fresh.q("SELECT id FROM submissions")}
         finally:
             fresh.close()
         touched = ids | {e["meta"]["id"] for e in entries}
-        desk = {r["id"] for r in store.q(f"SELECT id FROM submissions WHERE {DESK_ROW} AND id IN "
-                                         f"({','.join('?' * len(touched))})", tuple(touched))} if touched else set()
-        _swap_in(store, root / "index.db", built, built, touched - built - desk)
+        _swap_in(store, root / "index.db", *_differences(store, root / "index.db", only=touched))
         counts["replayed"] = len(later)
         return counts
     finally:
