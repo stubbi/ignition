@@ -332,3 +332,17 @@ def test_gate_refuses_line_breaks_that_would_forge_trailers(tmp_path, field, val
     res = gv.gate(str(repo.path), base, head, "alice")
     assert not res["ok"]
     assert any(f"{field} must be a single line" in e for e in res["errors"]), res["errors"]
+
+
+def test_gate_accepts_only_plain_files(tmp_path):
+    repo, base, head, rel = make_pr(tmp_path)
+    sh(repo.path, "git", "checkout", "-q", "pr")
+    (repo.path / rel / "METHOD.md").unlink()
+    (repo.path / rel / "METHOD.md").symlink_to("../../../../../README.md")
+    sh(repo.path, "git", "add", "-A")
+    sh(repo.path, "git", "-c", "user.name=alice", "-c", "user.email=a@x", "commit", "-q", "-m", "link")
+    head = repo.git("rev-parse", "HEAD").strip()
+    sh(repo.path, "git", "checkout", "-q", "main")
+    res = gv.gate(str(repo.path), base, head, "alice")
+    assert not res["ok"]
+    assert any("must be a plain file" in e for e in res["errors"]), res["errors"]

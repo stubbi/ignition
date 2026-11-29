@@ -127,6 +127,11 @@ def gate(repo: str, base: str, head: str, author: str, active: int = 0, author_i
         if status != "A":
             errors.append(f"{path}: a submission may only add files ({status})")
             continue
+        entry = _git(repo, "ls-tree", head, "--", path).split("\t", 1)[0].split()
+        if entry[:2] != ["100644", "blob"]:
+            # Only plain files: a link or a submodule could point the trusted merge outside the submission folder.
+            errors.append(f"{path}: must be a plain file (mode 100644), not {' '.join(entry[:2]) or 'missing'}")
+            continue
         parts = path.split("/")
         if parts[0] == "library" and len(parts) == 3 and parts[2].endswith(".json"):
             library.append(path)
