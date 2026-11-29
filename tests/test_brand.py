@@ -1,8 +1,9 @@
 """The brand assets in web/ are exactly what scripts/make_brand.py draws, and the mark keeps the properties its
 design depends on: an ink trefoil whose crossings survive thresholding at 32 px (the upper strand unbroken, the
 lower one broken by at least 2 device pixels on each side) and whose lobes stay open, no lobe pointing down and
-no mirror symmetry (so it is not read as a triquetra or a biohazard sign), one colour in the bead, which rides
-the ribbon with ink on both sides of it, passes under it at the crossings and rests away from every crossing when still,
+no mirror symmetry (so it is not read as a triquetra or a biohazard sign), one colour in the bead, which sits on
+the ribbon with ink on both sides of it and rests away from every crossing when still, moving dots that lie whole
+on the ribbon, keep three particles in view and go dark under the crossings,
 motion that runs on the compositor with one timing everywhere, a pause control, a still mark under reduced
 motion, a small inline footprint, true wording, and an icon that reads on light and dark tab bars."""
 
@@ -43,9 +44,10 @@ def test_nav_draws_the_same_shapes_and_timing():
     assert mb.inline_defs() in HTML, "run python scripts/make_brand.py: the nav mark differs from the assets"
     data = json.loads(re.search(r'<script type="application/json" id="ign-knot">(.*?)</script>', HTML).group(1))
     assert data == {"motion": "/brand/mark-motion.svg", "lap": mb.LAP_S}
-    assert f".ign-win i{{animation-duration:{mb.LAP_S}s;" in mb.motion_file()
-    assert f".b{{animation:{mb.LAP_S}s step-end infinite p}}" in mb.mark_animated()
-    assert "IGN ? IGN.lap" in HTML, "the Brand page must read the timing from the mark's data"
+    period = mb._f(mb.LAP_S / mb.KNOT["s32"]["beads"], 4)
+    for c in ("l", "s"):
+        assert f".ign-run.{c} circle{{animation-name:ign-f{c};animation-duration:{period}s}}" in mb.motion_file()
+    assert f".b circle{{animation-name:f;animation-duration:{period}s}}" in mb.mark_animated()
 
 
 def test_motion_is_shipped_not_computed_in_the_page():
@@ -55,6 +57,10 @@ def test_motion_is_shipped_not_computed_in_the_page():
         assert name not in script, name
     # One deferred start per mark (two frames, so the compositor takes the animations), and no frame loop.
     assert script.count("requestAnimationFrame(") == 2 and "requestAnimationFrame(() => requestAnimationFrame(() =>" in script
+    # Any live IntersectionObserver made Chrome run every animation on the page on the main thread, every frame.
+    assert "IntersectionObserver(" not in script
+    # The footer's mark is far below the viewport, where Chrome does not paint it: it stays still.
+    assert 'if (!box.closest("footer")) start(box)' in script
 
 
 # ------------------------------------------------------------------ the knot
@@ -118,11 +124,15 @@ def test_the_crossings_survive_thresholding():
     # Render the 32 px drawing at 1x (and at 2x), threshold at half coverage, then at each crossing: the upper
     # strand is ink all the way through, and the lower one runs on ground for at least 2 device pixels on each
     # side of it. Round 9's drawing kept 2.2 px at the worst break; viewers still saw the crossings fill in.
+    k = mb.KNOT["s32"]
+    unit = k["length"] / len(k["path"])
     for px, least in ((32, 2.5), (64, 5.0)):
         ink = _coverage("s32", px) >= 0.5
-        k = mb.KNOT["s32"]
         for c in k["crossings"]:
-            for t in np.linspace(-1.5, 1.5, 61):
+            # The upper strand is checked across the whole crossing, as far as the farthest end of its own two
+            # breaks (round 11 checked only 3.8 units each side, against 21.6 units of breaks).
+            reach = sorted(math.dist(c["at"], e) for b in k["breaks"] for e in (b[:2], b[2:]))[3] / unit
+            for t in np.linspace(-reach, reach, 241):
                 x, y = _along("s32", c["over"], t)
                 assert ink[int(y * px / 64), int(x * px / 64)], f"the upper strand breaks at {c['at']} at {px} px"
             for step in (-1, 1):
@@ -183,21 +193,47 @@ def test_no_lobe_points_down_and_no_mirror_symmetry():
         assert sm.iou(m, m[:, ::-1]) < 0.9, f"{size}: the knot is nearly symmetric about a vertical axis"
 
 
-def test_the_bead_stays_on_the_knot_and_dives_under_at_the_crossings():
+def _disc_on_ribbon(m: np.ndarray, x: float, y: float, r: float) -> bool:
+    """Every mask pixel whose centre is inside the disc is ink (512 px mask, a quarter-unit allowance)."""
+    n = m.shape[0]
+    s = n / 64
+    rr = max(0.0, r - 0.25)
+    i0, i1 = int((y - rr) * s), int((y + rr) * s) + 1
+    j0, j1 = int((x - rr) * s), int((x + rr) * s) + 1
+    ii, jj = np.mgrid[max(0, i0):min(n, i1), max(0, j0):min(n, j1)]
+    inside = ((jj + 0.5) / s - x) ** 2 + ((ii + 0.5) / s - y) ** 2 <= rr * rr
+    return bool(m[ii[inside], jj[inside]].all())
+
+
+def test_every_dot_lies_whole_on_the_ribbon_and_none_under_a_crossing():
+    # The critic found round 11's bead hanging off a cut end for two or three steps after each crossing; its test
+    # checked only the bead's centre. Every dot, at its drawn size, must lie on the ribbon with its rim of ink.
     for size in SIZES:
         k = mb.KNOT[size]
-        m, n = _mask(size), len(k["path"])
+        m, n, r = _mask(size), len(k["path"]), k["bead"] / 2
         scale = k["scale"]
-        assert len(scale) == n and all(0 <= v <= 1 for v in scale)
-        # Where it is drawn at full size, the bead's centre is on the ribbon.
-        off = [i for i, (x, y) in enumerate(k["path"]) if scale[i] == 1 and not _at(m, x, y)]
-        assert not off, f"{size}: the bead leaves the ribbon at steps {off}"
+        assert len(scale) == n and all(v == 0 or 0.4 <= v <= 1 for v in scale)
+        off = [i for i, ((x, y), v) in enumerate(zip(k["path"], scale)) if v and not _disc_on_ribbon(m, x, y, r * v)]
+        assert not off, f"{size}: dots {off} are not wholly on the ribbon"
         for c in k["crossings"]:
-            at = round(c["under"] * n) % n
-            assert scale[at] == 0, f"{size}: the bead shows where it passes under at {c['at']}"
-            assert scale[round(c["over"] * n) % n] == 1, f"{size}: the bead shrinks where it passes over at {c['at']}"
-        hidden = sum(v == 0 for v in scale) / n
-        assert hidden <= 0.35, f"{size}: the bead is hidden for {hidden:.0%} of the lap"
+            assert scale[round(c["under"] * n) % n] == 0, f"{size}: a dot shows where the line passes under at {c['at']}"
+            assert scale[round(c["over"] * n) % n] == 1, f"{size}: the dot is smaller where the line passes over at {c['at']}"
+
+
+def test_particles_are_always_in_view():
+    # The owner asked for a mark that moves all the time. Six particles, a sixth of a lap apart, each lighting the
+    # dot it is on and fading to the next; at every moment at least three are on a dot at 0.4 of full size or more.
+    for size in SIZES:
+        k = mb.KNOT[size]
+        n, beads = len(k["path"]), k["beads"]
+        for t in np.linspace(0, 1, 721):
+            seen = 0
+            for b in range(beads):
+                q = (t + b / beads) * n
+                lo, w = int(q) % n, q - int(q)
+                lit = max(k["scale"][lo] * (1 - w), k["scale"][(lo + 1) % n] * w)
+                seen += lit >= 0.4
+            assert seen >= 3, f"{size}: only {seen} particles show at {t:.3f} of the lap"
 
 
 def test_the_bead_rides_the_ribbon_away_from_every_crossing():
@@ -209,11 +245,14 @@ def test_the_bead_rides_the_ribbon_away_from_every_crossing():
         assert _at(_mask(size), *k["rest"]), f"{size}: the bead is not on the ribbon"
         rows = np.flatnonzero(_mask(size).any(axis=1)) * 64 / 512
         assert k["rest"][1] >= rows.max() - 0.25 * (rows.max() - rows.min()), f"{size}: the bead is not near the bottom"
-        assert 0.7 * k["width"] <= k["bead"] <= 0.9 * k["width"] and "casing" not in k, size
+        assert (0.55 if size == "s32" else 0.65) * k["width"] <= k["bead"] <= 0.75 * k["width"] or size == "s16", size
+        assert "casing" not in k
         if "path" in k:
             assert math.dist(k["path"][0], k["rest"]) < 0.5, f"{size}: the lap does not start where the bead rests"
-    for name in ("mark.svg", "mark-small.svg", "favicon.svg", "logo.svg"):
-        assert f'fill="{mb.BEAD_FILL["light" if name != "favicon.svg" else "dark"]}" cx=' in (WEB / name).read_text(), name
+    for name in ("mark.svg", "mark-small.svg", "logo.svg"):
+        assert f'fill="{mb.BEAD_FILL["light"]}" cx=' in (WEB / name).read_text(), name
+    # At 16 px a bead is a stray red pixel (critic, round 11), so the icon has none.
+    assert mb.KNOT["s16"]["bead"] == 0 and "<circle" not in (WEB / "favicon.svg").read_text()
     defs = mb.inline_defs()
     assert defs.count('class="ign-still"') == 2 and "ign-still-c" not in defs + HTML
     assert defs.count('class="ign-k"') == 2
@@ -256,13 +295,16 @@ def test_the_mark_passes_the_brand_check():
 
 
 def test_motion_runs_on_the_compositor():
-    motion = mb.motion_file()
-    frames = re.findall(r"@keyframes [\w-]+\{((?:[\d.]+%\{[^}]*\})+)\}", motion)
-    assert len(frames) == 2
-    for f in frames:
-        props = set(re.findall(r"\{(\w+):", f))
-        assert props <= {"transform", "opacity"}, f"only transform and opacity are animated, not {props}"
-    assert "clip-path" not in motion, "a clip on the bead's box can keep the animation off the compositor"
+    # Transform animations of the beads fell back to the main thread on the home page in most loads (round 12);
+    # opacity stayed on the compositor in every load. Only opacity is animated, linearly, with no clip.
+    for motion in (mb.motion_file(), mb.mark_animated()):
+        frames = re.findall(r"@keyframes [\w-]+\{((?:[\d.,%]+\{[^}]*\})+)\}", motion)
+        assert frames
+        for f in frames:
+            props = set(re.findall(r"\{(\w[\w-]*):", f))
+            assert props == {"opacity"}, f"only opacity is animated, not {props}"
+        assert "clip-path" not in motion and "transform" not in motion and "step" not in motion
+        assert "animation-timing-function:linear" in motion
 
 
 def test_inline_mark_is_small():
@@ -272,12 +314,17 @@ def test_inline_mark_is_small():
 # ------------------------------------------------------------------ motion and the icon
 def test_motion_can_be_paused_and_follows_reduced_motion():
     assert ":root[data-motion=off] *" in HTML and "animation:none!important" in HTML
-    assert ":root[data-motion=off] .ign-win{display:none}" in HTML, "the bead hides when motion is off"
+    assert ":root[data-motion=off] .ign-run{display:none}" in HTML, "the dots hide when motion is off"
     toggles = re.findall(r'<button type="button" class="motion[^"]*" data-motion-toggle', HTML)
     assert len(toggles) >= 3, "the pause control belongs next to the logo, in the footer and on the Brand page"
     assert HTML.index('id="brand"') < HTML.index('class="motion markmotion"') < HTML.index('<nav class="main"'), "next to the logo"
-    assert 'b.classList.contains("markmotion") && !on && !chosen' in HTML, "no play button by the logo on a reduced-motion first visit"
-    assert ".markmotion[hidden]{display:none}" in HTML, "display:inline-flex on .motion would otherwise show the hidden button"
+    # The buttons are in the HTML from the first paint, so the header does not shift when the script runs (critic,
+    # round 11: 52 px at 2.8 s). A first visit that asks for less motion gets no play button by the logo, by CSS.
+    assert 'data-motion-toggle title="Pause animations" hidden' not in HTML
+    assert "@media (prefers-reduced-motion:reduce){.markmotion{display:none}:root.motion-chosen .markmotion{display:inline-flex}}" in HTML
+    head = HTML[:HTML.index("</head>")]
+    assert 'localStorage.getItem("ign-motion")) document.documentElement.classList.add("motion-chosen")' in head
+    assert '<p style="margin:10px 0 0"><button' not in HTML
     assert 'matchMedia("(prefers-reduced-motion: reduce)")' in HTML
     assert '"Animations paused."' in HTML and '(on ? "Pause" : "Play") + " animations"' in HTML
     assert "@media (prefers-reduced-motion:reduce){.b{display:none}.r{display:inline}}" in mb.mark_animated()
@@ -317,12 +364,11 @@ def test_small_mark_file_has_no_tile():
 def test_physics_wording_is_true():
     brand = HTML[HTML.index("async function pBrand()"):HTML.index("/* ---------- router ---------- */")]
     source = Path(mb.__file__).read_text()
-    for claim in ("The mark is a trefoil, the simplest knot",
-                  "after two turns round the machine and three turns round the plasma traces this knot",
-                  "not a field line from one of our records", "like a particle that follows the field line",
-                  "The knot is drawn in ink", "The one colour in the mark is the bead",
-                  "It passes under the ribbon at each crossing"):
+    for claim in ("The mark is a trefoil, the simplest non-trivial knot",
+                  "goes twice round a fusion machine and three times round its plasma before it closes traces this knot",
+                  "The dots are particles that follow the line and pass under it at the crossings"):
         assert claim in brand, claim
-    for wrong in ("cappuccino", "steam", "twisted band", "Celtic", "triquetra", "Its speed is drawing"):
+    for wrong in ("cappuccino", "steam", "twisted band", "Celtic", "triquetra", "Its speed is drawing", "crimson",
+                  "the colour of this text", "The button next to the logo"):
         assert wrong not in brand and wrong not in source, wrong
     assert "rotational transform 3/2" in source and "two turns" in source

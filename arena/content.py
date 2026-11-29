@@ -190,7 +190,7 @@ def register(app, store, repo, base) -> None:
 
         r = brand_check.report()
         return {"spectrum": brand_check.SPECTRUM, "neutral": brand_check.NEUTRAL, "plasma": brand_check.PLASMA,
-                "contrast": r["contrast"], "cvd": r["cvd"], "failures": r["failures"]}
+                "mark": brand_check.MARK, "contrast": r["contrast"], "cvd": r["cvd"], "failures": r["failures"]}
 
 
 def crumbs(b: str, trail: list[tuple[str, str]]) -> dict:

@@ -2,13 +2,15 @@
 machine and three times round the plasma (rotational transform 3/2), and the bead, a particle riding it.
 
 Round 8 kept three drawings of the knot (k1 to k3); round 9 three colour schemes (j1 to j3, commit f700617);
-round 10 two beads (m1 and m2, commit e07b6d4). Their files stay in web/brand/concepts. The site's mark:
+round 10 two beads (m1 and m2, commit e07b6d4). Their files are in docs/brand-history, outside the published
+site. The site's mark:
     - an ink trefoil, drawn once per size (DRAWINGS), each with a sub-pixel shift found by --hint so that,
       rendered at its size and thresholded at half coverage, the upper strand is unbroken and, at 24 px and up,
       the lower one shows a break of at least 2 device pixels on each side. The lobe setting is 2.2: at j1's 2.0
       the 24 px drawing's upper strand breaks, and at 2.1 its breaks close to 1.3 px;
-    - a Dalpha bead on the ribbon, a little narrower than it, so the ink runs on past the bead on both sides. It
-      rests where it is farthest from every crossing, break and lobe tip.
+    - a Dalpha bead on the ribbon, narrower than it, so the ink runs on past the bead on both sides. At rest it
+      sits where it is farthest from every crossing, break and lobe tip; the 16 px icon has none;
+    - in motion, six particles that run round the line: dots at fixed places that light up in turn (lap, DOTS).
 
     python scripts/brand_knot.py                     # scripts/brand_knot.json for the site
     python scripts/brand_knot.py --sheet PNG         # the contact sheet with tab strips at 1x and 2x
@@ -35,7 +37,7 @@ import brand_concepts as bc  # noqa: E402
 from brand_check import MARK, NEUTRAL  # noqa: E402
 
 OUT_JSON = ROOT / "scripts" / "brand_knot.json"
-CONCEPTS = ROOT / "web" / "brand" / "concepts"
+CONCEPTS = ROOT / "docs" / "brand-history"
 BOX = 64.0
 SAMPLES = 1800
 
@@ -57,9 +59,16 @@ DRAWINGS = {
     "s24": {"px": 24, "width": 10.0, "gap": 6.4, "margin": 1.5, "shift": (0.0, 0.25)},
     "s16": {"px": 16, "width": 8.4, "gap": 5.6, "margin": 3.0, "shift": (0.25, -0.5)},
 }
-# The bead's diameter in ribbon widths. Round 10's bead was 1.2 widths in a casing of the ground colour, and the
-# casing cut the ribbon on both sides, so viewers saw the strand end in the dot.
-BEAD = 0.8
+# The bead's diameter in ribbon widths, per drawing. Round 10's bead was 1.2 widths in a casing of the ground
+# colour, and the casing cut the ribbon on both sides, so viewers saw the strand end in the dot. Round 11's was
+# 0.8, which left 0.48 px of ink beside it at 32 px: a mauve fringe at 1x. At 16 px a bead is a stray red pixel,
+# so the icon has none.
+BEAD = {"large": 0.7, "s32": 0.6, "s24": 0.6, "s16": 0.0}
+# The ink kept on each side of a moving bead, in ribbon widths: the bead shrinks as the ribbon runs out.
+RIM = 0.1
+# Particles on the line while the mark moves, evenly spaced. The knot repeats every third of a lap, so three
+# would pass under the three crossings at the same moment and all vanish; with six, three are always in view.
+BEADS_PER_LAP = 6
 TILE = NEUTRAL["light"]["ink"]
 CLOSE = 1.4  # inner corners of the ribbon sharper than this radius are rounded
 SOFTEN = 0.6  # and the corners where the ribbon is cut, to this radius
@@ -92,7 +101,7 @@ def resample(p: np.ndarray, d: np.ndarray, n: int = SAMPLES) -> tuple[np.ndarray
     return np.c_[np.interp(u, s, q[:, 0]), np.interp(u, s, q[:, 1])], np.interp(u, s, dd), s[-1]
 
 
-def drawing(v: dict, size: dict) -> dict:
+def drawing(v: dict, size: dict, name: str = "large") -> dict:
     """The ribbon, scaled so that it fills the box less the margin, with its breaks and the bead's path."""
     p, d = curve(v)
     span = np.ptp(p, axis=0)
@@ -132,14 +141,14 @@ def drawing(v: dict, size: dict) -> dict:
     clearance = np.array([np.hypot(*(marks - q).T).min() for q in p])
     best = clearance.max()
     rest = int(np.argmax(clearance))
-    return {"shape": shape, "centre": p, "depth": d, "length": length,
+    return {"name": name, "shape": shape, "centre": p, "depth": d, "length": length,
             "crossings": crossings, "width": w, "gap": gap,
             "rest": [round(float(p[rest, 0]), 2), round(float(p[rest, 1]), 2)], "rest_frac": rest / n,
             "rest_clearance": round(float(best), 2)}
 
 
 def bead_diameter(dr: dict) -> float:
-    return round(BEAD * dr["width"], 2)
+    return round(BEAD[dr["name"]] * dr["width"], 2)
 
 
 def gap_lengths(dr: dict, px: int) -> list[tuple[bool, list[float]]]:
@@ -202,8 +211,8 @@ def path_d(g, tol: float, nd: int) -> str:
 
 def _with_bead(dr: dict, theme: str) -> str:
     (x, y), r = dr["rest"], bead_diameter(dr) / 2
-    return (f'<path fill="{MARK["knot"][theme]}" fill-rule="evenodd" d="{bc.path_d(dr["shape"])}"/>'
-            f'<circle fill="{MARK["bead"][theme]}" cx="{x}" cy="{y}" r="{r}"/>')
+    knot = f'<path fill="{MARK["knot"][theme]}" fill-rule="evenodd" d="{bc.path_d(dr["shape"])}"/>'
+    return knot + (f'<circle fill="{MARK["bead"][theme]}" cx="{x}" cy="{y}" r="{r}"/>' if r else "")
 
 
 def svg(dr: dict, theme: str, title: str = "Ignition", bead: bool = True) -> str:
@@ -215,8 +224,8 @@ def svg(dr: dict, theme: str, title: str = "Ignition", bead: bool = True) -> str
 
 
 def icon() -> str:
-    """The 16 to 32 px icon: the s16 drawing, light on an ink tile, with its bead."""
-    dr = drawing(VARIANTS[SITE_VARIANT], DRAWINGS["s16"])
+    """The 16 to 32 px icon: the s16 drawing, light on an ink tile."""
+    dr = drawing(VARIANTS[SITE_VARIANT], DRAWINGS["s16"], "s16")
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="13" '
             f'fill="{TILE}"/>{_with_bead(dr, "dark")}</svg>')
 
@@ -229,7 +238,7 @@ def hint(name: str) -> list:
     size, out = DRAWINGS[name], []
     for margin in (size["margin"] - 0.5, size["margin"], size["margin"] + 0.5):
         for sx, sy in itertools.product((-0.5, -0.25, 0.0, 0.25), repeat=2):
-            dr = drawing(VARIANTS[SITE_VARIANT], {**size, "margin": margin, "shift": (sx, sy)})
+            dr = drawing(VARIANTS[SITE_VARIANT], {**size, "margin": margin, "shift": (sx, sy)}, name)
             one, two = gap_lengths(dr, size["px"]), gap_lengths(dr, 2 * size["px"])
             ok = all(o for o, _ in one) and all(o for o, _ in two)
             out.append((ok, min(min(g) for _, g in one), min(min(g) for _, g in two), margin, sx, sy))
@@ -237,19 +246,57 @@ def hint(name: str) -> list:
 
 
 PRECISION = {"large": (0.03, 2), "s32": (0.1, 1), "s16": (0.1, 1)}
-# The bead's positions per lap. It holds each one, so the page changes 12 (small) or 24 (large) times a second.
-STEPS = {"large": 192, "s32": 96}
+# The particles move by light, not by transform: dots sit at fixed places along the line, and each one fades in
+# and out as a particle passes. These are the dots per sixth of a lap (the spacing between particles); about
+# 2.5 units apart at 32 px and 2 in the large drawing, close enough that a fade from one dot to the next reads
+# as motion. Opacity is the one property Chrome kept on the compositor on every page we measured: transform
+# animations fell back to the main thread on the home page in most loads.
+DOTS = {"large": 20, "s32": 16}
+
+
+def lap(dr: dict, steps: int) -> tuple[list, list]:
+    """Places along the line from the rest point, each with the size of the dot there. A dot keeps RIM of ink on
+    each side, so dots get smaller as the ribbon runs out at a break; from one break end to the other, through the
+    crossing, there are none."""
+    from shapely.geometry import Point
+    from shapely.prepared import prep
+
+    p, n, w = dr["centre"], len(dr["centre"]), dr["width"]
+    r = bead_diameter(dr) / 2
+    inside = prep(dr["shape"])
+    edge = dr["shape"].boundary
+    on = np.array([inside.contains(Point(*q)) for q in p])
+    gone = np.zeros(n, bool)
+    for c in dr["crossings"]:
+        i0 = int(round(c["under"] * n)) % n
+        gone[i0] = True
+        for step in (1, -1):
+            k, left = i0, False
+            while True:
+                k = (k + step) % n
+                if not on[k]:
+                    left = True
+                elif left:
+                    break
+                gone[k] = True
+    room = np.array([0.0 if gone[i] or not on[i] else edge.distance(Point(*q)) for i, q in enumerate(p)])
+    allowed = np.clip((room - RIM * w) / r, 0, 1)
+    start = round(dr["rest_frac"] * n)
+    idx = (start + np.arange(steps) * n // steps) % n
+    scale = [0.0 if v < 0.4 else math.floor(v * 20) / 20 for v in (float(allowed[i]) for i in idx)]
+    path = [[round(float(x), 2), round(float(y), 2)] for x, y in p[idx]]
+    return path, scale
 
 
 def site_json(v: str = SITE_VARIANT) -> dict:
     """What the site draws: the large knot (64 px and up), the 32 px one (nav, footer) and the 16 px one (the icon).
-    Each has the knot, the bead at rest and the checks; the two that move also have the bead's path, with the
-    bead's size at each step."""
+    Each has the knot, the bead at rest and the checks; the two that move also have the places of their dots
+    along the line, from the rest point, with the size of each (0 where there is none)."""
     out = {"variant": v,
            "about": "trefoil; a field line closing after 2 turns round the machine and 3 round the plasma",
            "box": BOX, "lap_s": 8}
     for name in ("large", "s32", "s16"):
-        dr = drawing(VARIANTS[v], DRAWINGS[name])
+        dr = drawing(VARIANTS[v], DRAWINGS[name], name)
         diameter = bead_diameter(dr)
         k = {"d": path_d(dr["shape"], *PRECISION[name]),
              "width": dr["width"], "gap": dr["gap"], "bead": diameter,
@@ -258,22 +305,10 @@ def site_json(v: str = SITE_VARIANT) -> dict:
              "crossings": [{key: c[key] for key in ("over", "under", "at", "angle")} for c in dr["crossings"]],
              "breaks": [[round(x, 2) for x in g[:2] + g[-2:]] for c in dr["crossings"] for g in c["gaps"]],
              "check_1x": gap_lengths(dr, DRAWINGS[name]["px"]), "check_2x": gap_lengths(dr, 2 * DRAWINGS[name]["px"])}
-        if name in STEPS:
-            n = STEPS[name]
-            start = round(dr["rest_frac"] * len(dr["centre"]))  # the lap starts where the bead rests
-            idx = (start + np.arange(n) * len(dr["centre"]) // n) % len(dr["centre"])
-            k["path"] = [[round(float(x), 2), round(float(y), 2)] for x, y in dr["centre"][idx]]
-            # Near a crossing it passes under, the bead shrinks so that it never overlaps the break or the upper
-            # strand, and vanishes between them: it dives under the ribbon and comes out on the other side.
-            frac = (start + np.arange(n) * len(dr["centre"]) // n) / len(dr["centre"])
-            radius = diameter / 2
-            scale = np.ones(n)
-            for c in dr["crossings"]:
-                cut = (dr["width"] / 2 + dr["gap"]) / max(math.sin(math.radians(c["angle"])), 0.35)
-                along = np.minimum((frac - c["under"]) % 1, (c["under"] - frac) % 1) * dr["length"]
-                scale = np.minimum(scale, np.clip((along - cut) / radius, 0, 1))
-            k["scale"] = [round(float(v), 2) for v in scale]
-            shift = start / len(dr["centre"])
+        if name in DOTS:
+            k["path"], k["scale"] = lap(dr, BEADS_PER_LAP * DOTS[name])
+            k["beads"] = BEADS_PER_LAP
+            shift = round(dr["rest_frac"] * len(dr["centre"])) / len(dr["centre"])
             for c in k["crossings"]:
                 c["over"], c["under"] = round((c["over"] - shift) % 1, 4), round((c["under"] - shift) % 1, 4)
         out[name] = k
@@ -294,7 +329,7 @@ def write_concept_svgs() -> None:
 
 
 def earlier(name: str, size: str, theme: str = "light") -> str:
-    """An earlier round's mark as committed in web/brand/concepts: j1 (round 9) or m1 (round 10)."""
+    """An earlier round's mark as committed in docs/brand-history: j1 (round 9) or m1 (round 10)."""
     stem = {"large": name, "s32": f"{name}-s32", "s24": f"{name}-s24", "icon": f"{name}-icon"}[size]
     return (CONCEPTS / f"{stem}{'-dark' if theme == 'dark' and size != 'icon' else ''}.svg").read_text()
 
@@ -307,7 +342,7 @@ def tab_strip(scale: int):
 
     from PIL import Image
 
-    icons = [("round 11", icon()), ("round 10 m1", earlier("m1", "icon")), ("round 9 j1", earlier("j1", "icon"))]
+    icons = [("Ignition", icon()), ("round 10 m1", earlier("m1", "icon")), ("round 9 j1", earlier("j1", "icon"))]
     rows = []
     for bar, tab, text in (("#DEE1E6", "#FFFFFF", "#3C4043"), ("#202124", "#35363A", "#E8EAED")):
         tabs = "".join(
@@ -336,10 +371,10 @@ def contact_sheet(target: str) -> None:
 
     files = {}
     for t in ("light", "dark"):
-        files[t] = {px: svg(drawing(VARIANTS[SITE_VARIANT], DRAWINGS[name]), t)
+        files[t] = {px: svg(drawing(VARIANTS[SITE_VARIANT], DRAWINGS[name], name), t)
                     for px, name in ((24, "s24"), (32, "s32"), (64, "large"), (512, "large"))}
         files[t][16] = icon()
-    cols = [("round 11", files)]
+    cols = [("Ignition (round 12)", files)]
     for label, name in (("round 10 (m1)", "m1"), ("round 9 (j1)", "j1")):
         cols.append((label, {t: {16: earlier(name, "icon"), 24: earlier(name, "s24", t), 32: earlier(name, "s32", t),
                                  64: earlier(name, "large", t), 512: earlier(name, "large", t)} for t in ("light", "dark")}))

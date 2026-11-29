@@ -3,14 +3,14 @@
 Each concept is one silhouette in one or two colours of the brand palette (scripts/brand_check.py), drawn
 on a 64-unit square. Nothing here changes the live mark.
 
-    python scripts/brand_concepts.py                       # web/brand/concepts/c*.svg (light and dark)
+    python scripts/brand_concepts.py                       # docs/brand-history/c*.svg (light and dark)
     python scripts/brand_concepts.py --cold DIR            # also the cold-test PNGs: c1-32-white.png ...
     python scripts/brand_concepts.py --sheet PNG --compare PROXIMA_SVG   # beside round 6 and Proxima
     python scripts/brand_concepts.py --preview PNG         # a working sheet at 16, 32, 64 and 160 px
 
 The geometry needs shapely (design time only; the site does not import this file). Concept c5 needs
 IBM Plex Sans SemiBold, given with --plex (web/fonts/IBMPlexSans-SemiBold-Latin1.woff2 works; WOFF2
-needs brotli); without it c5 is drawn from the outlines cached in web/brand/concepts/glyphs.json.
+needs brotli); without it c5 is drawn from the outlines cached in docs/brand-history/glyphs.json.
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 from brand_check import NEUTRAL, SPECTRUM  # noqa: E402
 
-OUT = ROOT / "web" / "brand" / "concepts"
+OUT = ROOT / "docs" / "brand-history"
 BOX = 64.0
 DARK_GROUND = NEUTRAL["dark"]["paper"]  # #0E1726, the ground of the round-6 cold tests
 

@@ -55,16 +55,16 @@ def drawing_for(size: int) -> str:
 
 
 def knot_body(name: str, knot: str, bead: str) -> str:
-    """The still mark for files: the ribbon, and the bead at rest on it."""
+    """The still mark for files: the ribbon, and the bead at rest on it (none in the 16 px drawing)."""
     k = KNOT[name]
-    (x, y), r = k["rest"], _f(k["bead"] / 2)
-    return (f'<path fill="{knot}" fill-rule="evenodd" d="{k["d"]}"/>'
-            f'<circle fill="{bead}" cx="{_f(x)}" cy="{_f(y)}" r="{r}"/>')
+    (x, y), r = k["rest"], k["bead"] / 2
+    path = f'<path fill="{knot}" fill-rule="evenodd" d="{k["d"]}"/>'
+    return path + (f'<circle fill="{bead}" cx="{_f(x)}" cy="{_f(y)}" r="{_f(r)}"/>' if r else "")
 
 
 def page_body(name: str) -> str:
-    """The still mark for web/index.html, coloured by the page's CSS; the still bead hides while the moving one
-    runs."""
+    """The still mark for web/index.html, coloured by the page's CSS; the still bead hides while the moving
+    ones run."""
     k = KNOT[name]
     (x, y) = k["rest"]
     return (f'<path class="ign-k" d="{k["d"]}"/><circle class="ign-still" cx="{_f(x)}" cy="{_f(y)}" '
@@ -87,54 +87,63 @@ def favicon() -> str:
             f'fill="{INK}"/>{knot_body("s16", KNOT_FILL["dark"], BEAD_FILL["dark"])}</svg>')
 
 
-def _path_frames(size: str, unit: str) -> str:
-    """Keyframes that move the bead along the knot's centreline, held one step each (step-end), so the page
-    redraws the bead only when it moves on; it shrinks to nothing where it passes under the ribbon. In the page
-    (unit %) the bead is an HTML box whose translate is a percentage of its own width; in the standalone file
-    (unit px) it is an SVG circle."""
+def _dots(size: str) -> tuple[str, list[float]]:
+    """The dots along the line for a drawing, as SVG circles, and each one's phase: when, within the time one
+    particle takes to reach the next one's place, a particle is on it."""
     k = KNOT[size]
-    box = k["bead"]
-    pts, scale = k["path"] + k["path"][:1], k["scale"] + k["scale"][:1]
-    n = len(pts) - 1
-    out = []
-    for i, ((x, y), sc) in enumerate(zip(pts, scale)):
-        move = (f"translate({_f((x - box / 2) / box * 100, 1)}%,{_f((y - box / 2) / box * 100, 1)}%)" if unit == "%"
-                else f"translate({_f(x)}px,{_f(y)}px)")
-        out.append(f"{_f(100 * i / n, 3)}%{{transform:{move}{f' scale({_f(sc)})' if sc < 1 else ''}}}")
-    return "".join(out)
+    n, r, period = len(k["path"]), k["bead"] / 2, LAP_S / k["beads"]
+    circles, phases = [], []
+    for i, ((x, y), sc) in enumerate(zip(k["path"], k["scale"])):
+        if sc:
+            circles.append(f'<circle cx="{_f(x)}" cy="{_f(y)}" r="{_f(r * sc)}"/>')
+            phases.append(i * LAP_S / n % period)
+    return "".join(circles), phases
+
+
+def _fade(size: str, name: str, selector: str, t0: str = "") -> str:
+    """A dot is lit while a particle is within a quarter of a step of it, and fades to nothing over the next step.
+    Halfway between two dots both are at 0.75, so at 1x the particle reads as one dot, a little longer, not as
+    two faint ones. One keyframe set per drawing; each dot starts at its phase."""
+    k = KNOT[size]
+    per = len(k["path"]) // k["beads"]
+    period, step = LAP_S / k["beads"], 100 / per
+    _, phases = _dots(size)
+    delay = (lambda d: f"calc({t0} - {_f(d, 3)}s)") if t0 else (lambda d: f"-{_f(d, 3)}s")
+    on, off = _f(step / 4, 3), _f(step * 5 / 4, 3)
+    return (f"@keyframes {name}{{0%,{on}%,{_f(100 - step / 4, 3)}%,100%{{opacity:1}}{off}%,{_f(100 - step * 5 / 4, 3)}%{{opacity:0}}}}"
+            f"{selector}{{animation-name:{name};animation-duration:{_f(period, 4)}s}}"
+            + "".join(f"{selector}:nth-child({j + 1}){{animation-delay:{delay(period - ph if ph else 0)}}}"
+                      for j, ph in enumerate(phases)))
 
 
 def motion_file() -> str:
-    """What the page needs to move the bead, fetched once motion is on: per drawing, keyframes for its path, in
-    which it shrinks to nothing where it passes under the ribbon. Played on the compositor: transform only, no
-    clips."""
-    css = []
-    for size, c in (("large", "l"), ("s32", "s")):
-        bead = _f(100 * KNOT[size]["bead"] / 64, 3)
-        css.append(f"@keyframes ign-p{c}{{{_path_frames(size, '%')}}}"
-                   f".ign-win.{c} i{{width:{bead}%;height:{bead}%;animation-name:ign-p{c}}}")
-    css.append(f".ign-win i{{animation-duration:{LAP_S}s;animation-timing-function:step-end;"
-               "animation-iteration-count:infinite;animation-delay:var(--ign-t0,0s)}")
-    return f'<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0"><style>{"".join(css)}</style></svg>'
+    """What the page needs to move the mark, fetched once motion is on: per drawing, a template of its dots and
+    their fades. The page copies the template into each mark; only opacity is animated, so the compositor plays
+    it."""
+    css = [_fade(size, f"ign-f{c}", f".ign-run.{c} circle", "var(--ign-t0,0s)") for size, c in (("large", "l"), ("s32", "s"))]
+    css.append(".ign-run circle{opacity:0;animation-timing-function:linear;animation-iteration-count:infinite}")
+    tpl = "".join(f'<g id="ign-dots-{c}">{_dots(size)[0]}</g>' for size, c in (("large", "l"), ("s32", "s")))
+    return f'<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0"><style>{"".join(css)}</style>{tpl}</svg>'
 
 
 def mark_animated(mode: str = "light") -> str:
-    """The moving mark as a standalone file: the bead runs round the knot once every LAP_S seconds and shrinks to
-    nothing where it passes under the ribbon. Anyone who asks for less motion sees the bead at rest."""
+    """The moving mark as a standalone file: six particles run round the knot once every LAP_S seconds, lighting
+    the dots along the line as they pass, and go dark where the line passes under itself. Anyone who asks for
+    less motion sees one bead at rest."""
     k = KNOT["large"]
     (x, y), r, bead = k["rest"], _f(k["bead"] / 2), BEAD_FILL[mode]
-    css = (f"@keyframes p{{{_path_frames('large', 'px')}}}"
-           f".b{{animation:{LAP_S}s step-end infinite p}}.r{{display:none}}"
-           f"@media (prefers-reduced-motion:reduce){{.b{{display:none}}.r{{display:inline}}}}")
+    css = (_fade("large", "f", ".b circle") + ".b circle{opacity:0;animation-timing-function:linear;"
+           "animation-iteration-count:infinite}.r{display:none}"
+           "@media (prefers-reduced-motion:reduce){.b{display:none}.r{display:inline}}")
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">'
             f'<title>Ignition</title><style>{css}</style>'
             f'<path fill="{KNOT_FILL[mode]}" fill-rule="evenodd" d="{k["d"]}"/>'
             f'<circle class="r" fill="{bead}" cx="{_f(x)}" cy="{_f(y)}" r="{r}"/>'
-            f'<circle class="b" r="{r}" fill="{bead}"/></svg>')
+            f'<g class="b" fill="{bead}">{_dots("large")[0]}</g></svg>')
 
 
 def inline_data() -> dict:
-    """What the interface needs to move the mark: where the bead's file is, and the time for a lap."""
+    """What the interface needs to move the mark: where its dots and fades are, and the time for a lap."""
     return {"motion": MOTION_FILE, "lap": LAP_S}
 
 
@@ -254,8 +263,8 @@ def og_home() -> str:
     return (f'<!DOCTYPE html><html><head><meta charset="utf-8">{FONTS}<style>{CARD_CSS}</style></head><body>'
             f'<div class="c"><div class="dom">{mark(50, "dark")}<b>ignition<span>.cafe</span></b></div>'
             f'<h1>Point your agent at a star.</h1>'
-            f'<p>Open leaderboards for fusion energy research. A pinned verifier re-runs every submission, '
-            f'and the records live in a public git repository.</p></div>'
+            f'<p>Open leaderboards for fusion energy research. A pinned verifier checks every new result. '
+            f'The records are public.</p></div>'
             f'<div class="big">{big_mark()}</div><div class="sp">{spectrum()}</div></body></html>')
 
 
@@ -264,7 +273,7 @@ def og_board(title: str, value: str, label: str, solver: str, when: str) -> str:
             f'.big{{right:40px;top:30px}}</style></head><body>'
             f'<div class="c"><div class="dom">{mark(50, "dark")}<b>ignition<span>.cafe</span></b></div>'
             f'<h2>{escape(title)}</h2><div class="k">{escape(label)}</div><div class="v">{escape(value)}</div>'
-            f'<div class="m">Set by {escape(solver)}, {escape(when)}. <b>Re-run by the pinned verifier.</b></div></div>'
+            f'<div class="m">Set by {escape(solver)}, {escape(when)}.</div></div>'
             f'<div class="big">{big_mark(400)}</div><div class="sp">{spectrum()}</div></body></html>')
 
 
