@@ -35,7 +35,15 @@ def _git(repo: str, *args: str) -> str:
     return p.stdout
 
 
-def gate(repo: str, base: str, head: str, author: str) -> dict:
+def _known_id(repo: str, ref: str, login: str) -> int | None:
+    """The GitHub id that earlier pull requests proved for this login, as recorded on ref."""
+    try:
+        return json.loads(_git(repo, "show", f"{ref}:identities/github/{login.lower()}.json"))["id"]
+    except (SystemExit, ValueError, KeyError):
+        return None
+
+
+def gate(repo: str, base: str, head: str, author: str, author_id: int | None = None) -> dict:
     """Every changed path must be a new file inside one new submissions/<board>/<yyyy>/<mm>/<id>/ directory
     (or a new library entry); the meta must name the pull request's author."""
     out = _git(repo, "diff", "--name-status", "--no-renames", f"{base}...{head}")
@@ -83,6 +91,10 @@ def gate(repo: str, base: str, head: str, author: str) -> dict:
             errors.append(f"{d['dir']}: meta.json handle is {meta.get('handle')!r} but the pull request is by {author}")
     if len(dirs) > 4:
         errors.append(f"{len(dirs)} submissions in one pull request; at most 4")
+    known = _known_id(repo, base, author)
+    if author_id is not None and known is not None and known != author_id:
+        errors.append(f"the handle {author} belongs to the GitHub account with id {known}, which submitted here before. "
+                      "GitHub logins can change hands; ask an editor to look at this pull request.")
     return {"ok": not errors, "errors": errors, "submissions": list(dirs.values()), "library": library}
 
 
@@ -114,7 +126,8 @@ def run_dir(d: str, board_id: str, out: str) -> dict:
     return rc
 
 
-def land(repo_path: str, pr: int, head: str, receipts: str) -> list[dict]:
+def land(repo_path: str, pr: int, head: str, receipts: str, author: str | None = None,
+         author_id: int | None = None) -> list[dict]:
     """Merge the PR head into main, then let the engine finalize and commit each verdict."""
     os.environ["ARENA_AUDIT_RATE"] = "1"  # every verdict carries its second run
     from . import engine as engine_mod
@@ -135,7 +148,34 @@ def land(repo_path: str, pr: int, head: str, receipts: str) -> list[dict]:
            "GIT_AUTHOR_NAME": BOT_NAME, "GIT_AUTHOR_EMAIL": BOT_EMAIL}
     store = Store(Path(tempfile.mkdtemp()) / "index.db")
     reindex(repo, store)  # main as it stands, so credit is against the current front
-    repo.git("merge", "--no-ff", "--no-edit", "-m", f"Merge pull request #{pr}", head, env=env)
+    dups = []
+    for f in sorted(Path(receipts).rglob("receipt.json")):
+        rc = json.loads(f.read_text())
+        board_id = json.loads((f.parent / "submission.ref.json").read_text())["dir"].split("/")[1]
+        same = store.by_hash(board_id, rc["payload_sha256"]) if rc.get("payload_sha256") else None
+        if same:
+            dups.append(f"{f.parent.name} is identical to {same['id']}, already on {board_id}")
+    if dups:
+        raise SystemExit("not landing: " + "; ".join(dups) + ". Change the boundary or build on that submission.")
+    known = _known_id(repo_path, "HEAD", author) if author else None
+    if author_id is not None and known is not None and known != author_id:
+        raise SystemExit(f"not landing: {author} was proved for GitHub id {known} before, this pull request is "
+                         f"from id {author_id}")
+    msg = f"Merge pull request #{pr}"
+    if author and author_id is not None:
+        msg += f"\n\nCo-authored-by: {author} <{author_id}+{author}@users.noreply.github.com>"
+    repo.git("merge", "--no-ff", "--no-edit", "-m", msg, head, env=env)
+    trailers = [f"Pull-Request: #{pr}"]
+    if author and author_id is not None:
+        # The gate checked that every meta.json names this login; the id is what keeps the handle one person.
+        f = Path(repo_path) / "identities" / "github" / f"{author.lower()}.json"
+        old = json.loads(f.read_text()) if f.exists() else {}
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps({"login": author, "id": author_id,
+                                 "first_pull_request": old.get("first_pull_request", pr),
+                                 "latest_pull_request": pr}, indent=2) + "\n")
+        repo.git("add", "--", str(f.relative_to(repo_path)))
+        trailers.append(f"Verified-Author: {author} (GitHub id {author_id})")
     eng = engine_mod.Engine(store, workers=0, repo=repo)
     out = []
     for f in sorted(Path(receipts).rglob("receipt.json")):
@@ -180,7 +220,7 @@ def land(repo_path: str, pr: int, head: str, receipts: str) -> list[dict]:
                                         finished=time.time(), versions=json.dumps(rc.get("versions") or {}))
             else:
                 eng.process(stored)
-            eng.commit(meta["id"])
+            eng.commit(meta["id"], trailers=trailers)
         finally:
             verifier.run = verifier_run
         s = store.submission(meta["id"])
@@ -197,16 +237,19 @@ def main() -> None:
     r.add_argument("--out", required=True)
     la = sub.add_parser("land"); la.add_argument("--repo", default="."); la.add_argument("--pr", type=int, required=True)
     la.add_argument("--head", required=True); la.add_argument("--receipts", required=True)
+    for x in (g, la):
+        x.add_argument("--author-id", type=int, default=None, help="the pull request author's numeric GitHub id")
+    la.add_argument("--author", default=None, help="the pull request author's login")
     a = ap.parse_args()
     if a.cmd == "gate":
-        res = gate(a.repo, a.base, a.head, a.author)
+        res = gate(a.repo, a.base, a.head, a.author, a.author_id)
         print(json.dumps(res))
         sys.exit(0 if res["ok"] else 1)
     elif a.cmd == "run":
         rc = run_dir(a.dir, a.board, a.out)
         print(json.dumps({k: rc.get(k) for k in ("status", "reason", "results_sha256")}))
     else:
-        print(json.dumps(land(a.repo, a.pr, a.head, a.receipts)))
+        print(json.dumps(land(a.repo, a.pr, a.head, a.receipts, a.author, a.author_id)))
 
 
 if __name__ == "__main__":

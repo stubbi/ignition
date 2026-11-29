@@ -153,7 +153,8 @@ class RecordsRepo:
 
     # ------------------------------------------------------------------ writing
     def write_submission(self, sub: dict, board: Board, attachments: list[dict], front=None,
-                         objectives: list | None = None, frontier: dict | None = None) -> str:
+                         objectives: list | None = None, frontier: dict | None = None,
+                         trailers: list[str] | None = None) -> str:
         """Write one verdict as one commit. Returns the commit sha."""
         with self.lock:
             rel = self.rel_dir(board.id, sub["id"], sub["created"])
@@ -202,12 +203,16 @@ class RecordsRepo:
             # Only what this call wrote: a CI job keeps checkouts and scratch files in the same working tree.
             self.git("add", "-A", "--", *map(str, touched))
             name, email = author_of(sub["handle"])
+            proved = None if sub["handle"].startswith("hf:") else self.identities().get(sub["handle"].lower())
+            if proved:  # GitHub attributes a commit to an account by this address
+                email = f"{proved['id']}+{proved['login']}@users.noreply.github.com"
             score = sub.get("score")
             title = (f"{board.id}: {sub['status']}"
                      + (f" {score:.10g}" if isinstance(score, (int, float)) else "")
                      + (" (new record)" if sub.get("record") else ""))
             desc = (sub.get("description") or "").strip().splitlines()
-            trailers = [f"Board: {board.id}", f"Submission: {sub['id']}", f"Source: {meta['source']}"]
+            extra, trailers = list(trailers or []), [f"Board: {board.id}", f"Submission: {sub['id']}",
+                                                     f"Source: {meta['source']}"]
             if meta["agent"]:
                 trailers.append(f"Agent: {meta['agent']}")
             if meta["model"]:
@@ -217,6 +222,7 @@ class RecordsRepo:
             if meta["parent"]:
                 trailers.append(f"Parent: {meta['parent']}")
             trailers.append(f"Verdict: {sub['status']}")
+            trailers += extra
             if isinstance(score, (int, float)):
                 trailers.append(f"Score: {score:.17g}")
             rc = sub.get("receipt") or {}
@@ -245,6 +251,44 @@ class RecordsRepo:
         return {"sha": sha, "author": an, "email": ae, "authored": ad, "committed": cd,
                 "message": body.strip(), "trailers": trailers,
                 "url": f"{self.web_url}/commit/{sha}" if self.web_url else None}
+
+    def history(self, rel: str, limit: int = 8) -> list[dict]:
+        """Every commit that touched a record, oldest first: the submitter's commit, then the verdict."""
+        try:
+            out = self.git("log", "--reverse", "--format=%H%x1f%an%x1f%ae%x1f%aI%x1f%B%x1e", "--", rel)
+        except RuntimeError:
+            return []
+        rows = []
+        for rec in out.split("\x1e"):
+            rec = rec.strip("\n")
+            if not rec.strip():
+                continue
+            sha, an, ae, ad, body = rec.split("\x1f", 4)
+            paras = body.strip().split("\n\n")
+            trailers = {}
+            tail = paras[-1].splitlines() if len(paras) > 1 else []
+            if tail and all(ln.partition(": ")[1] and ln.partition(": ")[0].replace("-", "").isalnum() for ln in tail):
+                paras = paras[:-1]
+                for ln in tail:
+                    k, _, v = ln.partition(": ")
+                    trailers.setdefault(k, []).append(v)
+            msg = "\n\n".join(paras).splitlines()
+            rows.append({"sha": sha, "author": an, "email": ae, "authored": ad, "subject": msg[0] if msg else "",
+                         "body": "\n".join(msg[1:]).strip(), "trailers": trailers,
+                         "url": f"{self.web_url}/commit/{sha}" if self.web_url else None})
+        return rows[-limit:]
+
+    def identities(self) -> dict[str, dict]:
+        """GitHub accounts proved by a pull request the gate accepted, by lower-case login."""
+        out = {}
+        for f in sorted((self.path / "identities" / "github").glob("*.json")):
+            try:
+                d = json.loads(f.read_text())
+            except (OSError, ValueError):
+                continue
+            if isinstance(d.get("id"), int) and isinstance(d.get("login"), str):
+                out[d["login"].lower()] = d
+        return out
 
     def log(self, limit: int = 50) -> list[dict]:
         out = self.git("log", f"-{limit}", "--format=%H%x1f%an%x1f%aI%x1f%s%x1e")

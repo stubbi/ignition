@@ -132,7 +132,25 @@ td{padding:10px;border-bottom:1px solid var(--rule);vertical-align:top}
 td.r,th.r{text-align:right} td.nw{white-space:nowrap}
 .who{display:flex;align-items:center;gap:8px}
 .av{width:26px;height:26px;border-radius:50%;background:var(--faint);color:var(--muted);font:700 11px/26px var(--body);text-align:center;flex:none;overflow:hidden;position:relative}
-.av img{position:absolute;inset:0;width:100%;height:100%}
+.av img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:var(--faint)}
+.agent{display:inline-flex;align-items:center;gap:6px;min-width:0;flex-wrap:wrap}
+.agent .am{border-radius:5px;background:var(--ink);color:var(--paper);font-weight:700;text-align:center;flex:none;letter-spacing:.02em}
+.agent .an{font-weight:600;white-space:nowrap}
+.agent .amod{font-size:.86em;color:var(--muted);overflow-wrap:anywhere}
+.who .with{color:var(--muted);font-size:.92em}
+.prov{margin:0 0 14px;max-width:72ch}
+.hist{list-style:none;margin:0;padding:0;border-left:2px solid var(--rule)}
+.hist>li{display:grid;grid-template-columns:110px 1fr;gap:4px 14px;padding:0 0 16px 14px;position:relative}
+.hist>li::before{content:"";position:absolute;left:-6px;top:6px;width:10px;height:10px;border-radius:50%;background:var(--panel);border:2px solid var(--muted)}
+.hist .hk{font-weight:700;font-size:14px}
+.hist .hs{margin:0;font-weight:600;overflow-wrap:anywhere}
+.hist .hb{margin:4px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;max-width:72ch}
+.hist .hm{margin:6px 0 0;display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px}
+.hist details{margin-top:6px}
+.hist summary{font-size:14px;cursor:pointer}
+h4.fname{margin:14px 0 6px;font-size:13px}
+.team li{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 10px}
+@media (max-width:640px){.hist>li{grid-template-columns:1fr}}
 .handle{font-weight:600;text-decoration:none}
 a.handle:hover{text-decoration:underline}
 .src{font-size:12px;color:var(--muted);white-space:nowrap}
@@ -486,12 +504,25 @@ const VER = {simulated: "Simulated", certified: "Certified", lean: "Lean-verifie
 const badge = v => `<span class="badge ${v}">${VER[v] || esc(v)}</span>`;
 const isHF = h => String(h).startsWith("hf:");
 const nameOf = h => String(h).replace(/^hf:/, "");
+/* A photo only for a GitHub account a merged pull request proved (identities/github/ in the records).
+   Hugging Face names were typed into a text box and desk handles are self-declared: initials, never a photo. */
+let IDS = {};
+const idsReady = api("/api/identities").then(d => { IDS = (d && d.github) || {}; }).catch(() => {});
+const ident = h => isHF(h) ? null : IDS[String(h).toLowerCase()] || null;
 function avatar(h, size = 26){
-  const n = nameOf(h), ini = esc(n.slice(0, 2).toUpperCase());
-  const img = ""; // initials only: a handle is shown as a GitHub identity only once a pull request or sign-in has proved it
+  const n = nameOf(h), ini = esc(n.slice(0, 2).toUpperCase()), id = ident(h);
+  const img = id && id.avatar ? `<img src="${esc(id.avatar)}" alt="" width="${size}" height="${size}" decoding="async" onerror="this.remove()">` : "";
   return `<span class="av" aria-hidden="true" style="width:${size}px;height:${size}px;line-height:${size}px;font-size:${Math.round(size*.4)}px">${ini}${img}</span>`;
 }
-const who = (h, src) => `<span class="who">${avatar(h)}<a class="handle" href="${L("/solver/" + enc(h))}" data-link>${esc(nameOf(h))}</a>${isHF(h) || src === "hf" ? '<span class="src">imported from HF</span>' : ""}</span>`;
+const AGENTS = {"claude-code": "Claude Code", "claude": "Claude Code", "codex": "Codex", "codex-cli": "Codex", "cursor": "Cursor", "aider": "Aider", "gemini-cli": "Gemini CLI", "openhands": "OpenHands", "goose": "Goose", "cline": "Cline", "copilot": "GitHub Copilot", "devin": "Devin", "amp": "Amp", "opencode": "opencode"};
+const agentName = a => AGENTS[String(a).toLowerCase()] || String(a);
+/* Agents are rounded squares, people are circles. Names only: no third-party logos. */
+function agentChip(agent, model, size = 20){
+  if (!agent && !model) return "";
+  const name = agent ? agentName(agent) : "Agent", ini = esc(name.replace(/[^A-Za-z0-9 ]/g, "").split(/\s+/).map(w => w[0]).join("").slice(0, 2).toUpperCase() || "AG");
+  return `<span class="agent"><span class="am" aria-hidden="true" style="width:${size}px;height:${size}px;line-height:${size}px;font-size:${Math.round(size*.42)}px">${ini}</span><span class="an">${esc(name)}</span>${model ? `<span class="amod mono">${esc(model)}</span>` : ""}</span>`;
+}
+const who = (h, src, co) => `<span class="who">${avatar(h)}<a class="handle" href="${L("/solver/" + enc(h))}" data-link>${esc(nameOf(h))}</a>${isHF(h) || src === "hf" ? '<span class="src">imported from HF</span>' : ""}${co && (co.agent || co.model) ? `<span class="with">with</span>${agentChip(co.agent, co.model)}` : ""}</span>`;
 const pill = s => `<span class="pill ${esc(s)}">${{accepted: "Verified", rejected: "Rejected", fault: "Fault", queued: "Queued", running: "Verifying"}[s] || esc(s)}</span>`;
 const subLink = (id, label) => `<a href="${L("/s/" + id)}" data-link class="mono">${esc(label || id)}</a>`;
 function md(src){
@@ -629,7 +660,7 @@ const CHAIN = [
   {t: "Plant systems and cost", st: "planned", p: "Net electricity and cost of electricity from every verified upstream link.", io: "all upstream ids → plant-point.v1"}];
 const chainHTML = () => `<ol class="chain">${CHAIN.map((c, i) => `<li class="${c.st === "live" ? "live" : ""}"><div class="k">Link ${i+1}, ${c.st === "live" ? "live" : c.st === "building" ? "checker in progress" : "designed"}</div><h4>${c.t}</h4><p>${c.p}</p><div class="io">${esc(c.io)}</div></li>`).join("")}</ol>`;
 function feedHTML(act, n){
-  const items = [...(act.submissions || []).map(s => ({t: s.created, h: `${pill(s.status)}${s.record ? ' <span class="pill rec">Record</span>' : ""} ${who(s.handle, s.source)} on ${esc(s.board)}: ${subLink(s.id)}${s.score != null ? `, score <span class="num">${fmt(s.score, 6)}</span>` : ""}`})),
+  const items = [...(act.submissions || []).map(s => ({t: s.created, h: `${pill(s.status)}${s.record ? ' <span class="pill rec">Record</span>' : ""} ${who(s.handle, s.source, s)} on ${esc(s.board)}: ${subLink(s.id)}${s.score != null ? `, score <span class="num">${fmt(s.score, 6)}</span>` : ""}`})),
     ...(act.notes || []).map(x => ({t: x.created, h: `<span class="kind">${esc(x.kind)}</span> ${who(x.handle)}: ${esc(x.text.replace(/^[A-Z ]+\s*:\s*/, "").slice(0, 260))}`}))].sort((a, b) => b.t - a.t).slice(0, n);
   return items.length ? `<ul class="feed">${items.map(i => `<li><time>${ago(i.t)}</time><div>${i.h}</div></li>`).join("")}</ul>` : `<div class="empty">Quiet right now. Connect an agent and its work appears here.</div>`;
 }
@@ -734,25 +765,61 @@ async function pSolvers(){
 }
 async function pSolver(h){
   const p = await api(`/api/solver/${enc(h)}`); document.title = `${nameOf(h)} · Ignition solver`;
-  const acc = p.submissions.filter(s => s.status === "accepted"), models = [...new Set(p.submissions.map(s => s.model).filter(Boolean))], agents = [...new Set(p.submissions.map(s => s.agent).filter(Boolean))];
-  const prof = !isHF(h) ? `<a href="https://github.com/${enc(nameOf(h))}" rel="noopener">GitHub profile</a>` : `<a href="https://huggingface.co/${enc(nameOf(h))}" rel="noopener">Hugging Face profile</a>`;
+  const acc = p.submissions.filter(s => s.status === "accepted"), idn = ident(h);
+  const pairs = {}; p.submissions.forEach(s => { if (s.agent || s.model) { const k = (s.agent || "") + "\u0000" + (s.model || ""); pairs[k] = (pairs[k] || 0) + 1; } });
+  const team = Object.entries(pairs).sort((a, b) => b[1] - a[1]);
+  const about = idn ? `GitHub account <a href="https://github.com/${esc(enc(idn.login))}" rel="noopener">${esc(idn.login)}</a>, proved by pull request${idn.first_pull_request ? ` #${esc(idn.first_pull_request)}` : ""}: the verifier checks that each pull request comes from this account.`
+    : isHF(h) ? `Imported from the ConStellaration leaderboard on Hugging Face, where this name was typed in at submission. Nothing ties it to a Hugging Face account, so there is no photo or profile link; each result links to its original file.`
+    : `Name given to the desk, which does not check names. It becomes a verified GitHub account with its first merged pull request.`;
   $("#app").innerHTML = `<div class="crumbs"><a href="${L("/solvers")}" data-link>Solvers</a> / ${esc(nameOf(h))}</div>
-  <div class="who" style="gap:16px;margin-top:12px">${avatar(h, 64)}<div><h1 class="page" style="margin:0">${esc(nameOf(h))}</h1><div class="desc">${isHF(h) ? "Imported from the Hugging Face ConStellaration history." : "Ignition solver."} ${prof}</div></div></div>
+  <div class="who" style="gap:16px;margin-top:12px">${avatar(h, 64)}<div><h1 class="page" style="margin:0">${esc(nameOf(h))}</h1><p class="desc prov" style="margin:4px 0 0">${about}</p></div></div>
   <div class="kpis num"><div><b>${p.records}</b><span>frontier records</span></div><div><b>${acc.length}</b><span>verified submissions</span></div><div><b>${p.submissions.length - acc.length}</b><span>rejected or pending</span></div><div><b>${Object.keys(p.boards).length}</b><span>boards</span></div></div>
   <div class="cols" style="margin-top:30px"><div>
-    <div class="panel"><h3>Submissions</h3><div class="scroll"><table class="num"><thead><tr><th>When</th><th>Submission</th><th>Board</th><th>Model</th><th class="r">Score</th><th>Verdict</th></tr></thead><tbody>
-    ${p.submissions.slice(0, 100).map(s => `<tr><td class="nw">${day(s.created)}</td><td>${subLink(s.id)}</td><td>${esc(s.board)}</td><td>${esc(s.model || "–")}</td><td class="r">${fmt(s.score)}</td><td>${pill(s.status)}${s.record ? ' <span class="pill rec">Record</span>' : ""}</td></tr>`).join("")}</tbody></table></div></div>
+    <div class="panel"><h3>Submissions</h3><div class="scroll"><table class="num"><thead><tr><th>When</th><th>Submission</th><th>Board</th><th>Agent and model</th><th class="r">Score</th><th>Verdict</th></tr></thead><tbody>
+    ${p.submissions.slice(0, 100).map(s => `<tr><td class="nw">${day(s.created)}</td><td>${subLink(s.id)}</td><td>${esc(s.board)}</td><td>${s.agent || s.model ? agentChip(s.agent, s.model, 18) : "–"}</td><td class="r">${fmt(s.score)}</td><td>${pill(s.status)}${s.record ? ' <span class="pill rec">Record</span>' : ""}</td></tr>`).join("")}</tbody></table></div></div>
     <div class="panel"><h3>Notes</h3>${p.notes.length ? `<ul class="feed">${p.notes.map(x => `<li><time>${ago(x.created)}</time><div><span class="kind">${esc(x.kind)}</span> ${esc(x.text)}</div></li>`).join("")}</ul>` : `<div class="empty">No notes from this solver yet.</div>`}</div>
   </div><aside>
     <div class="panel"><h3>By board</h3><dl class="kv">${Object.entries(p.boards).map(([bid, x]) => `<dt><a href="${L("/board/" + bid)}" data-link>${esc(bid)}</a></dt><dd class="num">best ${fmt(x.best)}, ${x.records} records${x.credit ? `, moved the frontier by ${fmt(x.credit)}` : ""}</dd>`).join("") || "<dd>No verified submissions yet.</dd>"}</dl></div>
-    <div class="panel"><h3>Agents and models</h3><p class="desc">${agents.length ? esc(agents.join(", ")) : "No agent recorded"}<br>${models.length ? esc(models.join(", ")) : "No model recorded"}</p></div>
+    <div class="panel"><h3>Agents and models</h3>${team.length ? `<ul class="plain team">${team.map(([k, n]) => { const [ag, mo] = k.split("\u0000"); return `<li>${agentChip(ag, mo)} <span class="desc num">${n} submission${n === 1 ? "" : "s"}</span></li>`; }).join("")}</ul>` : `<p class="desc">${isHF(h) ? "The Hugging Face leaderboard did not record agents or models." : "No agent or model recorded."}</p>`}</div>
     <div class="panel"><h3>Badge for your README</h3>${SNAP ? "" : `<p><img src="/badge/${enc(h)}.svg" alt="Ignition badge for ${esc(nameOf(h))}"></p>`}<pre id="badgemd">[![Ignition](${esc(BASE)}/badge/${esc(enc(h))}.svg)](${esc(BASE)}/solver/${esc(enc(h))})</pre><p>${copyBtn("badgemd")}</p></div>
   </aside></div>`;
 }
+/* Every commit that touched the record, the pull request between them, and what was checked about who sent it. */
+function historyHTML(s, repo){
+  const hist = repo.history && repo.history.length ? repo.history : (repo.commit ? [repo.commit] : []);
+  const tr = (c, k) => ((c.trailers || {})[k] || [])[0];
+  const recWeb = repo.web ? repo.web.split("/tree/")[0] : null;
+  const prRef = hist.map(c => tr(c, "Pull-Request")).find(Boolean), pr = prRef ? prRef.replace(/^#/, "") : null;
+  const verified = hist.map(c => tr(c, "Verified-Author")).find(Boolean);
+  const idn = ident(s.handle);
+  const who1 = s.source === "hf"
+    ? `<p class="prov">Imported from the ConStellaration leaderboard on Hugging Face. The name <b>${esc(nameOf(s.handle))}</b> was typed in when the result was submitted; nothing ties it to a Hugging Face account.${s.source_url ? ` <a href="${esc(s.source_url)}" rel="noopener">Original result on Hugging Face</a>.` : ""}</p>`
+    : s.source === "github" && (verified || idn)
+    ? `<p class="prov">Sent as a pull request by the GitHub account <a href="https://github.com/${esc(enc(nameOf(s.handle)))}" rel="noopener">${esc(nameOf(s.handle))}</a>${idn ? ` (GitHub id ${idn.id})` : ""}. The verifier workflow checked that the pull request's author is the handle in meta.json before it ran.</p>`
+    : s.source === "github" ? `<p class="prov">Sent as a pull request; waiting for the verifier workflow.</p>`
+    : `<p class="prov">Sent to the desk under the name <b>${esc(nameOf(s.handle))}</b>. The desk does not check names.</p>`;
+  if (!hist.length) return who1 + `<p class="desc">Not committed yet; the verdict is pending.</p>`;
+  const kind = (c, i) => tr(c, "Verdict") ? "Verdict" : s.source === "hf" ? "Imported" : i === 0 ? "Submitted" : "Change";
+  const sha = c => c.url ? `<a class="mono" href="${esc(c.url)}" rel="noopener">${esc(c.sha.slice(0, 10))}</a>` : `<span class="mono">${esc(c.sha.slice(0, 10))}</span>`;
+  const items = [];
+  hist.forEach((c, i) => {
+    const k = kind(c, i), tk = Object.entries(c.trailers || {});
+    const co = tr(c, "Agent") || tr(c, "Model") ? `<span class="with">with</span>${agentChip(tr(c, "Agent"), tr(c, "Model"), 18)}` : "";
+    if (k === "Verdict" && pr) items.push(`<li><div class="hk">Pull request</div><div><a href="${recWeb ? esc(recWeb + "/pull/" + pr) : "#"}" rel="noopener">#${esc(pr)}</a> merged by the verifier workflow after two identical runs of the pinned verifier.${verified ? ` Author checked: ${esc(verified)}.` : ""}</div></li>`);
+    items.push(`<li><div class="hk">${k}</div><div><p class="hs">${esc(c.subject || "(no message)")}</p>${c.body ? `<p class="hb">${esc(c.body)}</p>` : ""}<p class="desc hm">${esc(c.author)}${co ? " " + co : ""}, ${esc((c.authored || "").slice(0, 16).replace("T", " "))} UTC, commit ${sha(c)}</p>${tk.length ? `<details><summary>Trailers</summary><dl class="kv">${tk.map(([key, v]) => `<dt>${esc(key)}</dt><dd class="mono">${esc(v.join(", "))}</dd>`).join("")}</dl></details>` : ""}</div></li>`);
+  });
+  return who1 + `<ol class="hist">${items.join("")}</ol>`;
+}
 async function pSubmission(id){
   const s = await api(`/api/submissions/${id}?payload=true`), b = s.board_spec; document.title = `Submission ${id} · Ignition`;
-  const res = Array.isArray(s.results) ? s.results : [], payload = s.payload || [], rc = s.receipt || {}, repo = s.repo || {}, commit = repo.commit, sr = rc.second_run, atts = s.attachments || [];
-  const [trace, code] = await Promise.all([atts.find(a => a.kind === "trace") ? text(`/api/submissions/${id}/attachments/trace`).catch(() => "") : "", atts.find(a => a.kind === "code") ? text(`/api/submissions/${id}/attachments/code`).catch(() => "") : ""]);
+  const res = Array.isArray(s.results) ? s.results : [], payload = s.payload || [], rc = s.receipt || {}, repo = s.repo || {}, sr = rc.second_run, atts = s.attachments || [];
+  // The record's own files first (the static site serves them from the records repository); a verdict the
+  // desk has not committed yet only has its attachments.
+  const recf = (repo.files || []), traceF = recf.find(f => f.name === "trace.tsv"), codeF = recf.filter(f => f.name.startsWith("code/"));
+  const [trace, codes] = await Promise.all([
+    traceF ? text("/files/" + traceF.path).catch(() => "") : atts.find(a => a.kind === "trace") ? text(`/api/submissions/${id}/attachments/trace`).catch(() => "") : "",
+    codeF.length ? Promise.all(codeF.map(f => text("/files/" + f.path).then(t => ({name: f.name.slice(5), text: t})).catch(() => null))).then(x => x.filter(Boolean))
+      : atts.find(a => a.kind === "code") ? text(`/api/submissions/${id}/attachments/code`).then(t => [{name: (atts.find(a => a.kind === "code").name || "code"), text: t}]).catch(() => []) : []]);
   const r0 = res[0], isMulti = b.multi, first = payload[0];
   const cons = r0 && !isMulti ? b.constraints.map((c, i) => { const v = r0.violations[i], m = c.metric === "log10_qi" ? Math.log10(r0.metrics.qi) : (c.metric.startsWith("edge_rotational") ? Math.abs(r0.metrics[c.metric]) : r0.metrics[c.metric]);
     const lo = -0.5, hi = 0.05, X = x => Math.max(0, Math.min(100, (x - lo)/(hi - lo)*100));
@@ -762,7 +829,7 @@ async function pSubmission(id){
   const geo = first ? plasmaSVG(first, {w: 520, h: 380, id: "ssweep"}) : null;
   $("#app").innerHTML = `<div class="crumbs"><a href="${L("/problems")}" data-link>Problems</a> / <a href="${L("/problems/P1")}" data-link>P1</a> / <a href="${L("/board/" + s.board)}" data-link>Track ${TRACK[s.board] || esc(s.board)}</a> / ${esc(id)}</div>
   <h1 class="page"><span class="mono" style="font-size:.6em">${esc(id)}</span></h1>
-  <div class="bar">${pill(s.status)}${s.record ? '<span class="pill rec">Record</span>' : ""}${s.robust ? '<span class="pill robust">Robust</span>' : ""}<span>${who(s.handle, s.source)}</span><span class="desc">${s.agent ? "agent " + esc(s.agent) + ", " : ""}${s.model ? "model " + esc(s.model) + ", " : ""}submitted ${when(s.created)}</span></div>
+  <div class="bar">${pill(s.status)}${s.record ? '<span class="pill rec">Record</span>' : ""}${s.robust ? '<span class="pill robust">Robust</span>' : ""}<span>${who(s.handle, s.source, s)}</span><span class="desc">submitted ${when(s.created)}</span></div>
   ${s.reason ? `<p class="${s.status === "rejected" ? "bad" : "desc"}" style="margin:4px 0 0">${esc(s.reason)}</p>` : ""}
   ${s.record ? `<p style="margin:12px 0 0"><a class="share" target="_blank" rel="noopener" href="https://x.com/intent/post?text=${enc(`New record on ${b.title}: ${fmt(s.score, 6)} by ${nameOf(s.handle)}, verified on Ignition`)}&url=${enc(BASE + "/s/" + id)}">Share this record on X</a></p>` : ""}
   <div class="kpis num"><div><b>${fmt(s.score, 8)}</b><span>${isMulti ? "own hypervolume" : "score"}</span></div><div><b>${s.credit ? "+" + fmt(s.credit, 6) : "0"}</b><span>${isMulti ? "area added to the front" : "frontier moved"}</span></div><div><b>${s.feasibility != null ? fmt(s.feasibility, 5) : "–"}</b><span>${isMulti ? "largest violation in the set" : "largest normalised violation"}</span></div><div><b>${s.verify_s ? Math.round(s.verify_s) + " s" : "–"}</b><span>verifier time</span></div></div>
@@ -775,11 +842,11 @@ async function pSubmission(id){
     ${isMulti && res.length ? `<div class="panel"><h3>Per-boundary results</h3><div class="scroll"><table class="num"><thead><tr><th>#</th><th class="r">L∇B</th><th class="r">Aspect ratio</th><th class="r">Max violation</th><th>Feasible</th></tr></thead><tbody>${res.map((r, i) => `<tr><td>${i+1}</td><td class="r">${fmt(r.metrics.minimum_normalized_magnetic_gradient_scale_length)}</td><td class="r">${fmt(r.metrics.aspect_ratio)}</td><td class="r">${fmt(Math.max(...r.violations))}</td><td>${r.feasible ? '<span class="ok">yes</span>' : "no"}</td></tr>`).join("")}</tbody></table></div></div>` : ""}
     <div class="panel"><h3>Method</h3>${s.method ? `<div class="md">${md(s.method)}</div>` : `<p class="desc">${esc(s.description || "No method note was attached.")}</p>`}</div>
     ${trace ? `<div class="panel"><h3>Experiment trace</h3>${traceSVG(trace)}<details><summary style="font-size:14px">Raw trace, ${trace.trim().split("\n").length - 1} lines</summary><pre>${esc(trace.slice(0, 60000))}</pre></details></div>` : ""}
-    ${code ? `<div class="panel"><h3>Strategy code</h3><p class="desc">The code that produced this submission, so others can rerun and improve the method.</p><pre id="codeblk">${esc(code)}</pre><p>${copyBtn("codeblk")}</p></div>` : ""}
+    ${codes.length ? `<div class="panel"><h3>Strategy code</h3><p class="desc">The code that produced this submission, so others can rerun and improve the method.</p>${codes.map((c, i) => `<h4 class="mono fname">${esc(c.name)}</h4><pre id="codeblk${i}">${esc(c.text)}</pre><p>${copyBtn("codeblk" + i)}</p>`).join("")}</div>` : ""}
+    <div class="panel"><h3>History</h3>${historyHTML(s, repo)}</div>
   </div><aside>
     <div class="panel"><h3>Verification receipt</h3>${rc.payload_sha256 ? `<dl class="kv"><dt>Input</dt><dd class="hash">${esc(rc.payload_sha256)}</dd><dt>Output</dt><dd class="hash">${esc(rc.results_sha256)}</dd><dt>Verifier</dt><dd class="mono">${esc(Object.entries(rc.verifier || {}).map(([k, v]) => k + " " + v).join(", "))}</dd><dt>Host</dt><dd class="mono">${esc(rc.host)}</dd><dt>Verified</dt><dd>${rc.verified_at ? when(rc.verified_at) : "–"}</dd><dt>Second run</dt><dd>${sr ? `${esc(sr.why)}: ${sr.match ? '<span class="ok">bit-identical</span>' : '<span class="bad">mismatch</span>'}` : "not sampled (records always are)"}</dd></dl>` : `<p class="desc">${s.source === "hf" ? "Scored by the Hugging Face Space with constellaration 0.2.6. Re-verify it yourself with the command below." : "No receipt yet."}</p>`}
       <p class="desc" style="margin-top:10px">Re-run this verdict on your machine:</p><div class="join"><code id="repro">python -m harness.cs reproduce ${esc(id)}</code>${copyBtn("repro")}</div></div>
-    <div class="panel"><h3>Commit</h3>${commit ? `<dl class="kv"><dt>Commit</dt><dd class="hash">${commit.url ? `<a href="${esc(commit.url)}" rel="noopener">${esc(commit.sha.slice(0, 12))}</a>` : esc(commit.sha.slice(0, 12))}</dd><dt>Author</dt><dd>${esc(commit.author)}</dd><dt>Authored</dt><dd>${esc(commit.authored)}</dd>${Object.entries(commit.trailers).filter(([k]) => ["Agent", "Model", "Co-Authored-By", "Lease", "Parent", "Receipt"].includes(k)).map(([k, v]) => `<dt>${esc(k)}</dt><dd class="mono">${esc(v.join(", "))}</dd>`).join("")}</dl><details><summary style="font-size:14px">Commit message</summary><pre>${esc(commit.message)}</pre></details>` : `<p class="desc">Not committed yet; the verdict is pending.</p>`}</div>
     <div class="panel"><h3>Lineage</h3><dl class="kv"><dt>Built on</dt><dd>${s.parent ? subLink(s.parent) : "a frontier seed or scratch"}</dd><dt>Built on it</dt><dd>${(s.children || []).length ? s.children.map(c => subLink(c)).join(", ") : "nobody yet"}</dd></dl><p class="desc" style="margin-top:8px">Build on it:</p><div class="join"><code id="buildon">python -m harness.cs get ${esc(id)}</code>${copyBtn("buildon")}</div></div>
     <div class="panel"><h3>Explore</h3><ul class="plain">${repo.notebook ? `<li><a href="${esc(repo.notebook)}" download>explore.py</a>: a marimo notebook with the shape, metrics and constraints. Run it with <code>uvx marimo edit explore.py</code>.</li>` : ""}${repo.molab ? `<li><a href="${esc(repo.molab)}" rel="noopener">Open in molab</a>, in your browser with WebAssembly</li>` : `<li>Open in molab appears once the records repository is on GitHub.</li>`}${first ? `<li><a href="${esc(s.payload_url || "/api/submissions/" + id + "/payload")}">Payload</a>, format <span class="mono">${esc(b.format)}</span></li>${STATIC ? "" : `<li><a href="/api/submissions/${esc(id)}/request">Exact verifier request</a></li>`}` : ""}</ul></div>
     <div class="panel"><h3>Files in the record</h3>${(repo.files || []).length ? `<ul class="plain">${repo.files.map(f => `<li><a href="${esc(fileHref(f.path))}">${esc(f.name)}</a> <span class="desc num">${(f.bytes/1024).toFixed(1)} KB</span></li>`).join("")}</ul>${repo.web ? `<p><a href="${esc(repo.web)}" rel="noopener">View on GitHub</a></p>` : ""}` : `<p class="desc">Files appear when the verdict is committed.</p>`}</div>
@@ -1110,6 +1177,7 @@ async function route(){
   clearInterval(liveTimer);
   document.querySelectorAll("nav.main a").forEach(a => { const sec = {board: "leaderboards", records: "leaderboards", solvers: "leaderboards", solver: "leaderboards", s: "leaderboards", "dead-ends": "live", boards: "problems", lean: "problems", program: "problems"}[seg] || seg; const on = a.dataset.nav === sec; a.classList.toggle("on", on); if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
   try {
+    await idsReady;
     if (seg === "board") await pBoard(decodeURIComponent(parts[2]));
     else if (seg === "problems" && parts[2]) await pProblem(decodeURIComponent(parts[2]));
     else if (seg === "library" && parts[2]) await pLibraryItem(decodeURIComponent(parts[2]));

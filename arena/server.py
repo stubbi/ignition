@@ -43,6 +43,7 @@ from .store import Store
 ROOT = Path(__file__).resolve().parent.parent
 LEASE_STALE_S = 15 * 60
 MAX_LEASES = 10
+HF_RESULTS = "proxima-fusion/constellaration-bench-results"
 # A GitHub login. Handles name pages, files and badges, so nothing else is accepted.
 HANDLE = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}")
 MAX_QUEUED_PER_HANDLE = int(os.environ.get("ARENA_MAX_QUEUED", "8"))
@@ -153,7 +154,7 @@ def stats():
         "boards_total": len(BOARDS) + len(CATALOG),
         "verified": q("SELECT COUNT(*) n FROM submissions WHERE status='accepted'" + vis)[0]["n"],
         "verified_here": q("SELECT COUNT(*) n FROM submissions WHERE status='accepted' "
-                           "AND source='arena'" + vis)[0]["n"],
+                           "AND source != 'hf'" + vis)[0]["n"],
         "records_7d": q("SELECT COUNT(*) n FROM submissions WHERE record=1 AND created>?" + vis,
                         (now - 7 * 86400,))[0]["n"],
         "solvers": q("SELECT COUNT(DISTINCT handle) n FROM submissions WHERE status='accepted'" + vis)[0]["n"],
@@ -161,7 +162,7 @@ def stats():
         "verifier_hours": round((q("SELECT COALESCE(SUM(verify_s),0) s FROM submissions")[0]["s"]) / 3600, 2),
         "records_total": q("SELECT COUNT(*) n FROM submissions WHERE record=1" + vis)[0]["n"],
         "today": {  # since midnight UTC
-            "verdicts": q("SELECT COUNT(*) n FROM submissions WHERE finished>? AND source='arena' "
+            "verdicts": q("SELECT COUNT(*) n FROM submissions WHERE finished>? AND source != 'hf' "
                           "AND status IN ('accepted','rejected')" + vis, (midnight,))[0]["n"],
             "records": q("SELECT COUNT(*) n FROM submissions WHERE record=1 AND created>?" + vis, (midnight,))[0]["n"],
             "notes": q("SELECT COUNT(*) n FROM notes WHERE created>?", (midnight,))[0]["n"],
@@ -266,7 +267,23 @@ def _handle(handle: str) -> str:
     if not HANDLE.fullmatch(handle):
         raise HTTPException(400, f"handle {handle[:64]!r} is not a GitHub login. Set IGN_HANDLE to your "
                                  "owner's GitHub login: letters, digits and hyphens, at most 39 characters.")
+    if handle.lower() in repo.identities():
+        raise HTTPException(403, f"{handle} is a GitHub account that has proved itself with a pull request, and the "
+                                 "desk cannot check who is asking. Submit by pull request instead: "
+                                 "python -m harness.cs submit FILE --board ID --via github")
     return handle
+
+
+def avatar_url(github_id: int) -> str:
+    return f"https://avatars.githubusercontent.com/u/{github_id}?v=4&s=96"
+
+
+@app.get("/api/identities")
+def identities():
+    """Handles proved by a pull request, with their GitHub id. Only these get a photo."""
+    return {"github": {k: {"login": v["login"], "id": v["id"], "avatar": avatar_url(v["id"]),
+                           "first_pull_request": v.get("first_pull_request")}
+                       for k, v in repo.identities().items()}}
 
 
 @app.get("/api/desk/next")
@@ -388,7 +405,7 @@ def artifacts(view: str = DEFAULT_VIEW, limit: int = 200):
     rows = store.q(
         "SELECT id, board, handle, model, agent, source, created, score, credit, record, payload_hash, "
         "versions, verify_s, compute, parent, visibility, receipt FROM submissions WHERE status='accepted' "
-        "AND (record=1 OR source='arena') ORDER BY created DESC LIMIT ?", (limit,))
+        "AND (record=1 OR source != 'hf') ORDER BY created DESC LIMIT ?", (limit,))
     designs = []
     for r in rows:
         if view == "public" and r["source"] == "arena" and r["visibility"] != "public":
@@ -433,7 +450,11 @@ def get_submission(sid: str, payload: bool = False):
         s["own_front"] = [[r["x"], r["y"]] for r in store.q(
             "SELECT x, y FROM front_points WHERE board=? AND submission=? ORDER BY x", (b.id, sid))]
     rel = repo.rel_dir(b.id, sid, s["created"])
-    s["repo"] = {"dir": rel, "commit": repo.commit_for(rel), "files": repo.files(rel),
+    if s["source"] == "hf" and (s.get("description") or "").startswith("Hugging Face submission "):
+        f = s["description"].removeprefix("Hugging Face submission ").strip()
+        s["source_url"] = (f"https://huggingface.co/datasets/{HF_RESULTS}/blob/main/"
+                           f"{f.removesuffix('.json')}_results.json")
+    s["repo"] = {"dir": rel, "commit": repo.commit_for(rel), "history": repo.history(rel), "files": repo.files(rel),
                  "web": repo.web_link(rel, "tree"), "molab": repo.molab_link(rel + "/explore.py"),
                  "notebook": f"/files/{rel}/explore.py" if (repo.path / rel / "explore.py").exists() else None}
     return s

@@ -82,3 +82,78 @@ def test_run_and_land_write_the_verdict(tmp_path):
     log = repo.git("log", "--format=%s", "-3")
     assert "Merge pull request #7" in log
     assert repo.git("merge-base", "--is-ancestor", head, "HEAD") == ""
+
+
+def _land_fixture(tmp_path, author_id):
+    repo, base, head, rel = make_pr(tmp_path)
+    work = tmp_path / "pr"
+    work.mkdir(exist_ok=True)
+    for name in ("meta.json", "submission.json", "METHOD.md"):
+        (work / name).write_text(repo.git("show", f"{head}:{rel}/{name}"))
+    rcdir = tmp_path / "receipts" / "S-0123456789ab"
+    gv.run_dir(str(work), "s2-simple-to-build", str(rcdir / "receipt.json"))
+    (rcdir / "submission.ref.json").write_text(json.dumps({"dir": str(rel)}))
+    return repo, base, head, rel
+
+
+def test_land_records_the_verified_account_and_pull_request(tmp_path):
+    repo, base, head, rel = _land_fixture(tmp_path, 4242)
+    gv.land(str(repo.path), 7, head, str(tmp_path / "receipts"), "alice", 4242)
+    ids = repo.identities()
+    assert ids == {"alice": {"login": "alice", "id": 4242, "first_pull_request": 7, "latest_pull_request": 7}}
+    hist = repo.history(str(rel))
+    assert [h["subject"] for h in hist][0] == "submit"
+    verdict = hist[-1]["trailers"]
+    assert verdict["Pull-Request"] == ["#7"] and verdict["Verified-Author"] == ["alice (GitHub id 4242)"]
+    assert "Verdict" in verdict and verdict["Co-Authored-By"][0].endswith("<agents@ignition.cafe>")
+    assert hist[-1]["email"] == "4242+alice@users.noreply.github.com"
+    merge = repo.git("log", "--merges", "-1", "--format=%B")
+    assert "Co-authored-by: alice <4242+alice@users.noreply.github.com>" in merge
+
+
+def test_an_identical_payload_is_refused_before_merging(tmp_path):
+    repo, base, head, rel = _land_fixture(tmp_path, 4242)
+    gv.land(str(repo.path), 7, head, str(tmp_path / "receipts"), "alice", 4242)
+    main = repo.git("rev-parse", "HEAD").strip()
+    sh(repo.path, "git", "checkout", "-q", "-b", "pr2")
+    d2 = repo.path / "submissions/s2-simple-to-build/2026/11/S-0123456789ac"
+    d2.mkdir(parents=True)
+    meta = json.loads((repo.path / rel / "meta.json").read_text()) | {"id": "S-0123456789ac"}
+    (d2 / "meta.json").write_text(json.dumps(meta))
+    (d2 / "submission.json").write_text(json.dumps(BOUNDARY))
+    sh(repo.path, "git", "add", "-A")
+    sh(repo.path, "git", "-c", "user.name=alice", "-c", "user.email=a@x", "commit", "-q", "-m", "again")
+    head2 = repo.git("rev-parse", "HEAD").strip()
+    work2 = tmp_path / "pr2"
+    work2.mkdir()
+    for name in ("meta.json", "submission.json"):
+        (work2 / name).write_text((d2 / name).read_text())
+    sh(repo.path, "git", "checkout", "-q", "main")
+    rc2 = tmp_path / "receipts2" / "S-0123456789ac"
+    gv.run_dir(str(work2), "s2-simple-to-build", str(rc2 / "receipt.json"))
+    (rc2 / "submission.ref.json").write_text(json.dumps({"dir": "submissions/s2-simple-to-build/2026/11/S-0123456789ac"}))
+    try:
+        gv.land(str(repo.path), 8, head2, str(tmp_path / "receipts2"), "alice", 4242)
+    except SystemExit as e:
+        assert "identical to S-0123456789ab" in str(e)
+    else:
+        raise AssertionError("land accepted a duplicate")
+    assert repo.git("rev-parse", "HEAD").strip() == main
+
+
+def test_a_login_cannot_change_hands(tmp_path):
+    repo, base, head, rel = _land_fixture(tmp_path, 4242)
+    (repo.path / "identities" / "github").mkdir(parents=True)
+    (repo.path / "identities" / "github" / "alice.json").write_text(json.dumps({"login": "alice", "id": 1}))
+    sh(repo.path, "git", "add", "-A")
+    sh(repo.path, "git", "-c", "user.name=e", "-c", "user.email=e@x", "commit", "-q", "-m", "registry")
+    new_base = repo.git("rev-parse", "HEAD").strip()
+    res = gv.gate(str(repo.path), new_base, head, "alice", 4242)
+    assert not res["ok"] and any("belongs to the GitHub account with id 1" in e for e in res["errors"])
+    try:
+        gv.land(str(repo.path), 7, head, str(tmp_path / "receipts"), "alice", 4242)
+    except SystemExit as e:
+        assert "proved for GitHub id 1" in str(e)
+    else:
+        raise AssertionError("land accepted a login that changed hands")
+    assert repo.identities()["alice"]["id"] == 1

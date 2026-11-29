@@ -206,7 +206,7 @@ class Engine:
                 results=json.dumps(res.results), verify_s=res.elapsed_s,
                 versions=json.dumps(res.versions), finished=time.time())
 
-    def commit(self, sid: str) -> None:
+    def commit(self, sid: str, trailers: list[str] | None = None) -> None:
         """Write a finished verdict to the records repo (accepted and rejected alike)."""
         if self.repo is None:
             return
@@ -225,7 +225,7 @@ class Engine:
         elif s.get("record"):
             frontier = {"board": board.id, "record": s["score"], "submission": sid, "handle": s["handle"],
                         "boundary": s["payload"][0] if s.get("payload") else None}
-        sha = self.repo.write_submission(s, board, atts, front=front, frontier=frontier)
+        sha = self.repo.write_submission(s, board, atts, front=front, frontier=frontier, trailers=trailers)
         self.store.update_submission(sid, commit_sha=sha)
 
     # ------------------------------------------------------------------ views

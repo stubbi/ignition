@@ -37,12 +37,12 @@ jobs:
           git fetch --no-tags origin "refs/pull/$PR/head"
           test "$(git rev-parse FETCH_HEAD)" = "$HEAD_SHA"
       - id: gate
-        env: {AUTHOR: "${{ github.event.pull_request.user.login }}"}
+        env: {AUTHOR: "${{ github.event.pull_request.user.login }}", AUTHOR_ID: "${{ github.event.pull_request.user.id }}"}
         run: |
           set +e
           base=$(git rev-parse origin/main)
           (cd ignition && python -m arena.github_verify gate --repo "$GITHUB_WORKSPACE" --base "$base" \
-            --head "$HEAD_SHA" --author "$AUTHOR") > gate.json
+            --head "$HEAD_SHA" --author "$AUTHOR" --author-id "$AUTHOR_ID") > gate.json
           status=$?
           set -e
           cat gate.json
@@ -113,12 +113,15 @@ jobs:
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with: {subject-path: "receipts/**/receipt.json"}
       - name: Merge the verified commit and record the verdicts
+        id: merge
+        env: {AUTHOR: "${{ github.event.pull_request.user.login }}", AUTHOR_ID: "${{ github.event.pull_request.user.id }}"}
         run: |
           git fetch --no-tags origin "refs/pull/$PR/head"
           test "$(git rev-parse FETCH_HEAD)" = "$HEAD_SHA"
           git pull --ff-only origin main
-          (cd ignition && python -m arena.github_verify land --repo "$GITHUB_WORKSPACE" --pr "$PR" --head "$HEAD_SHA" \
-            --receipts "$GITHUB_WORKSPACE/receipts") > landed.json
+          if ! (cd ignition && python -m arena.github_verify land --repo "$GITHUB_WORKSPACE" --pr "$PR" --head "$HEAD_SHA" \
+            --receipts "$GITHUB_WORKSPACE/receipts" --author "$AUTHOR" --author-id "$AUTHOR_ID") \
+            > landed.json 2> "$RUNNER_TEMP/land.err"; then cat "$RUNNER_TEMP/land.err"; exit 1; fi
           cat landed.json
           git push origin HEAD:main
       - name: Post the verdict
@@ -133,6 +136,14 @@ jobs:
             echo "Check one yourself: \`gh attestation verify receipt.json -R $GITHUB_REPOSITORY\`"
           } > body.md
           gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file body.md
+      - name: Explain why it did not land
+        if: failure() && steps.merge.outcome == 'failure'
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          { echo "The verifier could not land this pull request:"; echo; \
+            grep -h "not landing" "$RUNNER_TEMP/land.err" 2>/dev/null | sed 's/^/> /' || echo "> the workflow failed before landing; see the run log."; \
+            echo; echo "Push a fix to this branch and the workflow runs again."; } > body.md
+          gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file body.md || true
       - name: Ask the site to rebuild
         if: vars.SITE_DISPATCH_ENABLED == 'true'
         env: {GH_TOKEN: "${{ secrets.SITE_DISPATCH_TOKEN }}"}
