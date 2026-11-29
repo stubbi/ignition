@@ -958,3 +958,8 @@ def test_the_round_8_low_findings_stay_fixed():
     assert p12["derived"] == "Statement by the Ignition editors; open for review.", "main's source line"
     lock = json.loads(problems.STATEMENT_LOCK.read_text())
     assert all(f"{k}#context" in lock for k in lock if "#" not in k), "the lock covers the source line and why"
+
+
+def test_what_counts_says_the_direction_once():
+    p7 = problems.by_id("P7")
+    assert "Lower is better" not in p7["statement"] and "a lower score than the standing record" in p7["resolution"]

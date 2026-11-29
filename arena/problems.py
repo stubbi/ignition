@@ -521,7 +521,7 @@ windows, divided by the signal's standard deviation in <code>src/tokamark/metada
 The evaluator reads that file for both splits (<code>aggregate_windows_metrics</code> in
 <code>src/tokamark/evaluator.py</code>). The paper describes this standard deviation as computed across all evaluation
 shots; the evaluator's code decides. These values are averaged over the task's signals for each shot, then over the test
-shots, each with equal weight. Lower is better.</p>
+shots, each with equal weight.</p>
 <p id="not-fixed">Not fixed yet: how the test shots are kept out of training. Every MAST shot is public, so a model could be fitted to
 the test campaigns. Either of two things settles it: test shots that are not published (for example from MAST Upgrade,
 held back by the data owners), or a rule that the checker trains each submitted model from its code on the training
