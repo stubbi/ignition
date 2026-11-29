@@ -302,7 +302,8 @@ def test_no_page_loads_anything_from_another_site(site):
              "/artifacts/", "/library/", "/how/"]
     for page in pages:
         _, asked = visit(url + page)
-        assert asked and all(u.split("//", 1)[1].startswith(own) for u in asked), (page, sorted(asked))
+        foreign = sorted(u for u in asked if not u.partition("//")[2].startswith(own))
+        assert asked and not foreign, (page, foreign)
     (out / "probe.html").write_text('<img src="https://example.invalid/p.png"><link rel="preconnect" '
                                     'href="https://fonts.example.invalid">')
     _, asked = visit(url + "/probe.html")
