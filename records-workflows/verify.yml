@@ -42,6 +42,7 @@ jobs:
       - id: gate
         env:
           AUTHOR: ${{ github.event.pull_request.user.login }}
+          AUTHOR_ID: ${{ github.event.pull_request.user.id }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set +e
@@ -50,7 +51,7 @@ jobs:
           active=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/verify.yml/runs?event=pull_request_target&per_page=100" \
             --jq "[.workflow_runs[] | select((.status != \"completed\") and .actor.login == \"$AUTHOR\" and .id != $GITHUB_RUN_ID and .head_sha != \"$HEAD_SHA\")] | length" || echo 0)
           (cd ignition && python3 -m arena.github_verify gate --repo "$GITHUB_WORKSPACE" --base "$base" \
-            --head "$HEAD_SHA" --author "$AUTHOR" --active "$active") > "$RUNNER_TEMP/gate.json"
+            --head "$HEAD_SHA" --author "$AUTHOR" --author-id "$AUTHOR_ID" --active "$active") > "$RUNNER_TEMP/gate.json"
           status=$?
           set -e
           cat "$RUNNER_TEMP/gate.json"
@@ -152,12 +153,15 @@ jobs:
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with: {subject-path: "${{ runner.temp }}/receipts/*/part-*.json"}
       - name: Merge the verified commit and record the verdicts
+        id: merge
+        env: {AUTHOR: "${{ github.event.pull_request.user.login }}", AUTHOR_ID: "${{ github.event.pull_request.user.id }}"}
         run: |
           git fetch --no-tags origin "refs/pull/$PR/head"
           test "$(git rev-parse FETCH_HEAD)" = "$HEAD_SHA"
           git pull --ff-only origin main
-          (cd ignition && python -m arena.github_verify land --repo "$GITHUB_WORKSPACE" --pr "$PR" --head "$HEAD_SHA" \
-            --receipts "$RUNNER_TEMP/receipts") > "$RUNNER_TEMP/landed.json"
+          if ! (cd ignition && python -m arena.github_verify land --repo "$GITHUB_WORKSPACE" --pr "$PR" --head "$HEAD_SHA" \
+            --receipts "$RUNNER_TEMP/receipts" --author "$AUTHOR" --author-id "$AUTHOR_ID") \
+            > "$RUNNER_TEMP/landed.json" 2> "$RUNNER_TEMP/land.err"; then cat "$RUNNER_TEMP/land.err"; exit 1; fi
           cat "$RUNNER_TEMP/landed.json"
           git push origin HEAD:main
       - name: Post the verdict
@@ -167,6 +171,12 @@ jobs:
         run: |
           (cd ignition && python -m arena.github_verify comment --repo "$GITHUB_REPOSITORY" --pr "$PR" --stage done \
             --landed "$RUNNER_TEMP/landed.json" --run-url "$RUN_URL" --ref "$REF")
+      - name: Explain why it did not land
+        if: failure() && steps.merge.outcome == 'failure'
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          (cd ignition && python -m arena.github_verify comment --repo "$GITHUB_REPOSITORY" --pr "$PR" --stage failed \
+            --run-url "$RUN_URL" --reason-file "$RUNNER_TEMP/land.err") || echo "could not comment"
       - name: Ask the site to rebuild
         if: vars.SITE_DISPATCH_ENABLED == 'true'
         env: {GH_TOKEN: "${{ secrets.SITE_DISPATCH_TOKEN }}"}
@@ -174,7 +184,7 @@ jobs:
 
   report:
     needs: [gate, verify, land]
-    if: failure() && needs.gate.result == 'success'
+    if: failure() && needs.gate.result == 'success' && needs.land.result != 'failure'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {pull-requests: write}

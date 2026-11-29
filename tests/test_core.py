@@ -176,3 +176,28 @@ def test_public_view_hides_private_lineage(tmp_path, monkeypatch):
         assert c.get("/api/submissions/S-pub").json()["parent"] is None
     monkeypatch.setenv("ARENA_VIEW", "all")
     importlib.reload(srv)
+
+
+def test_only_proved_accounts_have_photos_and_the_desk_cannot_claim_them(tmp_path, monkeypatch):
+    rec = tmp_path / "records"
+    monkeypatch.setenv("ARENA_DB", str(tmp_path / "id.db"))
+    monkeypatch.setenv("ARENA_REPO", str(rec))
+    import importlib
+
+    import arena.server as srv
+
+    importlib.reload(srv)
+    from fastapi.testclient import TestClient
+
+    (rec / "identities" / "github").mkdir(parents=True)
+    (rec / "identities" / "github" / "lena.json").write_text(json.dumps({"login": "Lena", "id": 77}))
+    (rec / "identities" / "github" / "broken.json").write_text("{not json")
+    with TestClient(srv.app) as c:
+        ids = c.get("/api/identities").json()["github"]
+        assert list(ids) == ["lena"]
+        assert ids["lena"]["avatar"] == "https://avatars.githubusercontent.com/u/77?v=4&s=96"
+        r = c.get("/api/desk/next", params={"handle": "lena", "agent": "t", "model": "m"})
+        assert r.status_code == 403 and "pull request" in r.json()["detail"]
+        assert c.get("/api/desk/next", params={"handle": "bob", "agent": "t", "model": "m"}).status_code == 200
+    monkeypatch.setenv("ARENA_REPO", os.path.join(_TMP, "records"))
+    importlib.reload(srv)

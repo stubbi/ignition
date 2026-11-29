@@ -53,6 +53,14 @@ PARENT = re.compile(r"^(S-[0-9a-f]{12}|hf-[0-9a-f]{12})$")
 MAX_ACTIVE = 2  # pull requests one author may have in verification at once
 
 
+def _known_id(repo: str, ref: str, login: str) -> int | None:
+    """The GitHub id that earlier pull requests proved for this login, as recorded on ref."""
+    try:
+        return json.loads(_git(repo, "show", f"{ref}:identities/github/{login.lower()}.json"))["id"]
+    except (SystemExit, ValueError, KeyError):
+        return None
+
+
 def check_meta(meta, d: dict, author: str, n: int) -> list[str]:
     """meta.json must be exactly what the harness writes: known keys, right types, sane lengths."""
     where = d["dir"]
@@ -103,7 +111,7 @@ def _known_hashes(repo: str) -> dict[str, str]:
     return out
 
 
-def gate(repo: str, base: str, head: str, author: str, active: int = 0) -> dict:
+def gate(repo: str, base: str, head: str, author: str, active: int = 0, author_id: int | None = None) -> dict:
     """Every changed path must be a new file inside one new submissions/<board>/<yyyy>/<mm>/<id>/ directory
     (or a new library entry); the meta must name the pull request's author; no payload may repeat one already in
     the records; an author may have at most MAX_ACTIVE pull requests in verification."""
@@ -162,6 +170,10 @@ def gate(repo: str, base: str, head: str, author: str, active: int = 0) -> dict:
         known[h] = d["id"]
     if len(dirs) > 4:
         errors.append(f"{len(dirs)} submissions in one pull request; at most 4")
+    known_id = _known_id(repo, base, author)
+    if author_id is not None and known_id is not None and known_id != author_id:
+        errors.append(f"the handle {author} belongs to the GitHub account with id {known_id}, which submitted here before. "
+                      "GitHub logins can change hands; ask an editor to look at this pull request.")
     if dirs and active >= MAX_ACTIVE:
         errors.append(f"{author} already has {active} pull requests in verification; at most {MAX_ACTIVE} at a time. "
                       "When one has its verdict, push a commit or close and reopen this pull request to queue it")
@@ -242,7 +254,8 @@ def _merge(files: list[Path]) -> dict:
                        "results_sha256": _results_hash(res2) if res2 else None, "match": match}}
 
 
-def land(repo_path: str, pr: int, head: str, receipts: str) -> list[dict]:
+def land(repo_path: str, pr: int, head: str, receipts: str, author: str | None = None,
+         author_id: int | None = None) -> list[dict]:
     """Merge the PR head into main, then let the engine finalize and commit each verdict."""
     os.environ["ARENA_AUDIT_RATE"] = "1"  # every verdict carries its second run
     from . import engine as engine_mod
@@ -270,7 +283,35 @@ def land(repo_path: str, pr: int, head: str, receipts: str) -> list[dict]:
            "GIT_AUTHOR_NAME": BOT_NAME, "GIT_AUTHOR_EMAIL": BOT_EMAIL}
     store = Store(Path(tempfile.mkdtemp()) / "index.db")
     reindex(repo, store)  # main as it stands, so credit is against the current front
-    repo.git("merge", "--no-ff", "--no-edit", "-m", f"Merge pull request #{pr}", head, env=env)
+    # Backstop for the gate's duplicate check: main may have moved while this pull request was verified.
+    dups = []
+    for folder, files in groups.items():
+        h = json.loads(files[0].read_text()).get("payload_sha256")
+        board_id = json.loads((folder / "submission.ref.json").read_text())["dir"].split("/")[1]
+        same = store.by_hash(board_id, h) if h else None
+        if same:
+            dups.append(f"{folder.name} is identical to {same['id']}, already on {board_id}")
+    if dups:
+        raise SystemExit("not landing: " + "; ".join(dups) + ". Change the boundary or build on that submission.")
+    known = _known_id(repo_path, "HEAD", author) if author else None
+    if author_id is not None and known is not None and known != author_id:
+        raise SystemExit(f"not landing: {author} was proved for GitHub id {known} before, this pull request is "
+                         f"from id {author_id}")
+    msg = f"Merge pull request #{pr}"
+    if author and author_id is not None:
+        msg += f"\n\nCo-authored-by: {author} <{author_id}+{author}@users.noreply.github.com>"
+    repo.git("merge", "--no-ff", "--no-edit", "-m", msg, head, env=env)
+    trailers = [f"Pull-Request: #{pr}"]
+    if author and author_id is not None:
+        # The gate checked that every meta.json names this login; the id is what keeps the handle one person.
+        idf = Path(repo_path) / "identities" / "github" / f"{author.lower()}.json"
+        old = json.loads(idf.read_text()) if idf.exists() else {}
+        idf.parent.mkdir(parents=True, exist_ok=True)
+        idf.write_text(json.dumps({"login": author, "id": author_id,
+                                   "first_pull_request": old.get("first_pull_request", pr),
+                                   "latest_pull_request": pr}, indent=2) + "\n")
+        repo.git("add", "--", str(idf.relative_to(repo_path)))
+        trailers.append(f"Verified-Author: {author} (GitHub id {author_id})")
     eng = engine_mod.Engine(store, workers=0, repo=repo)
     out = []
     for folder, files in sorted(groups.items()):
@@ -320,7 +361,7 @@ def land(repo_path: str, pr: int, head: str, receipts: str) -> list[dict]:
                                         finished=time.time(), versions=json.dumps(rc.get("versions") or {}))
             else:
                 eng.process(stored)
-            eng.commit(meta["id"])
+            eng.commit(meta["id"], trailers=trailers)
         finally:
             verifier.run = verifier_run
         s = store.submission(meta["id"])
@@ -345,7 +386,8 @@ def _minutes(gate_doc: dict, ahead: int) -> int:
 
 
 def comment_body(stage: str, gate_doc: dict | None = None, landed: list | None = None, ahead: int = 0,
-                 run_url: str = "", ref: str = "", repo_full: str = "", errors: list | None = None) -> str:
+                 run_url: str = "", ref: str = "", repo_full: str = "", errors: list | None = None,
+                 reason: str = "") -> str:
     subs = (gate_doc or {}).get("submissions", [])
     jobs = (gate_doc or {}).get("jobs", [])
     nb = sum(x.get("boundaries", 1) for x in subs)
@@ -364,6 +406,9 @@ def comment_body(stage: str, gate_doc: dict | None = None, landed: list | None =
                 "`submissions/<board>/<yyyy>/<mm>/<id>/`, and its `meta.json` names you as `handle`. "
                 "`python -m harness.cs submit --via github` writes it for you.")
     if stage == "failed":
+        if reason:
+            return (f"{MARKERS['failed']}\n**Not merged.** {reason}{follow} Push a fix to this branch and the "
+                    "workflow runs again.")
         return (f"{MARKERS['failed']}\n**Not merged.** The verifier did not finish, or its second run did not reproduce the first, so nothing "
                 f"was recorded.{follow} A maintainer can re-run the failed jobs; if it happens again, it is a finding "
                 "about the verifier: report it with an `EXPLOIT:` note.")
@@ -420,11 +465,15 @@ def main() -> None:
     c.add_argument("--stage", required=True, choices=["queued", "started", "done", "refused", "failed"])
     c.add_argument("--gate"); c.add_argument("--landed"); c.add_argument("--run-url", default="")
     c.add_argument("--ref", default="")
+    c.add_argument("--reason-file", help="for --stage failed: the land step's error output")
     la = sub.add_parser("land"); la.add_argument("--repo", default="."); la.add_argument("--pr", type=int, required=True)
     la.add_argument("--head", required=True); la.add_argument("--receipts", required=True)
+    for x in (g, la):
+        x.add_argument("--author-id", type=int, default=None, help="the pull request author's numeric GitHub id")
+    la.add_argument("--author", default=None, help="the pull request author's login")
     a = ap.parse_args()
     if a.cmd == "gate":
-        res = gate(a.repo, a.base, a.head, a.author, a.active)
+        res = gate(a.repo, a.base, a.head, a.author, a.active, a.author_id)
         print(json.dumps(res))
         sys.exit(0 if res["ok"] else 1)
     elif a.cmd == "run":
@@ -433,10 +482,15 @@ def main() -> None:
     elif a.cmd == "comment":
         g = json.loads(Path(a.gate).read_text()) if a.gate and Path(a.gate).exists() else None
         landed = json.loads(Path(a.landed).read_text()) if a.landed and Path(a.landed).exists() else None
+        reason = ""
+        if a.reason_file and Path(a.reason_file).exists():
+            lines = [ln for ln in Path(a.reason_file).read_text().splitlines() if "not landing" in ln]
+            reason = (lines[-1].split("not landing:", 1)[-1].strip().rstrip(".") + ".") if lines else ""
+            reason = reason[:1].upper() + reason[1:]
         comment(a.repo, a.pr, a.stage, gate_doc=g, landed=landed, run_url=a.run_url, ref=a.ref,
-                errors=(g or {}).get("errors"))
+                errors=(g or {}).get("errors"), reason=reason)
     else:
-        print(json.dumps(land(a.repo, a.pr, a.head, a.receipts)))
+        print(json.dumps(land(a.repo, a.pr, a.head, a.receipts, a.author, a.author_id)))
 
 
 if __name__ == "__main__":

@@ -34,6 +34,7 @@ def main() -> None:
     ap.add_argument("--records-web", default="https://github.com/stubbi/ignition-records")
     ap.add_argument("--code-web", default="https://github.com/stubbi/ignition")
     ap.add_argument("--cname", default="ignition.cafe")
+    ap.add_argument("--records-raw", default="", help="where record files are served; default: the records repo's raw URL")
     ap.add_argument("--code-sha", default="")
     ap.add_argument("--records-sha", default="")
     a = ap.parse_args()
@@ -53,7 +54,7 @@ def main() -> None:
         shutil.rmtree(out)
     out.mkdir(parents=True)
     built = int(time.time())
-    raw = a.records_web.replace("https://github.com/", "https://raw.githubusercontent.com/") + "/main/"
+    raw = a.records_raw or a.records_web.replace("https://github.com/", "https://raw.githubusercontent.com/") + "/main/"
     flag = (f"<script>window.IGN_STATIC=true;window.IGN_BUILT={built};window.IGN_RAW={json.dumps(raw)};"
             f"window.IGN_REPO_WEB={json.dumps(a.records_web)};</script>")
     n_pages = n_api = 0
@@ -90,6 +91,7 @@ def main() -> None:
                   "/api/commits", "/api/formats", "/api/artifacts", "/api/problems", "/api/reports", "/api/brand",
                   "/api/rerun"):
             api(p)
+        api("/api/identities", transform=lambda d: local_avatars(d, out))
         lib = api("/api/library?limit=200", "/api/library")
         for it in lib["items"]:
             api(f"/api/library/{it['id']}")
@@ -207,6 +209,26 @@ def main() -> None:
     (out / "build.json").write_text(json.dumps({"code": a.code_sha, "records": a.records_sha, "built": built}))
     size = sum(f.stat().st_size for f in out.rglob("*") if f.is_file())
     print(json.dumps({"pages": n_pages, "api_files": n_api, "bytes": size, "built": built}))
+
+
+def local_avatars(d: dict, out: Path) -> dict:
+    """Fetch each verified photo once and serve it from this site, so visitors never load it from GitHub.
+    A photo that cannot be fetched is left out and the page shows initials."""
+    import httpx
+
+    (out / "avatars").mkdir(exist_ok=True)
+    for v in d.get("github", {}).values():
+        url, v["avatar"] = v.pop("avatar", None), None
+        try:
+            r = httpx.get(url, timeout=20, follow_redirects=True)
+            if r.status_code == 200 and r.headers.get("content-type", "").startswith("image/") and len(r.content) < 1_000_000:
+                ext = {"image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp"}.get(
+                    r.headers["content-type"].split(";")[0], "png")
+                (out / "avatars" / f"{v['id']}.{ext}").write_bytes(r.content)
+                v["avatar"] = f"/avatars/{v['id']}.{ext}"
+        except httpx.HTTPError:
+            pass
+    return d
 
 
 def broken_links(out: Path, base: str) -> list[tuple[str, str]]:
