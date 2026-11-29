@@ -454,7 +454,7 @@ def test_a_bad_entry_leaves_the_mirror_at_the_last_good_commit_and_retries(desk)
     _git(seed.path, "commit", "-qm", "a bad entry")
     _git(seed.path, "push", "-q", "origin", "HEAD:main")
     _publish(seed, "S-good", 3, 70.0)
-    with pytest.raises(Exception):
+    with pytest.raises(ValueError):
         srv.mirror.sync()
     assert _git(mirror, "rev-parse", "HEAD") == head, "the tree moved although the index did not"
     r = c.get("/api/ready").json()
@@ -466,7 +466,7 @@ def test_a_bad_entry_leaves_the_mirror_at_the_last_good_commit_and_retries(desk)
     rc.write_text("{not json")
     _git(seed.path, "commit", "-qam", "break a receipt")
     _git(seed.path, "push", "-q", "origin", "HEAD:main")
-    with pytest.raises(Exception):
+    with pytest.raises(ValueError):
         srv.mirror.sync()
     assert _git(mirror, "rev-parse", "HEAD") == head and _temp_dirs() <= temps
     assert srv.mirror.delay() == 120
