@@ -308,7 +308,7 @@ def collect(url: str, rs: list[str], workers: int | None = None, clock: float | 
                 m = tab.measure(**VIEWS[view])
                 if "blocks" in m:
                     page.update(blocks=m.pop("blocks"), structure=m.pop("structure"), title=m.pop("title"),
-                                footer=m.pop("footer"))
+                                footer=m.pop("footer"), path=m.pop("path"))
                 m["errors"] = list(tab.errors)
                 page["layout"][view] = m
         return page
@@ -598,7 +598,9 @@ def duplicates(pages: dict) -> list[dict]:
     where: dict[str, dict[str, set]] = defaultdict(lambda: defaultdict(set))
     within = []
     for route, page in pages.items():
-        if archived(route):
+        # A versioned copy repeats its statement by design; a route the page redirects (/boards -> /problems) is
+        # the same page twice.
+        if archived(route) or page.get("path", route).rstrip("/") != route.rstrip("/"):
             continue
         here = Counter()
         for b in page.get("blocks", []):
@@ -765,16 +767,21 @@ def parity_pairs(site: Path) -> dict[str, tuple[str, str]]:
 
 
 def parity(pages: dict, pairs: dict[str, tuple[str, str]]) -> list[dict]:
-    """For each track and state, what an import shows that a pull-request submission does not, and the reverse."""
-    out = []
+    """What an import shows that a pull-request submission in the same state on the same track does not, and the
+    reverse. One entry per difference, with every pair (track, state, both routes) that shows it."""
+    found: dict[str, dict] = {}
     for pair, (imp, pr) in sorted(pairs.items()):
         a, b = pages[imp]["structure"], pages[pr]["structure"]
         for part in ("headings", "panels", "tables", "charts", "tiles"):
             sa, sb = {structure_key(x) for x in a.get(part, [])}, {structure_key(x) for x in b.get(part, [])}
             for side, items in (("import", sa - sb), ("pull request", sb - sa)):
-                out += [{"pair": pair, "part": part, "only_in": side, "item": x, "import": imp, "pull_request": pr,
-                         "key": f"{pair} | {part} | only in {side} | {x}"} for x in sorted(items)]
-    return out
+                for x in sorted(items):
+                    key = f"{part} | only in {side} | {x}"
+                    e = found.setdefault(key, {"key": key, "part": part, "only_in": side, "item": x, "pairs": []})
+                    e["pairs"].append({"pair": pair, "import": imp, "pull_request": pr})
+    for e in found.values():
+        e.update(e["pairs"][0])  # the first pair, as the example
+    return sorted(found.values(), key=lambda e: e["key"])
 
 
 # ------------------------------------------------------------------------------------------ the whole run
@@ -860,8 +867,9 @@ def describe(rep: dict) -> dict[str, dict]:
             out[d["key"]] = {"check": "repeated sentence", "page_type": d["page_type"], "example": d["routes"][0],
                              "what": f"\"{d['sentence']}\" (also on {', '.join(d['also_on'])})"}
     for p in rep["parity"]:
-        out[p["key"]] = {"check": "parity", "page_type": p["pair"],
-                         "what": f"{p['part']} \"{p['item']}\" only in the {p['only_in']}",
+        on = "; ".join(x["pair"] for x in p.get("pairs", [p]))
+        out[p["key"]] = {"check": "parity", "page_type": "/s/*/",
+                         "what": f"{p['part']} \"{p['item']}\" only in the {p['only_in']} (on {on})",
                          "example": f"{p['import']} vs {p['pull_request']}"}
     return out
 

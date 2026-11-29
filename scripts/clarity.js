@@ -364,5 +364,6 @@
   res.footer = {words: foot ? (foot.innerText.match(/[A-Za-z0-9][\w'’.-]*/g) || []).length : 0,
     text: foot ? foot.innerText.replace(/\s+/g, " ").trim() : ""};
   res.title = document.title;
+  res.path = location.pathname;
   return res;
 }

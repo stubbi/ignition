@@ -286,7 +286,11 @@ def imported(repo: RecordsRepo, sid: str, board: str, handle: str, payload: list
 
 # Per track: an import and a pull request as a record, as an accepted non-record and, where the fake verifier
 # allows, as infeasible. "hf:DIL" and "hf:DIL (NA)" are one solver in arena/aliases.json.
-IMPORTS = [("hf-a1a1a1a1a1a1", "s1-geometrical", "hf:DIL", [bnd(0.003, 11, minor=0.3)]),
+# The first record on each track is an import too, so the record the pairs compare has a record before it.
+IMPORTS = [("hf-a9a9a9a9a9a9", "s1-geometrical", "hf:importer0", [bnd(0.006, 10, minor=0.3)]),
+           ("hf-b9b9b9b9b9b9", "s2-simple-to-build", "hf:importer1", [bnd(0.001, 20, zs=0.0)]),
+           ("hf-c9c9c9c9c9c9", "s3-mhd-stable", "hf:importer2", [bnd(0.0005, 30)]),
+           ("hf-a1a1a1a1a1a1", "s1-geometrical", "hf:DIL", [bnd(0.003, 11, minor=0.3)]),
            ("hf-a2a2a2a2a2a2", "s1-geometrical", "hf:DIL (NA)", [bnd(0.004, 12, minor=0.3)]),
            ("hf-a3a3a3a3a3a3", "s1-geometrical", "hf:importer3", [bnd(0.003, 13)]),
            ("hf-b1b1b1b1b1b1", "s2-simple-to-build", "hf:importer4", [bnd(0.003, 21, zs=0.0)]),
