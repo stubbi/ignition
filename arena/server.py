@@ -525,7 +525,6 @@ def get_submission(sid: str, payload: bool = False):
         s["own_front"] = [[r["x"], r["y"]] for r in store.q(
             "SELECT x, y FROM front_points WHERE board=? AND submission=? ORDER BY x", (b.id, sid))]
     rel = repo.dir_for(b.id, sid, s["created"])
-    s["kind"] = verdicts.kind(s)
     if s["source"] == "hf" and (s.get("description") or "").startswith("Hugging Face submission "):
         f = s["description"].removeprefix("Hugging Face submission ").strip()
         s["source_url"] = (f"https://huggingface.co/datasets/{HF_RESULTS}/blob/main/"
@@ -543,6 +542,7 @@ def get_submission(sid: str, payload: bool = False):
     if s["source"] == "hf":
         s["reverify"] = _rerun.reverify_field(s.get("rerun"), rel, repo.web_url,
                                               _rerun.read_provenance(repo.path / rel / "rerun"))
+    s["kind"] = verdicts.kind(s)
     return s
 
 
