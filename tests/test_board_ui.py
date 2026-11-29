@@ -120,7 +120,7 @@ const p1 = {id: "P1", draft_tracks: [{id: "s4"}], tracks: [{id: "s1", label: "S1
   {id: "s4", label: "S4", name: "b", url: null, status: "draft"}]};
 const vs = [{key: "1.2", label: "Version 1.2", url: "/problems/P1/1.2", permalink: "/problems/P1/1.2", current: false},
   {key: "1.3", label: "Version 1.3", url: "/problems/P1", permalink: "/problems/P1/1.3", current: true}];
-console.log(JSON.stringify({count: countLine({released: 4, live: 1, drafts: 7, not_stated: 1}),
+console.log(JSON.stringify({count: countLine({released: 4, live: 1, drafts: 7, waiting: 1}),
   rail: [...trackRail(p1, "s1").matchAll(/href="([^"]+)"/g)].map(m => m[1]),
   versions: [...versionsCard(vs, null, null).matchAll(/href="([^"]+)"/g)].map(m => m[1]),
   single: versionsCard([vs[1]], null, null).includes("/problems/P1/1.3")}));"""
@@ -128,7 +128,7 @@ console.log(JSON.stringify({count: countLine({released: 4, live: 1, drafts: 7, n
     assert out.returncode == 0, out.stderr
     r = json.loads(out.stdout)
     assert r["count"] == ("Four problems have a released statement, and one of them accepts submissions today. Seven "
-                          "have a draft open for review, and one has no statement yet.")
+                          "have a draft, and one waits for data.")
     assert r["rail"] == ["/board/s1", "/problems/P1#draft-s4"]
     assert r["versions"] == ["/problems/P1/1.2", "/problems/P1/1.3"] and r["single"]
     assert ".statement code{overflow-wrap:anywhere}" in HTML, "long file names in a statement wrap on a phone"
