@@ -413,6 +413,17 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
     def robots(request: Request):
         return PlainTextResponse(f"User-agent: *\nAllow: /\nDisallow: /api/desk/\n\nSitemap: {base(request)}/sitemap.xml\n")
 
+    @app.get("/security.txt", include_in_schema=False)
+    @app.get("/.well-known/security.txt", include_in_schema=False)
+    def security_txt(request: Request):
+        """Where to report a flaw in private (RFC 9116). The date moves with every build, so it never goes stale."""
+        from .problems import CODE_WEB
+
+        expires = datetime.fromtimestamp(time.time() + 180 * 86400, timezone.utc).strftime("%Y-%m-%dT00:00:00Z")
+        return PlainTextResponse(f"Contact: {CODE_WEB}/security/advisories/new\nExpires: {expires}\n"
+                                 f"Policy: {CODE_WEB}/blob/main/SECURITY.md\nPreferred-Languages: en\n"
+                                 f"Canonical: {base(request)}/.well-known/security.txt\n")
+
     def briefs() -> tuple[bool, bool]:
         """Whether agent briefs are served for problems and for tracks (the desk adds /…/agent.txt routes)."""
         paths = [getattr(r, "path", "") for r in app.routes if getattr(r, "path", "").endswith("/agent.txt")]

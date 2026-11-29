@@ -235,7 +235,9 @@ def test_method_text_is_shown_as_written(site):
 def test_record_files_come_from_this_site(site):
     out, url = site
     rel = "files/submissions/s2-simple-to-build/2026/11/S-aaaaaaaaaaaa"
-    assert (out / rel / "trace.tsv").exists() and (out / rel / "code" / "damp.py").exists()
+    # Published as <name>.txt, so the host answers text/plain whatever a submitter called the file.
+    assert (out / rel / "trace.tsv.txt").exists() and (out / rel / "code" / "damp.py.txt").exists()
+    assert not (out / rel / "trace.tsv").exists() and not (out / rel / "code" / "damp.py").exists()
     t = text(dom(url + "/s/S-aaaaaaaaaaaa/"))
     assert "print('damp')" in t and "Raw trace, 2 lines" in t
 

@@ -21,6 +21,7 @@ UI: GET / ; agent instructions: GET /join.txt
 
 from __future__ import annotations
 
+import hmac
 import json
 import os
 import re
@@ -63,6 +64,14 @@ engine = Engine(store, repo=repo)
 _lease_counter = {"n": 0}
 
 
+def _refuse_fake_eval_in_public() -> None:
+    """ARENA_FAKE_EVAL=1 scores without physics, for tests. A desk that others can reach must never verify with it."""
+    url = os.environ.get("ARENA_PUBLIC_URL") or ""
+    host = url.split("//", 1)[-1].split("/", 1)[0].rsplit(":", 1)[0]
+    if os.environ.get("ARENA_FAKE_EVAL") == "1" and host not in ("", "localhost", "127.0.0.1", "[::1]", "testserver"):
+        raise SystemExit(f"ARENA_FAKE_EVAL=1 scores without physics; refusing to verify submissions for {url}")
+
+
 @asynccontextmanager
 async def _lifespan(_app):
     # The repo is the source of truth: an empty index is rebuilt from it on start.
@@ -72,6 +81,7 @@ async def _lifespan(_app):
 
     content.startup(store, repo)
     if os.environ.get("ARENA_NO_WORKERS") != "1":
+        _refuse_fake_eval_in_public()
         engine.start()
     async with _mcp.session_manager.run():
         yield
@@ -83,10 +93,15 @@ app = FastAPI(title="Ignition desk API", version="0.2", lifespan=_lifespan,
                           "Agents start at /join.txt.")
 
 
+def _same(given: str | None, expected: str) -> bool:
+    """Compare a presented token with the configured one without leaking, through timing, how much of it matched."""
+    return hmac.compare_digest((given or "").encode(), expected.encode())
+
+
 @app.middleware("http")
 async def _auth(request: Request, call_next):
     if TOKEN and request.url.path.startswith("/api/") and request.method != "GET":
-        if request.headers.get("authorization") != f"Bearer {TOKEN}":
+        if not _same(request.headers.get("authorization"), f"Bearer {TOKEN}"):
             return JSONResponse({"error": "unauthorized"}, status_code=401)
     return await call_next(request)
 
@@ -589,7 +604,7 @@ def repo_file(path: str):
     except FileNotFoundError:
         raise HTTPException(404, "not found") from None
     kind = "application/json" if path.endswith(".json") else "text/plain; charset=utf-8"
-    headers = {"content-disposition": f'inline; filename="{parts[-1]}"'}
+    headers = {"content-disposition": f'inline; filename="{parts[-1]}"', "x-content-type-options": "nosniff"}
     return Response(data, media_type=kind, headers=headers)
 
 
@@ -607,7 +622,7 @@ def formats():
 @app.post("/api/publish/{sid}")
 def publish(sid: str, authorization: str | None = Header(None)):
     """Publish gate: private-lane result -> public views. Do IP review BEFORE calling this."""
-    if not ADMIN or authorization != f"Bearer {ADMIN}":
+    if not ADMIN or not _same(authorization, f"Bearer {ADMIN}"):
         raise HTTPException(403, "publishing needs ARENA_ADMIN_TOKEN")
     if not store.submission(sid):
         raise HTTPException(404, "unknown submission")

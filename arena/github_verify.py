@@ -28,7 +28,22 @@ SID = re.compile(r"^S-[0-9a-f]{12}$")
 LIMITS = {"submission.json": 8_000_000, "meta.json": 20_000, "METHOD.md": 64_000, "trace.tsv": 2_000_000}
 CODE_LIMIT = 256_000
 CODE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
+# code/ takes source and notes a person reads as text. The site publishes these files, so a name a browser would
+# render or run (index.html, logo.svg, app.js) is refused here, and so is a name the site itself uses to instruct
+# agents: a stranger's join.txt on ignition.cafe would borrow the site's authority.
+CODE_EXT = frozenset((".py .pyi .ipynb .md .rst .txt .json .toml .yaml .yml .cfg .ini .sh .jl .rs .go .c .h .cc .cpp "
+                      ".hpp .f .f90 .m .r .lean .tsv .csv .tex .bib .lock").split())
+CODE_BARE = frozenset({"Makefile", "Dockerfile", "LICENSE", "NOTICE", "README"})
+CODE_RESERVED = frozenset({"join.txt", "skill.md", "llms.txt", "robots.txt", "security.txt"})
 MAX_CODE_FILES = 8
+
+
+def code_name_ok(name: str) -> bool:
+    """Whether `name` (the part after code/) is a file the records keep: a safe name and a source or text type."""
+    if not CODE_NAME.match(name) or name.lower() in CODE_RESERVED:
+        return False
+    stem, dot, ext = name.rpartition(".")
+    return ("." + ext.lower()) in CODE_EXT if dot else name in CODE_BARE
 SUBMISSION_LIMIT = 10_000_000  # bytes of one submission directory, all files together
 TEXT = ("METHOD.md", "trace.tsv")  # land stores these and code/* as text
 PART = 16  # boundaries per verifier job; a full S3 set of 64 runs as four jobs of about 15 minutes
@@ -161,9 +176,13 @@ def gate(repo: str, base: str, head: str, author: str, active: int = 0, author_i
         if name in LIMITS:
             if size > LIMITS[name]:
                 errors.append(f"{path}: {size} bytes, limit {LIMITS[name]}")
-        elif name.startswith("code/") and name.count("/") == 1 and CODE_NAME.match(name[5:]):
+        elif name.startswith("code/") and name.count("/") == 1 and code_name_ok(name[5:]):
             if size > CODE_LIMIT:
                 errors.append(f"{path}: {size} bytes, limit {CODE_LIMIT}")
+        elif name.startswith("code/") and name.count("/") == 1 and CODE_NAME.match(name[5:]):
+            errors.append(f"{path}: not an allowed file name. code/ takes source and text files "
+                          f"({' '.join(sorted(CODE_EXT))}), and no file named like the site's own instructions")
+            continue
         else:
             errors.append(f"{path}: not an allowed file name")
             continue
@@ -483,6 +502,8 @@ def _verdicts(repo, store, engine_mod, verifier, groups, refs, trailers):
             for cf in sorted((d / "code").iterdir()):
                 store.add_attachment(meta["id"], "code", cf.name, cf.read_text())
                 break
+        if "FAKE" in (rc.get("versions") or {}).values() and os.environ.get("ARENA_FAKE_EVAL") != "1":
+            raise SystemExit(f"not landing {meta['id']}: its receipt comes from the physics-free test evaluator")
         runs = [verifier.RunResult(rc["status"], rc.get("reason") or "", rc.get("results") or [], rc.get("elapsed_s") or 0.0,
                                    rc.get("versions") or {})]
         if rc.get("second"):

@@ -1631,7 +1631,7 @@ async function pSubmission(id){
   const res = Array.isArray(s.results) ? s.results : [], payload = s.payload || [], rc = s.receipt || {}, repo = s.repo || {}, sr = rc.second_run, atts = s.attachments || [];
   // The record's own files first (the static site copies them in); a verdict the desk has not committed yet
   // only has its attachments.
-  const fileURL = f => "/files/" + f.path.split("/").map(encodeURIComponent).join("/");
+  const fileURL = f => "/files/" + f.path.split("/").map(encodeURIComponent).join("/") + (STATIC ? ".txt" : "");
   const recf = (repo.files || []), traceF = recf.find(f => f.name === "trace.tsv"), codeF = recf.filter(f => f.name.startsWith("code/"));
   const [trace, codes] = await Promise.all([
     traceF ? text(fileURL(traceF)).catch(() => "") : atts.find(a => a.kind === "trace") ? text(`/api/submissions/${id}/attachments/trace`).catch(() => "") : "",
