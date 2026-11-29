@@ -20,6 +20,7 @@ import pytest
 
 os.environ.setdefault("ARENA_FAKE_EVAL", "1")
 
+from arena import engine  # noqa: E402
 from arena.boards import BOARDS  # noqa: E402
 from arena.repo import RecordsRepo  # noqa: E402
 from scripts import clarity  # noqa: E402
@@ -38,6 +39,9 @@ PULLS = {"s1-geometrical": ("S-aaaa1111aaaa", "alice", 4242), "s2-simple-to-buil
 
 
 def records(tmp: Path) -> Path:
+    # land() asks for a second run of every verdict through the environment, which the engine reads when it is
+    # first imported; earlier tests may have imported it already, and a random audit would make pages differ.
+    engine.AUDIT_RATE = 1.0
     repo = RecordsRepo(tmp / "records")
     for i, (board, (sid, score)) in enumerate(IMPORTS.items()):
         b = BOARDS[board]
