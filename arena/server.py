@@ -34,7 +34,7 @@ import httpx as _httpx
 from fastapi import Body, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, Response
 
-from . import fields, verifier
+from . import fields, verdicts, verifier
 from .boards import BOARDS, CATALOG
 from .engine import Engine
 from .formats import FORMATS
@@ -153,11 +153,9 @@ def stats():
                          "AND last_beat>?", (now - LEASE_STALE_S,))[0]["n"],
         "boards_live": len(BOARDS),
         "boards_total": len(BOARDS) + len(CATALOG),
-        # Scored: every accepted result, including Hugging Face imports. Verified: Ignition's pinned verifier
-        # produced a receipt for it; an import counts once a re-run has written one.
+        # Scored: every accepted result, including Hugging Face imports. Verified: see arena/verdicts.py.
         "scored": q("SELECT COUNT(*) n FROM submissions WHERE status='accepted'" + vis)[0]["n"],
-        "verified": q("SELECT COUNT(*) n FROM submissions WHERE status='accepted' AND (source != 'hf' "
-                      "OR receipt LIKE '%results_sha256%')" + vis)[0]["n"],
+        "verified": verdicts.counts(q("SELECT * FROM submissions WHERE status='accepted'" + vis))["verified"],
         "verified_here": q("SELECT COUNT(*) n FROM submissions WHERE status='accepted' "
                            "AND source != 'hf'" + vis)[0]["n"],
         "records_7d": q("SELECT COUNT(*) n FROM submissions WHERE record=1 AND created>?" + vis,
@@ -230,7 +228,7 @@ def leaderboard(bid: str, view: str = DEFAULT_VIEW, limit: int = 40):
         "community_value": engine.community_value(b),
         "solvers": engine.solvers(b, view),
         "records": engine.records(b, view),
-        "recent": [{k: s.get(k) for k in keep} for s in recent],
+        "recent": [{**{k: s.get(k) for k in keep}, "kind": verdicts.kind(s)} for s in recent],
         "queue": len([s for s in store.queued() if s["board"] == bid]),
         "generated": time.time(),
     }
@@ -441,7 +439,7 @@ REGISTRY = [
      "note": "Every public submission, imported here as the starting frontier"},
     {"kind": "code", "title": "constellaration 0.2.6 (pinned verifier)", "by": "Proxima Fusion",
      "url": "https://github.com/proximafusion/constellaration/releases/tag/v0.2.6",
-     "note": "Forward model and scoring for S1-S3; scores reproduced bit-for-bit"},
+     "note": "Forward model and scoring for S1-S3, run by Ignition's verifier at this exact version"},
     {"kind": "paper", "title": "ConStellaration: QI-like stellarator boundaries and optimization benchmarks",
      "by": "Cadena et al., NeurIPS 2025", "url": "https://arxiv.org/abs/2506.19583", "note": ""},
     {"kind": "proof", "title": "Counterexamples to Grad's conjecture (Lean 4 certified)",
@@ -458,7 +456,8 @@ def artifacts(view: str = DEFAULT_VIEW, limit: int = 200):
     registered datasets, codes, papers and proofs."""
     rows = store.q(
         "SELECT id, board, handle, model, agent, source, created, score, credit, record, payload_hash, "
-        "versions, verify_s, compute, parent, visibility, receipt FROM submissions WHERE status='accepted' "
+        "versions, verify_s, compute, parent, visibility, receipt, status, reason FROM submissions "
+        "WHERE status='accepted' "
         "AND (record=1 OR source != 'hf') ORDER BY created DESC LIMIT ?", (limit,))
     designs = []
     for r in rows:
@@ -469,7 +468,8 @@ def artifacts(view: str = DEFAULT_VIEW, limit: int = 200):
                         "credit": r["credit"], "record": bool(r["record"]),
                         "content_hash": r["payload_hash"], "verifier": json.loads(r["versions"] or "{}"),
                         "verify_s": r["verify_s"], "compute": json.loads(r["compute"] or "{}"),
-                        "parent": r["parent"], "visibility": r["visibility"],
+                        "parent": r["parent"], "visibility": r["visibility"], "source": r["source"],
+                        "verdict": verdicts.kind(r),
                         "second_run": (json.loads(r["receipt"]) or {}).get("second_run") if r["receipt"] else None})
     return {"registry": REGISTRY, "designs": designs}
 
@@ -504,6 +504,7 @@ def get_submission(sid: str, payload: bool = False):
         s["own_front"] = [[r["x"], r["y"]] for r in store.q(
             "SELECT x, y FROM front_points WHERE board=? AND submission=? ORDER BY x", (b.id, sid))]
     rel = repo.rel_dir(b.id, sid, s["created"])
+    s["kind"] = verdicts.kind(s)
     if s["source"] == "hf" and (s.get("description") or "").startswith("Hugging Face submission "):
         f = s["description"].removeprefix("Hugging Face submission ").strip()
         s["source_url"] = (f"https://huggingface.co/datasets/{HF_RESULTS}/blob/main/"

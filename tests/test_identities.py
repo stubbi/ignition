@@ -98,3 +98,54 @@ def test_the_page_says_the_workflow_checked_it(tmp_path, monkeypatch):
         assert s["repo"]["pull_request"] == 7 and s["repo"]["pull_request_url"] == "https://github.com/o/r/pull/7"
     monkeypatch.setenv("ARENA_REPO", os.path.join(os.environ.get("TMPDIR", "/tmp"), "unused-records"))
     importlib.reload(srv)
+
+
+def test_one_definition_of_verified():
+    from arena import verdicts
+
+    base = {"status": "accepted", "source": "github", "reason": ""}
+    assert verdicts.kind(base) == "verified"
+    assert verdicts.kind(base | {"reason": "infeasible: 'mirror ratio' 0.3 > 0.01"}) == "infeasible"
+    assert verdicts.kind(base | {"status": "rejected"}) == "rejected"
+    hf = base | {"source": "hf"}
+    assert verdicts.kind(hf) == "hf"
+    for st in ("differs", "failed", "unstable", "unfinished"):
+        assert verdicts.kind(hf | {"reverify": st}) == f"hf-{st}"
+        assert verdicts.kind(hf | {"reverify": json.dumps({"status": st})}) == f"hf-{st}"
+    assert verdicts.kind(hf | {"reverify": {"status": "matched"}}) == "verified"
+    assert verdicts.kind(hf | {"reverify": "nonsense"}) == "hf"
+    assert verdicts.counts([base, base | {"reason": "infeasible"}, hf, hf | {"status": "rejected"}]) == \
+        {"verified": 1, "infeasible": 1, "hf": 1, "other": 1}
+
+
+def test_no_commit_names_a_github_account_by_login(tmp_path):
+    """GitHub credits <login>@users.noreply.github.com to whoever holds the login today."""
+    import re
+
+    root = Path(__file__).resolve().parent.parent
+    for f in [*root.glob("arena/*.py"), *root.glob("harness/*.py"), *root.glob("scripts/*.py")]:
+        for line in f.read_text().splitlines():
+            if "users.noreply.github.com" in line and "{" in line:  # an address built from data, not prose
+                assert re.search(r"\{[^}]*id[^}]*\}\+\{[^}]*\}@users\.noreply\.github\.com", line), (f.name, line)
+    from arena import library
+    from arena.boards import BOARDS
+    from tests.test_core import _boundary
+
+    repo = RecordsRepo(tmp_path / "records")
+    (repo.path / "identities" / "github").mkdir(parents=True)
+    (repo.path / "identities" / "github" / "lena.json").write_text(json.dumps({"login": "lena", "id": 77}))
+    b = BOARDS["s2-simple-to-build"]
+    common = {"status": "accepted", "score": 0.5, "created": 1795900000.0, "payload_hash": "x"}
+    emails = {}
+    for sid, handle, source in [("S-00000000000a", "lena", "arena"), ("S-00000000000b", "lena", "github"),
+                                ("hf-00000000000c", "hf:Lena X", "hf"), ("S-00000000000d", "bob", "arena")]:
+        repo.write_submission(common | {"id": sid, "handle": handle, "source": source,
+                                        "payload": [_boundary(0.001 * len(emails) + 0.001, len(emails))]}, b, [])
+        emails[sid] = repo.git("log", "-1", "--format=%ae").strip()
+    library.write_repo(repo, {"id": "p-0", "kind": "paper", "title": "t", "status": "proposed", "added_by": "lena",
+                              "added": 1795900000.0})
+    assert emails == {"S-00000000000a": "lena@unverified.ignition.cafe",  # desk work before or after a proof
+                      "S-00000000000b": "77+lena@users.noreply.github.com",
+                      "hf-00000000000c": "hf-Lena-X@unverified.ignition.cafe",
+                      "S-00000000000d": "bob@unverified.ignition.cafe"}
+    assert repo.git("log", "-1", "--format=%ae").strip() == "lena@unverified.ignition.cafe"

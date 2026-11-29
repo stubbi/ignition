@@ -60,8 +60,8 @@ SEED: list[dict] = [
          data_url="https://huggingface.co/datasets/proxima-fusion/constellaration",
          code_url="https://github.com/proximafusion/constellaration",
          summary="The dataset and three benchmark problems that Ignition's live boards S1 to S3 continue. Boundaries are "
-                 "scored with VMEC++ equilibria; Ignition's verifier pins constellaration 0.2.6 and reproduces the "
-                 "Hugging Face scores bit for bit.",
+                 "scored with VMEC++ equilibria. Ignition's verifier runs the benchmark's frozen version, "
+                 "constellaration 0.2.6.",
          tags=f"{B} plasma-shape benchmark stellarator"),
     dict(kind="paper", title="CoilStellaration: A Dataset and Benchmark for Engineering-Aware Stellarator Coilset Generation",
          authors="J.-H. Ewers; N. Foppiani; S. A. Cadena; A. Merlo", published="2026-11", source="arXiv (Proxima Fusion)",

@@ -45,14 +45,17 @@ def png() -> bytes:
             + chunk(b"IDAT", zlib.compress(b"\x00\xff\x80\x00")) + chunk(b"IEND", b""))
 
 
+LOGINS = {"/user/4242": "alice-renamed", "/user/5151": "bob"}
+
+
 class GitHub(BaseHTTPRequestHandler):
     """Stands in for avatars.githubusercontent.com and api.github.com."""
 
     def do_GET(self):  # noqa: N802
-        if self.path.startswith("/u/4242"):
+        if self.path.startswith(("/u/4242", "/u/5151")):
             body, kind = png(), "image/png"
-        elif self.path == "/user/4242":
-            body, kind = json.dumps({"login": "alice-renamed"}).encode(), "application/json"
+        elif self.path in LOGINS:
+            body, kind = json.dumps({"login": LOGINS[self.path]}).encode(), "application/json"
         else:
             self.send_error(404)
             return
@@ -80,6 +83,41 @@ def sh(cwd, *args, **kw):
     subprocess.run(args, cwd=cwd, check=True, capture_output=True, **kw)
 
 
+def pull_request(repo, tmp, sid, handle, n, author_id, method="", old=False, scale=0.003, message=None):
+    """A pull request adding one submission, verified and landed as the workflow does. old: landed the way
+    pull request #2 was, before the registry and before verdicts named their pull request."""
+    b = BOARDS["s2-simple-to-build"]
+    base = repo.git("rev-parse", "HEAD").strip()
+    sh(repo.path, "git", "checkout", "-q", "-b", f"pr{n}")
+    rel = f"submissions/s2-simple-to-build/2026/11/{sid}"
+    d = repo.path / rel
+    (d / "code").mkdir(parents=True)
+    (d / "meta.json").write_text(json.dumps({"id": sid, "board": b.id, "handle": handle, "agent": "claude-code",
+                                             "model": "claude-opus-5-5", "created": 1795900000.0 + n,
+                                             "description": "damp"}))
+    (d / "submission.json").write_text(json.dumps(_boundary(scale, n)))
+    (d / "METHOD.md").write_text(method or "Damped one harmonic.\n")
+    (d / "trace.tsv").write_text("step\tscore\n0\t0.1\n1\t0.2\n")
+    (d / "code" / "damp.py").write_text("print('damp')\n")
+    sh(repo.path, "git", "add", "-A")
+    sh(repo.path, "git", "-c", f"user.name={'torvalds' if message else handle}", "-c", "user.email=t@x", "commit", "-q",
+       "-m", message or f"s2-simple-to-build: submit {sid}")
+    head = repo.git("rev-parse", "HEAD").strip()
+    work = tmp / f"pr{n}-files"
+    shutil.copytree(d, work)
+    sh(repo.path, "git", "checkout", "-q", "main")
+    assert gv.gate(str(repo.path), base, head, handle, author_id)["ok"]
+    rc = tmp / f"receipts{n}" / sid
+    gv.run_dir(str(work), b.id, str(rc / "receipt.json"))
+    (rc / "submission.ref.json").write_text(json.dumps({"dir": rel}))
+    if old:
+        gv.land(str(repo.path), n, head, str(tmp / f"receipts{n}"))
+        msg = repo.git("log", "-1", "--format=%B").replace(f"Pull-Request: #{n}\n", "")
+        repo.git("commit", "-q", "--amend", "-m", msg)
+    else:
+        gv.land(str(repo.path), n, head, str(tmp / f"receipts{n}"), handle, author_id)
+
+
 def records(tmp: Path) -> Path:
     repo = RecordsRepo(tmp / "records")
     b = BOARDS["s2-simple-to-build"]
@@ -93,29 +131,9 @@ def records(tmp: Path) -> Path:
                            "status": "accepted", "score": 0.0, "visibility": "public",
                            "reason": "infeasible: 'mirror ratio' normalized violation 0.3 > tolerance 0.01",
                            "payload": [_boundary(0.002, 2)], "payload_hash": "d:x", "n_boundaries": 1}, b, [])
-    base = repo.git("rev-parse", "HEAD").strip()
-    sh(repo.path, "git", "checkout", "-q", "-b", "pr")
-    rel = "submissions/s2-simple-to-build/2026/11/S-aaaaaaaaaaaa"
-    d = repo.path / rel
-    (d / "code").mkdir(parents=True)
-    (d / "meta.json").write_text(json.dumps({"id": "S-aaaaaaaaaaaa", "board": b.id, "handle": "alice",
-                                             "agent": "claude-code", "model": "claude-opus-5-5",
-                                             "created": 1795900000.0, "description": "damp"}))
-    (d / "submission.json").write_text(json.dumps(_boundary(0.003, 3)))
-    (d / "METHOD.md").write_text(METHOD)
-    (d / "trace.tsv").write_text("step\tscore\n0\t0.1\n1\t0.2\n")
-    (d / "code" / "damp.py").write_text("print('damp')\n")
-    sh(repo.path, "git", "add", "-A")
-    sh(repo.path, "git", "-c", "user.name=torvalds", "-c", "user.email=t@x", "commit", "-q", "-m", SPOOF)
-    head = repo.git("rev-parse", "HEAD").strip()
-    work = tmp / "pr-files"
-    shutil.copytree(d, work)
-    sh(repo.path, "git", "checkout", "-q", "main")
-    assert gv.gate(str(repo.path), base, head, "alice", 4242)["ok"]
-    rc = tmp / "receipts" / "S-aaaaaaaaaaaa"
-    gv.run_dir(str(work), b.id, str(rc / "receipt.json"))
-    (rc / "submission.ref.json").write_text(json.dumps({"dir": rel}))
-    gv.land(str(repo.path), 7, head, str(tmp / "receipts"), "alice", 4242)
+    pull_request(repo, tmp, "S-cccccccccccc", "carol", 2, 6161, old=True, scale=0.0025)
+    pull_request(repo, tmp, "S-aaaaaaaaaaaa", "alice", 7, 4242, method=METHOD, message=SPOOF)
+    pull_request(repo, tmp, "S-bbbbbbbbbbbb", "bob", 8, 5151, scale=0.0035)
     return repo.path
 
 
@@ -136,13 +154,34 @@ def site(tmp_path_factory):
     web.shutdown()
 
 
+def visit(url: str) -> tuple[str, set[str]]:
+    """The page as Chrome rendered it, and every URL the page itself requested. Chrome's own traffic (component
+    updates, account checks) carries a different network isolation key and is left out."""
+    import tempfile
+
+    log = Path(tempfile.mkdtemp()) / "net.json"
+    p = subprocess.run([CHROME, "--headless=new", "--no-sandbox", "--disable-gpu", "--disable-background-networking",
+                        "--disable-component-update", "--disable-sync", "--no-first-run", "--disable-default-apps",
+                        "--virtual-time-budget=10000", f"--log-net-log={log}", "--dump-dom", url],
+                       capture_output=True, text=True, timeout=120)
+    raw = log.read_text()
+    if not raw.rstrip().endswith("}"):
+        raw = raw.rstrip().rstrip(",") + "]}"
+    net = json.loads(raw)
+    start = {v: k for k, v in net["constants"]["logEventTypes"].items()}
+    site = re.match(r"(https?://[^:/]+)", url).group(1)
+    asked = {e["params"]["url"] for e in net["events"] if start.get(e["type"]) == "URL_REQUEST_START_JOB"
+             and "url" in e.get("params", {}) and str(e["params"].get("network_isolation_key", "")).startswith(site)}
+    shutil.rmtree(log.parent, ignore_errors=True)
+    return p.stdout, asked
+
+
 def dom(url: str) -> str:
-    p = subprocess.run([CHROME, "--headless=new", "--no-sandbox", "--disable-gpu", "--virtual-time-budget=10000",
-                        "--dump-dom", url], capture_output=True, text=True, timeout=120)
-    return p.stdout
+    return visit(url)[0]
 
 
 def text(h: str) -> str:
+    h = re.sub(r"<(script|style)\b.*?</\1>", " ", h, flags=re.S)
     return html.unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", h)))
 
 
@@ -164,7 +203,7 @@ def test_the_submitters_commit_cannot_claim_a_pull_request_or_an_author(site):
     _, url = site
     pr = dom(url + "/s/S-aaaaaaaaaaaa/")
     assert "torvalds" not in "".join(re.findall(r'href="([^"]+)"', pr))
-    assert 'href="https://github.com/stubbi/ignition-records/pull/7"' in pr and ">#7</a> merged" in pr
+    assert 'href="https://github.com/stubbi/ignition-records/pull/7"' in pr and ">Pull request #7</a> merged" in pr
     t = text(pr)
     assert "Fields the submitter wrote in the commit" in t and "Ignition did not check its author or date" in t
     assert "The submitter declared the agent Claude Code and the model claude-opus-5-5" in t
@@ -191,3 +230,67 @@ def test_imports_and_infeasible_results_are_not_called_verified(site):
     assert ">Scored by HF<" in hf and "0.2.6 (HF" not in hf and "scripts/reproduce.py" not in hf
     assert "did not record which constellaration version" in text(hf)
     assert '<span class="pill infeasible">Infeasible</span>' in desk
+
+
+def avatars_by_handle(h: str) -> dict[str, bool]:
+    """For each solver link on a page: whether its avatar holds a photo."""
+    out = {}
+    for av, handle in re.findall(r'(<span class="av[^>]*>[^<]*(?:<img[^>]*>)?</span>)<a class="handle" href="/solver/([^"]+)"', h):
+        out[handle] = out.get(handle, False) or "<img" in av
+    return out
+
+
+def test_photos_in_leaderboard_and_solver_rows(site):
+    _, url = site
+    for page in ("/board/s2-simple-to-build/", "/solvers/", "/"):
+        h = dom(url + page)
+        table = re.search(r'<table class="num (?:lb )?sortable sticky1.*?</table>', h, re.S).group(0)
+        rows = avatars_by_handle(table)
+        assert rows.get("bob") is True, (page, rows)  # pull requests only
+        assert rows.get("alice") is False, (page, rows)  # also has desk work under the name
+        assert rows.get("hf:someone", rows.get("hf%3Asomeone")) in (False, None), (page, rows)
+
+
+def test_a_pull_request_landed_before_the_registry_is_still_checked(site):
+    _, url = site
+    h = dom(url + "/s/S-cccccccccccc/")
+    t = text(h)
+    assert "Sent as pull request #2 by the GitHub account carol" in t and "checked that the pull request came" in t
+    assert 'href="https://github.com/stubbi/ignition-records/pull/2"' in h
+    assert "/avatars/" not in h.split('<div class="bar">', 1)[1].split("</div>", 1)[0]  # no id recorded: no photo
+    me = text(dom(url + "/solver/carol/"))
+    assert "A name given to the desk" not in me and "Sent by pull request" in me
+
+
+FALSE = ["bit-identical to constellaration 0.2.6", "reproduces its scores", "scores reproduced bit-for-bit",
+         "Hugging Face scores bit for bit", "Verified designs", "Everyone with a verified submission",
+         "scripts/reproduce.py", "0.2.6 (HF"]
+
+
+def test_the_site_never_says_imported_results_were_reproduced(site):
+    out, url = site
+    for page in ("/", "/how/", "/faq/", "/artifacts/", "/solvers/", "/library/", "/s/hf-0123456789ab/",
+                 "/solver/hf%3Asomeone/", "/board/s2-simple-to-build/"):
+        t = text(dom(url + page))
+        assert not [x for x in FALSE if x in t], (page, [x for x in FALSE if x in t])
+    hf = text(dom(url + "/s/hf-0123456789ab/"))
+    assert "Share this record on X" not in hf and "Ignition has not re-run this result yet" in hf
+    art = dom(url + "/artifacts/")
+    assert ">Scored by HF<" in art
+    for f in (out / ".." / "records" / "submissions").rglob("explore.py"):
+        nb = f.read_text()  # its data may quote an old import reason; its own instructions may not
+        assert "python scripts/reproduce.py" not in nb and "python -m harness.cs reproduce" in nb
+
+
+def test_no_page_loads_anything_from_another_site(site):
+    out, url = site
+    own = url.split("//", 1)[1]
+    pages = ["/", "/s/S-aaaaaaaaaaaa/", "/s/hf-0123456789ab/", "/solver/alice/", "/board/s2-simple-to-build/",
+             "/artifacts/", "/library/", "/how/"]
+    for page in pages:
+        _, asked = visit(url + page)
+        assert asked and all(u.split("//", 1)[1].startswith(own) for u in asked), (page, sorted(asked))
+    (out / "probe.html").write_text('<img src="https://example.invalid/p.png"><link rel="preconnect" '
+                                    'href="https://fonts.example.invalid">')
+    _, asked = visit(url + "/probe.html")
+    assert any("example.invalid" in u for u in asked)  # the check can see a third-party request

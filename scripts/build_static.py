@@ -253,23 +253,31 @@ def local_identities(d: dict, client, out: Path) -> dict:
     return d
 
 
-CONTENT = re.compile(r"""(?:\bsrc\s*=\s*["']?|url\(\s*["']?|@import\s+["']|\bfetch\(\s*[`"'])(https?:)?//([^/"'`)\s]+)""", re.I)
-LINKREL = re.compile(r"""<link\b[^>]*\brel=["']?(?:stylesheet|icon|preload|modulepreload|manifest)[^>]*>""", re.I)
+HOST = r"""(?:(?:https?|wss?):)?//([^/"'`)\s,]+)"""
+CONTENT = re.compile(r"""(?:\bsrc\s*=\s*["']?|\.src\s*=\s*[`"']|setAttribute\(\s*["'](?:src|href)["']\s*,\s*[`"']|url\(\s*["']?"""
+                     r"""|@import\s+["']|\b(?:fetch|import|Worker|EventSource|WebSocket|sendBeacon|open)\(\s*(?:["'][A-Z]+["']\s*,\s*)?[`"'])"""
+                     + HOST, re.I)
+LINKREL = re.compile(r"""<link\b[^>]*\brel=["']?(?:stylesheet|icon|preload|modulepreload|manifest|preconnect|dns-prefetch|"""
+                     r"""prefetch|prerender)[^>]*>""", re.I)
+SRCSET = re.compile(r"""\bsrcset\s*=\s*["']([^"']*)["']""", re.I)
 
 
 def third_party_content(out: Path, base: str) -> list[str]:
-    """Pages may link anywhere, but everything a page loads by itself comes from this site."""
+    """Pages may link anywhere, but everything a page loads by itself comes from this site. A static check;
+    tests/test_web_identity.py also reads the requests Chrome makes."""
     own = base.split("//", 1)[-1].split("/", 1)[0]
     bad = set()
+
+    def other(host: str | None) -> bool:
+        return bool(host) and host != own
+
     for f in [*out.rglob("*.html"), *out.rglob("*.css"), *out.rglob("*.svg")]:
         t = f.read_text(errors="replace")
-        for m in CONTENT.finditer(t):
-            if m.group(2) and m.group(2) != own:
-                bad.add(f"{f.relative_to(out)}: {m.group(0)[:80]}")
-        for m in LINKREL.finditer(t):
-            h = re.search(r"""href=["']?(https?:)?//([^/"'\s>]+)""", m.group(0))
-            if h and h.group(2) != own:
-                bad.add(f"{f.relative_to(out)}: {m.group(0)[:80]}")
+        hits = [m.group(0) for m in CONTENT.finditer(t) if other(m.group(1))]
+        hits += [m.group(0) for m in LINKREL.finditer(t)
+                 if other((re.search(r"""href=["']?""" + HOST, m.group(0)) or [None, None])[1])]
+        hits += [m.group(0) for m in SRCSET.finditer(t) if any(other(h) for h in re.findall(HOST, m.group(1)))]
+        bad.update(f"{f.relative_to(out)}: {h[:80]}" for h in hits)
     ids = out / "api" / "identities.json"
     if ids.exists():
         for v in json.loads(ids.read_text()).get("github", {}).values():

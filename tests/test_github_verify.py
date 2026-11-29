@@ -207,10 +207,20 @@ def test_the_build_refuses_pages_that_load_from_other_sites(tmp_path):
         '<a href="https://github.com/x">ok</a><img src="/avatars/1.png"><img src="https://ignition.cafe/og.png">'
         '<script>fetch("/api/x.json")</script>')
     assert build_static.third_party_content(tmp_path, "https://ignition.cafe") == []
-    (tmp_path / "b.html").write_text('<img src="https://avatars.githubusercontent.com/u/1">'
-                                     '<script>fetch(`https://raw.githubusercontent.com/x`)</script>'
-                                     '<link rel="stylesheet" href="https://fonts.example/x.css">')
-    assert len(build_static.third_party_content(tmp_path, "https://ignition.cafe")) == 3
+    probes = ['<img src="https://avatars.githubusercontent.com/u/1">',
+              '<script>fetch(`https://raw.githubusercontent.com/x`)</script>',
+              '<link rel="stylesheet" href="https://fonts.example/x.css">',
+              '<link rel="preconnect" href="https://fonts.gstatic.com">',
+              '<link rel="dns-prefetch" href="//cdn.example">',
+              '<img srcset="/a.png 1x, https://cdn.example/b.png 2x">',
+              '<script>img.src = "https://tracker.example/p.gif"</script>',
+              "<script>el.setAttribute('src', 'https://cdn.example/x.js')</script>",
+              "<script>new EventSource('https://push.example/s')</script>",
+              "<style>@import 'https://cdn.example/x.css';</style>"]
+    for i, probe in enumerate(probes):
+        (tmp_path / f"p{i}.html").write_text(probe)
+    found = build_static.third_party_content(tmp_path, "https://ignition.cafe")
+    assert len(found) == len(probes), found
 
 
 def test_only_ignitions_own_commits_say_who_sent_a_record(tmp_path):
