@@ -69,6 +69,25 @@ def test_schema_gate_rejects_bad_payloads():
         verifier.canonical_payload({**good, "evil": 1}, b)
     with pytest.raises(verifier.SchemaError):
         verifier.canonical_payload([good] * 65, BOARDS["s3-mhd-stable"])
+    for field in ({"n_periodicity": float("nan")}, {"n_periodicity": "1"}, {"n_periodicity": 0},
+                  {"n_field_periods": 11}, {"n_field_periods": 3.0}):
+        with pytest.raises(verifier.SchemaError):
+            verifier.canonical_payload({**good, **field}, b)
+    huge = json.loads(json.dumps(good))
+    huge["r_cos"][0][0] = 10 ** 400
+    with pytest.raises(verifier.SchemaError):
+        verifier.canonical_payload(huge, b)
+    assert verifier.canonical_payload({**good, "n_periodicity": None}, b)[0]["n_periodicity"] is None
+
+
+def test_the_worker_fails_closed_on_any_value_that_is_not_finite():
+    from arena import eval_worker
+
+    eval_worker._finite({"metrics": {"qi": 1e-4}, "violations": [0.1, -0.2], "score": 0.5, "point": None}, "b")
+    for bad in ({"violations": [0.1, float("inf")]}, {"point": [float("nan"), 1.0]}, {"score": float("-inf")},
+                {"metrics": {"qi": float("nan")}}):
+        with pytest.raises(ValueError, match="non-finite value boundary 1"):
+            eval_worker._finite(bad, "boundary 1")
 
 
 def _submit(store, board, payload, handle="alice"):

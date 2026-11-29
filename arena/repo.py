@@ -452,7 +452,7 @@ class RecordsRepo:
 
         def load(name: str, default=None):
             try:
-                return json.loads((d / name).read_text()) if (d / name).exists() else default
+                return verifier.strict_json((d / name).read_text()) if (d / name).exists() else default
             except ValueError as err:
                 raise BadRecord(f"{name} is not valid JSON ({err})") from None
 

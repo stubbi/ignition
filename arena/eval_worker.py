@@ -150,6 +150,14 @@ def _real_eval(board_id: str, boundaries: list[dict], fidelity: str) -> list[dic
     return out
 
 
+def _finite(x, where: str) -> None:
+    """Fail closed on NaN or infinity anywhere in a result: a metric, a constraint value, the score or a point."""
+    if isinstance(x, float) and not math.isfinite(x):
+        raise ValueError(f"non-finite value {where}={x}")
+    for k, v in (x.items() if isinstance(x, dict) else enumerate(x) if isinstance(x, list) else ()):
+        _finite(v, f"{where}.{k}" if isinstance(x, dict) else f"{where}[{k}]")
+
+
 def main() -> None:
     req = json.loads(sys.stdin.read())
     board_id = req["board"]
@@ -160,10 +168,8 @@ def main() -> None:
             results = _fake_eval(board_id, req["boundaries"])
         else:
             results = _real_eval(board_id, req["boundaries"], fidelity)
-        for r in results:
-            for k, v in list(r["metrics"].items()):
-                if isinstance(v, float) and not math.isfinite(v):
-                    raise ValueError(f"non-finite metric {k}={v}")
+        for i, r in enumerate(results):
+            _finite(r, f"boundary {i + 1}")
         resp = {"ok": True, "results": results}
     except Exception as e:  # fail closed: any exception is a rejection with a reason
         traceback.print_exc(file=sys.stderr)

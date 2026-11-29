@@ -59,7 +59,7 @@ def test_reindex_skips_and_reports_a_record_it_cannot_read(tmp_path, capsys):
     rp = repomod.RecordsRepo(tmp_path / "records")
     good = {"id": "S-00000000000a", "board": "s2-simple-to-build", "handle": "alice", "created": 1.0}
     bad = []
-    for n, how in enumerate(("link", "folder", "code-folder", "json", "type")):
+    for n, how in enumerate(("link", "folder", "code-folder", "json", "type", "nan")):
         sid = f"S-00000000010{n}"
         d = rp.path / "submissions" / "s2-simple-to-build" / "2026" / "11" / sid
         d.mkdir(parents=True)
@@ -74,6 +74,9 @@ def test_reindex_skips_and_reports_a_record_it_cannot_read(tmp_path, capsys):
             (d / "code" / "sub").mkdir(parents=True)
         if how == "type":
             (d / "receipt.json").write_text(json.dumps({"status": "accepted", "score": "high"}))
+        if how == "nan":  # the API could not answer for it (Starlette refuses NaN), and the site build stopped
+            (d / "submission.json").write_text('{"r_cos": [[1.0]], "z_sin": [[0.0]], "n_field_periods": 3, '
+                                               '"n_periodicity": NaN}')
         bad.append(str(d.relative_to(rp.path)))
     d = rp.path / "submissions" / "s2-simple-to-build" / "2026" / "11" / good["id"]
     d.mkdir(parents=True)
@@ -86,6 +89,7 @@ def test_reindex_skips_and_reports_a_record_it_cannot_read(tmp_path, capsys):
     assert sorted(x["dir"] for x in out["skipped"]) == sorted(bad)
     reasons = {x["dir"].rsplit("/", 1)[1]: x["reason"] for x in out["skipped"]}
     assert "symbolic link" in reasons["S-000000000100"] and "not a plain file" in reasons["S-000000000100"]
+    assert "submission.json" in reasons["S-000000000105"] and "NaN is not a number JSON allows" in reasons["S-000000000105"]
     err = capsys.readouterr().err
     assert all(f"skipped {b}" in err for b in bad), err
 
@@ -149,3 +153,46 @@ def test_an_exact_tie_stays_with_the_entry_that_landed_first():
     repomod.replay(entries)
     assert [e["derived"]["record"] for e in entries] == [1, 0, 0, 1]
     assert abs(entries[3]["derived"]["credit"] - 0.1) < 1e-12
+
+
+def test_the_site_build_leaves_out_a_record_it_cannot_serve_and_says_so(tmp_path):
+    """One record the API cannot answer for must not stop the site. Its page and file are left out, links to it do
+    not fail the build, and the build names it."""
+    import json
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    rp = repomod.RecordsRepo(tmp_path / "records")
+    b = BOARDS["s2-simple-to-build"]
+    for k, sid in enumerate(("S-00000000000a", "S-00000000000b")):
+        rp.write_submission({"id": sid, "handle": "alice", "source": "arena", "agent": "a", "model": "m",
+                             "created": 1795000000.0 + k, "finished": 1795000000.0 + k, "status": "accepted",
+                             "score": 0.1 + k / 10, "visibility": "public", "reason": "verified",
+                             "payload": [_boundary(0.001, k + 1)], "payload_hash": sid, "n_boundaries": 1}, b, [])
+    root = Path(__file__).resolve().parent.parent
+    wrapper = tmp_path / "build.py"
+    wrapper.write_text(f"""import sys
+sys.path[:0] = [{str(root)!r}, {str(root / "scripts")!r}]
+from arena import rerun
+real = rerun.read_provenance
+def broken(folder):
+    if "S-00000000000b" in str(folder):
+        raise RuntimeError("an error nobody expected")
+    return real(folder)
+rerun.read_provenance = broken
+sys.argv = ["build_static.py", "--records", {str(rp.path)!r}, "--out", {str(tmp_path / "site")!r},
+            "--base", "http://127.0.0.1", "--cname", ""]
+import build_static
+build_static.main()
+""")
+    p = subprocess.run([sys.executable, str(wrapper)], capture_output=True, text=True, cwd=tmp_path,
+                       env={**os.environ, "GITHUB_TOKEN": "", "GH_TOKEN": "", "ARENA_GITHUB_API": "http://127.0.0.1:9"})
+    assert p.returncode == 0, p.stderr[-3000:]
+    site = tmp_path / "site"
+    assert (site / "s" / "S-00000000000a" / "index.html").exists()
+    assert not (site / "s" / "S-00000000000b").exists()
+    assert not (site / "api" / "submissions" / "S-00000000000b.json").exists()
+    assert "left out S-00000000000b: an error nobody expected" in p.stderr, p.stderr[-2000:]
+    built = json.loads((site / "build.json").read_text())
+    assert [x["id"] for x in built["left_out"]] == ["S-00000000000b"]

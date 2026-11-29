@@ -128,11 +128,23 @@ def main() -> None:
 
         from arena.store import Store
 
+        # One record the site cannot serve is left out and named; it never stops the build.
+        left_out: dict[str, str] = {}
+
+        def leave_out(sid: str, err: BaseException) -> None:
+            left_out[sid] = str(err).splitlines()[0][:300] if str(err) else type(err).__name__
+            print(f"{'::warning::' if os.environ.get('GITHUB_ACTIONS') else ''}left out {sid}: {left_out[sid]}. "
+                  "The site is built without its page; fix the record and the next build has it.", file=sys.stderr)
+
         # The public view: imported entries, and desk entries their owners published.
         st = Store(os.environ["ARENA_DB"])
         for row in st.q("SELECT id, handle FROM submissions WHERE source != 'arena' OR visibility = 'public' "
                         "ORDER BY created"):
-            v = api(f"/api/submissions/{row['id']}?payload=true", f"/api/submissions/{row['id']}", static_sub)
+            try:
+                v = api(f"/api/submissions/{row['id']}?payload=true", f"/api/submissions/{row['id']}", static_sub)
+            except (SystemExit, Exception) as err:
+                leave_out(row["id"], err)
+                continue
             sids.append(row["id"])
             # The files the page reads (the trace and the code) are served from this site, not from GitHub.
             for f in (v.get("repo") or {}).get("files", []):
@@ -143,7 +155,7 @@ def main() -> None:
             handles.add(row["handle"])
         for h in sorted(handles):
             api(f"/api/solver/{quote(h, safe=SAFE)}")
-        known = set(sids)
+        known = set(sids) | set(left_out)
         for sid in sids:
             v = json.loads((out / "api" / "submissions" / f"{sid}.json").read_text())
             stray = [x for x in (v.get("children") or []) + [v.get("parent")] if x and x not in known]
@@ -180,7 +192,11 @@ def main() -> None:
         for h in sorted(handles):
             page(f"/solver/{quote(h, safe=SAFE)}")
         for s in sids:
-            page(f"/s/{s}")
+            try:
+                page(f"/s/{s}")
+            except (SystemExit, Exception) as err:
+                leave_out(s, err)
+                (out / "api" / "submissions" / f"{s}.json").unlink(missing_ok=True)
         nf = get("/").text.replace("<script>window.IGN_MODE='path';</script>", flag)
         (out / "404.html").write_text(nf)
 
@@ -216,11 +232,13 @@ def main() -> None:
     loads = third_party_content(out, a.base)
     if loads:
         raise SystemExit("pages load content from other sites:\n" + "\n".join("  " + x for x in loads[:40]))
-    missing = broken_links(out, a.base)
+    missing = [(p, src) for p, src in broken_links(out, a.base)
+               if not any(sid in p.split("/") for sid in left_out)]
     if missing:
         raise SystemExit("links with no file behind them:\n" + "\n".join(f"  {p}  (from {src})" for p, src in missing))
     # The scheduled rebuild compares these with the live copy and skips the deploy when neither moved.
-    (out / "build.json").write_text(json.dumps({"code": a.code_sha, "records": a.records_sha, "built": built}))
+    (out / "build.json").write_text(json.dumps({"code": a.code_sha, "records": a.records_sha, "built": built,
+                                                "left_out": [{"id": k, "why": v} for k, v in left_out.items()]}))
     size = sum(f.stat().st_size for f in out.rglob("*") if f.is_file())
     print(json.dumps({"pages": n_pages, "api_files": n_api, "bytes": size, "built": built}))
 

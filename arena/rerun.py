@@ -166,8 +166,8 @@ def read_provenance(folder: Path) -> list[dict]:
     out = []
     for f in sorted(folder.glob("*.json")) if folder.exists() else []:
         try:
-            doc = json.loads(f.read_text())
-        except json.JSONDecodeError:
+            doc = verifier.strict_json(f.read_text())
+        except ValueError:
             continue
         if isinstance(doc, dict) and doc.get("kind") == PROVENANCE:
             out.append(doc)
