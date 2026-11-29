@@ -103,8 +103,10 @@ def test_every_single_boundary_summary_matches_its_files(sample):
         text = " ".join(e["summary"])
         assert not BAD.search(text), (sid, text)
         assert e["summary"][0] == ex.TRACK_ASK[b.id]
-        if meta["source"] == "hf":
+        if meta["source"] == "hf" and not (d / "rerun").exists():
             assert "scored on the Hugging Face leaderboard" in text and "not been checked here" in text
+        elif meta["source"] == "hf":
+            assert "checked here: the pinned verifier re-ran it" in text, (sid, text)
         else:
             assert "Checked here: the pinned verifier scored it" in text
         if b.multi:
@@ -152,7 +154,7 @@ def test_a_value_near_a_threshold_shows_the_digits_that_decide_it(sample):
     assert ex.num_near(0.0100001, marks) == "0.0100001"
     assert ex.num_near(0.0077, marks) == "0.0077" and ex.num_near(0.008, marks) == "0.008"
     s = get(sample, "hf-ce3dcfd9032e")
-    assert not s["robust"] and "0.00800001" in " ".join(s["explain"]["summary"])
+    assert not s["robust"] and any("0.00800001" in c["sentence"] for c in s["explain"]["checks"])
 
 
 def test_a_parent_that_is_the_record_is_compared_once(sample):
@@ -163,6 +165,35 @@ def test_a_parent_that_is_the_record_is_compared_once(sample):
     assert text.count("hf-ce3dcfd9032e") == 1 and text.count(ex.delta(par["score"] - s["score"])) == 1
     assert "0.002 more" not in text
     assert "aspect ratio is furthest past its bound" in text and "closest to its bound" not in text
+
+
+def _rerun_doc(sid: str) -> tuple[dict, str]:
+    f = next((_files(SAMPLE)[sid] / "rerun").glob("4*.json"))
+    return json.loads(f.read_text()), f.name
+
+
+def test_a_completed_rerun_gives_an_import_what_a_pull_request_shows(sample):
+    """Ignition's re-run holds every metric and violation; the API, the checks, the receipt and the notebook use it."""
+    import hashlib
+
+    from arena import notebooks as nb
+
+    for sid in ("hf-ce3dcfd9032e", "hf-8b951f076bdd"):
+        doc, name = _rerun_doc(sid)
+        ours = doc["results"][0]["result"]
+        s = get(sample, sid)
+        assert s["results"][0]["metrics"] == ours["metrics"] and s["results"][0]["violations"] == ours["violations"]
+        assert len(s["explain"]["checks"]) == len(BOARDS[s["board"]].constraints), sid
+        rr = s["rerun_receipt"]
+        f = _files(SAMPLE)[sid] / "rerun" / name
+        assert rr["file"].endswith(name) and rr["sha256"] == hashlib.sha256(f.read_bytes()).hexdigest()
+        assert rr["verifier"] == doc["verifier"]["versions"] and rr["run_url"].endswith(doc["runner"]["run_id"])
+        served = nb.data_of(sample.get(s["repo"]["notebook"]).text)
+        assert served["results"][0]["metrics"] == ours["metrics"] and served["submission"]["receipt"]["rerun_file"]
+    bad = get(sample, "hf-8b951f076bdd")["explain"]
+    broken = [c for c in bad["checks"] if c["state"] == "broken"]
+    assert max(c["violation"] for c in broken) == 1.0099502487562195
+    assert f"It breaks the constraints on {ex._and([c['label'] for c in broken])}" in " ".join(bad["summary"])
 
 
 def test_record_today_is_given_as_a_physical_quantity(sample):
@@ -544,7 +575,7 @@ def test_every_source_gets_the_same_view(sample):
     # with the record included.
     views = {"tiles", "compare", "shape", "torus", "record"}
     assert views <= set(out["hf-78bac4a2c875"][0]) and views <= set(out["S-d4bb65522d70"][0])
-    assert set(out["S-d4bb65522d70"][0]) - set(out["hf-78bac4a2c875"][0]) == {"checks", "method", "receipt"}
+    assert set(out["S-d4bb65522d70"][0]) - set(out["hf-78bac4a2c875"][0]) == {"method"}
     today = real["S-d4bb65522d70"]["explain"]["context"]["record_today"]["id"]
     for sid in ("S-d4bb65522d70", "hf-78bac4a2c875"):
         assert any(i == today and "Record" in label for i, label in out[sid][1]), (sid, out[sid][1])
@@ -552,14 +583,17 @@ def test_every_source_gets_the_same_view(sample):
     assert out["S-2e741a5aca27"][1] == [["hf-ce3dcfd9032e", "Parent and record"]]
     assert not any("Parent" in label for _, label in out["hf-ce3dcfd9032e"][1])
     # No panel stands only to say that data is missing: an import has no constraint values, method or receipt.
-    assert not {"checks", "method", "receipt", "noshape"} & set(out["hf-ce3dcfd9032e"][0])
+    assert not {"method", "noshape"} & set(out["hf-ce3dcfd9032e"][0])
+    assert {"checks", "receipt"} <= set(out["hf-ce3dcfd9032e"][0]), "its re-run supplies both"
     assert {"checks", "method", "receipt"} <= set(out["S-2e741a5aca27"][0])
 
 
-PAGE_JS = _page_js("esc", "fmt", "numS", "sigS", "violS", "minus", "niceTicks", "tickFmt", "placeMarks", "markSVG", "traceSVG") + """
+PAGE_JS = _page_js("esc", "fmt", "numS", "sigS", "violS", "minus", "deltaS", "sig3", "sigPair", "niceTicks", "tickFmt", "placeMarks", "markSVG", "traceSVG") + """
 let buf = ""; process.stdin.on("data", d => buf += d).on("end", () => { const q = JSON.parse(buf);
   const B = {tolerance: 0.01, robust_margin: 0.008};
-  console.log(JSON.stringify({viol: q.viol.map(v => violS(v, B)), marks: q.marks.map(m => placeMarks(m.marks, m.obstacles, m.frame)),
+  const marks = q.marks.map(m => placeMarks(m.marks, m.obstacles, m.frame));
+  console.log(JSON.stringify({viol: q.viol.map(v => violS(v, B)), marks, svg: marks[0].map(markSVG),
+    pairs: q.pairs.map(([x, y]) => sigPair(x, y)), small: q.small.map(sig3),
     trace: q.trace.map(x => traceSVG(x.tsv, 600, 260, x.opts))})); });
 """
 HIT = lambda a, b: a["x0"] < b["x1"] and b["x0"] < a["x1"] and a["y0"] < b["y1"] and b["y0"] < a["y1"]  # noqa: E731
@@ -578,12 +612,16 @@ def test_chart_labels_and_numbers_on_the_page():
     close = [{"x": 590, "y": 52, "label": "This entry"}, {"x": 584, "y": 50, "label": "Parent", "dash": True}]
     d = _files(SAMPLE)
     tsv4, tsv2 = ((d[k] / "trace.tsv").read_text() for k in ("S-d4bb65522d70", "S-2e741a5aca27"))
-    out = _node(PAGE_JS, {"viol": [0.008000009402904773, 0.0091677944, 0.0077, -0.000168],
+    out = _node(PAGE_JS, {"viol": [0.008000009402904773, 0.0091677944, 0.0077, -0.000168, 0.0100423],
+                          "pairs": [[6.606214, 6.607286], [0.3303107068760219, 0.3303643252893392], [1.0000001, 1.0000002]],
+                          "small": [1.71e-08, 0.0002],
                           "marks": [{"marks": apart, "obstacles": line + dots, "frame": frame},
                                     {"marks": close, "obstacles": line + dots, "frame": frame}],
                           "trace": [{"tsv": tsv4, "opts": {"verified": 0.3303107068760219, "parent": True}},
                                     {"tsv": tsv2, "opts": {"verified": 0.6936004100085861, "parent": True}}]})
-    assert out["viol"] == ["0.00800001", "0.0092", "0.0077", "−0.00017"]
+    assert out["viol"] == ["0.00800001", "0.0092", "0.0077", "−0.00017", "0.01004"]
+    assert out["pairs"] == [["6.60621", "6.60729"], ["0.330311", "0.330364"], ["1.0000001", "1.0000002"]]
+    assert out["small"] == ["0.0000000171", "0.0002"]
     placed = out["marks"][0]
     assert [m["label"] for m in placed] == ["This entry", "Parent"]
     for m, other in ((placed[0], placed[1]), (placed[1], placed[0])):
@@ -592,6 +630,12 @@ def test_chart_labels_and_numbers_on_the_page():
         near = lambda q: math.hypot(max(b["x0"] - q["x"], 0, q["x"] - b["x1"]), max(b["y0"] - q["y"], 0, q["y"] - b["y1"]))  # noqa: E731
         assert near(m) < 40 and near(m) + 4 <= near(other), m
     assert [m["label"] for m in out["marks"][1]] == ["This entry and parent"]
+    # A name is drawn from its edge nearest the ring, so it ends where its box ends whatever the text's width.
+    for m, svg in zip(placed, out["svg"]):
+        b = m["box"]
+        x, anchor = re.search(r'<text x="([\d.]+)" y="[\d.]+" text-anchor="(\w+)"', svg).groups()
+        edge = {"end": b["x1"], "start": b["x0"], "middle": (b["x0"] + b["x1"]) / 2}[anchor]
+        assert abs(float(x) - edge) < 0.1 and (anchor != "end" or b["x1"] < m["x"]) and (anchor != "start" or b["x0"] > m["x"])
     t4, t2 = out["trace"]
     assert ">submitted 0.330311<" in t4 and ">parent 0.330364<" in t4 and ">best " not in t4
     assert ">submitted 0.6936<" in t2 and ">parent 0.695579<" in t2
@@ -612,7 +656,8 @@ def test_notebooks_are_served_from_the_current_template(sample):
         assert "_rc.get('second_run')}" not in served
         assert nb.refresh(served) == served
         a, z = nb.data_of(old), nb.data_of(served)
-        assert a["boundaries"] == z["boundaries"] and a["results"] == z["results"], sid
+        assert a["boundaries"] == z["boundaries"], sid
+        assert a["results"] == z["results"] or (d / "rerun").exists(), sid
         assert z["submission"]["reason"] == (nb.IMPORT_REASON if s["source"] == "hf" else a["submission"]["reason"])
         assert not nb.stale(s["reason"] or "")
 

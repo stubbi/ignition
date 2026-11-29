@@ -222,17 +222,17 @@ def _(DATA, plt):
 def _(DATA, mo):
     _rc = DATA["submission"].get("receipt") or {}
     _second = (_rc.get("second_run") or {}).get("match")
-    _lines = (f"""
-        - payload sha256: `{_rc.get('payload_sha256')}`
-        - results sha256: `{_rc.get('results_sha256')}`
-        - verifier: `{_rc.get('verifier')}`
-        - second run: {'not sampled' if _second is None else 'identical' if _second else 'mismatch'}
-        """ if _rc else "No receipt yet.")
+    _rows = [("payload sha256", _rc.get("payload_sha256")), ("re-run output", _rc.get("rerun_file")),
+             ("results sha256", _rc.get("results_sha256")), ("verifier", _rc.get("verifier")),
+             ("run", _rc.get("run_url"))]
+    _lines = "\n".join(f"- {k}: `{v}`" for k, v in _rows if v)
+    if "second_run" in _rc:
+        _lines += f"\n- second run: {'not sampled' if _second is None else 'identical' if _second else 'mismatch'}"
     mo.md(
         f"""
-        ### Verification receipt
+        ### {"Ignition's re-run" if _rc.get("rerun_file") else "Verification receipt"}
 
-        {_lines}
+        {_lines or "No receipt yet."}
 
         Re-run the verifier on your machine, from a checkout of the Ignition code:
         `python -m harness.cs reproduce {DATA['submission']['id']}`
@@ -285,15 +285,21 @@ def data_of(text: str) -> dict | None:
         return None
 
 
-def refresh(text: str, payload_url: str | None = None) -> str | None:
+def refresh(text: str, payload_url: str | None = None, rerun: dict | None = None) -> str | None:
     """The same notebook from the current template, with an import's reason corrected; None if `text` holds no
     data this module wrote. With `payload_url`, a notebook too large to embed its boundaries reads them there
-    when submission.json is not beside it."""
+    when submission.json is not beside it. With `rerun` (the server's _rerun_view), an import carries Ignition's
+    re-run results and receipt."""
     data = data_of(text)
     if data is None:
         return None
     if data["submission"].get("source") == "hf":
         data["submission"]["reason"] = IMPORT_REASON
+    if rerun:
+        rc = rerun["receipt"]
+        data["results"] = rerun["results"]
+        data["submission"]["receipt"] = {"rerun_file": rc["file"], "results_sha256": rc["sha256"],
+                                         "verifier": rc["verifier"], "run_url": rc["run_url"]}
     if payload_url and data.get("boundaries") is None:
         data["payload_url"] = payload_url
     return render(data)

@@ -567,6 +567,11 @@ def get_submission(sid: str, payload: bool = False):
     if s["source"] == "hf":
         s["reverify"] = _rerun.reverify_field(s.get("rerun"), rel, repo.web_url,
                                               _rerun.read_provenance(repo.path / rel / "rerun"))
+        view = _rerun_view(s, b, rel)
+        if view:
+            if not b.multi and not s.get("results"):
+                s["results"] = view["results"]
+            s["rerun_receipt"] = view["receipt"]
     s["kind"] = verdicts.kind(s)
     first = (s["repo"]["history"] or [None])[0]
     if s["source"] == "hf" and first and (win := repo.recorded(first["sha"])):
@@ -583,6 +588,37 @@ def get_submission(sid: str, payload: bool = False):
     s["explain"]["trace"] = t
     s["explain"]["trace_check"] = _explain.trace_check(t, s, b)
     return s
+
+
+def _rerun_view(s: dict, b, rel: str) -> dict | None:
+    """Ignition's re-run of an import, where it completed with a number (the same or a different one): the results
+    per stored boundary, as a pull request's verdict carries them, and the receipt of the run that made them."""
+    import hashlib
+
+    from . import rerun as _rerun
+
+    d = repo.path / rel
+    done = _rerun.load(d)
+    if not done or not (d / "receipt.json").exists():
+        return None
+    obj = d / "objectives.json"
+    e = {"meta": {"board": b.id, "id": s["id"], "source": "hf"}, "receipt": json.loads((d / "receipt.json").read_text()),
+         "objectives": json.loads(obj.read_text()) if obj.exists() else None}
+    outcome = {i: _rerun.classify(e, i, r) for i, r in done.items()}
+    ok = {i: r for i, r in done.items() if outcome[i]["outcome"] in _rerun.COMPLETED and r.get("result")}
+    if not ok:
+        return None
+    first = ok[min(ok)]
+    run = next((x for x in _rerun.read_provenance(d / "rerun") if first["file"] in (x.get("files") or {})), {})
+    v = first.get("verifier") or {}
+    n = max(len(s.get("payload") or []), max(ok) + 1) if b.multi else 1
+    return {"results": [ok[i]["result"] if i in ok else None for i in range(n)],
+            "receipt": {"file": f"{rel}/rerun/{first['file']}",
+                        "sha256": hashlib.sha256((d / "rerun" / first["file"]).read_bytes()).hexdigest(),
+                        "verifier": v.get("versions"), "code_ref": v.get("ref"), "run_url": run.get("run_url"),
+                        "attestation_url": run.get("attestation_url"), "elapsed_s": first.get("elapsed_s"),
+                        "boundaries": len(ok), "differs": sum(outcome[i]["outcome"] == "differs" for i in ok),
+                        "max_diff": max((outcome[i].get("diff") or 0.0) for i in ok)}}
 
 
 def _set_rows(s: dict, b, rel: str) -> list[list]:
@@ -765,8 +801,9 @@ def repo_file(path: str):
         raise HTTPException(404, "not found") from None
     if path.startswith("submissions/") and parts[-1] == "explore.py":
         raw = (repo.web_url or "").replace("https://github.com/", "https://raw.githubusercontent.com/")
-        text = data.decode()
-        data = notebooks.refresh(text, f"{raw}/main/{path.rsplit('/', 1)[0]}/submission.json" if raw else None) or text
+        text, rel, sub = data.decode(), path.rsplit("/", 1)[0], store.submission(parts[-2])
+        view = _rerun_view(sub, BOARDS[sub["board"]], rel) if sub and sub["source"] == "hf" else None
+        data = notebooks.refresh(text, f"{raw}/main/{rel}/submission.json" if raw else None, view) or text
     kind = "application/json" if path.endswith(".json") else "text/plain; charset=utf-8"
     headers = {"content-disposition": f'inline; filename="{parts[-1]}"'}
     return Response(data, media_type=kind, headers=headers)
