@@ -187,3 +187,32 @@ def test_a_stored_rerun_summary_sets_the_check_of_an_imported_record():
     issues = {"state": "issues", "done": 1, "total": 1, "differs": 1, "fails": 0, "unstable": 0, "max_diff": 2.0}
     assert _check({"source": "hf", "rerun": issues})[0] == "differs"
     assert _check({"source": "hf", "rerun": {"state": "partial", "done": 3, "total": 9}})[0] == "partial"
+
+
+def test_a_partial_rerun_reads_as_in_progress_on_the_pill_and_the_line():
+    """131 of 138 boundaries re-run: the pill and the status line both say the re-run is under way; a finished
+    re-run keeps main's mapping (matched is Ignition's own receipt)."""
+    import json
+    import re
+    import shutil
+    import subprocess
+    from pathlib import Path
+
+    from arena import verdicts
+
+    part = {"state": "partial", "done": 131, "total": 138, "match": 131, "exact": 131, "differs": 0, "fails": 0,
+            "unstable": 0, "unfinished": 0, "max_diff": 0.0}
+    row = {"status": "accepted", "source": "hf", "board": "s3-mhd-stable", "rerun": json.dumps(part)}
+    assert verdicts.kind(row) == "hf-partial" and verdicts.counts([row])["hf"] == 1
+    assert verdicts.kind({**row, "rerun": {**part, "state": "match", "done": 138}}) == "verified"
+    assert verdicts.kind({**row, "rerun": {**part, "state": "pending", "done": 0}}) == "hf"
+    if not shutil.which("node"):
+        return
+    src = (Path(__file__).parents[1] / "web" / "index.html").read_text()
+    grab = lambda n: re.search(rf"\n(?:const {n} = |function {n}\().*?(?=\n(?:const |function |async function |/\*|let ))", src, re.S).group(0)  # noqa: E731
+    js = "\n".join(grab(n) for n in ("esc", "nf", "fmt", "deltaS", "sig3", "KIND", "kindOf", "pill", "rerunText")) + """
+const s = {status: "accepted", source: "hf", kind: "hf-partial"}, r = %s;
+console.log(JSON.stringify([pill("accepted", s), rerunText(r)]));""" % json.dumps(part)
+    out = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout)
+    assert ">Re-run in progress<" in out[0]
+    assert "131 of 138" in out[1] and "has not re-run" not in out[1]

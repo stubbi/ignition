@@ -230,10 +230,12 @@ def register(app, store, engine, root, default_view: str, repo=None, explain_for
     def solver_profile(handle: str, view: str) -> dict:
         rows = store.q("SELECT id, board, model, agent, source, created, status, reason, score, credit, "
                        "record, robust, description, visibility, prev_record, objective, feasibility, n_boundaries, "
+                       "rerun, "
                        "receipt LIKE '%results_sha256%' AS reverified FROM submissions "
                        "WHERE handle=? ORDER BY created DESC LIMIT 300", (handle,))
         rows = [r for r in rows if view != "public" or r["source"] == "hf" or r["visibility"] == "public"]
-        rows = [{**r, "kind": verdicts.kind(r), "headline": _explain.headline(r, BOARDS[r["board"]])} for r in rows]
+        rows = [{**{k: v for k, v in r.items() if k != "rerun"}, "kind": verdicts.kind(r),
+                 "headline": _explain.headline(r, BOARDS[r["board"]])} for r in rows]
         boards = {}
         for r in rows:
             if r["status"] != "accepted":

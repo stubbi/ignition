@@ -482,7 +482,7 @@ def artifacts(view: str = DEFAULT_VIEW, limit: int = 200):
     registered datasets, codes, papers and proofs."""
     rows = store.q(
         "SELECT id, board, handle, model, agent, source, created, score, credit, record, payload_hash, "
-        "versions, verify_s, compute, parent, visibility, receipt, status, reason FROM submissions "
+        "versions, verify_s, compute, parent, visibility, receipt, status, reason, rerun, feasibility FROM submissions "
         "WHERE status='accepted' "
         "AND (record=1 OR source != 'hf') ORDER BY created DESC LIMIT ?", (limit,))
     designs = []

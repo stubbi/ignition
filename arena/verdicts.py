@@ -2,9 +2,9 @@
 
 verified    Ignition's pinned verifier wrote a receipt and the result is feasible.
 infeasible  Ignition's verifier ran it and a constraint is violated: the score is 0.
-hf          Imported from the Hugging Face leaderboard and not re-run here yet. With a re-run, the re-run's
-            status: matched counts as Ignition's own receipt; hf-differs, hf-failed, hf-unstable and
-            hf-unfinished say what the re-run found.
+hf          Imported from the Hugging Face leaderboard and not re-run here yet. hf-partial: the re-run has
+            started and not finished. With a finished re-run, its status: matched counts as Ignition's own
+            receipt; hf-differs, hf-failed, hf-unstable and hf-unfinished say what the re-run found.
 rejected, fault, queued, running   the verdict as the verifier gave it.
 """
 
@@ -55,7 +55,12 @@ def kind(s: dict) -> str:
         return s.get("status") or "queued"
     if not own_receipt(s):
         r = rerun(s)
-        return f"hf-{r}" if r else "hf"
+        if r:
+            return f"hf-{r}"
+        summary, rv = _obj(s.get("rerun")), _obj(s.get("reverify"))
+        started = (isinstance(summary, dict) and summary_status(summary) == "partial"
+                   or isinstance(rv, dict) and rv.get("status") == "partial")
+        return "hf-partial" if started else "hf"
     if str(s.get("reason") or "").lower().startswith("infeasible"):
         return "infeasible"
     # An import's reason never says infeasible: a re-run that confirms a broken constraint is read off its numbers.

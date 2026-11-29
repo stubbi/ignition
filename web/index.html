@@ -1018,7 +1018,7 @@ function agentChip(agent, model, size = 20, lead = ""){
 const who = (h, src, co) => `<span class="who">${avatar(h, 26, src)}<a class="handle" href="${L("/solver/" + enc(h))}" data-link>${esc(nameOf(h))}</a>${isHF(h) || src === "hf" ? '<span class="src">imported from HF</span>' : ""}${co && (co.agent || co.model) ? agentChip(co.agent, co.model, 20, "with") : ""}</span>`;
 /* What a result is comes from the server (arena/verdicts.py): every pill, count and badge reads `kind`.
    The fallback is for pages built before the field existed. */
-const KIND = {verified: "Verified", infeasible: "Infeasible", hf: "Scored by HF", "hf-matched": "Verified", "hf-differs": "Re-run differs", "hf-failed": "Re-run failed", "hf-unstable": "Re-run unstable", "hf-unfinished": "Re-run unfinished", rejected: "Rejected", fault: "Fault", queued: "Queued", running: "Verifying"};
+const KIND = {verified: "Verified", infeasible: "Infeasible", hf: "Scored by HF", "hf-matched": "Verified", "hf-differs": "Re-run differs", "hf-failed": "Re-run failed", "hf-unstable": "Re-run unstable", "hf-unfinished": "Re-run unfinished", "hf-partial": "Re-run in progress", rejected: "Rejected", fault: "Fault", queued: "Queued", running: "Verifying"};
 const kindOf = s => s.kind || (s.status !== "accepted" ? s.status : s.source === "hf" ? "hf" : /^infeasible/i.test(s.reason || "") ? "infeasible" : "verified");
 const ownReceipt = s => !kindOf(s).startsWith("hf");
 function pill(st, s){
@@ -1859,7 +1859,7 @@ function kpiTiles(s, b){
 /* Ignition's re-run of an import, shown where a pull request shows its verification receipt. */
 function rerunReceipt(s){
   const r = s.rerun_receipt, file = r.file.split("/").pop();
-  return `<div class="panel"><h3>Ignition's re-run</h3><dl class="kv"><dt>Result</dt><dd>${r.differs ? `differs from Hugging Face by up to ${sig3(r.max_diff)}` : "the same as Hugging Face"}</dd><dt>Output</dt><dd><a class="mono" href="${esc(fileHref(r.file))}">${esc(file)}</a></dd><dt>sha256</dt><dd class="hash">${esc(r.sha256)}</dd><dt>Verifier</dt><dd class="mono">${esc(Object.entries(r.verifier || {}).map(([k, v]) => k + " " + v).join(", "))}</dd>${r.elapsed_s ? `<dt>Run time</dt><dd>${Math.round(r.elapsed_s)} s</dd>` : ""}${r.run_url ? `<dt>Run</dt><dd><a href="${esc(r.run_url)}" rel="noopener">workflow run</a>${r.attestation_url ? `, <a href="${esc(r.attestation_url)}" rel="noopener">attestation</a>` : ""}</dd>` : ""}</dl></div>`;
+  return `<div class="panel"><h3>Ignition's re-run</h3><dl class="kv"><dt>Result</dt><dd>${r.differs ? `differs from Hugging Face by up to ${sig3(r.max_diff)}` : "the same as Hugging Face"}${(s.rerun || {}).state === "partial" ? " so far" : ""}</dd><dt>Output</dt><dd><a class="mono" href="${esc(fileHref(r.file))}">${esc(file)}</a></dd><dt>sha256</dt><dd class="hash">${esc(r.sha256)}</dd><dt>Verifier</dt><dd class="mono">${esc(Object.entries(r.verifier || {}).map(([k, v]) => k + " " + v).join(", "))}</dd>${r.elapsed_s ? `<dt>Run time</dt><dd>${Math.round(r.elapsed_s)} s</dd>` : ""}${r.run_url ? `<dt>Run</dt><dd><a href="${esc(r.run_url)}" rel="noopener">workflow run</a>${r.attestation_url ? `, <a href="${esc(r.attestation_url)}" rel="noopener">attestation</a>` : ""}</dd>` : ""}</dl></div>`;
 }
 const termsHTML = s => { const t = EX(s).terms || []; return t.length ? `<details class="xterms"><summary>What the words mean</summary><dl class="kv">${t.map(x => `<dt>${esc(x.term)}</dt><dd>${esc(x.meaning)}</dd>`).join("")}</dl></details>` : ""; };
 
@@ -2792,7 +2792,7 @@ async function rerunStatus(seg, parts){
       return;
     }
     // Not re-run yet, the "Scored by HF" pill says so and links to how re-runs work; re-run, the receipt panel does.
-    if (s.source !== "hf" || !s.rerun || s.rerun.state === "pending" || s.rerun_receipt) return;
+    if (s.source !== "hf" || !s.rerun || s.rerun.state === "pending" || (s.rerun_receipt && s.rerun.state !== "partial")) return;
     const files = s.rerun && s.rerun.files && s.rerun.files.length && s.repo && s.repo.web ? ` <a href="${esc(s.repo.web)}/rerun" rel="noopener">Signed output</a>.` : "";
     html = esc(rerunText(s.rerun)) + files + link;
     after = $(".bar") || $("h1.page");
