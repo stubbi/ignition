@@ -166,9 +166,10 @@ class Store:
         return _decode(r[0]) if r else None
 
     def standing(self, board: str) -> dict | None:
-        """The submission that holds the record, as the replay of the records decides it."""
-        r = self.q("SELECT * FROM submissions WHERE board=? AND status='accepted' AND record=1 AND score IS NOT NULL "
-                   "ORDER BY score DESC, created ASC LIMIT 1", (board,))
+        """The submission that holds the record, as the replay of the records decides it (on a desk, the public
+        record: a private verdict is never compared with another one)."""
+        r = self.q("SELECT * FROM submissions WHERE board=? AND status='accepted' AND record=1 AND score IS NOT NULL"
+                   + self._pub() + " ORDER BY score DESC, created ASC LIMIT 1", (board,))
         return _decode(r[0]) if r else None
 
     def top(self, board: str, k: int) -> list[dict]:

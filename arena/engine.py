@@ -29,6 +29,10 @@ from .store import Store
 
 EPS = 1e-12  # a score within this of the standing record ties it, and a tie stays with the earlier entry
 GAIN_EPS = 1e-9  # hypervolume an S3 set must add to the community front to count
+_PRIVATE = ("This desk verdict is private and earns nothing. To {gain} and earn credit, submit it by pull request: "
+            "python -m harness.cs submit FILE --board {board} --method METHOD.md")
+_PRIVATE_NO_GAIN = ("This desk verdict is private and earns nothing. A pull request with it would earn nothing "
+                    "either: only {what} earns credit.")
 
 
 def single_record(score: float, standing: float, feasible: bool = True) -> tuple[bool, float]:
@@ -215,6 +219,10 @@ class Engine:
             return verifier.run(board, sub["payload"]), "random audit"
         return None, ""
 
+    def _private(self, sub: dict) -> bool:
+        """A desk's private pre-verification: measured against the public record, never a record itself."""
+        return self.store.public_only and sub.get("source", "arena") == "arena" and sub.get("visibility") != "public"
+
     def _finalize_single(self, sub: dict, board: Board, res: verifier.RunResult, attempts: int) -> None:
         r = res.results[0]
         score = float(r["score"] or 0.0)
@@ -228,8 +236,15 @@ class Engine:
         with self._finalize_lock:
             standing = self.store.standing(board.id)
             prev = standing["score"] if standing else 0.0
-            is_record, credit = single_record(score, prev, r["feasible"])
-            again, why = self._second_run(sub, board, is_record)
+            beats, credit = single_record(score, prev, r["feasible"])
+            is_record = beats and not self._private(sub)
+            if self._private(sub):
+                credit = 0.0
+                reason = (f"{reason}: {score:.10g} would {'' if beats else 'not '}beat the public record "
+                          f"{prev:.10g}" + (f" by {score - prev:.3g}" if beats else "") + ". "
+                          + (_PRIVATE.format(board=board.id, gain="set the record") if beats else
+                             _PRIVATE_NO_GAIN.format(what="a feasible score above the public record")))
+            again, why = self._second_run(sub, board, beats)
             rc = receipt(sub, res, again, why)
             if again is not None and not rc["second_run"]["match"]:
                 self.store.update_submission(
@@ -249,12 +264,16 @@ class Engine:
         new_pts = [(float(r["point"][0]), float(r["point"][1])) for _, r in feas]
         own_hv = pareto.hypervolume(new_pts)
         robust = bool(feas) and all(max(r["violations"]) <= board.robust_margin for _, r in feas)
+        private = self._private(sub)
         with self._finalize_lock:
-            base = [(p["x"], p["y"]) for p in self.store.front_points(board.id)]
+            base = [(p["x"], p["y"]) for p in self.store.front_points(board.id)]  # a desk keeps public points only
             base_hv = pareto.hypervolume(base)
             gain = pareto.marginal_hypervolume(base, new_pts)
-            is_record, credit = multi_record(gain)
-            again, why = self._second_run(sub, board, is_record)
+            adds, credit = multi_record(gain)
+            is_record = adds and not private
+            if private:
+                credit = 0.0
+            again, why = self._second_run(sub, board, adds)
             rc = receipt(sub, res, again, why)
             if again is not None and not rc["second_run"]["match"]:
                 self.store.update_submission(
@@ -265,12 +284,18 @@ class Engine:
             front_after = set(pareto.front(base + new_pts))
             keep = [(i, x, y, sub["payload"][i]) for (i, r), (x, y) in zip(feas, new_pts)
                     if (x, y) in front_after]
-            private = sub.get("source", "arena") == "arena" and sub.get("visibility") != "public"
-            if not (self.store.public_only and private):  # a desk's private verdict never moves the public front
+            if not private:  # a desk's private verdict never moves the public front
                 self.store.add_front_points(board.id, sub["id"], keep)
-            reason = (f"NEW RECORD - added {gain:.4f} hypervolume ({len(keep)} new front points)"
-                      if is_record else
-                      f"verified: {len(feas)}/{len(res.results)} feasible, no area added to the front")
+            if private:
+                reason = (f"verified: {len(feas)}/{len(res.results)} feasible; "
+                          + (f"would add {gain:.4f} hypervolume to the public front ({len(keep)} new front points). "
+                             if adds else "would add no area to the public front. ")
+                          + (_PRIVATE.format(board=board.id, gain="add them to the front") if adds else
+                             _PRIVATE_NO_GAIN.format(what="area added to the public front")))
+            else:
+                reason = (f"NEW RECORD - added {gain:.4f} hypervolume ({len(keep)} new front points)"
+                          if is_record else
+                          f"verified: {len(feas)}/{len(res.results)} feasible, no area added to the front")
             self.store.update_submission(
                 sub["id"], status="accepted", receipt=json.dumps(rc), reason=reason, attempts=attempts,
                 score=own_hv,

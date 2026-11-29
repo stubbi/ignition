@@ -770,10 +770,12 @@ def test_private_s3_points_stay_off_the_public_front(desk):
     srv, c, _, _ = desk
     hv = lambda: next(b["community_value"] for b in c.get("/api/boards").json() if b["id"] == "s3-mhd-stable")  # noqa: E731
     before = hv()
-    c.post("/api/submit", json={"board": "s3-mhd-stable", "handle": "alice", "agent": "t", "model": "m",
-                                "payload": [_b(3, 0.01), _b(4, 0.02)], "description": "private set"})
+    sid = c.post("/api/submit", json={"board": "s3-mhd-stable", "handle": "alice", "agent": "t", "model": "m",
+                                      "payload": [_b(3, 0.01), _b(4, 0.02)], "description": "private set"}).json()["id"]
     srv.engine.drain(120)
     assert hv() == before
+    s = srv.store.submission(sid)
+    assert (s["record"], s["credit"]) == (0, 0.0) and "would add" in s["reason"] and "earns nothing" in s["reason"], s
 
 
 def test_lease_tokens_are_private_and_released_leases_refuse(desk):
@@ -1194,3 +1196,61 @@ def test_pull_request_polling_uses_conditional_requests(monkeypatch):
     cs._etags.clear()
     assert cs._gh_api("/pulls/1") == {"n": 1} and cs._gh_api("/pulls/1") == {"n": 1}
     assert "if-none-match" not in calls[0] and calls[1]["if-none-match"] == '"v1"'
+
+
+# ---------------------------------------------------------------------- private verdicts never set the record
+def _score_by_coefficient(monkeypatch):
+    """The verifier scores a boundary by its r_cos[1][4], so a test can aim a design at any score."""
+    from arena import verifier
+
+    def run(board, boundaries, fidelity="official", timeout_s=None):
+        res = [{"score": b["r_cos"][1][4], "objective": b["r_cos"][1][4], "feasibility": 0.0, "feasible": True,
+                "violations": [0.0] * len(board.constraints), "metrics": {}} for b in boundaries]
+        return verifier.RunResult("ok", "", res, 1.0, {"constellaration": "test"})
+
+    monkeypatch.setattr(verifier, "run", run)
+
+
+PUBLIC_PAGES = ("/api/boards", "/api/stats", "/api/catalog", "/api/solvers", "/api/artifacts", "/api/activity",
+                "/api/dead-ends", "/api/search?q=alice", "/api/search?q=S-", f"/api/board/{S2}/leaderboard",
+                f"/api/board/{S2}/progress", f"/api/board/{S2}/frontier?k=20", f"/api/board/{S2}/notes",
+                f"/api/board/{S2}/deadends", f"/api/hashes/{S2}", "/api/desk/regions", "/api/pending",
+                "/api/solver/alice", "/api/solver/bob", "/sitemap.xml", "/records.xml", "/llms.txt", "/",
+                f"/board/{S2}", "/solver/alice", f"/board/{S2}/agent.txt", "/problems/P1/agent.txt")
+
+
+def test_a_private_verdict_never_sets_the_record_or_reaches_anyone_else(desk, monkeypatch):
+    srv, c, _, _ = desk
+    _score_by_coefficient(monkeypatch)
+    srv.store.x("UPDATE submissions SET created = created - 5 * 86400 WHERE id='S-pub1'")
+    lastmod = c.get("/sitemap.xml").text.split(f"/board/{S2}</loc><lastmod>")[1][:10]
+
+    def send(handle, x):
+        r = c.post("/api/submit", json={"board": S2, "handle": handle, "agent": "t", "model": "m",
+                                        "payload": _b(3, x), "description": "d"})
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    alice = send("alice", 97.2311)  # scores 97.3811, far above the public record 50
+    srv.engine.drain(120)
+    bob = send("bob", 61.1)  # scores 61.25: above the public record, below alice's private score
+    srv.engine.drain(120)
+    a, b = srv.store.submission(alice["id"]), srv.store.submission(bob["id"])
+    for s, score in ((a, "97.3811"), (b, "61.25")):
+        assert (s["status"], s["record"], s["credit"], s["prev_record"]) == ("accepted", 0, 0.0, 50.0), s
+        assert "NEW RECORD" not in s["reason"] and "would beat the public record 50" in s["reason"], s["reason"]
+        assert "earns nothing" in s["reason"] and "pull request" in s["reason"], s["reason"]
+    mine = c.get(f"/api/submissions/{bob['id']}", headers={"x-ignition-secret": bob["token"]}).json()
+    assert "97.38" not in json.dumps(mine) and mine["prev_record"] == 50.0
+    third = _lease(c, "carol", board=S2)
+    views = {path: c.get(path).text for path in PUBLIC_PAGES}
+    views["bob's verdict"] = json.dumps(mine)
+    views["bob's queue"] = c.get("/api/pending", headers={"x-ignition-secret": bob["token"]}).text
+    views["carol's lease"] = json.dumps(third)
+    for name, body in views.items():
+        assert "97.38" not in body and alice["id"] not in body, name
+        assert "61.25" not in body or name.startswith("bob"), name
+    assert c.get("/sitemap.xml").text.split(f"/board/{S2}</loc><lastmod>")[1][:10] == lastmod
+    _publish(desk[3], "S-pub2", 3, 55.0)  # a public record: private verdicts still never take it
+    assert srv.mirror.sync() is True
+    assert next(x for x in c.get("/api/boards").json() if x["id"] == S2)["community_value"] == 55.0

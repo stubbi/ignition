@@ -452,7 +452,7 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
         for p in _pr.PROBLEMS:
             urls += [(f"/problems/{p['id']}", released)] + ([(f"/problems/{p['id']}/agent.txt", None)] if pb else [])
         for x in BOARDS:
-            last = store.q("SELECT MAX(created) t FROM submissions WHERE board=? AND record=1", (x,))[0]["t"]
+            last = store.q("SELECT MAX(created) t FROM submissions WHERE board=? AND record=1" + pub, (x,))[0]["t"]
             urls += [(f"/board/{x}", day(last))] + ([(f"/board/{x}/agent.txt", None)] if tb else [])
         if repo is not None:
             from . import library as _lib
