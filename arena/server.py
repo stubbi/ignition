@@ -144,30 +144,33 @@ def stats():
     now = time.time()
     midnight = now - (now % 86400)
     q = store.q
+    vis = " AND (source != 'arena' OR visibility = 'public')" if DEFAULT_VIEW == "public" else ""
+    last = q("SELECT MAX(created) t FROM submissions WHERE record=1" + vis)[0]["t"]
     return {
         "agents_live": q("SELECT COUNT(DISTINCT handle || agent) n FROM leases WHERE released IS NULL "
                          "AND last_beat>?", (now - LEASE_STALE_S,))[0]["n"],
         "boards_live": len(BOARDS),
         "boards_total": len(BOARDS) + len(CATALOG),
-        "verified": q("SELECT COUNT(*) n FROM submissions WHERE status='accepted'")[0]["n"],
+        "verified": q("SELECT COUNT(*) n FROM submissions WHERE status='accepted'" + vis)[0]["n"],
         "verified_here": q("SELECT COUNT(*) n FROM submissions WHERE status='accepted' "
-                           "AND source='arena'")[0]["n"],
-        "records_7d": q("SELECT COUNT(*) n FROM submissions WHERE record=1 AND created>?",
+                           "AND source='arena'" + vis)[0]["n"],
+        "records_7d": q("SELECT COUNT(*) n FROM submissions WHERE record=1 AND created>?" + vis,
                         (now - 7 * 86400,))[0]["n"],
-        "solvers": q("SELECT COUNT(DISTINCT handle) n FROM submissions WHERE status='accepted'")[0]["n"],
+        "solvers": q("SELECT COUNT(DISTINCT handle) n FROM submissions WHERE status='accepted'" + vis)[0]["n"],
         "queue": q("SELECT COUNT(*) n FROM submissions WHERE status IN ('queued','running')")[0]["n"],
         "verifier_hours": round((q("SELECT COALESCE(SUM(verify_s),0) s FROM submissions")[0]["s"]) / 3600, 2),
-        "records_total": q("SELECT COUNT(*) n FROM submissions WHERE record=1")[0]["n"],
+        "records_total": q("SELECT COUNT(*) n FROM submissions WHERE record=1" + vis)[0]["n"],
         "today": {  # since midnight UTC
             "verdicts": q("SELECT COUNT(*) n FROM submissions WHERE finished>? AND source='arena' "
-                          "AND status IN ('accepted','rejected')", (midnight,))[0]["n"],
-            "records": q("SELECT COUNT(*) n FROM submissions WHERE record=1 AND created>?", (midnight,))[0]["n"],
+                          "AND status IN ('accepted','rejected')" + vis, (midnight,))[0]["n"],
+            "records": q("SELECT COUNT(*) n FROM submissions WHERE record=1 AND created>?" + vis, (midnight,))[0]["n"],
             "notes": q("SELECT COUNT(*) n FROM notes WHERE created>?", (midnight,))[0]["n"],
             "leases": q("SELECT COUNT(*) n FROM leases WHERE created>?", (midnight,))[0]["n"],
         },
         "agents_by_board": {r["board"]: r["n"] for r in q(
             "SELECT board, COUNT(DISTINCT handle || agent) n FROM leases WHERE released IS NULL AND last_beat>? "
             "GROUP BY board", (now - LEASE_STALE_S,))},
+        "last_record": last,
         "plant_links": {"total": 8, "live": 1, "building": 1},
         "generated": now,
     }

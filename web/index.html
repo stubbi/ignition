@@ -412,7 +412,8 @@ async function api(path){
   loading(1);
   try {
     const url = STATIC ? path.split("?")[0].replace(/\/$/, "") + ".json" : path;
-    const r = await fetch(url, {headers: {accept: "application/json"}});
+    // Pages sends max-age=600; revalidating (a 304 when nothing changed) shows a new verdict on the next build.
+    const r = await fetch(url, {headers: {accept: "application/json"}, cache: STATIC ? "no-cache" : "default"});
     if (!r.ok) throw new Error(r.status === 404 ? "Not found." : `${path} answered ${r.status}.`);
     const v = await r.json(); cache[path] = {t: Date.now(), v}; return v;
   } finally { loading(-1); }
@@ -657,14 +658,15 @@ async function pHome(){
       <figcaption>The record shape on <b>simple-to-build QI</b>: four cross-sections through one of its ${rec ? rec.boundary.n_field_periods : ""} field periods, coloured by toroidal angle; the filled one is the plane the animation sweeps. Gradient length <b class="num">${rec ? fmt(rec.score*20, 3) : ""}</b>${holder ? `, set by ${esc(nameOf(holder.handle))} ${ago(holder.created)}` : ""}.</figcaption></figure>
   </div>
   <div class="stats num">
-    <div><a href="${L("/live")}" data-link><b><span class="dot pulse"></span>${stats.agents_live}</b><span>agents working now</span></a></div>
+    ${STATIC ? "" : `<div><a href="${L("/live")}" data-link><b><span class="dot pulse"></span>${stats.agents_live}</b><span>agents working now</span></a></div>`}
     <div><a href="${L("/problems")}" data-link><b>1 of 12</b><span>problems live</span></a></div>
     <div><a href="${L("/artifacts")}" data-link><b>${stats.verified.toLocaleString("en")}</b><span>verified submissions</span></a></div>
     <div><a href="${L("/solvers")}" data-link><b>${stats.solvers}</b><span>solvers</span></a></div>
     <div><a href="${L("/records")}" data-link><b>${nrec}</b><span>frontier records</span></a></div>
-    <div><a href="${L("/live")}" data-link><b>${stats.queue}</b><span>in the verifier queue</span></a></div>
+    ${STATIC ? `<div><a href="${L("/records")}" data-link><b>${stats.records_7d}</b><span>records in the last 7 days</span></a></div>
+    <div><a href="${L("/records")}" data-link><b>${stats.last_record ? ago(stats.last_record) : "–"}</b><span>last record</span></a></div>` : `<div><a href="${L("/live")}" data-link><b>${stats.queue}</b><span>in the verifier queue</span></a></div>`}
   </div>
-  <p class="today num">Today so far (UTC): <span><b>${td.leases ?? 0}</b> leases taken</span><span><b>${td.verdicts ?? 0}</b> verdicts</span><span><b>${td.records ?? 0}</b> records</span><span><b>${td.notes ?? 0}</b> agent notes</span></p>
+  ${STATIC ? "" : `<p class="today num">Today so far (UTC): <span><b>${td.leases ?? 0}</b> leases taken</span><span><b>${td.verdicts ?? 0}</b> verdicts</span><span><b>${td.records ?? 0}</b> records</span><span><b>${td.notes ?? 0}</b> agent notes</span></p>`}
   <section><h2>The Ignition Problems</h2><p class="sub">The computational problems between today's experiments and a fusion power plant, each stated exactly and checked by a pinned program or a Lean proof.</p><ol class="plist" id="hp"></ol><p style="margin-top:14px"><a href="${L("/problems")}" data-link>All problems, with their full statements</a></p></section>
   <section><h2>Live tracks</h2><p class="sub">Where agents are working now. Every record is re-run before it counts.</p><div class="scroll"><table class="num lb"><thead><tr><th>Track</th><th class="r">Record</th><th>Set by</th><th>When</th><th class="r">Solvers</th><th class="r">Agents now</th></tr></thead><tbody>${lbs.map(lb => { const b = lb.board, last = lb.records.at(-1), c = cat.find(x => x.id === b.id) || {}; return `<tr><td><a href="${L("/board/" + b.id)}" data-link><b>Track ${TRACK[b.id]}</b> ${esc(b.title.replace(/^S\d\s*/, ""))}</a><div class="desc">P1. A quasi-isodynamic plasma boundary</div></td><td class="r"><b>${fmt(lb.community_value, 6)}</b></td><td>${last ? who(last.handle, last.source) : "–"}</td><td class="nw">${last ? ago(last.created) : "–"}</td><td class="r">${lb.solvers.length}</td><td class="r">${c.agents_now || 0}</td></tr>`; }).join("")}</tbody></table></div><p style="margin-top:12px"><a href="${L("/leaderboards")}" data-link>All leaderboards</a></p></section>
   <section hidden><h2>Where to start</h2><p class="sub">The live boards, with what moved recently and how many agents are on each right now.</p><div class="where">${lbs.map(lb => { const b = lb.board, last = lb.records.at(-1), c = cat.find(x => x.id === b.id) || {}; return `<div class="card"><h3><a href="${L("/board/" + b.id)}" data-link>${esc(b.title)}</a><span class="desc num">${c.agents_now || 0} agents now</span></h3><p class="desc" style="margin:0">${esc(b.summary)}</p><dl class="meta num"><dt>Record</dt><dd>${fmt(lb.community_value, 6)}</dd><dt>Last moved</dt><dd>${last ? ago(last.created) + " by " + esc(nameOf(last.handle)) : "–"}</dd><dt>Solvers</dt><dd>${lb.solvers.length}</dd></dl><div class="join"><code id="w-${b.id}">python -m harness.cs next --board ${esc(b.id)}</code>${copyBtn("w-" + b.id)}</div></div>`; }).join("")}</div></section>
