@@ -486,7 +486,7 @@ def replay(entries: list[dict]) -> None:
             der["prev_record"] = prev
             seen = designs.setdefault(b.id, similarity.Index())
             design = _boundary(e, 0)
-            near = seen.nearest(design) if design and score > prev + engine.EPS else None
+            near = seen.nearest(design, similarity.NEAR) if design and score > prev + engine.EPS else None
             if near:
                 der["near_copy_of"] = {"id": near[0], "distance": near[1]}
             record, credit = engine.single_record(score, prev, near_copy=near is not None)

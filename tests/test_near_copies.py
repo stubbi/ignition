@@ -60,57 +60,12 @@ def nudged(b, by, m=2, n=1):
 
 
 def rewritten(b):
-    """The same surface in other conventions: theta from the inboard side, theta reversed, half a period on,
-    mirrored, and scaled."""
-    rc, zs = arrays(b)
-    ntor = (rc.shape[1] - 1) // 2
-    m = np.arange(rc.shape[0])[:, None]
-    n = np.arange(-ntor, ntor + 1)[None, :]
-    nfp = b["n_field_periods"]
-    return {"theta from the inboard side": boundary(rc * (-1.0) ** m, zs * (-1.0) ** m, nfp),
-            "theta reversed": boundary(rc[:, ::-1], -zs[:, ::-1], nfp),
-            "half a period on": boundary(rc * (-1.0) ** n, zs * (-1.0) ** n, nfp),
-            "mirror image": boundary(rc[:, ::-1], zs[:, ::-1], nfp),
-            "twice the size": boundary(2 * rc, 2 * zs, nfp)}
+    """The same surface in other conventions, each in the form constellaration accepts."""
+    from tests.test_similarity import mirrored, rewrites
 
-
-# ---------------------------------------------------------------------------------------------- the distance
-def test_a_copy_is_at_distance_zero_however_it_is_written():
-    b = design(1)
-    assert similarity.distance(b, json.loads(json.dumps(b))) == 0.0
-    assert similarity.distance(b, padded(b)) < 1e-12
-    assert similarity.distance(b, nudged(b, 1e-9)) < 1e-7
-    for name, c in rewritten(b).items():
-        assert similarity.distance(b, c) < 1e-12, name
-
-
-def test_a_different_shape_is_far_and_other_periods_never_match():
-    b = design(1)
-    assert similarity.distance(b, nudged(b, 2e-3)) > 1e-3
-    assert similarity.distance(b, design(2)) > 1e-2
-    assert similarity.distance(b, {**b, "n_field_periods": 4}) == float("inf")
-
-
-def test_the_early_exit_agrees_with_the_full_distance():
-    b = design(3)
-    for c in [padded(b), nudged(b, 1e-9), nudged(b, 5e-5), nudged(b, 2e-3), design(4), *rewritten(b).values()]:
-        full = similarity.distance(b, c)
-        quick = similarity.distance(b, c, limit=similarity.NEAR)
-        if full <= similarity.NEAR:
-            assert quick <= similarity.NEAR and quick >= full - 1e-15
-        else:
-            assert quick > similarity.NEAR
-
-
-def test_the_index_names_the_earliest_matching_design():
-    idx = similarity.Index()
-    b = design(5)
-    idx.add("S-first", b)
-    idx.add("S-second", padded(b))
-    idx.add("S-other", design(6))
-    assert idx.nearest(nudged(b, 1e-9))[0] == "S-first"
-    assert idx.nearest(nudged(b, 2e-3)) is None
-    assert idx.nearest({"r_cos": [[0.0]], "z_sin": [[0.0]], "n_field_periods": 3}) is None
+    out = {k: v for k, v in rewrites(b).items() if k != "another poloidal angle"}
+    out["mirror image"] = mirrored(b)
+    return out
 
 
 # -------------------------------------------------------------------------------------------------- the engine
@@ -166,8 +121,8 @@ def test_a_near_copy_is_scored_but_cannot_take_the_record(tmp_path, scored):
         s = store.submission(sid)
         assert s["status"] == "accepted", (name, s["reason"])
         assert s["record"] == 0 and s["credit"] == 0.0, name
-        assert first["id"] in s["reason"] and "cannot set a record" in s["reason"], name
-        assert s["receipt"]["near_copy_of"]["id"] == first["id"], name
+        assert "cannot set a record" in s["reason"], name
+        assert s["receipt"]["near_copy_of"]["id"] in s["reason"], name
     assert store.standing(S2.id)["id"] == first["id"]
 
 

@@ -86,7 +86,7 @@ def near_copy_single(b: dict, accepted: list[dict]) -> tuple[str, float] | None:
         pl = x.get("payload")
         if isinstance(pl, list) and pl:
             idx.add(x["id"], pl[0])
-    return idx.nearest(b)
+    return idx.nearest(b, similarity.NEAR)
 
 
 RESCORE_RECORDS = os.environ.get("ARENA_RESCORE_RECORDS", "1") == "1"

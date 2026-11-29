@@ -225,7 +225,7 @@ def gate(repo: str, base: str, head: str, author: str, active: int = 0, author_i
             from . import similarity
 
             seen = designs.setdefault(board.id, similarity.Index())
-            near = None if duplicate else seen.nearest(payload[0])
+            near = None if duplicate else seen.nearest(payload[0], similarity.NEAR)
             if near:
                 errors.append(near_copy_message(d["dir"], *near))
             seen.add(d["id"], payload[0])

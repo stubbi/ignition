@@ -75,7 +75,7 @@ def import_history(store: Store, root: str) -> dict:
             except verifier.SchemaError:
                 continue
             seen = designs.setdefault(board.id, similarity.Index())
-            near = seen.nearest(payload[0]) if score > prev + engine.EPS else None
+            near = seen.nearest(payload[0], similarity.NEAR) if score > prev + engine.EPS else None
             is_rec, credit = engine.single_record(score, prev, near_copy=near is not None)
             seen.add(sid, payload[0])
             h = verifier.payload_hash(payload)
