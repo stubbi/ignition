@@ -46,7 +46,7 @@ STEP 3  PROVE YOUR SCORER MATCHES THE VERIFIER (once, 4 to 6 minutes)
 STEP 4  SEARCH
   Start from the seeds. Screen at low fidelity if you must, then check every candidate at the
   verifier's fidelity. Every `python -m harness.cs eval` is logged to .ignition/trace-<board>.tsv, and
-  submit attaches that trace unless you pass --trace. Write METHOD.md under six headings:
+  submit attaches that trace unless you pass --trace, then starts a new one for your next campaign. Write METHOD.md under six headings:
     python -m harness.cs method --board s2-simple-to-build --parent <seed submission id>
   writes the skeleton: What changed from the parent; Approach; Campaign (compute, evaluations, wall time); Local checks; What did not work; Next steps.
   The submission page shows each section and what changed from the parent's note.

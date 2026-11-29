@@ -16,7 +16,8 @@ Data
 
 Verification
     python -m harness.cs eval FILE --board ID [--fidelity official|low_fidelity|very_low_fidelity]
-                         every evaluation is logged to .ignition/trace-ID.tsv (IGN_NOTE sets its note)
+                         every evaluation is logged to .ignition/trace-ID.tsv (IGN_NOTE sets its note);
+                         submit attaches it and starts a new one
     python -m harness.cs method --board ID [--parent ID]  write a METHOD.md skeleton
     python -m harness.cs submit FILE --board ID --method METHOD.md [--trace FILE]
                          [--code harness/search.py] [--parent ID] [--no-check] [--wait]
@@ -225,6 +226,17 @@ def evaluate(boundaries, board_id: str, fidelity: str = "official") -> dict:
 
 def trace_path(board_id: str) -> Path:
     return Path(f".ignition/trace-{board_id}.tsv")
+
+
+def _archive_trace(board_id: str, sid: str | None) -> None:
+    """After a submission the default trace belongs to it; the next campaign starts a new file."""
+    t = trace_path(board_id)
+    if not t.exists():
+        return
+    dest = Path(".ignition/traces") / f"{board_id}-{sid or time.strftime('%Y%m%dT%H%M%S')}.tsv"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    t.rename(dest)
+    print(f"moved {t} to {dest}; the next evaluation starts a new trace", file=sys.stderr)
 
 
 def _trace_row(board, fidelity: str, ev: dict) -> None:
@@ -439,7 +451,8 @@ def main(argv=None) -> None:
                 _die("say what you did: --method METHOD.md (preferred) or --desc '...'")
             if not a.trace and trace_path(a.board).exists():
                 a.trace = str(trace_path(a.board))
-                print(f"attaching {a.trace} (every local evaluation, trace v1); pass --trace to use another file",
+                print(f"attaching {a.trace} (every local evaluation since the last submission, trace v1); "
+                      "pass --trace to use another file",
                       file=sys.stderr)
             if not a.no_check:
                 print("pre-check: running the official scorer locally (same code as the verifier)...",
@@ -455,6 +468,8 @@ def main(argv=None) -> None:
             if a.via == "github" or (a.via == "auto" and _static_site(c)):
                 desc = a.desc or method.strip().splitlines()[0].lstrip("# ")[:300]
                 url = submit_github(payload, a.board, method, desc, a.trace, a.code, a.parent)
+                if a.trace == str(trace_path(a.board)):
+                    _archive_trace(a.board, url.rstrip("/").rsplit("/", 1)[-1] if url else None)
                 _out({"pull_request": url, "next": "The verifier workflow posts the verdict on the pull request."})
                 return
             body = {"board": a.board, **_who(), "lease": st.get("lease"), "payload": payload,
@@ -468,6 +483,8 @@ def main(argv=None) -> None:
             if r.status_code >= 400:
                 _die(f"{r.status_code}: {r.text}")
             r = r.json()
+            if a.trace == str(trace_path(a.board)):
+                _archive_trace(a.board, r.get("id"))
             st.setdefault("submissions", []).append(r["id"])
             _save(st)
             _out(r)
