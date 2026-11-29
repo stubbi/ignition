@@ -119,6 +119,12 @@ def test_one_definition_of_verified():
         assert verdicts.kind(hf | {"reverify": json.dumps({"status": st})}) == f"hf-{st}"
     assert verdicts.kind(hf | {"reverify": {"status": "matched"}}) == "verified"
     assert verdicts.kind(hf | {"reverify": "nonsense"}) == "hf"
+    summary = {"state": "issues", "differs": 1, "fails": 0, "unstable": 0}
+    assert verdicts.kind(hf | {"rerun": summary}) == "hf-differs"
+    assert verdicts.kind(hf | {"rerun": json.dumps(summary)}) == "hf-differs"
+    assert verdicts.kind(hf | {"rerun": {"state": "match"}}) == "verified"
+    for st in ("none", "pending", "partial"):
+        assert verdicts.kind(hf | {"rerun": {"state": st}}) == "hf"
     assert verdicts.counts([base, base | {"reason": "infeasible"}, hf, hf | {"status": "rejected"}]) == \
         {"verified": 1, "infeasible": 1, "hf": 1, "other": 1}
 

@@ -91,6 +91,14 @@ def _check(r: dict) -> tuple[str, dict | None]:
     rv = r.get("reverify")
     if isinstance(rv, str):
         rv = json.loads(rv) if rv else None
+    summary = r.get("rerun")
+    if isinstance(summary, str):
+        summary = json.loads(summary) if summary else None
+    if not rv and isinstance(summary, dict):
+        from .verdicts import summary_status
+
+        rv = {"status": summary_status(summary), "done": summary.get("done"), "total": summary.get("total"),
+              "delta": summary.get("max_diff")}
     if rv and rv.get("status"):
         return (rv["status"] if rv["status"] in RERUN_STATUSES else "pending"), rv
     if r.get("source") != "hf" and r.get("receipt"):
@@ -315,7 +323,7 @@ class Engine:
     def records(self, board: Board, view: str = "all") -> list[dict]:
         rows = self.store.q(
             "SELECT id, handle, model, agent, source, created, score, credit, prev_record, robust, "
-            f"description, visibility, receipt IS NOT NULL AS receipt{self._reverify_col()} FROM submissions "
+            f"description, visibility, receipt IS NOT NULL AS receipt, rerun{self._reverify_col()} FROM submissions "
             "WHERE board=? AND record=1 ORDER BY created", (board.id,))
         out = []
         for r in rows:
@@ -324,6 +332,7 @@ class Engine:
             value = (r["prev_record"] or 0.0) + (r["credit"] or 0.0) if board.multi else r["score"]
             check, rv = _check(r)
             r.pop("reverify", None)
+            r.pop("rerun", None)
             out.append({**r, "value": value, "check": check, "reverify": rv})
         return out
 
@@ -354,7 +363,7 @@ class Engine:
             g["records"] += 1
             if st["handle"] not in g["handles"]:
                 g["handles"].append(st["handle"])
-        rows = self.store.q("SELECT id, handle, source, created, score, visibility, receipt IS NOT NULL AS receipt"
+        rows = self.store.q("SELECT id, handle, source, created, score, visibility, receipt IS NOT NULL AS receipt, rerun"
                             f"{self._reverify_col()} FROM submissions WHERE board=? AND status='accepted' "
                             "AND score IS NOT NULL ORDER BY created", (board.id,))
         points = []
