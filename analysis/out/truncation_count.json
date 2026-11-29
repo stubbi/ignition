@@ -1,0 +1,8 @@
+{
+ "records_commit": "42a3e71",
+ "records_date": "2026-11-29",
+ "run_on": "2026-11-29",
+ "boundaries": 25199,
+ "boundaries_losing_coefficients": 1341,
+ "largest_lost_coefficient": 5.276860232112395e-06
+}

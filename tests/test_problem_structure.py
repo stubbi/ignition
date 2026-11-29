@@ -189,8 +189,117 @@ def test_the_stated_qi_residual_is_the_verifiers():
     src = inspect.getsource(qi.quasi_isodynamicity_residual)
     assert "penalty / np.sqrt(nphi_out)" in src and "out / np.sqrt(nalpha)" in src
     assert "(modb - np.min(modb)) / (np.max(modb) - np.min(modb))" in src, "|B| is rescaled to [0, 1]"
+    assert "field_line_averaged_normalization += 1 / nalpha" in src, "the per-line weights add up to 1"
+    from constellaration import forward_model
+
+    assert "np.sum(qi_metrics.residuals**2)" in inspect.getsource(forward_model.forward_model)
     st = problems.by_id("P1")["statement"]
-    assert "mean of (B̂<sub>QI</sub> − B̂)²" in st and "√2000 · √75" in st and "s = 1 − 1/196" in st
+    assert "mean of (B̂<sub>QI</sub> − B̂)²" in st and "s = 1 − 1/196" in st
+    assert "divides each difference by √2000 · √75 before squaring it" in st and "divided by 150,000" in st
+    assert "sum of squares of the differences divided by" not in st
+
+
+def _booz_xform_modes(mboz: int, nboz: int) -> tuple[int, int]:
+    """Largest m and largest |n| (in units of N_fp) that booz_xform returns, on a small synthetic equilibrium."""
+    import booz_xform
+    import numpy as np
+
+    b = booz_xform.Booz_xform()
+    b.verbose, b.asym, b.nfp = 0, False, 3
+    mpol, ntor, ns = 3, 2, 5
+    xm, xn = zip(*[(m, n * b.nfp) for m in range(mpol) for n in range(-ntor, ntor + 1) if m or n >= 0])
+    b.mpol, b.ntor, b.mnmax, b.xm, b.xn = mpol, ntor, len(xm), np.array(xm), np.array(xn)
+    b.mpol_nyq, b.ntor_nyq, b.mnmax_nyq, b.xm_nyq, b.xn_nyq = mpol, ntor, len(xm), np.array(xm), np.array(xn)
+    s = np.linspace(0, 1, ns)
+    z = np.zeros((len(xm), ns))
+    i10 = list(zip(xm, xn)).index((1, 0))
+    rmnc, zmns, bmnc, bsubu, bsubv = z.copy(), z.copy(), z.copy(), z.copy(), z.copy()
+    rmnc[0], rmnc[i10], zmns[i10] = 10.0, np.sqrt(s), np.sqrt(s)
+    bmnc[0], bmnc[i10, 1:], bsubu[0, 1:], bsubv[0, 1:] = 1.0, -0.1, 0.1, 10.0
+    b.init_from_vmec(ns, np.full(ns, 0.4), rmnc, z, z, zmns, z, z, bmnc, z, bsubu, z, bsubv, z,
+                     np.ones(ns), np.zeros(ns), np.zeros(ns), s)
+    b.mboz, b.nboz, b.compute_surfs = mboz, nboz, [ns - 2]
+    b.run()
+    return int(np.max(b.xm_b)), int(np.max(np.abs(b.xn_b))) // b.nfp
+
+
+def test_the_stated_boozer_resolution_is_the_verifiers():
+    import inspect
+
+    import numpy as np
+    from constellaration.boozer import boozer
+    from constellaration.geometry import surface_rz_fourier
+    from constellaration.mhd import ideal_mhd_parameters, vmec_settings, vmec_utils
+
+    src = inspect.getsource(boozer.boozer_settings_from_equilibrium_resolution)
+    assert "mpol = max(6 * mhd_equilibrium.mpol, 2)" in src and "ntor = max(2 * mhd_equilibrium.ntor - 1, 0)" in src
+    assert "mpol=settings.n_poloidal_modes" in inspect.getsource(boozer.run_boozer)
+    assert _booz_xform_modes(6, 3) == (5, 3), "booz_xform keeps m = 0..mboz-1 and |n| <= nboz"
+    assert _booz_xform_modes(12, 1) == (11, 1)
+    rc, zs = np.zeros((16, 31)), np.zeros((16, 31))
+    rc[0, 15], rc[1, 15], zs[1, 15], zs[12, 15 + 13] = 1.0, 0.1, 0.1, 1e-3
+    b = surface_rz_fourier.SurfaceRZFourier(r_cos=rc, z_sin=zs, n_field_periods=3)
+    v = vmec_settings.vmec_settings_high_fidelity_fixed_boundary(b)
+    d = vmec_utils.build_vmecpp_indata(ideal_mhd_parameters.boundary_to_ideal_mhd_parameters(b), b, v)
+    assert (d.mpol, d.ntor) == (v.n_poloidal_modes, v.max_toroidal_mode) == (12, 13), "wout mpol, ntor are M_eq, N_eq"
+    st = problems.by_id("P1")["statement"]
+    assert "m = 0, …, 6<var>M</var><sub>eq</sub> − 1" in st and "|n| ≤ 2<var>N</var><sub>eq</sub> − 1" in st
+    assert "up to 6<var>M</var>" not in st
+
+
+def test_the_stated_mirror_ratio_is_the_verifiers():
+    import inspect
+    import types
+
+    import numpy as np
+    from constellaration import forward_model
+    from constellaration.geometry import radial_profile, surface_utils
+    from constellaration.mhd import magnetics_utils, vmec_utils
+
+    def flat(f) -> str:
+        return re.sub(r"\s+", "", inspect.getsource(f))
+
+    src = flat(magnetics_utils._magnetic_field_strength_nyquist_resolution)
+    for part in ("n_poloidal_modes=equilibrium.mpol", "max_toroidal_mode=equilibrium.ntor",
+                 "n_radial_points=equilibrium.ns", "include_endpoints=True",
+                 "2*np.pi/equilibrium.n_field_periods/(1+int(notequilibrium.lasym))"):
+        assert part in src, part
+    assert surface_utils.n_poloidal_toroidal_points_to_satisfy_nyquist_criterion(12, 11) == (30, 26)
+    g = surface_utils.make_s_theta_phi_grid(5, 30, 26, phi_upper_bound=np.pi / 3, include_endpoints=True)
+    assert g[-1, -1, -1].tolist() == [1.0, 2 * np.pi, np.pi / 3], "s = 1, θ = 2π and φ = π/N_fp are sampled"
+    mm = flat(magnetics_utils.magnetic_mirror_ratio)
+    assert "np.max(magnetic_field_strength,axis=(1,2))" in mm and "rho=np.sqrt(equilibrium.normalized_toroidal_flux_full_grid_mesh)" in mm
+    assert "evaluate_at_normalized_effective_radius(magnetic_mirror_ratio,np.array([1.0]))" in flat(forward_model.forward_model)
+    mag = flat(vmec_utils.magnetic_field_magnitude)
+    assert "equilibrium.bmnc.T[1:,:]" in mag and "is_on_full_mesh=False" in mag and "nyquist_poloidal_mode_numbers" in mag
+    ns = 7
+    full = np.linspace(0, 1, ns)
+    eq = types.SimpleNamespace(normalized_toroidal_flux_full_grid_mesh=full,
+                               normalized_toroidal_flux_half_grid_mesh=full - (full[1] - full[0]) / 2)
+    half = eq.normalized_toroidal_flux_half_grid_mesh[1:]
+    y = (half ** 2)[:, None]
+    edge = float(vmec_utils._build_radial_interpolator(eq, y, is_on_full_mesh=False)(1.0)[0])
+    assert np.isclose(edge, y[-1, 0] + (y[-1, 0] - y[-2, 0]) / (half[-1] - half[-2]) * (1 - half[-1]), rtol=0, atol=1e-14)
+    vals = np.random.default_rng(0).random(ns)
+    prof = radial_profile.InterpolatedRadialProfile(rho=np.sqrt(full), values=vals)
+    assert np.isclose(radial_profile.evaluate_at_normalized_effective_radius(prof, np.array([1.0]))[0], vals[-1])
+    st = problems.by_id("P1")["statement"]
+    row = st.split("<tr><td>Δ</td>")[1].split("</tr>")[0]
+    assert "Nyquist grid" not in row and "s = 1" in row and "extrapolated linearly" in row
+    assert "<var>n</var><sub>θ</sub> × <var>n</var><sub>φ</sub>" in row and "π/<var>N</var><sub>fp</sub>" in row
+    assert "The sample grid for e<sub>max</sub>, Δ and L<sub>∇B</sub>" in st and "The grid is part of the definition." in st
+
+
+def test_the_stated_truncation_count_is_the_analysis_output():
+    import json
+    from pathlib import Path
+
+    out = json.loads((Path(__file__).parents[1] / "analysis/out/truncation_count.json").read_text())
+    st = problems.by_id("P1")["statement"]
+    day = __import__("datetime").date.fromisoformat(out["run_on"])
+    assert f"As of {day.day} {day:%B %Y}" in st
+    assert f"{out['boundaries_losing_coefficients']:,} of {out['boundaries']:,} recorded boundaries" in st
+    assert f"{out['largest_lost_coefficient']:.1e}".startswith("5.3e-06") and "5.3 × 10<sup>−6</sup>" in st
 
 
 def test_every_released_text_is_kept_and_readable():
@@ -201,10 +310,10 @@ def test_every_released_text_is_kept_and_readable():
         key = f"{e['problem']}@{e['key']}"
         assert lock[key] == problems.text_hash(e), key
         v = problems.version_public(e["problem"], e["key"])
-        assert v["statement"] == e["statement"] and v["commit"] in ("5109f5a", "a07301f", "742b05e")
+        assert v["statement"] == e["statement"] and v["commit"] in ("5109f5a", "a07301f", "742b05e", "fcc5b34")
         if e["key"].endswith("-edited"):
             assert e["note"], f"{key} must say that it was edited in place"
-    for pid, keys in {"P1": ["1.0", "1.1", "1.1-edited", "1.2"], "P7": ["1.0", "1.0-edited"],
+    for pid, keys in {"P1": ["1.0", "1.1", "1.1-edited", "1.2", "1.3"], "P7": ["1.0", "1.0-edited"],
                       "P11": ["1.0", "1.0-edited", "1.1"], "P12": ["1.0", "1.0-edited", "1.1"]}.items():
         assert [v["key"] for v in problems.by_id(pid)["versions"]] == keys, pid
     assert problems.version_public("P1", "1.1")["superseded_by"]["key"] == "1.1-edited"

@@ -114,14 +114,14 @@ and the toroidal modes with |n| ≤ <var>N</var><sub>eq</sub>, where <var>N</var
 Γ<sub>eq</sub> is Γ without the coefficients outside these ranges. So when m* ≥ 10 the coefficients with m = m* never reach
 VMEC++, whatever their size, and a coefficient with n &lt; −<var>N</var><sub>eq</sub> is dropped too. They still raise the
 resolution and refine the sample grids below, which can change the score of the same Γ<sub>eq</sub> or stop VMEC++ from
-converging. In the record, 1,341 of 25,198 boundaries have coefficients that VMEC++ never receives, the largest
-5.3 × 10<sup>−6</sup>; the S2 record's only coefficient beyond m = 10 is R<sub>14,14</sub> = 10<sup>−14</sup>, which sets
+converging. As of 29 November 2026, 1,341 of 25,199 recorded boundaries have coefficients that VMEC++ never receives,
+the largest 5.3 × 10<sup>−6</sup>; the S2 record's only coefficient beyond m = 10 is R<sub>14,14</sub> = 10<sup>−14</sup>, which sets
 <var>M</var><sub>eq</sub> = <var>N</var><sub>eq</sub> = 14 and is itself dropped.</p>
 <p>The edge flux Φ and the triangularity <span class="ovl">δ</span> are computed from Γ as submitted. Every other quantity is computed
 from the equilibrium inside Γ<sub>eq</sub>. These rules are those of <code>constellaration</code> 0.2.6 and of the ConStellaration
 leaderboard. Ignition keeps them so that every recorded score keeps its value. Ignition has no rule yet for a submission
 that differs from a recorded boundary only in coefficients that VMEC++ does not receive or that are below
-10<sup>−15</sup>. When one is decided, it is stated in a new version of this statement.</p>
+10<sup>−15</sup>. When such a rule is fixed, it is stated in a new version of this statement.</p>
 <table class="formal"><thead><tr><th>Symbol</th><th>Quantity, as computed by <code>constellaration.forward_model</code> 0.2.6</th></tr></thead><tbody>
 <tr><td>A</td><td>Aspect ratio as VMEC++ reports it for the equilibrium: R<sub>major</sub>/a<sub>minor</sub>, with a<sub>minor</sub> = (Ā/π)<sup>1/2</sup> for Ā
 the toroidally averaged cross-section area of the outermost flux surface, and R<sub>major</sub> = V/(2π² a<sub>minor</sub>²) for V the
@@ -137,20 +137,22 @@ extremes of the sampled R. Top and bottom are equal in these planes by stellarat
 inboard side is indented.</td></tr>
 <tr><td>ι̂</td><td>Edge rotational transform per field period, |ι(s = 1)| / <var>N</var><sub>fp</sub>, with ι the full-grid profile of VMEC++
 interpolated to the edge.</td></tr>
-<tr><td>Δ</td><td>Edge mirror ratio (B<sub>max</sub> − B<sub>min</sub>)/(B<sub>max</sub> + B<sub>min</sub>), with the extremes of |B| taken on each flux surface on the
-Nyquist grid of VMEC++ and the profile interpolated to s = 1.</td></tr>
+<tr><td>Δ</td><td>Edge mirror ratio (B<sub>max</sub> − B<sub>min</sub>)/(B<sub>max</sub> + B<sub>min</sub>) on the surface s = 1, with B<sub>max</sub> and
+B<sub>min</sub> the extremes of |B| over <var>n</var><sub>θ</sub> × <var>n</var><sub>φ</sub> points, θ from 0 to 2π and φ from 0 to π/<var>N</var><sub>fp</sub>, both ends
+included: the grid of L<sub>∇B</sub>. |B| is summed from the Fourier coefficients of |B| that VMEC++ gives on its half grid, at all
+of its Nyquist modes; at s = 1 each coefficient is extrapolated linearly from the two outermost half-grid surfaces.</td></tr>
 <tr><td>Q</td><td>Quasi-isodynamicity residual, by the method of Goodman et al., J. Plasma Phys. 89, 905890504 (2023), on one
 flux surface: the half-grid surface of VMEC++ nearest s = 1, which is s = 1 − 1/196 with the 99 radial surfaces of the final
-multigrid step. |B| on it is taken from booz_xform with poloidal Boozer modes up to 6<var>M</var><sub>eq</sub> and toroidal modes up
-to 2<var>N</var><sub>eq</sub> − 1. Field lines are followed in Boozer angles over one field period, starting at φ = π/<var>N</var><sub>fp</sub>
+multigrid step. |B| on it is taken from booz_xform with the Boozer modes m = 0, …, 6<var>M</var><sub>eq</sub> − 1 and
+|n| ≤ 2<var>N</var><sub>eq</sub> − 1. Field lines are followed in Boozer angles over one field period, starting at φ = π/<var>N</var><sub>fp</sub>
 if the m = 0, n = 1 coefficient of |B| in VMEC++ coordinates on the second half-grid surface from the axis is negative,
 and at φ = 0 otherwise. There
 are 75 field-line labels equally spaced over one poloidal turn with both ends included (so one line is counted twice),
 and 601 points along each. |B| is rescaled to B̂ = (|B| − B<sub>min</sub>)/(B<sub>max</sub> − B<sub>min</sub>), with the extremes over all
 these points, so B̂ runs from 0 to 1. The method squashes, stretches and shuffles each well, using 401 levels of B̂ and
 the paper's field-line weights, into a target B̂<sub>QI</sub>. Q is the mean of (B̂<sub>QI</sub> − B̂)² over the 75 field lines and
-2000 equally spaced toroidal points on each. The code computes this as the sum of squares of the differences divided by
-√2000 · √75.</td></tr>
+2000 equally spaced toroidal points on each. The code divides each difference by √2000 · √75 before squaring it and
+then adds the squares, so Q is the sum of the 150,000 squared differences divided by 150,000.</td></tr>
 <tr><td>L<sub>∇B</sub></td><td>Minimum of the normalised magnetic gradient scale length (Kappel, Landreman and Malhotra, arXiv:2309.11342),
 L = √2 |B| / ‖∇B‖<sub>F</sub> divided by a<sub>minor</sub>, where ‖∇B‖<sub>F</sub> is the Frobenius norm of the gradient of the field vector. The minimum
 is over the <var>n</var><sub>θ</sub> × <var>n</var><sub>φ</sub> points of the outermost flux surface with θ from 0 to 2π and φ from 0 to π/<var>N</var><sub>fp</sub>,
@@ -164,9 +166,9 @@ the Jacobian's m = n = 0 coefficient on the VMEC++ half grid, extrapolated linea
 1, where H is the step function (H(0) = 0), κ the field-line curvature, σ the sign of the edge toroidal flux and
 |∇r|² = a<sub>minor</sub>² |∇s|² / (4s).</td></tr>
 </tbody></table>
-<p>The sample grid for e<sub>max</sub> and L<sub>∇B</sub> is the one <code>constellaration</code> 0.2.6 uses: <var>n</var><sub>θ</sub> = 2<var>M</var><sub>eq</sub> + 6 and
+<p>The sample grid for e<sub>max</sub>, Δ and L<sub>∇B</sub> is the one <code>constellaration</code> 0.2.6 uses: <var>n</var><sub>θ</sub> = 2<var>M</var><sub>eq</sub> + 6 and
 <var>n</var><sub>φ</sub> = 2<var>N</var><sub>eq</sub> + 4, with <var>M</var><sub>eq</sub> and <var>N</var><sub>eq</sub> as above. The grid is part of the definition. On a finer grid the same
-equilibrium gives a slightly different e<sub>max</sub> and L<sub>∇B</sub> (by up to about 0.008 in the S1 score for recent records), but every
+equilibrium gives slightly different values (for recent S1 records, scores that differ by up to about 0.008), but every
 submission is measured on its own official grid, which is why scores match the ConStellaration leaderboard bit for bit.</p>
 <p>Each constraint is written g<sub>i</sub>(Γ) ≤ t<sub>i</sub> or g<sub>i</sub>(Γ) ≥ t<sub>i</sub> and normalised as
 v<sub>i</sub> = (violation)/|t<sub>i</sub>|. A boundary is <b>feasible</b> when max<sub>i</sub> v<sub>i</sub> ≤ 0.01. A run that
@@ -262,7 +264,7 @@ PROBLEMS: list[dict] = [
     dict(id="P1", slug="quasi-isodynamic-boundary", area="confinement", kind="record",
          title="A quasi-isodynamic plasma boundary",
          question="Which plasma boundary gives a confining field that is quasi-isodynamic, stable and buildable?",
-         boards=["s1-geometrical", "s2-simple-to-build", "s3-mhd-stable", "s4-reactor-beta"], version="1.2",
+         boards=["s1-geometrical", "s2-simple-to-build", "s3-mhd-stable", "s4-reactor-beta"], version="1.3",
          checker_state="pinned", draft_tracks={"s4-reactor-beta": S4_DRAFT},
          amendments=[dict(version="1.1", date="2026-11-29",
                           text="States how e_max and L∇B are sampled on the verifier's grid and how ties are decided, and adds track S4 (stable at reactor pressure) as a draft. Scoring is unchanged: every score and record is the same as under version 1.0."),
@@ -280,7 +282,17 @@ PROBLEMS: list[dict] = [
                                "surface and Boozer resolution Q uses, and that Φ and the triangularity use Γ as "
                                "submitted. Moves the draft track S4 out of the statement; it is a separate draft "
                                "attached to P1. Scoring is unchanged: every score and record is the same as under "
-                               "versions 1.0 and 1.1.")],
+                               "versions 1.0 and 1.1."),
+                     dict(version="1.3", date="2026-11-29",
+                          text="Corrects three definitions of 1.2 so that each says what constellaration 0.2.6 "
+                               "computes. The Boozer modes for Q are m = 0 to 6 M_eq − 1, not up to 6 M_eq. Each "
+                               "difference in Q is divided by √2000 · √75 before it is squared, so Q is the sum of "
+                               "squares divided by 150,000; 1.2 could be read as the sum divided by √2000 · √75. The "
+                               "mirror ratio Δ is taken at s = 1 on the sample grid of L∇B, with |B| extrapolated "
+                               "from the half grid; 1.2 said the Nyquist grid of VMEC++. States that the grid is part "
+                               "of the definition of Δ too, and dates the count of boundaries that lose coefficients "
+                               "(1,341 of 25,199 on 29 November 2026). Scoring is unchanged: every score and record is "
+                               "the same as under versions 1.0 to 1.2.")],
          why="The boundary fixes the confining field of a stellarator. Quasi-isodynamic fields confine fusion-born "
              "alpha particles, carry little bootstrap current and need no plasma current, so they can run in steady "
              "state without the current-driven disruptions of tokamaks. W7-X showed the approach works; a power plant "
