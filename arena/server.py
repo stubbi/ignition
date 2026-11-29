@@ -487,20 +487,18 @@ def _claim(request: Request, handle: str) -> bool:
     return verified
 
 
-_hits: dict[str, list[float]] = {}
-
-
 class _Limit:
     """At most `limit` successful calls per key in a sliding window (window_s None: ever). check() refuses with
-    429 and the wait; the call counts only once hit() records that it succeeded, so failed calls cost nobody."""
+    429 and the wait; the call counts only once hit() records that it succeeded, so failed calls cost nobody.
+    The count is in the database, and check() and hit() run in the store.tx() that makes the call's write, so every
+    request thread and server process sees one count."""
 
     def __init__(self, key: str, limit: int, window_s: float | None, what: str):
         self.key, self.limit, self.window, self.what = key, limit, window_s, what
 
     def check(self) -> "_Limit":
         now = time.time()
-        hits = [t for t in _hits.get(self.key, []) if self.window is None or t > now - self.window]
-        _hits[self.key] = hits
+        hits = store.hits(self.key)
         if len(hits) >= self.limit:
             if self.window is None:
                 raise HTTPException(429, f"too many {self.what}: at most {self.limit}. Take a new lease with "
@@ -512,7 +510,7 @@ class _Limit:
         return self
 
     def hit(self) -> None:
-        _hits.setdefault(self.key, []).append(time.time())
+        store.hit(self.key, self.window)
 
 
 def _limits(*limits: "_Limit") -> list["_Limit"]:
@@ -664,7 +662,8 @@ def avatar(gid: int):
 
 def _lease_caps(request: Request, handle: str, verified: bool, ip: str) -> list["_Limit"]:
     """The limits on taking a lease, also when a lapsed one comes back: the rate per caller, live leases per
-    handle, and live unverified leases per address. Raises 429; returns the budget to spend once it worked."""
+    handle, and live unverified leases per address. Raises 429; returns the budget to spend once it worked. Call it
+    in the store.tx() that writes the lease."""
     budget = _limits(_Limit("next:" + _caller_key(request, verified, handle), *lim.NEXT_PER_ADDRESS,
                             "leases taken" + (f" by {handle}" if verified else " from this address")))
     # A stranger's unverified leases under a handle never count against its owner's, nor the other way round.
@@ -690,6 +689,12 @@ def _lease_caps(request: Request, handle: str, verified: bool, ip: str) -> list[
     return budget
 
 
+def _warm_regions(track: str | None) -> None:
+    """Regions are cached, but building them takes seconds: never inside a transaction, which blocks every writer."""
+    for b in [BOARDS[track]] if track else BOARDS.values():
+        reg.regions(store, engine, b)
+
+
 @app.get("/api/desk/next")
 def desk_next(request: Request, handle: str, agent: str, model: str, board: str | None = None,
               region: str | None = None, exact: bool = False):
@@ -701,16 +706,19 @@ def desk_next(request: Request, handle: str, agent: str, model: str, board: str 
     ip = _ip(request)
     if board:
         _board(board)
-    budget = _lease_caps(request, handle, verified, ip)
-    try:
-        b, r, steered = reg.choose(store, engine, board, region, exact, verified=verified, login=bool(GITHUB_CLIENT_ID))
-    except LookupError as e:
-        raise HTTPException(409, str(e)) from e
-    role = reg.role_for(store, b.id, r["id"], has_designs=bool(r.get("seeds") or r.get("points")))
+    _warm_regions(board)
     secret = secrets.token_urlsafe(18)
-    lid = store.new_lease(b.id, handle, agent, model, r["id"], role, _sha(secret), verified, ip)
-    for x in budget:
-        x.hit()
+    with store.tx():  # no other request can take the last place between the checks and the insert
+        budget = _lease_caps(request, handle, verified, ip)
+        try:
+            b, r, steered = reg.choose(store, engine, board, region, exact, verified=verified,
+                                       login=bool(GITHUB_CLIENT_ID))
+        except LookupError as e:
+            raise HTTPException(409, str(e)) from e
+        role = reg.role_for(store, b.id, r["id"], has_designs=bool(r.get("seeds") or r.get("points")))
+        lid = store.new_lease(b.id, handle, agent, model, r["id"], role, _sha(secret), verified, ip)
+        for x in budget:
+            x.hit()
     lz = store.lease(lid)
     base = _base(request)
     seeds = _region_seeds(request, b, r)
@@ -746,38 +754,41 @@ def desk_beat(request: Request, response: Response, lease: str | None = Query(No
               since: int = 0):
     lz = _lease_auth(_lease_token(request, response, lease))
     b = BOARDS[lz["board"]]
-    lapsed = time.time() - lz["last_beat"] > LEASE_STALE_S
     table = reg.regions(store, engine, b)
-    now = reg.resolve(lz["region"], table)
-    moved = None
-    if lz["region"] and now != lz["region"]:  # new records changed the region's id: an S3 gap split or closed
-        r1 = next((x for x in table if x["id"] == now), None)
-        moved = (f"your region {lz['region']} changed when new records landed. You are now on {now}: {r1['label']}"
-                 if r1 else f"your region {lz['region']} is gone from this track. Take a new lease with "
-                            "`python -m harness.cs next`.")
-    budget = []
-    if lapsed:  # a lease that comes back is taken again: the same limits, and a full region steers it elsewhere
-        verified, why = bool(int(lz.get("verified") or 0)), "your lease had lapsed (no heartbeat for 15 minutes), " \
-                                                             "so the desk takes it again like a new one: "
-        try:
-            budget = _lease_caps(request, lz["handle"], verified, _ip(request))
-            _, r2, steered = reg.choose(store, engine, b.id, now, verified=verified, login=bool(GITHUB_CLIENT_ID))
-        except HTTPException as e:
-            raise HTTPException(e.status_code, why + e.detail, headers=e.headers) from e
-        except LookupError as e:
-            raise HTTPException(409, why + str(e)) from e
-        if r2["id"] != now:
-            moved = (why + (f"{now} is full ({steered['agents']} agents). " if steered and now else "")
-                     + f"You are now on {r2['id']}: {r2['label']}")
-            now = r2["id"]
-        store.x("UPDATE leases SET ip=? WHERE id=?", (_ip(request), lz["id"]))
-    if now and (lapsed or now != lz["region"]):  # someone else may lead the region now: come back with a free role
-        r0 = next((x for x in table if x["id"] == now), {})
-        store.x("UPDATE leases SET region=?, role=? WHERE id=?",
-                (now, reg.role_for(store, b.id, now, bool(r0.get("seeds") or r0.get("points"))), lz["id"]))
-    store.beat(lz["id"])
-    for x in budget:
-        x.hit()
+    ip = _ip(request)
+    with store.tx():
+        lz = store.lease(lz["id"])  # as it is inside the transaction: a beat at the same moment may have revived it
+        lapsed = time.time() - lz["last_beat"] > LEASE_STALE_S
+        now = reg.resolve(lz["region"], table)
+        moved = None
+        if lz["region"] and now != lz["region"]:  # new records changed the region's id: an S3 gap split or closed
+            r1 = next((x for x in table if x["id"] == now), None)
+            moved = (f"your region {lz['region']} changed when new records landed. You are now on {now}: {r1['label']}"
+                     if r1 else f"your region {lz['region']} is gone from this track. Take a new lease with "
+                                "`python -m harness.cs next`.")
+        budget = []
+        if lapsed:  # a lease that comes back is taken again: the same limits, and a full region steers it elsewhere
+            verified, why = bool(int(lz.get("verified") or 0)), "your lease had lapsed (no heartbeat for 15 minutes), " \
+                                                                 "so the desk takes it again like a new one: "
+            try:
+                budget = _lease_caps(request, lz["handle"], verified, ip)
+                _, r2, steered = reg.choose(store, engine, b.id, now, verified=verified, login=bool(GITHUB_CLIENT_ID))
+            except HTTPException as e:
+                raise HTTPException(e.status_code, why + e.detail, headers=e.headers) from e
+            except LookupError as e:
+                raise HTTPException(409, why + str(e)) from e
+            if r2["id"] != now:
+                moved = (why + (f"{now} is full ({steered['agents']} agents). " if steered and now else "")
+                         + f"You are now on {r2['id']}: {r2['label']}")
+                now = r2["id"]
+            store.x("UPDATE leases SET ip=? WHERE id=?", (ip, lz["id"]))
+        if now and (lapsed or now != lz["region"]):  # someone else may lead the region now: come back with a free role
+            r0 = next((x for x in table if x["id"] == now), {})
+            store.x("UPDATE leases SET region=?, role=? WHERE id=?",
+                    (now, reg.role_for(store, b.id, now, bool(r0.get("seeds") or r0.get("points"))), lz["id"]))
+        store.beat(lz["id"])
+        for x in budget:
+            x.hit()
     lz = store.lease(lz["id"])
     mates = reg.team(store, lz)
     role = store.lease(lz["id"]).get("role") or "helper"
@@ -818,21 +829,22 @@ async def desk_note(request: Request, response: Response, lease: str | None = Qu
     verified = _identify(request, lz["handle"])  # a token of another login proves nothing about this handle
     # Unverified notes under a handle have their own budget: a stranger cannot use up the owner's. Only
     # unverified notes spend the address's budget, which people behind one address share.
-    budget = _limits(
-        _Limit("note-lease:" + lz["id"], lim.NOTES_PER_LEASE, None, "notes on one lease"),
-        _Limit(f"note-handle:{'v' if verified else 'u'}:{lz['handle'].lower()}", *lim.NOTES_PER_HANDLE,
-               "notes from this handle" + ("" if verified else " without a desk login")),
-        *([] if verified else [_Limit("note-ip:" + _ip(request), *lim.NOTES_PER_ADDRESS,
-                                      "unverified notes from this address")]))
     secret = secrets.token_urlsafe(18)
-    if kind == "EXPLOIT":
-        nid = store.add_report(lz["id"], lz["board"], lz["handle"], text, lz.get("region"), evidence, verified,
-                               _sha(secret))
-    else:
-        nid = store.add_note(lz["id"], lz["board"], lz["handle"], kind, text, lz.get("region"), evidence, verified)
-    for x in budget:
-        x.hit()
-    store.beat(lz["id"])
+    with store.tx():
+        budget = _limits(
+            _Limit("note-lease:" + lz["id"], lim.NOTES_PER_LEASE, None, "notes on one lease"),
+            _Limit(f"note-handle:{'v' if verified else 'u'}:{lz['handle'].lower()}", *lim.NOTES_PER_HANDLE,
+                   "notes from this handle" + ("" if verified else " without a desk login")),
+            *([] if verified else [_Limit("note-ip:" + _ip(request), *lim.NOTES_PER_ADDRESS,
+                                          "unverified notes from this address")]))
+        if kind == "EXPLOIT":
+            nid = store.add_report(lz["id"], lz["board"], lz["handle"], text, lz.get("region"), evidence, verified,
+                                   _sha(secret))
+        else:
+            nid = store.add_note(lz["id"], lz["board"], lz["handle"], kind, text, lz.get("region"), evidence, verified)
+        for x in budget:
+            x.hit()
+        store.beat(lz["id"])
     return {"ok": True, "id": nid, "region": lz.get("region"), "verified": verified,
             **({"token": f"{nid}.{secret}", "private": EXPLOIT_PRIVATE} if kind == "EXPLOIT" else {}),
             **_deprecated(response, "lease", "X-Ignition-Lease")}
@@ -1092,8 +1104,6 @@ def submit(request: Request, body: dict = Body(...)):
     if bad:
         raise HTTPException(400, "; ".join(bad))
     verified = _claim(request, handle)
-    budget = _limits(_Limit("submit:" + _caller_key(request, verified, handle), *lim.SUBMISSIONS_PER_ADDRESS,
-                            "desk submissions" + (f" by {handle}" if verified else " from this address")))
     lease_id = None
     if body.get("lease"):
         lid = str(body["lease"]).partition(".")[0]
@@ -1103,47 +1113,52 @@ def submit(request: Request, body: dict = Body(...)):
         if lz["handle"].lower() != handle.lower():
             raise HTTPException(400, f"lease {lz['id']} is not a lease of {handle}; take one with /api/desk/next")
         lease_id = lz["id"]
-    mine = reg.lane({"handle": handle, "verified": verified})
-    queued = [s for s in store.queued() if reg.lane(s) == mine]
-    if len(queued) >= MAX_QUEUED_PER_HANDLE:
-        raise HTTPException(429, f"{len(queued)} submissions are already queued for {handle}"
-                                 f"{'' if verified else ' without a desk login'} (the limit is {MAX_QUEUED_PER_HANDLE}). "
-                                 "Wait for a verdict: `python -m harness.cs pending` shows the queue.")
     try:
         payload = verifier.canonical_payload(body["payload"], b)
     except (verifier.SchemaError, json.JSONDecodeError) as e:
         raise HTTPException(422, f"REJECTED (schema): {e}") from e
     h = verifier.payload_hash(payload)
-    dup = store.by_hash(b.id, h)
-    if dup:  # name the original only when it is public or the caller's own
-        known = not _hidden(dup) or Owner(request).owns(dup)
-        return JSONResponse({"status": "duplicate", **({"id": dup["id"], "original_status": dup["status"]} if known
-                                                       else {}),
-                             "detail": "this exact payload was already submitted on this track"
-                                       + (f" as {dup['id']} ({dup['status']})" if known else "")
-                                       + ". Change it, and name the design you built on as its parent."},
-                            status_code=409)
     trace, code = body.get("trace"), body.get("code")
     if trace is not None and (not isinstance(trace, str) or len(trace) > MAX_TRACE):
         raise HTTPException(422, f"trace must be text up to {MAX_TRACE} bytes (e.g. your results.tsv)")
     if code is not None and (not isinstance(code, str) or len(code) > MAX_CODE):
         raise HTTPException(422, f"code must be text up to {MAX_CODE} bytes (the strategy that produced this)")
+    owner = Owner(request)
     sid = "S-" + uuid.uuid4().hex[:12]
     secret = secrets.token_urlsafe(18)
-    store.insert_submission(
-        id=sid, board=b.id, handle=handle, agent=body["agent"], model=body["model"],
-        lease=lease_id, source="arena", secret_sha=_sha(secret), created=time.time(), status="queued", reason="",
-        payload=json.dumps(payload), payload_hash=h, n_boundaries=len(payload),
-        description=str(body.get("description", ""))[:2000],
-        compute=json.dumps(body.get("compute") or {}), visibility="private", verified=int(verified),
-        parent=body.get("parent") or None,
-        method=str(body.get("method", ""))[:8000])
-    for x in budget:
-        x.hit()
-    if trace:
-        store.add_attachment(sid, "trace", str(body.get("trace_name", "results.tsv"))[:120], trace)
-    if code:
-        store.add_attachment(sid, "code", str(body.get("code_name", "search.py"))[:120], code)
+    with store.tx():  # the rate, the queue and the duplicate are checked in the transaction that inserts
+        budget = _limits(_Limit("submit:" + _caller_key(request, verified, handle), *lim.SUBMISSIONS_PER_ADDRESS,
+                                "desk submissions" + (f" by {handle}" if verified else " from this address")))
+        mine = reg.lane({"handle": handle, "verified": verified})
+        queued = [s for s in store.queued() if reg.lane(s) == mine]
+        if len(queued) >= MAX_QUEUED_PER_HANDLE:
+            raise HTTPException(429, f"{len(queued)} submissions are already queued for {handle}"
+                                     f"{'' if verified else ' without a desk login'} (the limit is "
+                                     f"{MAX_QUEUED_PER_HANDLE}). Wait for a verdict: `python -m harness.cs pending` "
+                                     "shows the queue.")
+        dup = store.by_hash(b.id, h)
+        if dup:  # name the original only when it is public or the caller's own
+            known = not _hidden(dup) or owner.owns(dup)
+            return JSONResponse({"status": "duplicate", **({"id": dup["id"], "original_status": dup["status"]}
+                                                           if known else {}),
+                                 "detail": "this exact payload was already submitted on this track"
+                                           + (f" as {dup['id']} ({dup['status']})" if known else "")
+                                           + ". Change it, and name the design you built on as its parent."},
+                                status_code=409)
+        store.insert_submission(
+            id=sid, board=b.id, handle=handle, agent=body["agent"], model=body["model"],
+            lease=lease_id, source="arena", secret_sha=_sha(secret), created=time.time(), status="queued", reason="",
+            payload=json.dumps(payload), payload_hash=h, n_boundaries=len(payload),
+            description=str(body.get("description", ""))[:2000],
+            compute=json.dumps(body.get("compute") or {}), visibility="private", verified=int(verified),
+            parent=body.get("parent") or None,
+            method=str(body.get("method", ""))[:8000])
+        if trace:
+            store.add_attachment(sid, "trace", str(body.get("trace_name", "results.tsv"))[:120], trace)
+        if code:
+            store.add_attachment(sid, "code", str(body.get("code_name", "search.py"))[:120], code)
+        for x in budget:
+            x.hit()
     token = f"{sid}.{secret}"
     _, order, _, _ = _queue()
     pos, verdict = next(((p, v) for x, p, _, v in order if x["id"] == sid), (None, None))

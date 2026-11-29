@@ -41,6 +41,9 @@ CREATE TABLE IF NOT EXISTS reports (
   id TEXT PRIMARY KEY, secret_sha TEXT, lease TEXT, board TEXT, region TEXT, handle TEXT, verified INTEGER DEFAULT 0,
   created REAL, text TEXT, evidence TEXT
 );
+CREATE TABLE IF NOT EXISTS limit_hits (key TEXT, t REAL, expires REAL);
+CREATE INDEX IF NOT EXISTS limit_hits_key ON limit_hits(key, t);
+CREATE INDEX IF NOT EXISTS limit_hits_expires ON limit_hits(expires);
 """
 
 # EXPLOIT reports live apart from the notes, with ids of their own, so the notes' public ids show no gap where a
@@ -136,7 +139,20 @@ class Store:
             self._db.execute(sql, args)
 
     def tx(self):
+        """One write transaction (BEGIN IMMEDIATE): it takes the database's write lock first, so no other thread or
+        process can write between a check and the insert it allows."""
         return _Tx(self)
+
+    # ------------------------------------------------------------------ rate limits
+    def hits(self, key: str) -> list[float]:
+        """When the calls counted under key happened, oldest first, among those still inside their window."""
+        now = time.time()
+        self.x("DELETE FROM limit_hits WHERE expires < ?", (now,))
+        return [r["t"] for r in self.q("SELECT t FROM limit_hits WHERE key=? ORDER BY t", (key,))]
+
+    def hit(self, key: str, window_s: float | None) -> None:
+        now = time.time()
+        self.x("INSERT INTO limit_hits VALUES (?,?,?)", (key, now, None if window_s is None else now + window_s))
 
     # ------------------------------------------------------------------ leases
     def new_lease(self, board: str, handle: str, agent: str, model: str, region: str | None = None,

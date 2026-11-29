@@ -318,7 +318,6 @@ def desk(tmp_path, monkeypatch):
     import arena.server as srv
 
     importlib.reload(srv)
-    srv._hits.clear()
     from fastapi.testclient import TestClient
 
     with TestClient(srv.app) as c:
@@ -505,12 +504,14 @@ def test_unverified_callers_cannot_lock_out_a_verified_owner_on_their_address(de
     assert all(x.status_code == 429 for x in junk)
     lease = r.json()["lease"]
     monkeypatch.setattr(srv.lim, "NOTES_PER_ADDRESS", (2, 600))
-    srv._hits["note-ip:" + srv._addr_key("testclient")] = [time.time()] * 3  # unverified notes used it up...
+    for _ in range(3):  # unverified notes used it up...
+        srv.store.hit("note-ip:" + srv._addr_key("testclient"), 600)
     r = c.post("/api/desk/note", headers={**dave, "x-ignition-lease": lease},
                json={"kind": "PLAN", "text": "the owner still writes from a busy address"})
     assert r.status_code == 200, r.text  # ...but not the verified owner's
     monkeypatch.setattr(srv.lim, "SUBMISSIONS_PER_ADDRESS", (2, 3600))
-    srv._hits["submit:u:" + srv._addr_key("testclient")] = [time.time()] * 5
+    for _ in range(5):
+        srv.store.hit("submit:u:" + srv._addr_key("testclient"), 3600)
     r = c.post("/api/submit", headers=dave, json={"board": S2, "handle": "dave-v", "agent": "t", "model": "m",
                                                   "payload": _b(3, 0.41), "description": "d"})
     assert r.status_code == 200, r.text
@@ -1615,6 +1616,94 @@ def test_the_change_counter_moves_on_every_public_change_and_no_private_one(tmp_
     assert st.changes() == g + 4
     st.public_only = False
     assert st.changes() > g + 4, "the full view missed the private changes"
+
+
+# ---------------------------------------------------------------------- limits hold under concurrent requests
+def _burst(n, call):
+    """call(i) for i in range(n) on n threads released at the same moment; the results in order."""
+    gate = threading.Barrier(n)
+    out = [None] * n
+
+    def run(i):
+        gate.wait()
+        out[i] = call(i)
+
+    threads = [threading.Thread(target=run, args=(i,)) for i in range(n)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(180)
+    return out
+
+
+def _unverified_live(srv, **where):
+    return [x for x in reg.live_leases(srv.store) if not int(x["verified"] or 0)
+            and all(x[k] == v for k, v in where.items())]
+
+
+def _release_all(srv):
+    for x in reg.live_leases(srv.store):
+        srv.store.release(x["id"], "other")
+
+
+def test_lease_limits_hold_under_concurrent_requests(live, monkeypatch):
+    srv, base = live
+
+    def take(handle, addr="", **params):
+        return httpx.get(f"{base}/api/desk/next", params={"handle": handle, "agent": "t", "model": "m", "board": S2,
+                                                           **params},
+                         headers={"x-forwarded-for": addr} if addr else {}, timeout=180).status_code
+
+    codes = _burst(30, lambda i: take("racer"))
+    assert len(_unverified_live(srv, handle="racer")) == srv.lim.LEASES_UNVERIFIED == codes.count(200), codes
+    _release_all(srv)
+    codes = _burst(40, lambda i: take(f"h{i}"))
+    assert len(_unverified_live(srv)) == srv.lim.LEASES_UNVERIFIED_PER_ADDRESS == codes.count(200), codes
+    _release_all(srv)
+    family = next(r["id"] for r in reg.regions(srv.store, srv.engine, BOARDS[S2]) if r["kind"] == "family")
+    _burst(30, lambda i: take(f"r{i}", f"198.51.100.{i + 1}", region=family))  # one address per agent
+    per_region = Counter(x["region"] for x in _unverified_live(srv))
+    assert per_region[family] == max(per_region.values()) == srv.reg.CAP_UNVERIFIED, per_region
+    _release_all(srv)
+    for name, value in (("LEASES_UNVERIFIED_PER_ADDRESS", 1000),):
+        monkeypatch.setattr(srv.lim, name, value)
+    monkeypatch.setattr(srv.reg, "CAP", 1000)
+    monkeypatch.setattr(srv.reg, "CAP_UNVERIFIED", 1000)  # only the rate per address is left to bind
+    codes = _burst(60, lambda i: take(f"q{i}", "203.0.113.7"))
+    assert codes.count(200) == srv.lim.NEXT_PER_ADDRESS[0] and set(codes) == {200, 429}, Counter(codes)
+
+
+def test_submission_limits_hold_under_concurrent_requests(live):
+    srv, base = live
+    srv.engine._stop.set()  # keep the queue still
+    time.sleep(0.7)
+
+    def send(handle, x):
+        return httpx.post(f"{base}/api/submit", timeout=180, json={
+            "board": S2, "handle": handle, "agent": "t", "model": "m", "payload": _b(3, x), "description": "d"}
+        ).status_code
+
+    codes = _burst(30, lambda i: send("eager", 0.2 + 0.001 * i))
+    queued = [s for s in srv.store.queued() if s["handle"] == "eager"]
+    assert len(queued) == srv.MAX_QUEUED_PER_HANDLE == codes.count(200), Counter(codes)
+    assert sorted(_burst(10, lambda i: send("twin", 0.7))) == [200] + [409] * 9
+
+
+def test_two_connections_to_one_database_check_and_insert_in_turn(tmp_path):
+    """A second server process is a second connection to the file: BEGIN IMMEDIATE serialises both."""
+    stores = [Store(tmp_path / "one.db"), Store(tmp_path / "one.db")]
+
+    def take(i):
+        st = stores[i % 2]
+        with st.tx():
+            if len(st.active_leases("same", 900)) < 3 and len(st.hits("rate")) < 5:
+                st.new_lease(S2, "same", "a", "m")
+                st.hit("rate", 600)
+                return True
+        return False
+
+    assert sum(_burst(40, take)) == 3 == len(stores[1].active_leases("same", 900))
+    assert len(stores[0].hits("rate")) == 3
 
 
 # ---------------------------------------------------------------------- reports are not notes
