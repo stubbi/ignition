@@ -554,9 +554,13 @@ def _region_seeds(request: Request, b, r: dict) -> list[dict]:
 
 
 def _region_notes(board: str, region: str | None, since: int = 0, limit: int = 20) -> list[dict]:
+    """The team's notes first (three per handle at most), then dead ends and prior work from the rest of the
+    track (one per handle), verified before unverified: one handle cannot fill another region's view."""
     rows = store.q("SELECT * FROM notes WHERE board=? AND id>? AND (region=? OR region IS NULL OR kind IN "
-                   "('DEAD END','PRIOR WORK')) ORDER BY id DESC LIMIT ?", (board, since, region, limit))
-    return [_public_note(r) for r in rows]
+                   "('DEAD END','PRIOR WORK')) ORDER BY id DESC LIMIT 1000", (board, since, region))
+    for r in rows:
+        r["verified"] = bool(int(r.get("verified") or 0))
+    return [_public_note(r) for r in reg.rank(rows, region, limit, per_handle=1, per_handle_here=3)]
 
 
 AVATAR_UPSTREAM = os.environ.get("ARENA_AVATAR_UPSTREAM", "https://avatars.githubusercontent.com/u/")
@@ -655,7 +659,7 @@ def desk_next(request: Request, handle: str, agent: str, model: str, board: str 
         "record": engine.community_value(b),
         "seeds": seeds,
         "gaps": engine.gaps(b, 5) if b.multi else None,
-        "dead_ends": reg.dead_ends(store, b.id, r["id"], 10) or reg.dead_ends(store, b.id, None, 5),
+        "dead_ends": reg.dead_ends(store, b.id, r["id"], 10),
         "notes": _region_notes(b.id, r["id"], 0, 10),
         "brief": f"{base}/board/{b.id}/agent.txt",
         "verified": verified,
@@ -749,7 +753,7 @@ def desk_regions(board: str | None = None):
 def board_dead_ends(bid: str, region: str | None = None, limit: int = Query(50, le=500)):
     """Dead ends: DEAD END notes, rejected verdicts, and those kept in the records repo (deadends/)."""
     _board(bid)
-    out = reg.dead_ends(store, bid, region, limit)
+    out = reg.dead_ends(store, bid, region, limit, only_region=bool(region))
     folder = repo.path / "deadends" / bid
     if folder.exists():
         for f in sorted(folder.rglob("*.json"), reverse=True)[:limit]:

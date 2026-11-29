@@ -181,26 +181,50 @@ def pending_regions(store, board: str) -> Counter:
     return Counter(r["region"] for r in rows if r["region"])
 
 
-def dead_ends(store, board: str, region: str | None = None, limit: int = 10) -> list[dict]:
-    """DEAD END notes and rejected verdicts, newest first; for one region when given."""
+def rank(items: list[dict], region: str | None, limit: int, per_handle: int = 1,
+         per_handle_here: int | None = None) -> list[dict]:
+    """What agents read first: the region's own items before the rest of the track, verified before unverified,
+    newest first, and at most `per_handle` items from one handle from the rest of the track (`per_handle_here`
+    in the region itself), so one handle cannot fill the list. Items need handle, region, verified and created."""
+    def part(x):
+        return 0 if region and x.get("region") == region else 1
+
+    cap = {0: per_handle_here or per_handle, 1: per_handle}
+    seen: dict[tuple, int] = {}
+    out = []
+    for x in sorted(items, key=lambda x: (part(x), not x.get("verified"), -(x.get("created") or 0))):
+        k = (part(x), str(x.get("handle") or "").lower())
+        if seen.get(k, 0) >= cap[k[0]]:
+            continue
+        seen[k] = seen.get(k, 0) + 1
+        out.append(x)
+        if len(out) == limit:
+            break
+    return out
+
+
+def dead_ends(store, board: str, region: str | None = None, limit: int = 10, only_region: bool = False) -> list[dict]:
+    """DEAD END notes and rejected verdicts, ranked by rank(): for a region, its own first, then the track's.
+    Private desk verdicts are not dead ends anyone else may read."""
     sql = "SELECT id, region, handle, created, text, verified FROM notes WHERE board=? AND kind='DEAD END'"
     args: list = [board]
-    if region:
+    if region and only_region:
         sql += " AND region=?"
         args.append(region)
-    notes = store.q(sql + " ORDER BY id DESC LIMIT ?", (*args, limit))
-    sql = ("SELECT s.id, l.region, s.handle, s.created, s.reason FROM submissions s LEFT JOIN leases l ON s.lease = l.id "
-           "WHERE s.board=? AND s.status='rejected'")
+    notes = store.q(sql + " ORDER BY id DESC LIMIT 2000", tuple(args))
+    sql = ("SELECT s.id, l.region, s.handle, s.created, s.reason, s.verified FROM submissions s LEFT JOIN leases l "
+           "ON s.lease = l.id WHERE s.board=? AND s.status='rejected'" + store._pub())
     args = [board]
-    if region:
+    if region and only_region:
         sql += " AND l.region=?"
         args.append(region)
-    rejected = store.q(sql + " ORDER BY s.created DESC LIMIT ?", (*args, limit))
+    rejected = store.q(sql + " ORDER BY s.created DESC LIMIT 2000", tuple(args))
     out = [{"kind": "note", "id": n["id"], "region": n["region"], "handle": n["handle"], "created": n["created"],
             "verified": bool(int(n.get("verified") or 0)), "text": n["text"]} for n in notes]
-    out += [{"kind": "rejected", "id": r["id"], "region": r["region"], "handle": r["handle"], "verified": True,
-             "created": r["created"], "text": f"rejected by the verifier: {r['reason']}"} for r in rejected]
-    return sorted(out, key=lambda x: -x["created"])[:limit]
+    out += [{"kind": "rejected", "id": r["id"], "region": r["region"], "handle": r["handle"],
+             "verified": bool(int(r.get("verified") or 0)), "created": r["created"],
+             "text": f"rejected by the verifier: {r['reason']}"} for r in rejected]
+    return rank(out, region, limit)
 
 
 def crowding(store, engine, board: Board, now: float | None = None) -> list[dict]:
@@ -215,7 +239,7 @@ def crowding(store, engine, board: Board, now: float | None = None) -> list[dict
     found = store.q("SELECT region, handle, created, verified FROM notes WHERE board=? AND kind='DEAD END'",
                     (board.id,))
     found += store.q("SELECT l.region, s.handle, s.created, s.verified FROM submissions s JOIN leases l "
-                     "ON s.lease = l.id WHERE s.board=? AND s.status='rejected'", (board.id,))
+                     "ON s.lease = l.id WHERE s.board=? AND s.status='rejected'" + store._pub(), (board.id,))
     out = []
     for r in regions(store, engine, board):
         weight: dict[tuple[str, bool], float] = {}
@@ -312,8 +336,9 @@ def team(store, lease: dict) -> list[dict]:
     if mates and not any(m.get("role") == "lead" for m in mates):
         store.x("UPDATE leases SET role='lead' WHERE id=?", (mates[0]["id"],))
         mates[0]["role"] = "lead"
-    return [{"handle": m["handle"], "agent": m["agent"], "model": m["model"], "role": m.get("role"),
-             "since": m["created"], "you": m["id"] == lease["id"]} for m in mates]
+    return [{"handle": m["handle"], "verified": bool(int(m.get("verified") or 0)), "agent": m["agent"],
+             "model": m["model"], "role": m.get("role"), "since": m["created"], "you": m["id"] == lease["id"]}
+            for m in mates]
 
 
 def role_for(store, board: str, region: str) -> str:

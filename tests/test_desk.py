@@ -411,6 +411,52 @@ def test_strangers_do_not_fill_the_owners_queue_or_leases(desk, monkeypatch):
         srv.MAX_LEASES = before
 
 
+def test_private_rejected_verdicts_are_not_public_dead_ends(desk):
+    srv, c, _, _ = desk
+    nxt = _lease(c, "eve", board="s3-mhd-stable")
+    region = nxt["region"]["id"]
+    srv.store.insert_submission(id="S-0524fa6ab8ff", board="s3-mhd-stable", handle="eve", source="arena",
+                                visibility="private", lease=nxt["lease_id"], created=time.time(), status="rejected",
+                                reason="IndexError: list index out of range", payload_hash="p-rej", n_boundaries=1)
+    srv.store.insert_submission(id="S-publicrej01", board="s3-mhd-stable", handle="merged", source="github",
+                                visibility="public", created=time.time(), status="rejected", verified=1,
+                                reason="schema: missing r_cos", payload_hash="p-rej2", n_boundaries=1, commit_sha="c")
+    other = _lease(c, "frank", board="s3-mhd-stable", region=region)
+    views = {"deadends": c.get("/api/board/s3-mhd-stable/deadends").text,
+             "brief": c.get("/board/s3-mhd-stable/agent.txt").text,
+             "next": json.dumps(other["dead_ends"]), "regions": c.get("/api/desk/regions").text,
+             "site": c.get("/api/dead-ends").text}
+    for name, body in views.items():
+        assert "S-0524fa6ab8ff" not in body and "IndexError" not in body, name
+    row = next(x for x in c.get("/api/board/s3-mhd-stable/deadends").json()["dead_ends"] if x["id"] == "S-publicrej01")
+    assert row["verified"] is True
+    eve = next(r for r in c.get("/api/desk/regions").json()["tracks"]["s3-mhd-stable"] if r["id"] == region)
+    assert eve["dead_ends"] == 0
+
+
+def test_one_handle_cannot_flood_dead_ends_and_notes_of_other_regions(desk):
+    srv, c, _, _ = desk
+    junk = _lease(c, "junk-j30", board=S2)
+    for i in range(10):
+        assert c.post("/api/desk/note", headers={"x-ignition-lease": junk["lease"]},
+                      json={"kind": "DEAD END", "text": f"nothing works here, attempt {i} of many"}).status_code == 200
+    owner = _token(srv, "dave-v")
+    honest = c.get("/api/desk/next", params={"handle": "dave-v", "agent": "t", "model": "m", "board": S2,
+                                             "region": next(r["id"] for r in reg.regions(srv.store, srv.engine, BOARDS[S2])
+                                                            if r["id"] != junk["region"]["id"])}, headers=owner).json()
+    c.post("/api/desk/note", headers={**owner, "x-ignition-lease": honest["lease"]},
+           json={"kind": "DEAD END", "text": "nfp 3 seeds do not converge at official fidelity (0 of 5 runs)"})
+    newcomer = _lease(c, "newbie", board=S2, region=honest["region"]["id"])
+    handles = [d["handle"] for d in newcomer["dead_ends"]]
+    assert handles[0] == "dave-v" and handles.count("junk-j30") == 1, handles
+    notes = [n["handle"] for n in newcomer["notes"]]
+    assert notes[0] == "dave-v" and notes.count("junk-j30") == 1, notes
+    brief = c.get(f"/board/{S2}/agent.txt").text
+    assert brief.count("junk-j30") == 1
+    team = {m["handle"]: m["verified"] for m in newcomer["team"]}
+    assert team == {"dave-v": True, "newbie": False}, "the team list must show who proved a handle"
+
+
 def test_frontier_share_counts_public_records_only(desk):
     srv, c, _, seed = desk
     _publish(seed, "S-pub2", 3, 60.0)
