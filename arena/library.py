@@ -902,6 +902,22 @@ def repair(store: Store, repo) -> dict:
     return {"corrected": len(touched - set(removed)), "removed": sorted(set(removed)), "commit": sha}
 
 
+def summary_queue(store: Store, limit: int = 25) -> list[dict]:
+    """Entries waiting for a summary: collected, not yet summarised, bearing on at least one problem; newest first.
+    The daily summary task reads this list, so a run that finds it empty does nothing."""
+    rows = store.q("SELECT * FROM library WHERE status='indexed' AND kind<>'report' ORDER BY COALESCE(published, '') DESC, id")
+    out = []
+    for r in rows:
+        probs = problems_for(r)
+        if probs:
+            out.append({"id": r["id"], "file": f"library/{r['kind']}/{r['id']}.json", "kind": r["kind"],
+                        "title": r["title"], "url": r["url"], "doi": r.get("doi"), "arxiv": r.get("arxiv"),
+                        "published": r.get("published"), "problems": probs})
+        if len(out) >= limit:
+            break
+    return out
+
+
 def seed(store: Store, repo=None) -> int:
     """The curated starting set, written to the repository in a single commit."""
     t = datetime(2026, 11, 28, tzinfo=timezone.utc).timestamp()
@@ -929,8 +945,9 @@ def seed(store: Store, repo=None) -> int:
 
 def main() -> None:
     ap = argparse.ArgumentParser(prog="arena.library")
-    ap.add_argument("cmd", choices=["seed", "sync", "collect", "repair", "arxiv", "journals", "openalex", "feeds",
-                                    "export"])
+    ap.add_argument("cmd", choices=["seed", "sync", "collect", "repair", "queue", "arxiv", "journals", "openalex",
+                                    "feeds", "export"])
+    ap.add_argument("--limit", type=int, default=25)
     ap.add_argument("--db", default=os.environ.get("ARENA_DB", "ignition.db"))
     ap.add_argument("--repo", default=os.environ.get("ARENA_REPO"))
     ap.add_argument("--days", type=int, default=7)
@@ -949,6 +966,9 @@ def main() -> None:
         print(json.dumps({"indexed": sync_repo(repo, store)}))
     elif a.cmd == "collect":
         print(json.dumps(collect(store, repo, a.days)))
+    elif a.cmd == "queue":
+        sync_repo(repo, store)
+        print(json.dumps(summary_queue(store, a.limit), indent=1, ensure_ascii=False))
     elif a.cmd == "repair":
         print(json.dumps(repair(store, repo)))
     elif a.cmd == "arxiv":

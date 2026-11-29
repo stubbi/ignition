@@ -262,3 +262,13 @@ def test_mcp_library_tools_work_against_the_static_site(world, tmp_path):
     assert coil[0]["title"].startswith("CoilStellaration") and "P4" in coil[0]["problems"]
     assert p4 and all("P4" in i["problems"] for i in p4)
     assert json.loads(one.content[0].text)["item"]["id"] == items[-1]["id"]
+
+
+def test_summary_queue_lists_only_unsummarised_entries_that_bear_on_a_problem(world):
+    st, repo = world
+    lib.add(st, {"kind": "paper", "title": "Tritium breeding in a lithium blanket", "url": "https://x.org/1",
+                 "published": "2099-01-01", "summary": "", "tags": "journal", "status": "indexed"})
+    lib.add(st, {"kind": "news", "title": "A ministry opens a building", "url": "https://x.org/2",
+                 "published": "2099-01-02", "summary": "", "tags": "news", "status": "indexed"})
+    q = lib.summary_queue(st)
+    assert [x["title"] for x in q] == ["Tritium breeding in a lithium blanket"] and q[0]["problems"] == ["P8"]
