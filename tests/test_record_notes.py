@@ -528,4 +528,5 @@ def test_the_note_sits_after_the_numbers_and_the_track_links_it_from_the_holder(
     board = html[html.index("async function pBoard("):html.index("function historyHTML(")]
     assert "latest_note" in board and board.index("Set by") < board.index("#note")
     rb = html[html.index("function recordBlock("):html.index("function mountRecord(")]
-    assert "The line is the" not in rb and "#note" not in rb
+    assert "The line is the record." in rb and "#note" not in rb, "the chart keeps its caption"
+    assert "<h3>Method</h3>" in sub, "the method keeps its heading"
