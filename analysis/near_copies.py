@@ -3,8 +3,9 @@
     ARENA_REPO=<records> python analysis/near_copies.py
 
 For S1 and S2: for every accepted entry, the nearest earlier entry (any author) and the nearest earlier entry by
-someone else, with the score difference. For S3: for every set, how many of the points it added to the community
-front lie within a distance threshold of a point already on the front, and how much hypervolume they add.
+someone else, with the score difference. For S3: for every set, which of the points it added to the community front
+repeat a point that was on the front before (within 1e-12), and for the rest within 1e-4 the distance to the closest
+earlier point and whose it was.
 Writes analysis/out/near_copies.json.
 """
 
@@ -18,7 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from arena import pareto, similarity  # noqa: E402
+from arena import similarity  # noqa: E402
 from arena.repo import RecordsRepo, replay  # noqa: E402
 
 COARSE = {"planes": 8, "points": 64}
@@ -61,38 +62,51 @@ def single(entries, board):
     return rows
 
 
-def multi(entries, thresholds=(1e-6, 1e-4, 1e-3)):
-    """For each S3 set: the points it added to the community front, how many lie within each threshold of a point
-    that was on the front before it (and how many of those were first put there by someone else), and the
-    hypervolume the set adds with and without them."""
+def nearest_exact(index, b, lookup, limit):
+    """(key, distance) of the closest indexed boundary within limit, with the exact distance. Index.nearest gives
+    the earliest one within a limit, so the limit shrinks until nothing closer is left. A bound below 1e-12 is
+    taken as it is: a copy."""
+    best = None
+    while (hit := index.nearest(b, limit=limit)) is not None:
+        d = hit[1] if hit[1] <= 1e-12 else similarity.distance(b, lookup(hit[0]))
+        best = (hit[0], d)
+        if d <= 1e-12:
+            break
+        limit = d * (1 - 1e-9)
+    return best
+
+
+def multi(entries, limit=1e-4):
+    """For each S3 set: the points it added to the community front, and for each one within limit of a point that
+    was on the front before it, the distance to the closest such point and whose point that was."""
     out = []
     index = similarity.Index()  # every point that has been on the front, keyed id#i
     owner: dict[str, str] = {}
-    base: list[tuple[float, float]] = []
+    payloads = {e["meta"]["id"]: e["payload"] for e in entries}
+
+    def lookup(key):
+        sid, j = key.split("#")
+        return payloads[sid][int(j)]
+
     for e in entries:
         m, der = e["meta"], e["derived"]
         if m["board"] != "s3-mhd-stable" or e["receipt"].get("status") != "accepted":
             continue
         payload = e["payload"] or []
-        new = [(i, p) for i, p in der.get("front_idx", []) if 0 <= i < len(payload)]
-        row = {"id": m["id"], "handle": m["handle"], "new_front": len(new), "credit": der["credit"],
-               "record": der["record"], "near": {}}
-        for t in thresholds:
-            close, close_other = set(), set()
-            for i, _ in new:
-                hit = index.nearest(payload[i], limit=t)
-                if hit:
-                    close.add(i)
-                    if owner[hit[0]] != m["handle"]:
-                        close_other.add(i)
-            kept = [tuple(p) for i, p in new if i not in close]
-            row["near"][str(t)] = {"within": len(close), "within_other": len(close_other),
-                                   "gain_without": pareto.marginal_hypervolume(base, kept)}
-        out.append(row)
-        for i, p in new:
+        new = [i for i, _ in der.get("front_idx", []) if 0 <= i < len(payload)]
+        copies, others, close = 0, 0, []
+        for i in new:
+            hit = nearest_exact(index, payload[i], lookup, limit)
+            if hit and hit[1] <= 1e-12:
+                copies += 1
+                others += owner[hit[0]] != m["handle"]
+            elif hit:
+                close.append({"i": i, "of": hit[0], "of_handle": owner[hit[0]], "distance": hit[1]})
+        out.append({"id": m["id"], "handle": m["handle"], "new_front": len(new), "credit": der["credit"],
+                    "record": der["record"], "copies": copies, "copies_of_others": others, "near": close})
+        for i in new:
             index.add(f"{m['id']}#{i}", payload[i])
             owner[f"{m['id']}#{i}"] = m["handle"]
-        base = pareto.front(base + [tuple(p) for _, p in new])
     return out
 
 
