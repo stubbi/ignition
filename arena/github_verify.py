@@ -132,15 +132,6 @@ def _known(repo: str) -> tuple[dict[str, str], dict]:
     return hashes, designs
 
 
-def near_copy_message(where: str, of: str, dist: float) -> str:
-    from . import similarity
-
-    return (f"{where}: this boundary is the same design as {of}, which is already in the records. The two surfaces "
-            f"are at most {dist:.1e} minor radii apart. Designs closer than {similarity.NEAR:g} minor radii count as "
-            f"one design, and a copy cannot set a record. Change the shape by more than {similarity.NEAR:g} minor "
-            f"radii. If you build on {of}, name it as parent in meta.json")
-
-
 def gate(repo: str, base: str, head: str, author: str, active: int = 0, author_id: int | None = None) -> dict:
     """Every changed path must be a new file inside one new submissions/<board>/<yyyy>/<mm>/<id>/ directory
     (or a new library entry); the meta must name the pull request's author; no payload may repeat one already in
@@ -222,12 +213,12 @@ def gate(repo: str, base: str, head: str, author: str, active: int = 0, author_i
                           "submit something new, or build on it and say so with parent")
         known[h] = d["id"]
         if not board.multi:
-            from . import similarity
+            from . import engine, similarity
 
             seen = designs.setdefault(board.id, similarity.Index())
-            near = None if duplicate else seen.nearest(payload[0], similarity.NEAR)
+            near = None if duplicate else seen.nearest(payload[0], engine.COPY, settle=engine.COPY)
             if near:
-                errors.append(near_copy_message(d["dir"], *near))
+                errors.append(f"{d['dir']}: " + engine.copy_message(near[0], " in meta.json"))
             seen.add(d["id"], payload[0])
     if len(dirs) > 4:
         errors.append(f"{len(dirs)} submissions in one pull request; at most 4")

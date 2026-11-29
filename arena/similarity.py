@@ -353,7 +353,3 @@ class Index:
             if best is None or d < best[0] - TINY or (d <= best[0] + TINY and j < best[1]):
                 best = (d, j)
         return (self.keys[best[1]], best[0]) if best else None
-
-
-# A design closer than this to one already in the records is the same design. In units of the mean minor radius.
-NEAR = 1e-6

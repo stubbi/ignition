@@ -127,8 +127,8 @@ def test_land_replay_and_rerun_use_the_one_record_rule_in_the_engine(tmp_path, m
     repo, landed = _land_feasible(tmp_path / "real")
     assert landed[0]["score"] > 0 and landed[0]["record"] == 1, "a record under the real rule"
     real_single, real_multi = engine.single_record, engine.multi_record
-    monkeypatch.setattr(engine, "single_record", lambda s, standing, feasible=True, near_copy=False:
-                        real_single(s, standing + 10.0, feasible, near_copy))
+    monkeypatch.setattr(engine, "single_record", lambda s, standing, feasible=True, similar=None:
+                        real_single(s, standing + 10.0, feasible, similar))
     monkeypatch.setattr(engine, "multi_record", lambda gain: real_multi(gain - 1e6))
     S2, S3 = "s2-simple-to-build", "s3-mhd-stable"
     entries = [{"meta": {"board": S2}, "receipt": {"status": "accepted", "score": 0.4}, "objectives": None},

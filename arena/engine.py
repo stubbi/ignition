@@ -31,11 +31,67 @@ EPS = 1e-12  # a score within this of the standing record ties it, and a tie sta
 GAIN_EPS = 1e-9  # hypervolume an S3 set must add to the community front to count
 
 
-def single_record(score: float, standing: float, feasible: bool = True, near_copy: bool = False) -> tuple[bool, float]:
+# A result near an earlier design on the same track. Distances are arena.similarity.distance, in mean minor radii;
+# the history they were chosen from is analysis/out/near_copies.json (tests/test_near_copies.py keeps the margins).
+COPY = 1e-6  # at or within this, the same design: no record, and on S3 the point does not count
+NEAR = 1e-2  # S1, S2: within this of a design with a score, the gain over it must be in proportion to the distance
+GAIN_PER_DISTANCE = (1e-3, 10.0)  # the least and the most score per minor radius moved
+
+
+def near(similar: dict | None, score: float) -> str | None:
+    """Why a result cannot take a record because of an earlier design it is near, or None.
+    similar: {"nearest": {"id", "distance"}, "scored": {"id", "distance", "score"}} (either may be None), the nearest
+    earlier design and the nearest one with a score, each within NEAR. Returns "copy" (within COPY), "small" (a gain
+    below what moving that far gives) or "large" (a gain no shape change of that size gives, as when added modes
+    change the verifier's resolution)."""
+    similar = similar or {}
+    first = similar.get("nearest")
+    if first and first["distance"] <= COPY:
+        return "copy"
+    scored = similar.get("scored")
+    if scored and scored["distance"] <= NEAR:
+        low, high = GAIN_PER_DISTANCE
+        gain = score - scored["score"]
+        if gain < low * scored["distance"]:
+            return "small"
+        if gain > high * scored["distance"]:
+            return "large"
+    return None
+
+
+def copy_message(name: str | None, where: str = "") -> str:
+    """What the gate and the desk say when they refuse a copy. A design that is not public is not named.
+    where: where the parent is named, such as " in meta.json"."""
+    if name is None:
+        return ("This boundary is the same surface as a design already submitted. A copy cannot set a record, "
+                "however its coefficients are written. Submit a design of your own.")
+    return (f"This boundary is the same surface as {name}, which is already in the records. A copy cannot set a "
+            f"record, however its coefficients are written. Submit a design of your own; if it builds on {name}, "
+            f"name {name} as parent{where}.")
+
+
+def near_reason(why: str, similar: dict, public=lambda sid: True) -> str:
+    """The verdict's reason when near() rules a record out. A design that is not public is not named."""
+    first, scored = similar.get("nearest") or {}, similar.get("scored") or {}
+    x = scored if why != "copy" else first
+    name = x["id"] if x.get("id") and public(x["id"]) else "an earlier design"
+    if why == "copy":
+        return (f"verified; the same surface as {name}, which is already in the records (the two are "
+                f"{x['distance']:.1e} minor radii apart), so it cannot set a record")
+    low, high = GAIN_PER_DISTANCE
+    return (f"verified; {x['distance']:.1e} minor radii from {name}, which scored {x['score']:.7f}. Within {NEAR:g} "
+            f"of an earlier design a record must gain between {low:g} and {high:g} per minor radius moved, so it "
+            f"cannot set a record" + ("" if why == "small" else
+                                      ". A larger gain comes from the verifier's resolution, which follows the "
+                                      "highest mode submitted, not from the shape"))
+
+
+def single_record(score: float, standing: float, feasible: bool = True, similar: dict | None = None
+                  ) -> tuple[bool, float]:
     """The record rule for one boundary, used by land, the replay of the records and the re-run: any official score
-    above the standing record, by a design that is not a near-copy of one already in the records (similarity.NEAR).
-    Returns whether it is a record and the credit it earns."""
-    record = bool(feasible) and not near_copy and score > standing + EPS
+    above the standing record, unless an earlier design it is near rules it out (see near). Returns whether it is a
+    record and the credit it earns."""
+    record = bool(feasible) and score > standing + EPS and near(similar, score) is None
     return record, (score - standing) if record else 0.0
 
 
@@ -78,15 +134,95 @@ def _draw_front(front: list[tuple[float, float]], keep: int = 100) -> list[list[
     return [[round(p[i][0], 4), round(p[i][1], 4)] for i in range(n) if alive[i]]
 
 
-def near_copy_single(b: dict, accepted: list[dict]) -> tuple[str, float] | None:
-    """(id, distance) of an accepted design that b is a near-copy of, if any. accepted: store rows or dicts with
-    "id" and "payload" (a list holding one boundary)."""
-    idx = similarity.Index()
-    for x in accepted:
-        pl = x.get("payload")
-        if isinstance(pl, list) and pl:
-            idx.add(x["id"], pl[0])
-    return idx.nearest(b, similarity.NEAR)
+class Designs:
+    """The designs a new result on one track is compared with, kept in memory and brought up to date from the store:
+    on S1 and S2 every accepted design, on S3 every point that has been on the community front."""
+
+    def __init__(self, store: Store, board: Board):
+        self.store, self.board = store, board
+        self.lock = threading.RLock()
+        self._reset()
+
+    def _reset(self) -> None:
+        self.all, self.scored = similarity.Index(), similarity.Index()
+        self.scores: dict[str, float] = {}
+        self._keys: set = set()
+
+    def sync(self) -> None:
+        with self.lock:
+            if self.board.multi:
+                rows = self.store.q("SELECT f.submission, f.idx FROM front_points f JOIN submissions s "
+                                    "ON s.id = f.submission WHERE f.board=? ORDER BY s.created, f.idx", (self.board.id,))
+                keys = [(r["submission"], r["idx"]) for r in rows]
+            else:
+                rows = self.store.q("SELECT id FROM submissions WHERE board=? AND status='accepted' "
+                                    "ORDER BY created, id", (self.board.id,))
+                keys = [r["id"] for r in rows]
+            if not self._keys <= set(keys):
+                self._reset()
+            new = [k for k in keys if k not in self._keys]
+            if not new:
+                return
+            if self.board.multi:
+                by_sub: dict[str, set] = {}
+                for sid, i in new:
+                    by_sub.setdefault(sid, set()).add(i)
+                got = {}
+                for sid, idx in by_sub.items():
+                    for r in self.store.q("SELECT idx, boundary FROM front_points WHERE board=? AND submission=?",
+                                          (self.board.id, sid)):
+                        if r["idx"] in idx:
+                            got[(sid, r["idx"])] = json.loads(r["boundary"])
+                for k in new:
+                    self.all.add(f"{k[0]}#{k[1]}", got[k])
+                    self._keys.add(k)
+            else:
+                for sid in new:
+                    row = self.store.submission(sid)
+                    self.add(sid, (row.get("payload") or [None])[0], row.get("score"))
+
+    def add(self, key, b, score: float | None = None) -> None:
+        with self.lock:
+            if key in self._keys:
+                return
+            if b is None:
+                self._keys.add(key)
+                return
+            shape = self.all.add(key if isinstance(key, str) else f"{key[0]}#{key[1]}", b)
+            if shape is not None and not self.board.multi and score and score > 0:
+                self.scored.add(key, shape)
+                self.scores[key] = float(score)
+            self._keys.add(key)
+
+    def similar(self, b) -> dict:
+        """The nearest earlier design and the nearest one with a score, each within NEAR (for near())."""
+        with self.lock:
+            self.sync()
+            out: dict = {"nearest": None, "scored": None}
+            hit = self.all.nearest(b, NEAR, settle=COPY)
+            if hit:
+                out["nearest"] = {"id": hit[0], "distance": hit[1]}
+                hit = self.scored.nearest(b, NEAR, settle=COPY)
+                if hit:
+                    out["scored"] = {"id": hit[0], "distance": hit[1], "score": self.scores[hit[0]]}
+            return out
+
+    def copy_of(self, b) -> tuple[str, float] | None:
+        """(key, distance) of a design that b is the same surface as (within COPY), or None."""
+        with self.lock:
+            self.sync()
+            return self.all.nearest(b, COPY, settle=COPY)
+
+    def copies(self, payload: list[dict], indices: list[int]) -> dict[int, dict]:
+        """S3: which of the given boundaries are within COPY of a point that has been on the front."""
+        with self.lock:
+            self.sync()
+            out = {}
+            for i in indices:
+                hit = self.all.nearest(payload[i], COPY, settle=COPY)
+                if hit:
+                    out[i] = {"of": hit[0], "distance": hit[1]}
+            return out
 
 
 RESCORE_RECORDS = os.environ.get("ARENA_RESCORE_RECORDS", "1") == "1"
@@ -143,7 +279,9 @@ class Engine:
         self.workers = workers or int(os.environ.get("ARENA_WORKERS", os.cpu_count() or 1))
         self._pool = ThreadPoolExecutor(max_workers=self.workers, thread_name_prefix="verify")
         self._stop = threading.Event()
-        self._finalize_lock = threading.Lock()
+        # one lock per track: a verdict reads and moves only its own track's record or front
+        self._locks = {b: threading.Lock() for b in BOARDS}
+        self._designs = {b: Designs(store, board) for b, board in BOARDS.items()}
         self._inflight: set[str] = set()
         self._loop: threading.Thread | None = None
 
@@ -215,6 +353,15 @@ class Engine:
         else:
             self._finalize_single(sub, board, res, attempts)
 
+    def copy_of(self, board_id: str, b) -> tuple[str | None, float] | None:
+        """The design b copies on a one-boundary track, named only if it is public; None if b is no copy."""
+        hit = self._designs[board_id].copy_of(b)
+        return (hit[0] if self._public(hit[0]) else None, hit[1]) if hit else None
+
+    def _public(self, sid: str) -> bool:
+        row = self.store.submission(sid.split("#")[0]) or {}
+        return row.get("source") != "arena" or row.get("visibility") == "public"
+
     def _second_run(self, sub: dict, board: Board, is_record: bool):
         """Records are always re-run in a fresh process; other verdicts are audited at random."""
         if is_record and RESCORE_RECORDS:
@@ -233,26 +380,27 @@ class Engine:
             worst = max(range(len(viol)), key=lambda i: viol[i])
             reason = (f"infeasible: '{board.constraints[worst].name}' normalized violation "
                       f"{viol[worst]:.4g} > tolerance {board.tolerance}")
-        with self._finalize_lock:
+        with self._locks[board.id]:
             standing = self.store.standing(board.id)
             prev = standing["score"] if standing else 0.0
-            near = None
-            if r["feasible"] and score > prev + EPS:
-                others = [x for x in self.store.accepted(board.id) if x["id"] != sub["id"]]
-                near = near_copy_single(sub["payload"][0], others)
-                if near:
-                    reason = (f"verified; the same design as {near[0]} (the surfaces are at most {near[1]:.1e} minor "
-                              f"radii apart, below {similarity.NEAR:g}), so it cannot set a record")
-            is_record, credit = single_record(score, prev, r["feasible"], near_copy=near is not None)
-            again, why = self._second_run(sub, board, is_record)
-            rc = receipt(sub, res, again, why)
-            if near:
-                rc["near_copy_of"] = {"id": near[0], "distance": near[1]}
+            try:
+                shape = similarity.Shape(sub["payload"][0])
+            except (ValueError, KeyError, TypeError):
+                shape = None
+            similar = self._designs[board.id].similar(shape) if r["feasible"] and shape else None
+            why = near(similar, score) if score > prev + EPS else None
+            if why:
+                reason = near_reason(why, similar, self._public)
+            is_record, credit = single_record(score, prev, r["feasible"], similar)
+            again, why_again = self._second_run(sub, board, is_record)
+            rc = receipt(sub, res, again, why_again)
+            if similar is not None:
+                rc["similar"] = similar
             if again is not None and not rc["second_run"]["match"]:
                 self.store.update_submission(
                     sub["id"], status="fault", attempts=attempts, finished=time.time(),
                     receipt=json.dumps(rc), results=json.dumps(res.results),
-                    reason=f"{why}: the second run did not reproduce the first bit for bit")
+                    reason=f"{why_again}: the second run did not reproduce the first bit for bit")
                 return
             self.store.update_submission(
                 sub["id"], status="accepted", receipt=json.dumps(rc), reason=("NEW RECORD - " if is_record else "") + reason,
@@ -260,19 +408,27 @@ class Engine:
                 credit=credit, record=int(is_record), robust=int(robust),
                 prev_record=prev, results=json.dumps(res.results), verify_s=res.elapsed_s,
                 versions=json.dumps(res.versions), finished=time.time())
+            self._designs[board.id].add(sub["id"], shape or sub["payload"][0], score)
 
     def _finalize_multi(self, sub: dict, board: Board, res: verifier.RunResult, attempts: int) -> None:
         feas = [(i, r) for i, r in enumerate(res.results) if r["feasible"]]
         new_pts = [(float(r["point"][0]), float(r["point"][1])) for _, r in feas]
         own_hv = pareto.hypervolume(new_pts)
         robust = bool(feas) and all(max(r["violations"]) <= board.robust_margin for _, r in feas)
-        with self._finalize_lock:
+        with self._locks[board.id]:
             base = [(p["x"], p["y"]) for p in self.store.front_points(board.id)]
             base_hv = pareto.hypervolume(base)
+            # only a point that could join the front can copy one, and only those are compared
+            open_ = [i for (i, _), o in zip(feas, pareto.open_to(base, new_pts)) if o]
+            copies = self._designs[board.id].copies(sub["payload"], open_) if open_ else {}
+            if copies:
+                feas = [(i, r) for i, r in feas if i not in copies]
+                new_pts = [(float(r["point"][0]), float(r["point"][1])) for _, r in feas]
             gain = pareto.marginal_hypervolume(base, new_pts)
             is_record, credit = multi_record(gain)
             again, why = self._second_run(sub, board, is_record)
             rc = receipt(sub, res, again, why)
+            rc["similar"] = {"copies": {str(i): c for i, c in sorted(copies.items())}, "compared": len(open_)}
             if again is not None and not rc["second_run"]["match"]:
                 self.store.update_submission(
                     sub["id"], status="fault", attempts=attempts, finished=time.time(),
@@ -286,6 +442,9 @@ class Engine:
             reason = (f"NEW RECORD - added {gain:.4f} hypervolume ({len(keep)} new front points)"
                       if is_record else
                       f"verified: {len(feas)}/{len(res.results)} feasible, no area added to the front")
+            if copies:
+                reason += f"; {len(copies)} {'boundary is a copy' if len(copies) == 1 else 'boundaries are copies'} " \
+                          "of points already on the front and count for nothing"
             self.store.update_submission(
                 sub["id"], status="accepted", receipt=json.dumps(rc), reason=reason, attempts=attempts,
                 score=own_hv,
@@ -293,6 +452,8 @@ class Engine:
                 credit=credit, record=int(is_record), robust=int(robust), prev_record=base_hv,
                 results=json.dumps(res.results), verify_s=res.elapsed_s,
                 versions=json.dumps(res.versions), finished=time.time())
+            for i, _, _, b in keep:
+                self._designs[board.id].add((sub["id"], i), b)
 
     def commit(self, sid: str, trailers: list[str] | None = None) -> None:
         """Write a finished verdict to the records repo (accepted and rejected alike)."""

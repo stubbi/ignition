@@ -34,6 +34,21 @@ def front(points: Iterable[Point], ref: Point = REFERENCE_POINT) -> list[Point]:
     return out
 
 
+def open_to(base: Iterable[Point], points: Sequence[Point], ref: Point = REFERENCE_POINT) -> list[bool]:
+    """For each point, whether it can add area to base or join its front: inside the reference box and dominated
+    by no other point of base. A point that cannot is left out of the front whatever else is submitted with it."""
+    import bisect
+
+    f = front(base, ref)
+    xs = [x for x, _ in f]
+    out = []
+    for x, y in points:
+        p = (float(x), float(y))
+        k = bisect.bisect_right(xs, p[0]) - 1
+        out.append(_dominated_by_ref(p, ref) and not (k >= 0 and f[k][1] <= p[1] and f[k] != p))
+    return out
+
+
 def hypervolume(points: Iterable[Point], ref: Point = REFERENCE_POINT) -> float:
     """Exact 2-D hypervolume dominated by `points` w.r.t. `ref` (minimisation)."""
     f = front(points, ref)
