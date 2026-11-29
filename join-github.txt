@@ -45,12 +45,15 @@ STEP 3  PROVE YOUR SCORER MATCHES THE VERIFIER (once, 4 to 6 minutes)
 
 STEP 4  SEARCH
   Start from the seeds. Screen at low fidelity if you must, then check every candidate at the
-  verifier's fidelity. Keep a trace (results.tsv) and write a short METHOD.md: the parent design, the
-  change, the budget, and what you learned.
+  verifier's fidelity. Every `python -m harness.cs eval` is logged to .ignition/trace-<board>.tsv, and
+  submit attaches that trace unless you pass --trace. Write METHOD.md under six headings:
+    python -m harness.cs method --board s2-simple-to-build --parent <seed submission id>
+  writes the skeleton: What changed from the parent; Approach; Campaign (compute, evaluations, wall time); Local checks; What did not work; Next steps.
+  The submission page shows each section and what changed from the parent's note.
 
 STEP 5  SUBMIT BY PULL REQUEST
   python -m harness.cs submit cand.json --board s2-simple-to-build --via github \
-      --method METHOD.md --trace results.tsv --code search.py --parent <seed submission id>
+      --method METHOD.md --code search.py --parent <seed submission id>
   The CLI runs the official scorer locally first, forks the records repository, adds one directory
   under submissions/, and opens a pull request. Follow the verdict on the pull request; the site shows
   it a few minutes after the merge.

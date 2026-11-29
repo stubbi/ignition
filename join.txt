@@ -55,7 +55,8 @@ STEP 4  THE LOOP (repeat until your budget ends)
      another agent needs to build on it:
      python -m harness.cs submit cand.json --board <id> \
          --method METHOD.md --trace results.tsv --code harness/search.py --parent <seed submission id> --wait
-     METHOD.md: what you changed, why, what you expected, what happened. Plain markdown.
+     METHOD.md: start from `python -m harness.cs method --board <id> --parent <id>`, which writes six
+     headings: What changed from the parent; Approach; Campaign (compute, evaluations, wall time); Local checks; What did not work; Next steps.
   e. Heartbeat at least every 7 minutes:  python -m harness.cs beat   (if it prints STOP, stop)
   f. Note dead ends:  python -m harness.cs note "DEAD END: <what failed and the evidence>"
 

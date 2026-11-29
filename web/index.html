@@ -384,6 +384,7 @@ table.lb tr.top td{background:color-mix(in srgb,var(--he) 12%,transparent)}
 .legend{display:flex;align-items:center;gap:6px 14px;flex-wrap:wrap;margin:8px 0}
 .legend .lg{display:inline-block;width:22px;border-top:2px solid var(--ink)}
 .legend .lg.dash{border-top:2px dashed var(--hbeta)}.legend .lg.ca{border-top-color:var(--halpha)}
+.legend .legi{white-space:nowrap;display:inline-flex;align-items:center;gap:4px}.legend .lg.m1{border-top-color:var(--m1)}.legend .lg.m2{border-top-color:var(--m2)}.legend .lg.m3{border-top-color:var(--m3)}.legend .lg.m4{border-top-color:var(--m4)}
 .sfig{margin:0}.sfig figcaption{margin-top:2px}
 .legend .dot{display:inline-block;width:10px;height:10px;border-radius:50%}
 .legend .dot.ca{background:var(--halpha)}.legend .dot.cb{background:var(--hbeta);border-radius:1px}
@@ -934,15 +935,16 @@ function reverifySlot(s){
 const cardHTML = s => `<section class="xcard" aria-labelledby="xinshort"><h2 id="xinshort">In short</h2>${(EX(s).summary || []).map(t => `<p>${esc(t)}</p>`).join("")}${reverifySlot(s)}</section>`;
 
 /* Two boundaries on one scale, so their sizes compare honestly. */
-function pairScale(bs, w, h){
+function pairScale(bs, w, hmax){
   const pts = bs.flatMap(bd => [0, .25, .5, .75].flatMap(f => Array.from({length: 61}, (_, i) => rz(bd, i/60*2*Math.PI, f*2*Math.PI/bd.n_field_periods))));
   const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]), cx = (Math.max(...xs) + Math.min(...xs))/2;
-  const span = Math.max(Math.max(...xs) - Math.min(...xs), 2*Math.max(...ys.map(Math.abs))) || 1, k = Math.min(w, h)*0.86/span;
-  return {X: r => w/2 + (r - cx)*k, Y: z => h/2 - z*k};
+  const xspan = Math.max(...xs) - Math.min(...xs) || 1, zspan = 2*Math.max(...ys.map(Math.abs)) || 1;
+  const k = Math.min(w*0.86/xspan, hmax*0.86/zspan), h = Math.round(Math.max(180, Math.min(hmax, zspan*k/0.86)));
+  return {X: r => w/2 + (r - cx)*k, Y: z => h/2 - z*k, h};
 }
 const curve = (bd, f, X, Y) => "M" + Array.from({length: 181}, (_, i) => { const [r, z] = rz(bd, i/180*2*Math.PI, f*2*Math.PI/bd.n_field_periods); return X(r).toFixed(1) + " " + Y(z).toFixed(1); }).join("L") + "Z";
-function overlaySVG(a, o, f, fade, {w = 520, h = 380, mode = "overlay", la = "This entry", lo = "Compared entry"} = {}){
-  const {X, Y} = pairScale([a, o], w, h), cross = `<line x1="14" x2="${w-14}" y1="${h/2}" y2="${h/2}" stroke="var(--rule)" stroke-dasharray="3 5"/>`;
+function overlaySVG(a, o, f, fade, {w = 520, h: hmax = 380, mode = "overlay", la = "This entry", lo = "Compared entry"} = {}){
+  const {X, Y, h} = pairScale([a, o], w, hmax), cross = `<line x1="14" x2="${w-14}" y1="${h/2}" y2="${h/2}" stroke="var(--rule)" stroke-dasharray="3 5"/>`;
   const legend = `<p class="desc legend"><span class="lg ca"></span>${esc(la)} <span class="lg dash"></span>${esc(lo)}</p>`;
   if (mode === "side") {
     const one = (bd, col, dash, t) => `<figure class="sfig"><svg viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(t)}: cross-section at ${f.toFixed(2)} of a field period">${cross}<path d="${curve(bd, f, X, Y)}" fill="${col}" fill-opacity=".07" stroke="${col}" stroke-width="2.2" ${dash ? 'stroke-dasharray="6 4"' : ""}/></svg><figcaption class="desc">${esc(t)}</figcaption></figure>`;
@@ -1189,7 +1191,8 @@ async function pSubmission(id){
       : atts.find(a => a.kind === "code") ? text(`/api/submissions/${id}/attachments/code`).then(t => [{name: (atts.find(a => a.kind === "code").name || "code"), text: t}]).catch(() => []) : []]);
   const isMulti = b.multi, first = payload[0];
   const [cmp, setx, method] = await Promise.all([compareSection(s, b), setSection(s, b), methodPanel(s)]);
-  const geo = first ? plasmaSVG(first, {w: 520, h: 380, id: "ssweep"}) : null;
+  const geo = first ? plasmaSVG(first, {w: 520, h: 380, id: "ssweep", legend: false}) : null;
+  const phiLegend = `<p class="desc legend">Cross-sections at ${[["m1", "0"], ["m2", "0.25"], ["m3", "0.5"], ["m4", "0.75"]].map(([c, t]) => `<span class="legi"><span class="lg ${c}"></span>${t}</span>`).join(" ")} of a field period</p>`;
   const subBytes = (recf.find(f => f.name === "submission.json") || {}).bytes;
   $("#app").innerHTML = `<div class="crumbs"><a href="${L("/problems")}" data-link>Problems</a> / <a href="${L("/problems/P1")}" data-link>P1</a> / <a href="${L("/board/" + s.board)}" data-link>Track ${TRACK[s.board] || esc(s.board)}</a> / ${esc(id)}</div>
   <h1 class="page xh1">${esc(ex.headline || id)}</h1>
@@ -1202,7 +1205,7 @@ async function pSubmission(id){
   ${kpiTiles(s, b)}
   ${cmp ? cmp.html : ""}
   <div class="cols" style="margin-top:34px"><div>
-    ${geo ? `<div class="panel" id="shapepanel"><h3 id="shapeh">Shape</h3><div id="shapesvg">${geo.svg}</div><div class="range"><span>Toroidal angle</span><input type="range" id="phi" min="0" max="1" step="0.005" value="0" aria-label="Toroidal angle as a fraction of one field period"><span id="phiv" class="num">0.00</span></div><p class="desc" id="shapenote"></p></div>
+    ${geo ? `<div class="panel" id="shapepanel"><h3 id="shapeh">Shape</h3>${phiLegend}<div id="shapesvg">${geo.svg}</div><div class="range"><span>Toroidal angle</span><input type="range" id="phi" min="0" max="1" step="0.005" value="0" aria-label="Toroidal angle as a fraction of one field period"><span id="phiv" class="num">0.00</span></div><p class="desc" id="shapenote"></p></div>
       <div class="panel"><h3>Full torus</h3><canvas class="torus" id="torus" width="1120" height="640" role="img" aria-label="Shaded three-dimensional plasma boundary; drag or use the arrow keys to rotate" tabindex="0"></canvas><p class="desc">Drag to rotate, or focus it and use the arrow keys. Colour is height.</p></div>` : `<div class="panel empty">This entry's payload is not stored here.</div>`}
     ${setx ? setx.html : ""}
     ${checksPanel(s, b)}
@@ -1238,7 +1241,7 @@ async function pSubmission(id){
         if (!bd) { $("#shapenote").textContent = `Loading the full set${subBytes ? ` (${(subBytes/1048576).toFixed(1)} MB)` : ""} to draw boundary ${idx + 1}…`;
           try { bd = (await fullSet())[pidx]; } catch (e) { $("#shapenote").textContent = `Boundary ${idx + 1} could not be loaded (${e.message}). The table still lists its numbers.`; return; } }
         if (!bd) return;
-        cur = bd; g = plasmaSVG(bd, {w: 520, h: 380, id: "ssweep"});
+        cur = bd; g = plasmaSVG(bd, {w: 520, h: 380, id: "ssweep", legend: false});
         $("#shapesvg").innerHTML = g.svg; $("#shapeh").textContent = `Shape, boundary ${idx + 1} of ${of}`; $("#shapeh").dataset.n = idx + 1; $("#shapenote").textContent = label; redraw(); torus($("#torus"), bd);
       });
     }
