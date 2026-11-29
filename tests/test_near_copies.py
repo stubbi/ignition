@@ -197,6 +197,7 @@ def test_a_private_original_is_not_named(tmp_path, scored):
     verdict(eng, store, sid)
     s = verdict(eng, store, submit(store, scored, padded(original), 0.6, handle="mallory"))
     assert s["record"] == 0 and sid not in s["reason"] and "an earlier design" in s["reason"]
+    assert s["receipt"]["similar"]["nearest"]["id"] is None and sid not in json.dumps(s["receipt"])
 
 
 def test_an_s3_verdict_does_not_hold_up_another_track(tmp_path, scored):
@@ -413,3 +414,9 @@ def test_the_desk_refuses_a_copy_and_hides_a_private_original(tmp_path, monkeypa
         assert r.status_code == 409 and r.json()["id"] == sid and f"name {sid} as parent" in r.json()["detail"]
         r = c.post("/api/submit", json={**body, "handle": "mallory", "payload": nudged(original, 2e-3, m=1, n=1)})
         assert r.status_code == 200, r.text
+
+
+def test_the_history_file_was_measured_under_this_rule():
+    doc = json.loads(repo_mod.SIMILAR_HISTORY.read_text())
+    assert doc["copy"] == engine_mod.COPY and doc["near"] == engine_mod.NEAR, "run python -m arena.repo similar"
+    assert len(doc["entries"]) >= 172

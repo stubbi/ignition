@@ -477,15 +477,19 @@ class _Designs:
         self.all: similarity.Index | None = None
         self.scored: similarity.Index | None = None
 
-    def add(self, key: str, b: dict | None, score: float | None = None) -> None:
-        if b is None:
-            return
-        self.pending.append((key, b, score))
+    def add(self, key: str, b, score: float | None = None) -> None:
+        """b: a boundary, or (entry, index) to read it from only if a measurement is needed."""
+        if b is not None:
+            self.pending.append((key, b, score))
 
     def _sync(self) -> None:
         if self.all is None:
             self.all, self.scored = similarity.Index(), similarity.Index()
         for key, b, score in self.pending:
+            if isinstance(b, tuple):
+                b = _boundary(*b)
+                if b is None:
+                    continue
             shape = self.all.add(key, b)
             if shape is not None and score and score > 0:
                 self.scored.add(key, shape)
@@ -592,7 +596,7 @@ def replay(entries: list[dict], history: dict | None = None, measure: bool = Fal
             on = set(merged)
             der["front_idx"] = [(i, p) for p, i in pts if p in on and i >= 0]
             for i, _ in der["front_idx"]:
-                designs[b.id].add(f"{m.get('id')}#{i}", _boundary(e, i))
+                designs[b.id].add(f"{m.get('id')}#{i}", (e, i))
             fronts[b.id] = merged
 
 

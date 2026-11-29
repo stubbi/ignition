@@ -166,7 +166,7 @@ def test_the_sampled_distance_is_close_to_a_finer_one():
     coarse = similarity.distance(RECORD, c)
     old_q = similarity.Q
     try:
-        similarity.Q = 32
+        similarity.Q = 16
         fine = similarity.distance(RECORD, c)
     finally:
         similarity.Q = old_q

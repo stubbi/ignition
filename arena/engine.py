@@ -358,6 +358,17 @@ class Engine:
         hit = self._designs[board_id].copy_of(b)
         return (hit[0] if self._public(hit[0]) else None, hit[1]) if hit else None
 
+    def _shown(self, similar: dict) -> dict:
+        """similar as a receipt keeps it: the ids of designs that are not public are left out."""
+        out = {}
+        for k, v in similar.items():
+            if k == "copies":
+                v = {i: {**c, "of": c["of"] if self._public(c["of"]) else None} for i, c in v.items()}
+            elif isinstance(v, dict) and v.get("id") and not self._public(v["id"]):
+                v = {**v, "id": None}
+            out[k] = v
+        return out
+
     def _public(self, sid: str) -> bool:
         row = self.store.submission(sid.split("#")[0]) or {}
         return row.get("source") != "arena" or row.get("visibility") == "public"
@@ -380,6 +391,7 @@ class Engine:
             worst = max(range(len(viol)), key=lambda i: viol[i])
             reason = (f"infeasible: '{board.constraints[worst].name}' normalized violation "
                       f"{viol[worst]:.4g} > tolerance {board.tolerance}")
+        self._designs[board.id].sync()  # the slow first build happens outside the track's lock
         with self._locks[board.id]:
             standing = self.store.standing(board.id)
             prev = standing["score"] if standing else 0.0
@@ -395,7 +407,7 @@ class Engine:
             again, why_again = self._second_run(sub, board, is_record)
             rc = receipt(sub, res, again, why_again)
             if similar is not None:
-                rc["similar"] = similar
+                rc["similar"] = self._shown(similar)
             if again is not None and not rc["second_run"]["match"]:
                 self.store.update_submission(
                     sub["id"], status="fault", attempts=attempts, finished=time.time(),
@@ -415,6 +427,7 @@ class Engine:
         new_pts = [(float(r["point"][0]), float(r["point"][1])) for _, r in feas]
         own_hv = pareto.hypervolume(new_pts)
         robust = bool(feas) and all(max(r["violations"]) <= board.robust_margin for _, r in feas)
+        self._designs[board.id].sync()
         with self._locks[board.id]:
             base = [(p["x"], p["y"]) for p in self.store.front_points(board.id)]
             base_hv = pareto.hypervolume(base)
@@ -428,7 +441,8 @@ class Engine:
             is_record, credit = multi_record(gain)
             again, why = self._second_run(sub, board, is_record)
             rc = receipt(sub, res, again, why)
-            rc["similar"] = {"copies": {str(i): c for i, c in sorted(copies.items())}, "compared": len(open_)}
+            rc["similar"] = self._shown({"copies": {str(i): c for i, c in sorted(copies.items())},
+                                         "compared": len(open_)})
             if again is not None and not rc["second_run"]["match"]:
                 self.store.update_submission(
                     sub["id"], status="fault", attempts=attempts, finished=time.time(),
