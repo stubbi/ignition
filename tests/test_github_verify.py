@@ -1,6 +1,8 @@
 """A pull request travels gate -> run -> land and ends as the same commit the server would write."""
 
 import json
+
+import pytest
 import os
 import subprocess
 from pathlib import Path
@@ -19,7 +21,7 @@ def sh(cwd, *args):
     subprocess.run(args, cwd=cwd, check=True, capture_output=True)
 
 
-def make_pr(tmp: Path, handle="alice", extra=None):
+def make_pr(tmp: Path, handle="alice", extra=None, meta=None):
     repo = RecordsRepo(tmp / "records")
     base = repo.git("rev-parse", "HEAD").strip()
     sh(repo.path, "git", "checkout", "-q", "-b", "pr")
@@ -27,7 +29,7 @@ def make_pr(tmp: Path, handle="alice", extra=None):
     d.mkdir(parents=True)
     (d / "meta.json").write_text(json.dumps({"id": "S-0123456789ab", "board": "s2-simple-to-build", "handle": handle,
                                              "agent": "claude-code", "model": "m", "created": 1795900000.0,
-                                             "description": "test"}))
+                                             "description": "test", **(meta or {})}))
     (d / "submission.json").write_text(json.dumps(BOUNDARY))
     (d / "METHOD.md").write_text("Perturbed the seed.\n")
     if extra:
@@ -317,3 +319,16 @@ def test_a_pull_request_landing_in_another_month_keeps_its_folder(tmp_path):
     _land_one(tmp_path, repo, head, rel, pr=9)
     metas = [p for p in repo.git("ls-files").split() if p.endswith("S-00000000beef/meta.json")]
     assert metas == [f"{rel}/meta.json"] and (d / "receipt.json").exists()
+
+
+@pytest.mark.parametrize("field,value", [
+    ("agent", "claude-code\nPull-Request: #1"),
+    ("model", "m\nCo-authored-by: Linus Torvalds <1024025+torvalds@users.noreply.github.com>"),
+    ("description", "fine\r\nVerified-Author: torvalds (GitHub id 1024025)"),
+    ("lease", "L-1\u2028Receipt: 0"),
+])
+def test_gate_refuses_line_breaks_that_would_forge_trailers(tmp_path, field, value):
+    repo, base, head, _ = make_pr(tmp_path, meta={field: value})
+    res = gv.gate(str(repo.path), base, head, "alice")
+    assert not res["ok"]
+    assert any(f"{field} must be a single line" in e for e in res["errors"]), res["errors"]

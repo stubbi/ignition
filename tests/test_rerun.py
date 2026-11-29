@@ -115,7 +115,7 @@ def test_a_stale_file_is_refused(tmp_path):
     doc = rerun.plan(str(repo.path), shards=1, budget=2)
     out = tmp_path / "out"
     rerun.run(str(repo.path), doc, 0, str(out), workers=1)
-    f = next(out.glob("*.json"))
+    f = next(p for p in sorted(out.glob("*.json")) if not p.name.startswith("provenance"))
     d = json.loads(f.read_text())
     d["results"][0]["boundary_sha256"] = "0" * 64
     f.write_text(json.dumps(d))
@@ -173,7 +173,7 @@ def test_audit_reruns_records_and_reports_a_changed_number(tmp_path):
     folder = repo.path / "audits" / "abcdef123456"
     rep = rerun.audit_report(str(repo.path), str(folder))
     assert rep["ok"] and rep["match"] == rep["checked"] > 0
-    f = next(folder.glob("*.json"))
+    f = next(p for p in sorted(folder.glob("*.json")) if not p.name.startswith("provenance"))
     d = json.loads(f.read_text())
     r = d["results"][0]["result"]
     if r.get("point"):

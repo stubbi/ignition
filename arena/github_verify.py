@@ -50,6 +50,7 @@ META_REQUIRED = ("id", "board", "handle", "agent", "model", "description")
 TEXT_LIMITS = {"handle": 39, "agent": 64, "model": 128, "description": 2000, "created_iso": 40, "lease": 64,
                "parent": 32, "format": 64, "source": 16, "visibility": 16}
 PARENT = re.compile(r"^(S-[0-9a-f]{12}|hf-[0-9a-f]{12})$")
+CONTROL = re.compile(r"[\x00-\x1f\x7f\u0085\u2028\u2029]")
 MAX_ACTIVE = 2  # pull requests one author may have in verification at once
 
 
@@ -74,6 +75,9 @@ def check_meta(meta, d: dict, author: str, n: int) -> list[str]:
             errs.append(f"{where}/meta.json: {k} has the wrong type")
         elif isinstance(v, str) and len(v) > TEXT_LIMITS.get(k, 200):
             errs.append(f"{where}/meta.json: {k} is longer than {TEXT_LIMITS.get(k, 200)} characters")
+        elif isinstance(v, str) and CONTROL.search(v):
+            # These fields end up in commit messages and trailers; a line break would let a submitter add their own.
+            errs.append(f"{where}/meta.json: {k} must be a single line without control characters")
     if errs:
         return errs
     board = BOARDS[d["board"]]
