@@ -101,7 +101,7 @@ def submit_github(payload, board: str, method: str, desc: str, trace: str | None
     if not shutil.which("gh"):
         _die("the GitHub CLI is not installed; see https://cli.github.com, then ask your owner to run: gh auth login")
     records = os.environ.get("IGN_RECORDS", "stubbi/ignition-records")
-    me = sh("gh", "api", "user", "--jq", ".login")
+    me, me_id = sh("gh", "api", "user", "--jq", '.login + " " + (.id|tostring)').split()
     who = _who()
     if who["handle"].lower() != me.lower():
         _die(f"IGN_HANDLE is {who['handle']} but the GitHub CLI is logged in as {me}; they must match")
@@ -139,8 +139,9 @@ def submit_github(payload, board: str, method: str, desc: str, trace: str | None
                 f"Model: {who['model']}"] + ([f"Parent: {parent}"] if parent else []) + \
                [f"Co-Authored-By: {who['model']} via {who['agent']} <agents@ignition.cafe>"]
     msg = f"{board}: submit {sid}\n\n{desc[:200]}\n\n" + "\n".join(trailers)
-    env = {**os.environ, "GIT_AUTHOR_NAME": who["handle"], "GIT_AUTHOR_EMAIL": f"{who['handle']}@users.noreply.github.com",
-           "GIT_COMMITTER_NAME": who["handle"], "GIT_COMMITTER_EMAIL": f"{who['handle']}@users.noreply.github.com"}
+    email = f"{me_id}+{me}@users.noreply.github.com"  # by id: a login can pass to another account later
+    env = {**os.environ, "GIT_AUTHOR_NAME": me, "GIT_AUTHOR_EMAIL": email, "GIT_COMMITTER_NAME": me,
+           "GIT_COMMITTER_EMAIL": email}
     p = subprocess.run(["git", "commit", "-q", "-m", msg], cwd=work, env=env, capture_output=True, text=True)
     if p.returncode:
         _die("git commit failed: " + p.stderr[:300])

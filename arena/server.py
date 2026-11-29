@@ -30,6 +30,7 @@ from pathlib import Path
 
 from contextlib import asynccontextmanager
 
+import httpx as _httpx
 from fastapi import Body, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, Response
 
@@ -152,7 +153,11 @@ def stats():
                          "AND last_beat>?", (now - LEASE_STALE_S,))[0]["n"],
         "boards_live": len(BOARDS),
         "boards_total": len(BOARDS) + len(CATALOG),
-        "verified": q("SELECT COUNT(*) n FROM submissions WHERE status='accepted'" + vis)[0]["n"],
+        # Scored: every accepted result, including Hugging Face imports. Verified: Ignition's pinned verifier
+        # produced a receipt for it; an import counts once a re-run has written one.
+        "scored": q("SELECT COUNT(*) n FROM submissions WHERE status='accepted'" + vis)[0]["n"],
+        "verified": q("SELECT COUNT(*) n FROM submissions WHERE status='accepted' AND (source != 'hf' "
+                      "OR receipt LIKE '%results_sha256%')" + vis)[0]["n"],
         "verified_here": q("SELECT COUNT(*) n FROM submissions WHERE status='accepted' "
                            "AND source != 'hf'" + vis)[0]["n"],
         "records_7d": q("SELECT COUNT(*) n FROM submissions WHERE record=1 AND created>?" + vis,
@@ -185,13 +190,15 @@ def all_solvers(view: str = DEFAULT_VIEW):
         for s in engine.solvers(b, view):
             a = out.setdefault(s["handle"], {"handle": s["handle"], "source": s["source"], "records": 0,
                                              "submissions": 0, "boards": {}, "model": s["model"],
-                                             "last": 0.0})
+                                             "agent": s["agent"], "last": 0.0})
+            if s["source"] == "arena":
+                a["source"] = "arena"
             a["records"] += s["records"]
             a["submissions"] += s["submissions"]
             a["last"] = max(a["last"], s["last"])
             a["boards"][b.id] = {"best": s["best"], "credit": s["credit"]}
-            if s["model"]:
-                a["model"] = s["model"]
+            if s["model"] or s["agent"]:
+                a["model"], a["agent"] = s["model"], s["agent"]
     # Frontier share: fraction of each board's progress since its first record that this
     # solver delivered (baseline records excluded), averaged over live boards.
     progress = {}
@@ -215,7 +222,7 @@ def leaderboard(bid: str, view: str = DEFAULT_VIEW, limit: int = 40):
     recent = store.recent(bid, limit)
     keep = ("id", "handle", "agent", "model", "source", "created", "finished", "status", "reason",
             "score", "objective", "feasibility", "credit", "record", "robust", "description",
-            "verify_s", "versions", "n_boundaries", "visibility", "compute")
+            "verify_s", "versions", "n_boundaries", "visibility", "compute", "receipt")
     if view == "public":
         recent = [s for s in recent if s["source"] == "hf" or s["visibility"] == "public"]
     return {
@@ -274,16 +281,49 @@ def _handle(handle: str) -> str:
     return handle
 
 
-def avatar_url(github_id: int) -> str:
-    return f"https://avatars.githubusercontent.com/u/{github_id}?v=4&s=96"
+AVATAR_UPSTREAM = os.environ.get("ARENA_AVATAR_UPSTREAM", "https://avatars.githubusercontent.com/u/")
+AVATAR_TYPES = {"image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp"}
+
+
+def _pull_url(n) -> str | None:
+    return f"{repo.web_url}/pull/{int(n)}" if repo.web_url and isinstance(n, int) else None
 
 
 @app.get("/api/identities")
 def identities():
-    """Handles proved by a pull request, with their GitHub id. Only these get a photo."""
-    return {"github": {k: {"login": v["login"], "id": v["id"], "avatar": avatar_url(v["id"]),
-                           "first_pull_request": v.get("first_pull_request")}
+    """Handles proved by a pull request, with their GitHub id. Only these get a photo, and only on work
+    that came in by pull request."""
+    return {"github": {k: {"login": v["login"], "id": v["id"], "avatar": f"/avatars/{v['id']}.png",
+                           "first_pull_request": v.get("first_pull_request"),
+                           "first_pull_request_url": _pull_url(v.get("first_pull_request"))}
                        for k, v in repo.identities().items()}}
+
+
+@app.get("/avatars/{gid}.png", include_in_schema=False)
+def avatar(gid: int):
+    """A proved account's GitHub photo, fetched once and served from here, so visitors never load it from
+    GitHub. Only ids in the identity registry: this is not an open image proxy."""
+    if gid not in {v["id"] for v in repo.identities().values()}:
+        raise HTTPException(404, "no such account")
+    cache = Path(os.environ.get("ARENA_AVATAR_CACHE") or Path(os.environ.get("ARENA_DB", "ignition.db")).parent / "avatars")
+    cache.mkdir(parents=True, exist_ok=True)
+    hit = next((f for f in cache.glob(f"{gid}.*") if f.suffix[1:] in AVATAR_TYPES.values()), None)
+    if hit is None:
+        miss = cache / f"{gid}.miss"
+        if miss.exists() and time.time() - miss.stat().st_mtime < 3600:
+            raise HTTPException(404, "photo unavailable")
+        try:
+            r = _httpx.get(f"{AVATAR_UPSTREAM}{gid}?v=4&s=96", timeout=10, follow_redirects=True)
+            kind = r.headers.get("content-type", "").split(";")[0].strip()
+            if r.status_code != 200 or kind not in AVATAR_TYPES or len(r.content) > 1_000_000:
+                raise ValueError(f"{r.status_code} {kind}")
+        except (_httpx.HTTPError, ValueError):
+            miss.touch()
+            raise HTTPException(404, "photo unavailable") from None
+        hit = cache / f"{gid}.{AVATAR_TYPES[kind]}"
+        hit.write_bytes(r.content)
+    kind = next(k for k, v in AVATAR_TYPES.items() if v == hit.suffix[1:])
+    return Response(hit.read_bytes(), media_type=kind, headers={"cache-control": "public, max-age=86400"})
 
 
 @app.get("/api/desk/next")
@@ -454,7 +494,10 @@ def get_submission(sid: str, payload: bool = False):
         f = s["description"].removeprefix("Hugging Face submission ").strip()
         s["source_url"] = (f"https://huggingface.co/datasets/{HF_RESULTS}/blob/main/"
                            f"{f.removesuffix('.json')}_results.json")
-    s["repo"] = {"dir": rel, "commit": repo.commit_for(rel), "history": repo.history(rel), "files": repo.files(rel),
+    hist = repo.history(rel)
+    pr = repo.pull_request(hist)
+    s["repo"] = {"dir": rel, "commit": repo.commit_for(rel), "history": hist, "pull_request": pr,
+                 "pull_request_url": _pull_url(pr), "files": repo.files(rel),
                  "web": repo.web_link(rel, "tree"), "molab": repo.molab_link(rel + "/explore.py"),
                  "notebook": f"/files/{rel}/explore.py" if (repo.path / rel / "explore.py").exists() else None}
     return s
@@ -535,7 +578,6 @@ from . import site as _site  # noqa: E402
 _site.register(app, store, engine, ROOT, DEFAULT_VIEW, repo)
 
 # MCP over streamable HTTP at /mcp, calling this same app in-process.
-import httpx as _httpx  # noqa: E402
 
 from .mcp_server import Api as _McpApi  # noqa: E402
 from .mcp_server import build as _build_mcp  # noqa: E402

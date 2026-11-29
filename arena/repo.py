@@ -16,8 +16,7 @@ Layout of the records repo (one directory per verdict, never edited after commit
         explore.py                generated marimo notebook (runs locally or in the browser)
         objectives.json           (imported S3 history) every feasible point of that submission
 
-Commits: the solver is the commit author (GitHub noreply address), the agent and
-model are Co-Authored-By trailers, and Board/Submission/Agent/Model/Lease/Parent/
+Commits: the solver is the commit author, the agent and model are Co-Authored-By trailers, and Board/Submission/Agent/Model/Lease/Parent/
 Verdict/Score/Receipt trailers make the history machine-readable.
 
 CLI:
@@ -33,6 +32,7 @@ import glob
 import hashlib
 import json
 import os
+import re
 import subprocess
 import threading
 import time
@@ -93,10 +93,12 @@ def iso(t: float) -> str:
 
 
 def author_of(handle: str) -> tuple[str, str]:
+    """An address no account can claim. GitHub credits a <login>@users.noreply.github.com commit to whoever
+    holds the login today, so only proved accounts get a GitHub address, by id (see write_submission)."""
     if handle.startswith("hf:"):
         u = handle[3:].strip() or "unknown"
-        return f"{u} (Hugging Face)", f"{u.replace(' ', '-')}@users.noreply.huggingface.co"
-    return handle, f"{handle}@users.noreply.github.com"
+        return f"{u} (Hugging Face)", f"hf-{re.sub(r'[^A-Za-z0-9._-]+', '-', u)}@unverified.ignition.cafe"
+    return handle, f"{re.sub(r'[^A-Za-z0-9._-]+', '-', handle)}@unverified.ignition.cafe"
 
 
 class RecordsRepo:
@@ -253,9 +255,14 @@ class RecordsRepo:
                 "url": f"{self.web_url}/commit/{sha}" if self.web_url else None}
 
     def history(self, rel: str, limit: int = 8) -> list[dict]:
-        """Every commit that touched a record, oldest first: the submitter's commit, then the verdict."""
+        """The commits that touched a record, oldest first: the submitter's commit, then the verdict.
+
+        A commit is trusted when it is on main's first-parent line: written by Ignition (a verdict, an import,
+        a desk commit) or by an editor. Commits that arrive through a merged pull request are the submitter's
+        own, and their author, dates and trailers are whatever the submitter wrote."""
         try:
             out = self.git("log", "--reverse", "--format=%H%x1f%an%x1f%ae%x1f%aI%x1f%cI%x1f%B%x1e", "--", rel)
+            mainline = set(self.git("log", "--first-parent", "--format=%H", "--", rel).split())
         except RuntimeError:
             return []
         rows = []
@@ -273,10 +280,20 @@ class RecordsRepo:
                     k, _, v = ln.partition(": ")
                     trailers.setdefault(k, []).append(v)
             msg = "\n\n".join(paras).splitlines()
-            rows.append({"sha": sha, "author": an, "email": ae, "authored": ad, "committed": cd, "subject": msg[0] if msg else "",
-                         "body": "\n".join(msg[1:]).strip(), "trailers": trailers,
-                         "url": f"{self.web_url}/commit/{sha}" if self.web_url else None})
-        return rows[-limit:]
+            rows.append({"sha": sha, "author": an, "email": ae, "authored": ad, "committed": cd,
+                         "subject": msg[0] if msg else "", "body": "\n".join(msg[1:]).strip(), "trailers": trailers,
+                         "trusted": sha in mainline, "url": f"{self.web_url}/commit/{sha}" if self.web_url else None})
+        return rows if len(rows) <= limit else rows[:1] + rows[1 - limit:]  # keep the first: who sent it
+
+    @staticmethod
+    def pull_request(history: list[dict]) -> int | None:
+        """The pull request a verdict commit names. Only Ignition's own commits are read."""
+        for c in reversed(history):
+            for v in (c["trailers"].get("Pull-Request") or []) if c.get("trusted") else []:
+                m = re.fullmatch(r"#(\d{1,9})", v.strip())
+                if m:
+                    return int(m.group(1))
+        return None
 
     def identities(self) -> dict[str, dict]:
         """GitHub accounts proved by a pull request the gate accepted, by lower-case login."""
@@ -374,6 +391,10 @@ def replay(entries: list[dict]) -> None:
             fronts[b.id] = merged
 
 
+HF_REASON = ("Scored by the ConStellaration leaderboard on Hugging Face, which did not record the constellaration "
+             "version it used. Ignition has not re-run it yet: python -m harness.cs reproduce re-runs it locally.")
+
+
 def reindex(repo: RecordsRepo, store) -> dict:
     """Rebuild the submissions index and S3 front points from the repo alone."""
     entries = repo.entries()
@@ -384,6 +405,10 @@ def reindex(repo: RecordsRepo, store) -> dict:
     counts: dict[str, int] = {}
     for e in entries:
         m, rc, der = e["meta"], e["receipt"], e["derived"]
+        if m.get("source") == "hf" and not (rc.get("receipt") or {}).get("results_sha256"):
+            # The Space ran unpinned and several pinned versions over time and recorded none per result, so
+            # a version in an imported receipt is a guess; older imports wrote "0.2.6 (HF Space)".
+            rc = {**rc, "versions": {}, "reason": HF_REASON}
         b = BOARDS[m["board"]]
         payload = None
         if e["payload"] is not None:
@@ -438,11 +463,10 @@ def import_hf(repo: RecordsRepo, root: str) -> dict:
         created = datetime.fromisoformat(d["submission_time"]).replace(tzinfo=timezone.utc).timestamp()
         sub = {"id": sid, "handle": "hf:" + str(d["user"]).strip(), "agent": "", "model": "", "lease": None,
                "source": "hf", "created": created, "finished": created, "status": "accepted",
-               "reason": "Imported from the Hugging Face ConStellaration leaderboard (scored there with "
-                         "constellaration 0.2.6). Re-verify with scripts/reproduce.py.",
+               "reason": HF_REASON,
                "description": f"Hugging Face submission {d['submission_filename']}",
                "visibility": "public", "score": d.get("score"), "objective": d.get("objective"),
-               "feasibility": d.get("feasibility"), "versions": {"constellaration": "0.2.6 (HF Space)"},
+               "feasibility": d.get("feasibility"), "versions": {},
                "results": None, "receipt": None}
         objectives = None
         if not b.multi:

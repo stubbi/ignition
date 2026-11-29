@@ -195,7 +195,30 @@ def test_only_proved_accounts_have_photos_and_the_desk_cannot_claim_them(tmp_pat
     with TestClient(srv.app) as c:
         ids = c.get("/api/identities").json()["github"]
         assert list(ids) == ["lena"]
-        assert ids["lena"]["avatar"] == "https://avatars.githubusercontent.com/u/77?v=4&s=96"
+        assert ids["lena"]["avatar"] == "/avatars/77.png"
+        assert c.get("/avatars/78.png").status_code == 404  # not in the registry: no open proxy
+        calls = []
+
+        class R:
+            status_code, headers, content = 200, {"content-type": "image/jpeg"}, b"\xff\xd8jpeg"
+
+        monkeypatch.setattr(srv._httpx, "get", lambda url, **kw: calls.append(url) or R())
+        monkeypatch.setenv("ARENA_AVATAR_CACHE", str(tmp_path / "av"))
+        for _ in range(2):
+            r = c.get("/avatars/77.png")
+            assert r.status_code == 200 and r.content == b"\xff\xd8jpeg" and r.headers["content-type"] == "image/jpeg"
+        assert len(calls) == 1 and calls[0].startswith("https://avatars.githubusercontent.com/u/77?")
+
+        (rec / "identities" / "github" / "kim.json").write_text(json.dumps({"login": "kim", "id": 5}))
+
+        def down(url, **kw):
+            calls.append(url)
+            raise srv._httpx.ConnectError("offline")
+
+        monkeypatch.setattr(srv._httpx, "get", down)
+        assert c.get("/avatars/5.png").status_code == 404
+        assert c.get("/avatars/5.png").status_code == 404
+        assert len(calls) == 2  # a failure is remembered for an hour
         r = c.get("/api/desk/next", params={"handle": "lena", "agent": "t", "model": "m"})
         assert r.status_code == 403 and "pull request" in r.json()["detail"]
         assert c.get("/api/desk/next", params={"handle": "bob", "agent": "t", "model": "m"}).status_code == 200

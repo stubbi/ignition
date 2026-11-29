@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import html
 import json
+import re
 import os
 import time
 from datetime import datetime, timezone
@@ -153,7 +154,8 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
 
     def solver_profile(handle: str, view: str) -> dict:
         rows = store.q("SELECT id, board, model, agent, source, created, status, reason, score, credit, "
-                       "record, robust, description, visibility, prev_record FROM submissions "
+                       "record, robust, description, visibility, prev_record, "
+                       "receipt LIKE '%results_sha256%' AS reverified FROM submissions "
                        "WHERE handle=? ORDER BY created DESC LIMIT 300", (handle,))
         rows = [r for r in rows if view != "public" or r["source"] == "hf" or r["visibility"] == "public"]
         boards = {}
@@ -237,7 +239,7 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
 
     @app.get("/api/activity")
     def api_activity(limit: int = 30):
-        subs = store.q("SELECT id, board, handle, agent, model, source, created, status, score, credit, record, "
+        subs = store.q("SELECT id, board, handle, agent, model, source, created, status, reason, score, credit, record, "
                        "visibility FROM submissions WHERE source != 'hf' ORDER BY created DESC LIMIT ?", (limit,))
         subs = [s for s in subs if visible(s)]
         notes = store.q("SELECT id, board, handle, created, kind, text FROM notes ORDER BY id DESC LIMIT ?", (limit,))
@@ -379,8 +381,12 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
     @app.get("/badge/{handle}.svg", include_in_schema=False)
     def badge(handle: str):
         prof = solver_profile(handle, default_view)
-        right = f"{prof['records']} record{'s' if prof['records'] != 1 else ''}" if prof["records"] else \
-            f"{len([s for s in prof['submissions'] if s['status'] == 'accepted'])} verified"
+        ok = [s for s in prof["submissions"]
+              if s["status"] == "accepted" and not (s["reason"] or "").lower().startswith("infeasible")]
+        verified = [s for s in ok if s["source"] != "hf" or s["reverified"]]
+        right = (f"{prof['records']} record{'s' if prof['records'] != 1 else ''}" if prof["records"]
+                 else f"{len(verified)} verified" if verified or len(ok) == 0
+                 else f"{len(ok)} scored on HF")
         lw, rw = 64, 12 + 7 * len(right)
         svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{lw + rw}" height="20" role="img" '
                f'aria-label="Ignition: {html.escape(right)}"><rect width="{lw}" height="20" fill="#13203A"/>'
@@ -396,6 +402,13 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
     @app.get("/favicon.ico", include_in_schema=False)
     def favicon_ico():
         return FileResponse(web / "favicon.svg", media_type="image/svg+xml")
+
+    @app.get("/fonts/{name}", include_in_schema=False)
+    def font(name: str):
+        f = web / "fonts" / name
+        if not re.fullmatch(r"[A-Za-z0-9-]+\.woff2", name) or not f.is_file():
+            raise HTTPException(404, "no such font")
+        return FileResponse(f, media_type="font/woff2", headers={"cache-control": "public, max-age=31536000"})
 
     @app.get("/og.png", include_in_schema=False)
     def og():

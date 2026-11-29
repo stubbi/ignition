@@ -50,3 +50,19 @@ def test_engine_commits_and_reindex_matches(tmp_path):
     e2 = Engine(fresh, 1)
     for bd in BOARDS.values():
         assert abs(eng.community_value(bd) - e2.community_value(bd)) < 1e-12
+
+
+def test_an_imported_result_never_claims_a_verifier_version(tmp_path):
+    rp = repomod.RecordsRepo(tmp_path / "records")
+    b = BOARDS["s2-simple-to-build"]
+    old = {"id": "hf-0123456789ab", "handle": "hf:someone", "source": "hf", "created": 1751400000.0,
+           "finished": 1751400000.0, "status": "accepted", "score": 0.5, "visibility": "public",
+           "reason": "Imported from the Hugging Face ConStellaration leaderboard (scored there with "
+                     "constellaration 0.2.6). Re-verify with scripts/reproduce.py.",
+           "versions": {"constellaration": "0.2.6 (HF Space)"}, "payload": [_boundary(0.001, 1)],
+           "payload_hash": "hf:x", "n_boundaries": 1}
+    rp.write_submission(old, b, [])
+    store = Store(tmp_path / "ix.db")
+    repomod.reindex(rp, store)
+    s = store.submission("hf-0123456789ab")
+    assert s["versions"] == {} and "0.2.6" not in s["reason"] and "harness.cs reproduce" in s["reason"]
