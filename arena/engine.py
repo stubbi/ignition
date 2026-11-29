@@ -258,6 +258,7 @@ class Engine:
                     receipt=json.dumps(rc), results=json.dumps(res.results),
                     reason=f"{why}: the second run did not reproduce the first bit for bit")
                 return
+            self.store.set_front_before(board.id, sub["id"], pareto.front(base))
             front_after = set(pareto.front(base + new_pts))
             keep = [(i, x, y, sub["payload"][i]) for (i, r), (x, y) in zip(feas, new_pts)
                     if (x, y) in front_after]

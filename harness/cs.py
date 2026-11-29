@@ -218,7 +218,7 @@ SAME, MISMATCH, NOISE = 0, 2, 3
 # Ten times the largest difference seen between two machines with the same pinned versions (the QI residual of
 # S-d4bb65522d70, 9.4e-8), and ten thousand times below the 0.01 tolerance of the feasibility check.
 TOLERANCE = 1e-6
-EXACT = ("feasible",)  # decides the verdict with the record decision: must match bit for bit
+EXACT = ("feasible",)  # with the robust badge and the record decision, what must match bit for bit
 NORMALISED = ("violations", "feasibility")  # constraint values, already divided by their bound
 MISSING = object()
 
@@ -245,11 +245,17 @@ def _number(x) -> bool:
     return isinstance(x, (int, float)) and not isinstance(x, bool)
 
 
-def _decision(recorded: list[dict], local: list[dict], board, sub: dict, common: list) -> list[str]:
-    """What would change in the record and credit decision; empty when it stays as recorded. S1 and S2 apply the
-    record rule to the local score and the standing record the verdict was decided against. S3 cannot rebuild the
-    front the set was added to, so it bounds how far the local points can move the hypervolume the set added: by
-    what they add to the recorded points, and what the recorded points add to them."""
+def _robust(r: dict, board) -> bool:
+    """The robust badge: feasible with every normalised violation at most the board's margin."""
+    worst = max(r["violations"]) if r.get("violations") else r.get("feasibility")
+    return bool(r.get("feasible")) and worst is not None and worst <= board.robust_margin
+
+
+def _decision(recorded: list[dict], local: list[dict], board, sub: dict, common: list,
+              front: list | None) -> list[tuple[bool, str]]:
+    """How the local run changes the record and credit decision: (decides, line) for each change, where decides
+    is True when the outcome differs. S1 and S2 apply the record rule to the local score and the standing record the
+    verdict was decided against; S3 adds the local points to the front the set was added to."""
     from arena import engine, pareto
 
     was = bool(sub.get("record"))
@@ -258,27 +264,37 @@ def _decision(recorded: list[dict], local: list[dict], board, sub: dict, common:
             return []
         r = local[0]
         now, _ = engine.single_record(float(r.get("score") or 0.0), float(sub["prev_record"]), r.get("feasible"))
-        return [] if now == was else [f"record: {'a record' if was else 'not a record'} in the receipt, "
-                                      f"{'a record' if now else 'not a record'} here (standing record "
-                                      f"{sub['prev_record']!r})"]
-    p = [tuple(r["point"]) for r in recorded if r.get("feasible") and r.get("point")] + common
-    q = [tuple(r["point"]) for r in local if r.get("feasible") and r.get("point")] + common
-    both = pareto.hypervolume(p + q)
-    up, down = both - pareto.hypervolume(p), both - pareto.hypervolume(q)
-    gain = float(sub.get("credit") or 0.0)
-    if (gain - down > engine.GAIN_EPS) if was else (gain + up <= engine.GAIN_EPS):
-        return []
-    return [f"credit: the set added {gain!r} to the front; the points here could change that by up to "
-            f"{_e(max(up, down))}, enough to change whether it {'is' if was else 'would be'} a record"]
+        return [] if now == was else [(True, f"record: {'a record' if was else 'not a record'} in the receipt, "
+                                             f"{'a record' if now else 'not a record'} here (standing record "
+                                             f"{sub['prev_record']!r})")]
+    base = [tuple(p) for p in front or []]
+    sides = []
+    for rs in (recorded, local):
+        pts = [(i, tuple(r["point"])) for i, r in enumerate(rs) if r.get("feasible") and r.get("point")]
+        after = set(pareto.front(base + [p for _, p in pts] + common))
+        sides.append((pareto.marginal_hypervolume(base, [p for _, p in pts] + common),
+                      sorted(i + 1 for i, p in pts if p in after)))
+    (_, joined), (gain, joins) = sides
+    now, credit = engine.multi_record(gain)
+    out = []
+    if now != was:
+        out.append((True, f"record: {'a record' if was else 'not a record'} in the receipt, "
+                          f"{'a record' if now else 'not a record'} here (adds {gain!r} to the front)"))
+    if joins != joined:
+        out.append((True, f"front: boundary {', '.join(map(str, sorted(set(joins) ^ set(joined))))} "
+                          f"{'joins' if len(joins) > len(joined) else 'changes'} the front here, unlike in the receipt"))
+    if now == was and credit != float(sub.get("credit") or 0.0):
+        out.append((False, f"credit: receipt {float(sub.get('credit') or 0.0)!r}, here {credit!r}"))
+    return out
 
 
 def compare_results(recorded: list[dict], local: list[dict], board, sub: dict | None = None,
-                    common: list | None = None) -> tuple[int, list[str]]:
+                    common: list | None = None, front: list | None = None) -> tuple[int, list[str]]:
     """Compare a recorded verdict with a local run, boundary by boundary and field by field. The feasible decision
     must be identical, and so must the record and credit decision when sub gives the recorded one. Every number may
     differ by TOLERANCE: relative for metrics and the score, and for the normalised constraint values relative
-    above 1 and absolute below. common: S3 points of the set that were not re-run. Returns SAME, NOISE or MISMATCH
-    and one line per field that differs."""
+    above 1 and absolute below. common: S3 points of the set that were not re-run; front: the community front the
+    set was added to. Returns SAME, NOISE or MISMATCH and one line per field that differs."""
     if len(recorded) != len(local):
         return MISMATCH, [f"the record has {len(recorded)} boundaries; the local run has {len(local)}"]
     code, lines = SAME, []
@@ -306,8 +322,17 @@ def compare_results(recorded: list[dict], local: list[dict], board, sub: dict | 
             else:
                 code = MISMATCH
                 lines.append(f"{line} ({what} {_e(d)}, above the {_e(TOLERANCE, 0)} tolerance)")
-    changed = _decision(recorded, local, board, sub, common or []) if sub is not None and code != MISMATCH else []
-    return (MISMATCH, lines + changed) if changed else (code, lines)
+    for i, (a, b) in enumerate(zip(recorded, local)):
+        if _robust(a, board) != _robust(b, board):
+            code = MISMATCH
+            lines.append(f"{'boundary %d: ' % (i + 1) if board.multi else ''}robust: {_robust(a, board)} in the "
+                         f"receipt, {_robust(b, board)} here (largest violation at most {board.robust_margin:g})")
+    if sub is None or code == MISMATCH:
+        return code, lines
+    for decides, line in _decision(recorded, local, board, sub, common or [], front):
+        code = MISMATCH if decides else (NOISE if code == SAME else code)
+        lines.append(line)
+    return code, lines
 
 
 def _record_file(c: httpx.Client, sub: dict, name: str):
@@ -339,6 +364,12 @@ def _imported(c: httpx.Client, sub: dict, board, n: int) -> tuple[list[dict], li
         elif r["feasible"]:
             common.append((x, y))
     return [rows.get(i, {"point": None}) for i in range(n)], common
+
+
+def _front_before(c: httpx.Client, sid: str) -> list | None:
+    """The community front an S3 set was added to, as the replay of the records rebuilds it."""
+    r = c.get(f"/api/submissions/{sid}/front-before")
+    return r.json().get("points") if r.status_code == 200 else None
 
 
 ENVIRONMENT = ("ModuleNotFoundError", "ImportError", "MemoryError", "OSError")  # the local setup, not the boundary
@@ -377,6 +408,11 @@ def reproduce(sid: str) -> int:
             p = p if board.multi else [p]  # imported history can hold more boundaries than a submission may
         n = len(p)
         recorded, common = _imported(c, sub, board, n) if imported else (sub.get("results"), [])
+        front = _front_before(c, sid) if board.multi and sub["status"] == "accepted" else None
+    if board.multi and sub["status"] == "accepted" and front is None:
+        print(f"could not run: the site does not serve the front {sid} was added to ({_url()}/api/submissions/"
+              f"{sid}/front-before), which decides whether it is a record. Point IGN_URL at a site that does.")
+        return 1
     print(f"re-running {sid} ({sub['board']}, {n} boundar{'y' if n == 1 else 'ies'}) with the pinned scorer...")
     resp, why = _local({"board": sub["board"], "boundaries": p, "fidelity": "official"})
     if resp is None:
@@ -408,7 +444,7 @@ def reproduce(sid: str) -> int:
             print("MISMATCH: the hashes differ, and the record has no results to compare field by field.\n"
                   "Report it with an EXPLOIT: note that includes this output.")
             return MISMATCH
-    code, lines = compare_results(recorded, local, board, sub, common)
+    code, lines = compare_results(recorded, local, board, sub, common, front)
     if code == SAME:
         print("MATCH: the recorded numbers reproduce exactly")
     elif code == MISMATCH:

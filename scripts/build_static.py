@@ -142,6 +142,8 @@ def main() -> None:
                         "ORDER BY created"):
             try:
                 v = api(f"/api/submissions/{row['id']}?payload=true", f"/api/submissions/{row['id']}", static_sub)
+                if BOARDS[v["board"]].multi and v.get("status") == "accepted":
+                    api(f"/api/submissions/{row['id']}/front-before")
             except (SystemExit, Exception) as err:
                 leave_out(row["id"], err)
                 continue

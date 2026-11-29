@@ -70,6 +70,17 @@ def test_noise_in_the_objective_moves_the_score_and_keeps_the_verdict():
     assert cs.compare_results([s1], [one_ulp], S1, {"record": 0, "prev_record": 0.98})[0] == cs.NOISE
 
 
+def test_the_robust_badge_must_match_like_the_feasible_decision():
+    """A result is robust when its largest normalised violation is at most 8e-3; that badge is part of the verdict."""
+    at = copy.deepcopy(RECEIPT)
+    at["violations"][2] = at["feasibility"] = S2.robust_margin
+    over = copy.deepcopy(at)
+    over["violations"][2] = over["feasibility"] = S2.robust_margin + 5e-9
+    code, lines = cs.compare_results([at], [over], S2)
+    assert code == cs.MISMATCH and any(x.startswith("robust:") for x in lines), lines
+    assert cs.compare_results([over], [copy.deepcopy(over)], S2)[0] == cs.SAME
+
+
 def test_a_large_violation_may_carry_relative_noise():
     far = {**copy.deepcopy(RECEIPT), "feasible": False, "score": 0.0, "feasibility": 250.0}
     far["violations"][0] = 250.0
@@ -92,17 +103,38 @@ def _s3(x, y, feasible=True):
     return {**copy.deepcopy(RECEIPT), "score": None, "objective": None, "point": [x, y], "feasible": feasible}
 
 
-def test_s3_checks_the_credit_decision_not_a_score():
-    rec = [_s3(-9.0, 6.0), _s3(-8.0, 5.5), _s3(-3.0, 9.0, False)]
-    noise = [_s3(-9.0 * (1 + 1e-13), 6.0), _s3(-8.0, 5.5 * (1 - 1e-13)), _s3(-3.0, 9.0, False)]
-    for record, credit in ((1, 0.25), (0, 0.0)):
-        code, lines = cs.compare_results(rec, noise, S3, {"record": record, "credit": credit})
-        assert code == cs.NOISE, (record, lines)
-    moved = [_s3(-9.0 * (1 + 5e-7), 6.0), _s3(-8.0, 5.5), _s3(-3.0, 9.0, False)]
-    code, lines = cs.compare_results(rec, moved, S3, {"record": 0, "credit": 0.0})
-    assert code == cs.MISMATCH and any(x.startswith("credit:") for x in lines), lines
-    code, _ = cs.compare_results(rec, moved, S3, {"record": 1, "credit": 0.25})
-    assert code == cs.NOISE, "a record that added 0.25 stays one when its points move by 5e-7"
+FRONT = [[-9.5, 6.2], [-8.6, 5.4], [-7.0, 5.0]]  # the community front the set was added to
+
+
+def test_s3_decides_the_record_against_the_front_the_set_was_added_to():
+    behind = [_s3(-9.0, 6.3), _s3(-8.0, 5.6), _s3(-3.0, 9.0, False)]
+    for f in (1 + 1e-10, 1 + 1e-7):  # outward, but still behind the front: no record, as recorded
+        here = [_s3(-9.0 * f, 6.3), _s3(-8.0, 5.6 / f), _s3(-3.0, 9.0, False)]
+        code, lines = cs.compare_results(behind, here, S3, {"record": 0, "credit": 0.0}, front=FRONT)
+        assert code == cs.NOISE, (f, lines)
+    edge = [_s3(-8.6 * (1 - 1e-9), 5.4 * (1 + 1e-9))]  # just behind the front point (-8.6, 5.4)
+    past = [_s3(-8.6 * (1 + 1e-9), 5.4)]  # 1e-9 further out: it adds area
+    code, lines = cs.compare_results(edge, past, S3, {"record": 0, "credit": 0.0}, front=FRONT)
+    assert code == cs.MISMATCH and any(x.startswith("record:") for x in lines), lines
+    ahead = [_s3(-10.0, 6.0), edge[0]]
+    gain = 0.5 * (20 - 6.0) + 0.9 * (6.2 - 6.0)  # what (-10, 6) adds to FRONT under the reference point (1, 20)
+    code, lines = cs.compare_results(ahead, [_s3(-10.0 * (1 + 1e-10), 6.0), edge[0]], S3,
+                                     {"record": 1, "credit": gain}, front=FRONT)
+    assert code == cs.NOISE and any(x.startswith("credit:") for x in lines), lines
+    code, lines = cs.compare_results(ahead, [ahead[0], past[0]], S3, {"record": 1, "credit": gain}, front=FRONT)
+    assert code == cs.MISMATCH and any(x.startswith("front: boundary 2") for x in lines), lines
+
+
+def test_reproduce_needs_the_front_to_decide_an_s3_record(monkeypatch, capsys):
+    rec = [_s3(-9.0, 6.3)]
+    sub = {"id": "S-0123456789ab", "board": S3.id, "source": "github", "status": "accepted", "results": rec,
+           "receipt": {"results_sha256": "other"}, "record": 0, "credit": 0.0}
+    monkeypatch.setattr(cs, "_front_before", lambda c, sid: None)
+    code, out = _run_as(monkeypatch, capsys, sub, {"ok": True, "results": [_s3(-9.0 * (1 + 1e-10), 6.3)]}, raw=[BOUNDARY])
+    assert code == 1 and "front" in out, out
+    monkeypatch.setattr(cs, "_front_before", lambda c, sid: FRONT)
+    code, out = _run_as(monkeypatch, capsys, sub, {"ok": True, "results": [_s3(-9.0 * (1 + 1e-10), 6.3)]}, raw=[BOUNDARY])
+    assert code == cs.NOISE and "EXPLOIT" not in out, out
 
 
 @pytest.mark.parametrize("change,field", [
@@ -294,6 +326,7 @@ def test_reproduce_still_runs_imported_history_beyond_the_submission_limits(monk
     monkeypatch.setattr(cs, "_client", lambda: _Site(sub))
     monkeypatch.setattr(cs, "_payload", lambda c, sid: many)
     monkeypatch.setattr(cs, "_record_file", lambda c, s, name: objectives if name == "objectives.json" else None)
+    monkeypatch.setattr(cs, "_front_before", lambda c, sid: [[-100.0, 0.1]])  # a front that dominates the set
     assert cs.reproduce(sub["id"]) == cs.SAME
     out = capsys.readouterr().out
     assert f"{len(many)} boundaries" in out and "Hugging Face" in out

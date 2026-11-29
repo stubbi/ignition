@@ -37,6 +37,9 @@ CREATE TABLE IF NOT EXISTS front_points (
   board TEXT, submission TEXT, idx INTEGER, x REAL, y REAL, boundary TEXT,
   PRIMARY KEY (board, submission, idx)
 );
+CREATE TABLE IF NOT EXISTS front_before (
+  submission TEXT PRIMARY KEY, board TEXT, points TEXT
+);
 """
 
 
@@ -163,6 +166,15 @@ class Store:
             self._db.executemany(
                 "INSERT OR IGNORE INTO front_points VALUES (?,?,?,?,?,?)",
                 [(board, sid, i, x, y, json.dumps(b)) for i, x, y, b in pts])
+
+    def set_front_before(self, board: str, sid: str, points) -> None:
+        """The community front an S3 set was decided against, kept so anyone can check the decision."""
+        self.x("INSERT OR REPLACE INTO front_before VALUES (?,?,?)",
+               (sid, board, json.dumps([[float(x), float(y)] for x, y in points])))
+
+    def front_before(self, sid: str) -> list | None:
+        r = self.q("SELECT points FROM front_before WHERE submission=?", (sid,))
+        return json.loads(r[0]["points"]) if r else None
 
     def front_points(self, board: str, with_boundary: bool = False) -> list[dict]:
         cols = "submission, idx, x, y" + (", boundary" if with_boundary else "")

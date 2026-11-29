@@ -513,6 +513,7 @@ def replay(entries: list[dict]) -> None:
                 pts = [((float(r["point"][0]), float(r["point"][1])), i) for i, r in enumerate(res)
                        if r.get("feasible")]
             base = fronts.get(b.id, [])
+            der["front_before"] = base
             der["prev_record"] = pareto.hypervolume(base)
             record, credit = engine.multi_record(pareto.marginal_hypervolume(base, [p for p, _ in pts]))
             if record:
@@ -535,6 +536,7 @@ def reindex(repo: RecordsRepo, store) -> dict:
     replay(entries)
     store.x("DELETE FROM submissions")
     store.x("DELETE FROM front_points")
+    store.x("DELETE FROM front_before")
     store.x("DELETE FROM attachments")
     counts: dict[str, int] = {}
     n = 0
@@ -542,7 +544,8 @@ def reindex(repo: RecordsRepo, store) -> dict:
         try:
             _index(repo, store, e)
         except (OSError, ValueError, KeyError, TypeError, IndexError) as err:
-            for table, col in (("submissions", "id"), ("front_points", "submission"), ("attachments", "submission")):
+            for table, col in (("submissions", "id"), ("front_points", "submission"), ("front_before", "submission"),
+                               ("attachments", "submission")):
                 store.x(f"DELETE FROM {table} WHERE {col}=?", (e["meta"]["id"],))
             print(f"skipped {e['rel']}: {err}", file=sys.stderr)
             skipped.append({"dir": e["rel"], "reason": str(err)})
@@ -587,6 +590,8 @@ def _index(repo: RecordsRepo, store, e: dict) -> None:
          json.dumps(rc.get("receipt")) if rc.get("receipt") is not None else None,
          (e["dir"] / "METHOD.md").read_text() if (e["dir"] / "METHOD.md").exists() else None,
          json.dumps(e["rerun"]) if e.get("rerun") else None))
+    if "front_before" in der:
+        store.set_front_before(b.id, m["id"], der["front_before"])
     if der["front_idx"] and payload is not None:
         store.add_front_points(b.id, m["id"], [(i, p[0], p[1], payload[i]) for i, p in der["front_idx"]
                                                if i < len(payload)])

@@ -38,6 +38,16 @@ def test_engine_commits_and_reindex_matches(tmp_path):
 
     fresh = Store(tmp_path / "replayed.db")
     repomod.reindex(rp, fresh)
+    from arena import pareto
+
+    s3 = sorted((store.submission(i) for i in ids if store.submission(i)["board"] == "s3-mhd-stable"),
+                key=lambda s: s["created"])
+    seen = []
+    for s in s3:  # the front each set was decided against: every earlier set's front points
+        want = [list(p) for p in pareto.front(seen)]
+        assert fresh.front_before(s["id"]) == want == store.front_before(s["id"]), s["id"]
+        seen += [(p["x"], p["y"]) for p in fresh.front_points("s3-mhd-stable") if p["submission"] == s["id"]]
+    assert fresh.front_before(ids[0]) is None, "single-boundary tracks have no front"
     for sid in ids:
         a, b = store.submission(sid), fresh.submission(sid)
         if a["status"] not in ("accepted", "rejected"):
@@ -196,3 +206,33 @@ build_static.main()
     assert "left out S-00000000000b: an error nobody expected" in p.stderr, p.stderr[-2000:]
     built = json.loads((site / "build.json").read_text())
     assert [x["id"] for x in built["left_out"]] == ["S-00000000000b"]
+
+
+def test_the_api_serves_the_front_each_set_was_added_to(tmp_path, monkeypatch):
+    import importlib
+
+    from fastapi.testclient import TestClient
+
+    from arena import verifier
+
+    rp = repomod.RecordsRepo(tmp_path / "records")
+    b = BOARDS["s3-mhd-stable"]
+    for k, sid in enumerate(("S-0000000000a1", "S-0000000000a2")):
+        payload = [_boundary(0.0007 * (k + 1), 50 + k)]
+        res = verifier.run(b, payload).results
+        rp.write_submission({"id": sid, "handle": "alice", "source": "arena", "agent": "a", "model": "m",
+                             "created": 1795000000.0 + k, "finished": 1795000000.0 + k, "status": "accepted",
+                             "score": 1.0, "visibility": "public", "reason": "verified", "results": res,
+                             "payload": payload, "payload_hash": sid, "n_boundaries": 1}, b, [])
+    monkeypatch.setenv("ARENA_DB", str(tmp_path / "api.db"))
+    monkeypatch.setenv("ARENA_REPO", str(rp.path))
+    monkeypatch.setenv("ARENA_NO_WORKERS", "1")
+    import arena.server as srv
+
+    importlib.reload(srv)
+    with TestClient(srv.app) as c:
+        first, second = (c.get(f"/api/submissions/{s}/front-before").json() for s in ("S-0000000000a1", "S-0000000000a2"))
+        assert first["points"] == [] and first["hypervolume"] == 0.0
+        own = [[p["x"], p["y"]] for p in srv.store.front_points(b.id) if p["submission"] == "S-0000000000a1"]
+        assert second["points"] == own and own
+        assert c.get("/api/submissions/S-0000000000zz/front-before").status_code == 404

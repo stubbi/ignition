@@ -556,6 +556,19 @@ def get_payload(sid: str):
     return JSONResponse(p, headers={"content-disposition": f'attachment; filename="{sid}.json"'})
 
 
+@app.get("/api/submissions/{sid}/front-before")
+def get_front_before(sid: str):
+    """S3: the community front this set was added to, from the replay of the records. Its marginal hypervolume
+    decides the record and the credit, so `harness.cs reproduce` checks the decision against it."""
+    s = _visible_or_404(sid)
+    pts = store.front_before(sid)
+    if pts is None:
+        raise HTTPException(404, f"{sid} is not an accepted set on a multi-objective track")
+    from . import pareto
+
+    return {"board": s["board"], "submission": sid, "points": pts, "hypervolume": pareto.hypervolume(pts)}
+
+
 @app.get("/api/submissions/{sid}/request")
 def get_request(sid: str):
     """The exact verifier request: pipe it into `python -m arena.eval_worker` to reproduce the verdict."""
