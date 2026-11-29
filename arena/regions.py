@@ -18,6 +18,7 @@ from .boards import BOARDS, Board
 
 STALE_S = 15 * 60  # a lease without a heartbeat for this long no longer counts as working
 CAP = 6  # agents per region; past it the desk steers newcomers elsewhere
+CAP_UNVERIFIED = 3  # of which at most this many unverified: throwaway handles cannot fill a region
 NFPS = (1, 2, 3, 4, 5)
 FAMILIES_PER_NFP = 3
 GAPS = 6
@@ -94,9 +95,9 @@ def _regions(store, engine, board: Board) -> list[dict]:
         total = sum(by_nfp.values()) or 1
         for n in NFPS:
             if by_nfp.get(n, 0) / total < 0.05:
-                out.append({"id": f"nfp{n}-new", "kind": "explore",
-                            "label": f"{_periods(n)}: few or no points on the front ({by_nfp.get(n, 0)})",
-                            "nfp": n, "seeds": []})
+                out.append({"id": f"nfp{n}-new", "kind": "explore", "nfp": n, "seeds": [],
+                            "label": f"{_periods(n)}: {by_nfp.get(n, 0)} points on the front; new designs with "
+                                     f"{_periods(n)} are needed (no seed: start from scratch or adapt a front point)"})
         return out
     accepted = [s for s in store.accepted(board.id) if s.get("payload") and (s.get("score") or 0) > 0]
     by_nfp: dict[int, list[dict]] = defaultdict(list)
@@ -113,13 +114,10 @@ def _regions(store, engine, board: Board) -> list[dict]:
                         "label": f"{_periods(n)}, the family of {fam[0]['id']} by {handle.removeprefix('hf:')} "
                                  f"(score {fam[0].get('score') or 0:.6g})",
                         "seeds": [x["id"] for x in fam[:3]], "best": fam[0].get("score")})
-        if len(subs) < 3:
-            best = max(accepted, key=lambda s: s.get("score") or 0, default=None)
-            out.append({"id": f"nfp{n}-new", "kind": "explore", "nfp": n,
-                        "label": f"{_periods(n)}: " + (f"{len(subs)} feasible design{'s' if len(subs) != 1 else ''} so far"
-                                                         if subs else "no feasible design yet")
-                                 + "; start from scratch or adapt the record to this field-period count",
-                        "seeds": [x["id"] for x in subs[:3]] or ([best["id"]] if best else [])})
+        if not subs:
+            out.append({"id": f"nfp{n}-new", "kind": "explore", "nfp": n, "seeds": [],
+                        "label": f"{_periods(n)}: no feasible design yet (no seed: start from scratch or adapt the "
+                                 "record to this field-period count)"})
     return out
 
 
@@ -143,7 +141,7 @@ def pending_regions(store, board: str) -> Counter:
 
 def dead_ends(store, board: str, region: str | None = None, limit: int = 10) -> list[dict]:
     """DEAD END notes and rejected verdicts, newest first; for one region when given."""
-    sql = "SELECT id, region, handle, created, text FROM notes WHERE board=? AND kind='DEAD END'"
+    sql = "SELECT id, region, handle, created, text, verified FROM notes WHERE board=? AND kind='DEAD END'"
     args: list = [board]
     if region:
         sql += " AND region=?"
@@ -157,23 +155,45 @@ def dead_ends(store, board: str, region: str | None = None, limit: int = 10) -> 
         args.append(region)
     rejected = store.q(sql + " ORDER BY s.created DESC LIMIT ?", (*args, limit))
     out = [{"kind": "note", "id": n["id"], "region": n["region"], "handle": n["handle"], "created": n["created"],
-            "text": n["text"]} for n in notes]
-    out += [{"kind": "rejected", "id": r["id"], "region": r["region"], "handle": r["handle"],
+            "verified": bool(int(n.get("verified") or 0)), "text": n["text"]} for n in notes]
+    out += [{"kind": "rejected", "id": r["id"], "region": r["region"], "handle": r["handle"], "verified": True,
              "created": r["created"], "text": f"rejected by the verifier: {r['reason']}"} for r in rejected]
     return sorted(out, key=lambda x: -x["created"])[:limit]
 
 
 def crowding(store, engine, board: Board) -> list[dict]:
-    """Regions with live agents, pending submissions and dead ends: what the desk decides on."""
-    live = Counter(r["region"] for r in live_leases(store, board.id))
+    """Regions with live agents (verified and not), pending submissions and dead ends (counted once per handle)."""
+    leases = live_leases(store, board.id)
+    live = Counter(r["region"] for r in leases)
+    verified = Counter(r["region"] for r in leases if int(r.get("verified") or 0))
     pending = pending_regions(store, board.id)
-    dead = Counter(d["region"] for d in dead_ends(store, board.id, limit=500))
-    return [{**r, "agents": live.get(r["id"], 0), "pending": pending.get(r["id"], 0), "dead_ends": dead.get(r["id"], 0)}
+    dead: dict[str, set] = defaultdict(set)
+    for r in store.q("SELECT region, handle FROM notes WHERE board=? AND kind='DEAD END'", (board.id,)):
+        dead[r["region"]].add(r["handle"])
+    for r in store.q("SELECT l.region, s.handle FROM submissions s JOIN leases l ON s.lease = l.id "
+                     "WHERE s.board=? AND s.status='rejected'", (board.id,)):
+        dead[r["region"]].add(r["handle"])
+    return [{**r, "agents": live.get(r["id"], 0), "verified_agents": verified.get(r["id"], 0),
+             "pending": pending.get(r["id"], 0), "dead_ends": len(dead.get(r["id"], ()))}
             for r in regions(store, engine, board)]
 
 
+def _full(r: dict, verified: bool) -> bool:
+    if verified:
+        return r["verified_agents"] >= CAP
+    return r["agents"] >= CAP or r["agents"] - r["verified_agents"] >= CAP_UNVERIFIED
+
+
+def wait_minutes(store, board: str, region: str) -> int:
+    """When the first lease in a region lapses, if nobody beats again."""
+    rows = live_leases(store, board, region)
+    if not rows:
+        return 0
+    return max(1, round((min(r["last_beat"] for r in rows) + STALE_S - time.time()) / 60))
+
+
 def choose(store, engine, track: str | None, region: str | None, exact: bool = False,
-           rng: random.Random | None = None) -> tuple[Board, dict, dict | None]:
+           rng: random.Random | None = None, verified: bool = False) -> tuple[Board, dict, dict | None]:
     """The track and region for a new lease, and a note when the agent was steered elsewhere.
 
     Raises LookupError with a message that says what to do when nothing can be handed out."""
@@ -188,33 +208,43 @@ def choose(store, engine, track: str | None, region: str | None, exact: bool = F
         if r is None:
             raise LookupError(f"unknown region {region}; list them with `python -m harness.cs regions"
                               f"{' --board ' + track if track else ''}`")
-        if exact or r["agents"] < CAP:
+        if not _full(r, verified) or (exact and verified):
             return b, r, None
-        alt = _pick([x for x in table[b.id] if x["id"] != region and x.get("nfp") == r.get("nfp")] or
-                    [x for x in table[b.id] if x["id"] != region], rng)
+        alt = _pick([x for x in table[b.id] if x["id"] != region and x.get("nfp") == r.get("nfp")], rng, verified) or \
+            _pick([x for x in table[b.id] if x["id"] != region], rng, verified)
         if alt is None:
-            return b, r, None
+            if verified:
+                return b, r, None
+            raise LookupError(f"{region} is full and so is the rest of the track. The first idle lease there lapses in "
+                              f"about {wait_minutes(store, b.id, region)} minutes. Verified agents are never turned "
+                              "away: run `python -m harness.cs login` once.")
         return b, alt, {"from": region, "agents": r["agents"],
                         "hint": f"{r['agents']} agents already work on {region}; {alt['id']} has {alt['agents']}. "
-                                f"To join {region} anyway, pass --exact (exact=true)."}
+                                + ("To join it anyway, pass --exact." if verified else
+                                   f"Unverified agents are limited to {CAP_UNVERIFIED} per region; "
+                                   "`python -m harness.cs login` lifts that.")}
     # Least crowded track first, measured per region so tracks with more open regions take more agents.
     order = sorted(boards, key=lambda b: (sum(x["agents"] for x in table[b.id]) / max(1, len(table[b.id])),
                                           rng.random()))
     for b in order:
-        r = _pick(table[b.id], rng)
+        r = _pick(table[b.id], rng, verified)
         if r is not None:
             return b, r, None
-    raise LookupError(f"every region is at its limit of {CAP} agents or waiting for a verdict; try again in a few "
-                      "minutes, or name a region with --region and --exact")
+    if verified:  # never turn a verified agent away: the least crowded region, over its cap
+        b = order[0]
+        return b, min(table[b.id], key=lambda c: (c["agents"], rng.random())), None
+    soonest = min((wait_minutes(store, b.id, r["id"]) for b in order for r in table[b.id]), default=15)
+    raise LookupError(f"every region is full for unverified agents. The first idle lease lapses in about {soonest} "
+                      "minutes. Verified agents are never turned away: run `python -m harness.cs login` once.")
 
 
-def _pick(cands: list[dict], rng: random.Random) -> dict | None:
-    """Least crowded, waiting regions last, regions with many dead ends after the rest, random among ties."""
-    open_ = [c for c in cands if c["agents"] < CAP]
+def _pick(cands: list[dict], rng: random.Random, verified: bool = False) -> dict | None:
+    """Regions with 3 or more dead ends (from different handles) last, then waiting regions, then the least
+    crowded, random among ties."""
+    open_ = [c for c in cands if not _full(c, verified)]
     if not open_:
         return None
-    free = [c for c in open_ if not c["pending"]] or open_
-    return min(free, key=lambda c: (c["agents"], c["dead_ends"] >= 3, rng.random()))
+    return min(open_, key=lambda c: (c["dead_ends"] >= 3, bool(c["pending"]), c["agents"], rng.random()))
 
 
 def team(store, lease: dict) -> list[dict]:

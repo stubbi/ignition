@@ -98,13 +98,24 @@ def main() -> None:
             api(f"/api/reports/{r['slug']}")
         for pb in problems.PROBLEMS:
             api(f"/api/problems/{pb['id']}")
+        from arena.server import repo as records, store as db
+
+        def record_links(v: dict) -> dict:
+            """Seed payload links point at the record files in the records repository: the site has no payload API."""
+            for x in v.get("seeds", []):
+                sub = db.submission(x["submission"])
+                if sub:
+                    x["payload_url"] = raw + str(records.rel_dir(sub["board"], sub["id"], sub["created"])) + "/submission.json"
+            return v
+
+        api("/api/desk/regions", "/api/regions")
         handles, sids = set(), []
         for b in BOARDS:
             lb = api(f"/api/board/{b}/leaderboard")
             handles |= {s["handle"] for s in lb["solvers"]}
             for x in ("notes", "reading") + (("front", "gaps") if BOARDS[b].multi else ()):
                 api(f"/api/board/{b}/{x}")
-            api(f"/api/board/{b}/frontier?k=10", f"/api/board/{b}/frontier")
+            api(f"/api/board/{b}/frontier?k=10", f"/api/board/{b}/frontier", record_links)
             api(f"/api/board/{b}/deadends")
             api(f"/api/hashes/{b}")
 

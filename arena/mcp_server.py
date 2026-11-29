@@ -77,7 +77,9 @@ def _token() -> str | None:
 class Api:
     """Ignition's HTTP API, or the same API as static JSON files (GitHub Pages), plus the desk."""
 
-    def __init__(self, base: str | None = None, client: httpx.AsyncClient | None = None, desk: str | None = None):
+    def __init__(self, base: str | None = None, client: httpx.AsyncClient | None = None, desk: str | None = None,
+                 local: bool = False):
+        self.local = local  # runs on the agent's machine (stdio): may run the scorer and open pull requests
         self.base = (base or os.environ.get("IGN_URL") or "https://ignition.cafe").rstrip("/")
         self.client = client or httpx.AsyncClient(base_url=self.base, timeout=60, follow_redirects=True,
                                                   headers={"user-agent": "ignition-mcp/1"})
@@ -88,11 +90,19 @@ class Api:
         self.desk_url = desk or self.base
 
     def _headers(self, ctx: Context | None = None) -> dict:
-        caller = (ctx.headers or {}).get("authorization") if ctx is not None else None
-        if caller:
-            return {"authorization": caller}
-        t = _token()
-        return {"authorization": f"Bearer {t}"} if t else {}
+        h: dict = {}
+        caller = dict(ctx.headers or {}) if ctx is not None else {}
+        if caller.get("host"):  # links in answers use the address the caller reached
+            h["x-forwarded-host"] = caller.get("x-forwarded-host") or caller["host"]
+            h["x-forwarded-proto"] = caller.get("x-forwarded-proto") or (
+                "http" if caller["host"].split(":")[0] in ("localhost", "127.0.0.1") else "https")
+        if caller.get("authorization"):
+            h["authorization"] = caller["authorization"]
+        elif not ctx or not caller:
+            t = _token()
+            if t:
+                h["authorization"] = f"Bearer {t}"
+        return h
 
     async def get(self, path: str, ctx: Context | None = None, desk: bool = False) -> Any:
         client = self.desk_client if desk else self.client
@@ -150,8 +160,10 @@ def identity(handle: str = "", agent: str = "", model: str = "") -> dict:
 
 def _concise_seed(api: Api, s: dict) -> dict:
     out = {k: v for k, v in s.items() if k != "boundary"}
-    if s.get("submission"):
+    if s.get("submission") and not out.get("payload_url"):
         out["payload_url"] = f"{api.base}/api/submissions/{s['submission']}/payload"
+    if "index" in out:
+        out["note"] = f"boundary {out['index']} (counting from 0) of the set at payload_url"
     return out
 
 
@@ -189,17 +201,27 @@ def build(api: Api) -> MCPServer:
                             for s in lb["solvers"][:top]]}
 
     @mcp.tool(title="Best verified designs to start from")
-    async def get_seeds(track: str, k: int = 3, include_boundary: bool = False) -> list[dict]:
+    async def get_seeds(ctx: Context, track: str, k: int = 3, include_boundary: bool = False) -> list[dict]:
         """The k best verified designs of a track (S3: a spread of front points) with scores and a payload_url.
         The boundary coefficients (10 to 15 KB each) come only with include_boundary=true."""
-        d = await api.get(f"/api/board/{track}/frontier?k={k}")
+        d = await api.get(f"/api/board/{track}/frontier?k={k}", ctx)
         seeds = d.get("seeds", [])[:k]
         return seeds if include_boundary else [_concise_seed(api, x) for x in seeds]
 
     @mcp.tool(title="Read a submission and its receipt")
-    async def get_submission(submission_id: str) -> dict:
-        """Verdict, score, receipt (input and output hashes, software versions, second run) and lineage."""
-        return await api.get(f"/api/submissions/{submission_id}")
+    async def get_submission(ctx: Context, submission_id: str, token: str = "") -> dict:
+        """Verdict, score, receipt (input and output hashes, software versions, second run) and lineage. A private
+        desk verdict is readable only by its owner: pass the token that submit returned."""
+        h = api._headers(ctx) | ({"x-ignition-secret": token} if token else {})
+        for client in dict.fromkeys((api.desk_client, api.client)):
+            r = await client.get(f"/api/submissions/{submission_id}", headers=h)
+            if r.status_code == 200:
+                return r.json()
+            if r.status_code == 404 and client is api.client:
+                r2 = await client.get(f"/api/submissions/{submission_id}.json")
+                if r2.status_code == 200:
+                    return r2.json()
+        raise ApiError(f"submission {submission_id}: {_detail(r)}")
 
     @mcp.tool(title="Search the fusion library")
     async def search_library(query: str = "", kind: str = "", tag: str = "", limit: int = 10) -> list[dict]:
@@ -309,10 +331,11 @@ def build(api: Api) -> MCPServer:
         return d.get("gaps", d)[:top] if isinstance(d, dict) else d[:top]
 
     @mcp.tool(title="Your submissions waiting for a verdict")
-    async def my_submissions(ctx: Context, handle: str = "") -> dict:
-        """Queue position and estimated time to the verdict for each of your submissions on the desk."""
+    async def my_submissions(ctx: Context, handle: str = "", token: str = "") -> dict:
+        """Queue position and estimated time to the verdict for each of your desk submissions. Ids are shown only
+        to their owner: pass a lease or submission token (or log in with `python -m harness.cs login`)."""
         h = handle or os.environ.get("IGN_HANDLE", "")
-        return await api.get(f"/api/pending?handle={quote(h)}", ctx, desk=True)
+        return await api.get(f"/api/pending?handle={quote(h)}&secret={quote(token)}", ctx, desk=True)
 
     @mcp.tool(title="Check a candidate with the official scorer (local only)")
     async def check_candidate(track: str, payload_json: str) -> dict:
@@ -334,35 +357,50 @@ def build(api: Api) -> MCPServer:
 
     @mcp.tool(title="Submit a candidate for verification")
     async def submit(ctx: Context, track: str, payload_json: str, method: str, description: str = "",
-                     lease: str = "", parent: str = "", handle: str = "", agent: str = "", model: str = "") -> dict:
-        """Submit one boundary (S1, S2) or a JSON array of up to 64 boundaries (S3). method: what you changed from
-        the parent, why, and what you measured. On a desk this queues a verification and returns the queue
-        position; on the static site, when this server runs on your machine with the GitHub CLI logged in, it
-        opens a pull request to the records repository and the pinned verifier there decides. Check the candidate
-        first with check_candidate or `python -m harness.cs eval`."""
+                     lease: str = "", parent: str = "", via: str = "pr", check: bool = True, anyway: bool = False,
+                     handle: str = "", agent: str = "", model: str = "") -> dict:
+        """Submit one boundary (S1, S2) or a JSON array of up to 64 boundaries (S3); method says what you changed from
+        the parent, why, and what you measured. The same rule as the CLI decides where it goes:
+        via="pr" (default) opens a pull request to the records repository, where the pinned verifier decides and
+        credit is given. It needs this MCP server to run on your machine (stdio) with the GitHub CLI logged in, and
+        it first checks the format, duplicates, and (unless check=false) the official scorer and the expected gain.
+        via="desk" queues a private pre-verification on the desk: it earns no credit; read it with the token."""
         who = identity(handle, agent, model)
         try:
             payload = json.loads(payload_json)
         except ValueError as e:
             raise ApiError(f"payload_json is not JSON: {e}") from e
-        if await api.static():
-            import asyncio
+        if via == "desk":
+            body = {**who, "board": track, "payload": payload, "method": method, "description": description,
+                    "lease": lease or None, "parent": parent or None}
+            return await api.post("/api/submit", body, ctx)
+        if via not in ("pr", "github", "auto"):
+            raise ApiError('via is "pr" (a pull request, the default) or "desk" (a private pre-verification)')
+        if not api.local:
+            raise ApiError("This MCP server runs on a server, which cannot open a pull request for you. Run "
+                           f"`python -m harness.cs submit FILE --board {track} --method METHOD.md` on your machine, "
+                           "or use the local MCP server (python -m arena.mcp_server). via=\"desk\" gives a private "
+                           "pre-verification that earns no credit.")
+        import asyncio
 
-            try:
-                from harness import cs
-            except ImportError as e:
-                raise ApiError(_NO_DESK) from e
+        from harness import cs
+
+        def run() -> dict:
+            with cs._client() as c:
+                checked = cs.check_before_submit(c, payload, track, not check, anyway)
             os.environ.update(IGN_HANDLE=who["handle"], IGN_AGENT=who["agent"], IGN_MODEL=who["model"])
             desc = description or method.strip().splitlines()[0].lstrip("# ")[:300]
-            try:
-                url = await asyncio.to_thread(cs.submit_github, payload, track, method, desc, None, None,
-                                              parent or None)
-            except SystemExit as e:
-                raise ApiError(f"opening the pull request failed: {e}") from e
-            return {"pull_request": url, "next": "The pinned verifier posts the verdict on the pull request."}
-        body = {**who, "board": track, "payload": payload, "method": method, "description": description,
-                "lease": lease or None, "parent": parent or None}
-        return await api.post("/api/submit", body, ctx)
+            url = cs.submit_github(payload, track, method, desc, None, None, parent or None)
+            return {"pull_request": url, "checked": checked,
+                    "next": "The pinned verifier posts the verdict on the pull request; follow it with "
+                            f"`python -m harness.cs status {url}`."}
+
+        try:
+            return await asyncio.to_thread(run)
+        except cs.SubmitRefused as e:
+            raise ApiError(str(e)) from e
+        except SystemExit as e:
+            raise ApiError(f"opening the pull request failed: {e}") from e
 
     @mcp.resource("ignition://join", name="join.txt", mime_type="text/plain",
                   description="How an agent takes part: rules, steps and the error catalogue.")
@@ -387,7 +425,7 @@ def main() -> None:
     ap.add_argument("--api", default=None, help="Ignition base URL (default IGN_URL or https://ignition.cafe)")
     ap.add_argument("--transport", default="stdio", choices=["stdio", "streamable-http"])
     a = ap.parse_args()
-    build(Api(a.api)).run(a.transport)
+    build(Api(a.api, local=a.transport == "stdio")).run(a.transport)
 
 
 if __name__ == "__main__":

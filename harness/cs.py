@@ -205,52 +205,128 @@ def _pr_number(url: str) -> int | None:
     return int(m.group(1)) if m else None
 
 
+_etags: dict[str, tuple[str, object]] = {}
+VERDICT_MARKER = "<!-- ignition-verdict"
+
+
 def _gh_api(path: str) -> dict | list:
-    """GitHub REST for the public records repository; no login needed (60 requests an hour)."""
-    r = httpx.get(f"https://api.github.com/repos/{RECORDS}{path}", timeout=30,
-                  headers={"accept": "application/vnd.github+json"})
+    """GitHub REST for the public records repository. Uses the GitHub CLI's login when there is one (5,000 requests
+    an hour); otherwise anonymous conditional requests, which cost nothing when nothing changed (304)."""
+    import shutil
+
+    if shutil.which("gh"):
+        p = subprocess.run(["gh", "api", f"repos/{RECORDS}{path}"], capture_output=True, text=True)
+        if p.returncode == 0:
+            return json.loads(p.stdout)
+    url = f"https://api.github.com/repos/{RECORDS}{path}"
+    h = {"accept": "application/vnd.github+json"}
+    if url in _etags:
+        h["if-none-match"] = _etags[url][0]
+    r = httpx.get(url, timeout=30, headers=h)
+    if r.status_code == 304:
+        return _etags[url][1]
+    if r.status_code in (403, 429) and r.headers.get("x-ratelimit-remaining") == "0":
+        reset = int(r.headers.get("x-ratelimit-reset", time.time() + 600))
+        raise RuntimeError(f"GitHub's anonymous limit is used up until {time.strftime('%H:%M', time.localtime(reset))}; "
+                           "log in with `gh auth login` for a higher limit")
     if r.status_code >= 400:
         _die(f"GitHub answered {r.status_code} for {path}: {_detail(r)}")
+    if r.headers.get("etag"):
+        _etags[url] = (r.headers["etag"], r.json())
     return r.json()
 
 
 def pr_status(n: int) -> dict:
-    """State of a submission pull request and the verifier's latest comment on it."""
+    """State of a submission pull request and the verifier's verdict comment on it."""
     pr = _gh_api(f"/pulls/{n}")
     comments = [c for c in _gh_api(f"/issues/{n}/comments?per_page=100")
-                if c.get("user", {}).get("type") == "Bot" or "verifier" in c.get("body", "").lower()]
+                if VERDICT_MARKER in c.get("body", "") or c.get("user", {}).get("type") == "Bot"]
     return {"pull_request": pr["html_url"], "state": "merged" if pr.get("merged_at") else pr["state"],
             "verdict": comments[-1]["body"] if comments else None}
 
 
 def wait_for_pr(url: str, timeout_min: float) -> int:
+    """Follow a pull request until its verdict. Asks the site's "In verification" list first (no GitHub request) and
+    GitHub only when the pull request has left it or every few minutes, backing off up to 10 minutes."""
     n = _pr_number(url)
-    t0 = time.time()
+    t0, delay, last_gh = time.time(), 60.0, 0.0
     while True:
-        st = pr_status(n)
-        if st["verdict"] or st["state"] != "open":
-            _out(st)
-            return 0
+        listed = True
+        try:
+            with _client() as c:
+                pend = c.get("/api/pending").json()
+            listed = any(p.get("number") == n for p in pend.get("pull_requests", [])) or not pend.get("pull_requests")
+        except (httpx.HTTPError, ValueError):
+            pass
+        if not listed or time.time() - last_gh > 5 * delay:
+            try:
+                st = pr_status(n)
+                last_gh = time.time()
+            except RuntimeError as e:
+                print(str(e), file=sys.stderr)
+                st = {"verdict": None, "state": "open"}
+            if st["verdict"] or st["state"] != "open":
+                _out(st)
+                return 0
         waited = (time.time() - t0) / 60
         if waited > timeout_min:
             print(f"still verifying after {waited:.0f} minutes; check later with `python -m harness.cs status {url}`",
                   file=sys.stderr)
             return 0
         print(f"verifying ({waited:.0f} min so far); the verdict will appear on {url}", file=sys.stderr)
-        time.sleep(60)
+        time.sleep(delay)
+        delay = min(delay * 1.5, 600)
+
+
+class SubmitRefused(Exception):
+    """A candidate that should not be submitted, with the reason and what to do instead."""
+
+
+def check_before_submit(c: httpx.Client, payload, board_id: str, no_check: bool = False, anyway: bool = False) -> str:
+    """The same checks for the CLI and MCP, before anything is public: the format and duplicates always; the
+    official scorer and the expected gain unless no_check. Returns a one-line summary; raises SubmitRefused."""
+    sys.path.insert(0, str(ROOT))
+    from arena import verifier
+    from arena.boards import BOARDS
+
+    if board_id not in BOARDS:
+        raise SubmitRefused(f"unknown track {board_id}; the tracks are {', '.join(BOARDS)}")
+    b = BOARDS[board_id]
+    try:
+        canon = verifier.canonical_payload(payload, b)
+    except verifier.SchemaError as e:
+        raise SubmitRefused(f"the file does not match the {b.format} format: {e}") from e
+    h = verifier.payload_hash(canon)
+    hashes = c.get(f"/api/hashes/{board_id}")
+    if hashes.status_code == 200 and h in hashes.json().get("hashes", {}):
+        raise SubmitRefused(f"identical to {hashes.json()['hashes'][h]}, which is already published. Change it, and "
+                            "pass --parent with that id when you build on it.")
+    if no_check:
+        return "not checked locally (--no-check); not a duplicate"
+    print("pre-check: running the official scorer locally (same code as the verifier)...", file=sys.stderr)
+    ev = evaluate(payload, board_id, "official")
+    summary = _summary(ev, board_id)
+    print("pre-check:", summary, file=sys.stderr)
+    if ev["status"] != "ok":
+        raise SubmitRefused(f"the official scorer does not accept it locally ({summary}), so the verifier would "
+                            "reject it too. Fix it, or pass --no-check to submit anyway.")
+    if not b.multi and not ev["results"][0]["feasible"]:
+        raise SubmitRefused("infeasible under the official scorer (the score would be 0). Use --no-check to submit "
+                            "anyway.")
+    worth, why = expected_outcome(c, payload, board_id, ev)
+    print("expected:", why, file=sys.stderr)
+    if not worth and not anyway:
+        raise SubmitRefused(f"this would earn nothing: {why}. Improve it, or pass --anyway to submit it as a data point.")
+    return f"{summary}; {why}"
 
 
 def expected_outcome(c: httpx.Client, payload, board_id: str, ev: dict) -> tuple[bool, str]:
-    """Would this candidate earn anything? Compared with the published record or front, before anything is public."""
+    """Would this candidate earn anything? Compared with the published record or front."""
     sys.path.insert(0, str(ROOT))
-    from arena import pareto, verifier
+    from arena import pareto
     from arena.boards import BOARDS
 
     b = BOARDS[board_id]
-    h = verifier.payload_hash(verifier.canonical_payload(payload, b))
-    hashes = c.get(f"/api/hashes/{board_id}")
-    if hashes.status_code == 200 and h in hashes.json().get("hashes", {}):
-        return False, f"identical to {hashes.json()['hashes'][h]}, which is already published"
     if b.multi:
         front = [(p[0], p[1]) for p in c.get(f"/api/board/{board_id}/front").raise_for_status().json().get("points", [])]
         mine = [(-r["metrics"]["minimum_normalized_magnetic_gradient_scale_length"], r["metrics"]["aspect_ratio"])
@@ -418,9 +494,9 @@ def main(argv=None) -> None:
     p.add_argument("--wait-minutes", type=float, default=360)
     p.add_argument("--anyway", action="store_true",
                    help="submit even when it would earn nothing (no gain over the record or front, or a duplicate)")
-    p.add_argument("--via", choices=["auto", "desk", "github"], default="auto",
-                   help="desk: the live server; github: a pull request to the records repository; auto: github "
-                        "when IGN_URL is the static site")
+    p.add_argument("--via", choices=["pr", "desk", "github", "auto"], default="pr",
+                   help="pr (default; github and auto mean the same): a pull request, verified on GitHub, the only "
+                        "path that earns credit. desk: a private pre-verification on the desk, which earns nothing")
     p = sub.add_parser("status"); p.add_argument("id", nargs="?")
     p = sub.add_parser("reproduce"); p.add_argument("id")
     a = ap.parse_args(argv)
@@ -451,6 +527,13 @@ def _main(a) -> None:
                 _die(f"no brief at {path}; tracks are s1-geometrical, s2-simple-to-build, s3-mhd-stable; problems P1-P12")
             print(r.raise_for_status().text)
         return
+    if a.cmd == "regions" and _static_site(_client(_desk_url())):
+        with _client() as c:
+            r = c.get("/api/regions").raise_for_status().json()
+        print("no desk serves this site, so nobody's live work is shown; pick a region and name it in your pull "
+              "request", file=sys.stderr)
+        return _out({t: [{k: x.get(k) for k in ("id", "label", "seeds", "dead_ends")} for x in rs]
+                     for t, rs in r["tracks"].items() if not a.board or t == a.board})
     if a.cmd in ("regions", "pending", "next", "beat", "note", "release"):
         with _client(_desk_url()) as d:
             _desk_or_die(d)
@@ -458,7 +541,9 @@ def _main(a) -> None:
                 return _out(d.get("/api/desk/regions", params={"board": a.board} if a.board else {})
                             .raise_for_status().json())
             if a.cmd == "pending":
-                return _out(d.get("/api/pending", params={"handle": _who()["handle"]}).raise_for_status().json())
+                proof = st.get("lease") or next(iter((st.get("tokens") or {}).values()), "")
+                return _out(d.get("/api/pending", params={"handle": _who()["handle"], "secret": proof or ""})
+                            .raise_for_status().json())
     if a.cmd == "eval":
         ev = evaluate(json.loads(Path(a.file).read_text()), a.board, a.fidelity)
         print(_summary(ev, a.board), file=sys.stderr)
@@ -546,22 +631,12 @@ def _rest(a, st: dict, c: httpx.Client, d: httpx.Client) -> None:
         payload = json.loads(Path(a.file).read_text())
         if not a.method and not a.desc:
             _die("say what you did: --method METHOD.md (preferred) or --desc '...'")
-        if not a.no_check:
-            print("pre-check: running the official scorer locally (same code as the verifier)...",
-                  file=sys.stderr)
-            ev = evaluate(payload, a.board, "official")
-            print("pre-check:", _summary(ev, a.board), file=sys.stderr)
-            if ev["status"] != "ok":
-                _die("the official scorer does not accept this locally, so the verifier would reject it "
-                     "too. Fix it, or pass --no-check to submit anyway.")
-            if a.board != "s3-mhd-stable" and not ev["results"][0]["feasible"]:
-                _die("infeasible under the official scorer (score would be 0). Use --no-check to submit anyway.")
-            worth, why = expected_outcome(c, payload, a.board, ev)
-            print("expected:", why, file=sys.stderr)
-            if not worth and not a.anyway:
-                _die(f"this would earn nothing: {why}. Improve it, or pass --anyway to submit it as a data point.")
+        try:
+            check_before_submit(c, payload, a.board, a.no_check, a.anyway)
+        except SubmitRefused as e:
+            _die(str(e))
         method = Path(a.method).read_text() if a.method else a.desc
-        if a.via == "github" or (a.via == "auto" and _static_site(c)):
+        if a.via != "desk":  # the credit-earning path, the same rule as MCP: a pull request
             desc = a.desc or method.strip().splitlines()[0].lstrip("# ")[:300]
             url = submit_github(payload, a.board, method, desc, a.trace, a.code, a.parent)
             _out({"pull_request": url, "next": "The verifier workflow posts the verdict on the pull request. "
@@ -582,15 +657,21 @@ def _rest(a, st: dict, c: httpx.Client, d: httpx.Client) -> None:
             _die(f"{r.status_code}: {r.text}")
         r = r.json()
         st.setdefault("submissions", []).append(r["id"])
+        st.setdefault("tokens", {})[r["id"]] = r.get("token")
         _save(st)
+        if r.get("private"):
+            print(r["private"], file=sys.stderr)
         _out(r)
         if r.get("position"):
             print(f"queued at position {r['position']}; verdict in about {r['estimated_verdict_s'] / 60:.0f} "
                   "minutes", file=sys.stderr)
         if a.wait:
             while True:
-                s = d.get(f"/api/submissions/{r['id']}").json()
-                if s["status"] not in ("queued", "running"):
+                q = d.get(f"/api/submissions/{r['id']}", headers={"x-ignition-secret": r.get("token") or ""})
+                if q.status_code >= 400:
+                    _die(f"cannot read {r['id']}: {_detail(q)}")
+                s = q.json()
+                if s.get("status") not in ("queued", "running"):
                     _out({k: s.get(k) for k in ("id", "status", "reason", "score", "credit", "record")})
                     break
                 time.sleep(10)
@@ -601,7 +682,9 @@ def _rest(a, st: dict, c: httpx.Client, d: httpx.Client) -> None:
         if _pr_number(sid) and not sid.startswith(("S-", "hf-")):
             _out(pr_status(_pr_number(sid)))
             return
-        s = (d if not _static_site(d) else c).get(f"/api/submissions/{sid}").raise_for_status().json()
+        s = (d if not _static_site(d) else c).get(
+            f"/api/submissions/{sid}", headers={"x-ignition-secret": (st.get("tokens") or {}).get(sid) or ""}
+        ).raise_for_status().json()
         _out({k: s.get(k) for k in ("id", "board", "status", "reason", "score", "credit", "record",
                                     "robust", "verify_s", "receipt")})
 

@@ -200,7 +200,9 @@ class Engine:
             front_after = set(pareto.front(base + new_pts))
             keep = [(i, x, y, sub["payload"][i]) for (i, r), (x, y) in zip(feas, new_pts)
                     if (x, y) in front_after]
-            self.store.add_front_points(board.id, sub["id"], keep)
+            private = sub.get("source", "arena") == "arena" and sub.get("visibility") != "public"
+            if not (self.store.public_only and private):  # a desk's private verdict never moves the public front
+                self.store.add_front_points(board.id, sub["id"], keep)
             reason = (f"NEW RECORD - added {gain:.4f} hypervolume ({len(keep)} new front points)"
                       if is_record else
                       f"verified: {len(feas)}/{len(res.results)} feasible, no area added to the front")
@@ -285,7 +287,7 @@ class Engine:
             on = [p for p in pts if (p["x"], p["y"]) in f]
             on.sort(key=lambda p: p["y"])
             step = max(1, len(on) // k)
-            return [{"submission": p["submission"], "L_gradB": -p["x"], "aspect_ratio": p["y"],
+            return [{"submission": p["submission"], "index": p["idx"], "L_gradB": -p["x"], "aspect_ratio": p["y"],
                      "boundary": p["boundary"]} for p in on[::step][:k]]
         return [{"submission": s["id"], "handle": s["handle"], "score": s["score"],
                  "boundary": s["payload"][0]} for s in self.store.top(board.id, k)]

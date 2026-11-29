@@ -41,6 +41,13 @@ CREATE TABLE IF NOT EXISTS front_points (
 
 
 class Store:
+    # In desk mode the public numbers (best, top, accepted, the S3 front) leave out private desk verdicts.
+    public_only = False
+    PUBLIC = " AND (source != 'arena' OR visibility = 'public')"
+
+    def _pub(self) -> str:
+        return self.PUBLIC if self.public_only else ""
+
     def __init__(self, path: str | Path):
         self.path = str(path)
         self._lock = threading.RLock()
@@ -52,9 +59,12 @@ class Store:
         for col in ("parent", "receipt", "method", "commit_sha"):  # migrate older databases
             if col not in cols:
                 self._db.execute(f"ALTER TABLE submissions ADD COLUMN {col} TEXT")
-        for table, col in (("leases", "region"), ("leases", "role"), ("notes", "region"), ("notes", "evidence")):
+        for table, col in (("leases", "region"), ("leases", "role"), ("leases", "secret_sha"), ("leases", "verified"),
+                           ("leases", "ip"), ("notes", "region"), ("notes", "evidence"), ("notes", "verified"),
+                           ("submissions", "secret_sha")):
             if col not in {r[1] for r in self._db.execute(f"PRAGMA table_info({table})")}:
-                self._db.execute(f"ALTER TABLE {table} ADD COLUMN {col} TEXT")
+                kind = "INTEGER DEFAULT 0" if col == "verified" else "TEXT"
+                self._db.execute(f"ALTER TABLE {table} ADD COLUMN {col} {kind}")
         self._db.execute("CREATE TABLE IF NOT EXISTS desk_tokens (token_sha256 TEXT PRIMARY KEY, login TEXT, created REAL)")
         self._db.execute("CREATE TABLE IF NOT EXISTS device_logins (device_code TEXT PRIMARY KEY, created REAL)")
 
@@ -72,11 +82,13 @@ class Store:
 
     # ------------------------------------------------------------------ leases
     def new_lease(self, board: str, handle: str, agent: str, model: str, region: str | None = None,
-                  role: str | None = None) -> str:
+                  role: str | None = None, secret_sha: str | None = None, verified: bool = False,
+                  ip: str | None = None) -> str:
         lid = "L-" + uuid.uuid4().hex[:12]
         now = time.time()
-        self.x("INSERT INTO leases (id, board, handle, agent, model, created, last_beat, region, role) "
-               "VALUES (?,?,?,?,?,?,?,?,?)", (lid, board, handle, agent, model, now, now, region, role))
+        self.x("INSERT INTO leases (id, board, handle, agent, model, created, last_beat, region, role, secret_sha, "
+               "verified, ip) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+               (lid, board, handle, agent, model, now, now, region, role, secret_sha, int(verified), ip))
         return lid
 
     def lease(self, lid: str) -> dict | None:
@@ -95,11 +107,13 @@ class Store:
 
     # ------------------------------------------------------------------ notes
     def add_note(self, lid: str, board: str, handle: str, kind: str, text: str, region: str | None = None,
-                 evidence: list | None = None) -> int:
+                 evidence: list | None = None, verified: bool = False) -> int:
         with self._lock:
             cur = self._db.execute(
-                "INSERT INTO notes (lease, board, handle, created, kind, text, region, evidence) VALUES (?,?,?,?,?,?,?,?)",
-                (lid, board, handle, time.time(), kind, text, region, json.dumps(evidence) if evidence else None))
+                "INSERT INTO notes (lease, board, handle, created, kind, text, region, evidence, verified) "
+                "VALUES (?,?,?,?,?,?,?,?,?)",
+                (lid, board, handle, time.time(), kind, text, region, json.dumps(evidence) if evidence else None,
+                 int(verified)))
             return int(cur.lastrowid)
 
     def notes(self, board: str, since: int = 0, limit: int = 50) -> list[dict]:
@@ -130,21 +144,22 @@ class Store:
 
     def accepted(self, board: str) -> list[dict]:
         return [_decode(r) for r in self.q(
-            "SELECT * FROM submissions WHERE board=? AND status='accepted' ORDER BY created", (board,))]
+            "SELECT * FROM submissions WHERE board=? AND status='accepted'" + self._pub() + " ORDER BY created",
+            (board,))]
 
     def recent(self, board: str, limit: int = 50) -> list[dict]:
         return [_decode(r) for r in self.q(
             "SELECT * FROM submissions WHERE board=? ORDER BY created DESC LIMIT ?", (board, limit))]
 
     def best(self, board: str) -> dict | None:
-        r = self.q("SELECT * FROM submissions WHERE board=? AND status='accepted' AND score IS NOT NULL "
-                   "ORDER BY score DESC, created ASC LIMIT 1", (board,))
+        r = self.q("SELECT * FROM submissions WHERE board=? AND status='accepted' AND score IS NOT NULL" + self._pub() +
+                   " ORDER BY score DESC, created ASC LIMIT 1", (board,))
         return _decode(r[0]) if r else None
 
     def top(self, board: str, k: int) -> list[dict]:
         return [_decode(r) for r in self.q(
-            "SELECT * FROM submissions WHERE board=? AND status='accepted' AND score>0 "
-            "ORDER BY score DESC, created ASC LIMIT ?", (board, k))]
+            "SELECT * FROM submissions WHERE board=? AND status='accepted' AND score>0" + self._pub() +
+            " ORDER BY score DESC, created ASC LIMIT ?", (board, k))]
 
     # ------------------------------------------------------------------ attachments
     def add_attachment(self, sid: str, kind: str, name: str, content: str) -> None:
@@ -191,6 +206,7 @@ class _Tx:
 
 
 def _decode(r: dict) -> dict:
+    r.pop("secret_sha", None)  # proves ownership of a private verdict; never leaves the server
     for k in ("payload", "compute", "results", "versions", "receipt"):
         if r.get(k):
             try:

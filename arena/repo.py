@@ -108,7 +108,14 @@ class RecordsRepo:
             self.init()
 
     # ------------------------------------------------------------------ git plumbing
+    read_only = False  # a desk's mirror: the GitHub workflows are the only writer
+    WRITES = {"add", "commit", "push", "merge", "rm", "mv", "tag", "rebase", "cherry-pick", "am", "apply", "stash",
+              "clean", "checkout", "switch", "restore", "reset", "pull"}
+
     def git(self, *args: str, env: dict | None = None) -> str:
+        if self.read_only and args and args[0] in self.WRITES:
+            raise PermissionError(f"the records repository is read-only here (git {args[0]}): it changes only "
+                                  "through pull requests")
         e = {**os.environ, "GIT_TERMINAL_PROMPT": "0", **(env or {})}
         p = subprocess.run(["git", "-C", str(self.path), *args], capture_output=True, text=True, env=e)
         if p.returncode != 0:
@@ -331,12 +338,47 @@ def replay(entries: list[dict]) -> None:
 
 
 def reindex(repo: RecordsRepo, store) -> dict:
-    """Rebuild the submissions index and S3 front points from the repo alone."""
+    """Rebuild the submissions index and S3 front points from the repo.
+
+    The new index is built in a separate database and swapped in with one transaction, so readers never see a
+    half-built index. Submissions that are not in the repo and not committed yet (queued, running, or private desk
+    verdicts) are kept."""
+    import shutil
+    import tempfile
+
+    from .store import Store
+
+    tmp = Path(tempfile.mkdtemp(prefix="ignition-index-"))
+    fresh = Store(tmp / "index.db")
+    counts = _fill(repo, fresh)
+    fresh.x("PRAGMA wal_checkpoint(TRUNCATE)")
+    fresh._db.close()
+    keep = ("(source = 'arena' AND commit_sha IS NULL AND id NOT IN (SELECT id FROM fresh.submissions))")
+    with store._lock:
+        db = store._db
+        db.execute("ATTACH DATABASE ? AS fresh", (str(tmp / "index.db"),))
+        try:
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                db.execute(f"DELETE FROM front_points WHERE submission NOT IN (SELECT id FROM submissions WHERE {keep})")
+                db.execute(f"DELETE FROM attachments WHERE submission NOT IN (SELECT id FROM submissions WHERE {keep})")
+                db.execute(f"DELETE FROM submissions WHERE NOT {keep}")
+                for table in ("submissions", "front_points", "attachments"):
+                    cols = ",".join(r[1] for r in db.execute(f"PRAGMA fresh.table_info({table})"))
+                    db.execute(f"INSERT OR REPLACE INTO {table} ({cols}) SELECT {cols} FROM fresh.{table}")
+                db.execute("COMMIT")
+            except Exception:
+                db.execute("ROLLBACK")
+                raise
+        finally:
+            db.execute("DETACH DATABASE fresh")
+            shutil.rmtree(tmp, ignore_errors=True)
+    return counts
+
+
+def _fill(repo: RecordsRepo, store) -> dict:
     entries = repo.entries()
     replay(entries)
-    store.x("DELETE FROM submissions")
-    store.x("DELETE FROM front_points")
-    store.x("DELETE FROM attachments")
     counts: dict[str, int] = {}
     for e in entries:
         m, rc, der = e["meta"], e["receipt"], e["derived"]
