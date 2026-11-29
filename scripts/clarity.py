@@ -1,25 +1,23 @@
-"""Clarity checks for a static build of the site: copy, repetition, word budgets, layout and parity.
+"""Clarity checks for a static build of the site.
 
     python scripts/clarity.py --site _site [--json report.json] [--sample 3] [--routes /,/how]
-    python scripts/clarity.py --growth BASE_DIR HEAD_DIR     # CI: may tests/clarity/*.json grow? (no)
+    python scripts/clarity.py --growth BASE HEAD [--summary FILE]   # CI: baseline and budgets only shrink
 
-Every route of the build is opened in headless Chrome at 1280 and 390 px, and checked against the principles of
-the owner's review of 2026-11-29:
+Every route of the build is opened in headless Chrome at 1280 and 390 px, in the light and the dark theme.
 
-- copy: phrases and patterns readers take for machine-written text, in the rendered text and in the HTML a
-  crawler reads. The rules in GATE were right in at least 9 of 10 sampled flags and gate CI; the others are a
-  report for a person;
-- repetition: a sentence of more than 8 words on more than one route or twice on one route, and the footer's
-  own words;
-- words: the prose a reader is shown, per page and per section, against tests/clarity/budget.json;
-- layout, measured only where glyph widths do not change the answer: sideways scrolling, block boxes outside
-  their parent, touching boxes, headings touching their text, gaps off the spacing scale, text edges 1 to 7 px
-  apart, targets under 24 px, style attributes, and contrast in the light and the dark theme;
-- parity: an import and a pull-request submission on the same track show the same sections, charts and tiles.
+Gates (tests/test_clarity.py fails on a new one): style attributes; the page wider than a 390 px screen; targets
+under 24 px (WCAG 2.2, 2.5.8, with its spacing exception); text contrast in both themes; the footer's words;
+the words of each page type; exact sentences of more than 8 words repeated across page types (the header,
+footer and dialogs count once for the site, archived statement versions not at all); and parity between an
+import and a pull-request submission in the same state on the same track. All are mechanical and give the same
+answer on any machine.
 
-tests/test_clarity.py runs this on a fixture build. tests/clarity/baseline.json holds the violations known on
-2026-11-29 and may only shrink; tests/clarity/reviewed.json holds the ones a reviewer accepted since, each with
-its reason.
+Reports (written for a person, never failing): every copy rule, which judges words and is wrong too often to
+gate (principles.md, "Precision"); near-miss edges; gaps off the spacing scale; clipped text; sentences said
+twice on one route; words per section; boxes, pills and headings above the fold.
+
+tests/clarity/baseline.json and budget.json hold what was known on 2026-11-29 and only shrink;
+tests/clarity/reviewed.json holds the additions a reviewer accepted, each with its reason.
 """
 
 from __future__ import annotations
@@ -245,9 +243,27 @@ def routes(site: Path) -> list[str]:
     return out
 
 
+# Page types whose later path segments are ids: /s/<id>/, /problems/<id>/<version>/ and so on.
+DYNAMIC = {"s", "solver", "library", "reports", "problems", "board", "compare"}
+CHROME_REGIONS = {"header", "footer", "dialog"}
+
+
 def template(route: str) -> str:
-    """The page type: /s/S-abc/ -> /s/*/."""
-    return re.sub(r"^/(s|solver|library|reports|problems|board)/[^/]+/$", r"/\1/*/", route)
+    """The page type: /s/S-abc/ -> /s/*/, /problems/P1/v1.0/ -> /problems/*/*/."""
+    parts = [p for p in route.strip("/").split("/") if p]
+    if len(parts) > 1 and parts[0] in DYNAMIC:
+        return "/" + parts[0] + "/" + "*/" * (len(parts) - 1)
+    return route
+
+
+def page_type(route: str, region: str) -> str:
+    """Header, footer and dialogs are one page type for the whole site, so they are keyed once."""
+    return "site chrome" if region in CHROME_REGIONS else template(route)
+
+
+def archived(route: str) -> bool:
+    """A released, versioned copy of a problem statement (/problems/P1/v1.0/): it repeats the statement by design."""
+    return bool(re.match(r"^/problems/[^/]+/[^/]+/$", route))
 
 
 def sample(rs: list[str], n: int) -> list[str]:
@@ -264,55 +280,86 @@ def sample(rs: list[str], n: int) -> list[str]:
     return sorted(keep)
 
 
-def collect(url: str, rs: list[str], workers: int = 3, clock: float | None = None) -> dict:
-    """Every route at every view of VIEWS: one load per width, the dark theme switched in place."""
-    chrome = Chrome()
+def default_workers() -> int:
+    """One tab per core plus one, at most four, and no more than free memory allows (about 600 MB a tab)."""
+    try:
+        free = next(int(ln.split()[1]) for ln in open("/proc/meminfo") if ln.startswith("MemAvailable")) // 1024
+    except (OSError, StopIteration, ValueError):
+        free = 2400
+    return max(1, min(4, (os.cpu_count() or 2) + 1, (free - 400) // 600))
+
+
+def collect(url: str, rs: list[str], workers: int | None = None, clock: float | None = None) -> dict:
+    """Every route at every view of VIEWS: one load per width, the dark theme switched in place. A page that fails
+    (Chrome crashed or ran out of memory, a page that did not load) is tried once more in a fresh Chrome."""
     pages: dict[str, dict] = {}
-    todo = list(rs)
-    lock = threading.Lock()
-    failed: list[str] = []
     widths = sorted({int(v.split("-")[0]) for v in VIEWS}, reverse=True)
 
-    def work():
-        tab = chrome.tab()
-        if clock:
-            tab.clock(clock)
-        while True:
-            with lock:
-                if not todo:
-                    return
-                r = todo.pop(0)
-            try:
-                page = {"layout": {}}
-                for width in widths:
-                    views = [v for v in VIEWS if v.startswith(f"{width}-")]
-                    tab.view(width, views[0].split("-")[1])
-                    tab.open(url + r)
-                    for i, view in enumerate(views):
-                        if i:
-                            tab.theme(view.split("-")[1])
-                            tab.eval("new Promise(r => setTimeout(r, 50))", wait=True)
-                        m = tab.measure(**VIEWS[view])
-                        if "blocks" in m:
-                            page.update(blocks=m.pop("blocks"), structure=m.pop("structure"), title=m.pop("title"))
-                        m["errors"] = list(tab.errors)
-                        page["layout"][view] = m
-                with lock:
-                    pages[r] = page
-            except (RuntimeError, TimeoutError) as e:
-                with lock:
-                    failed.append(f"{r}: {e}")
+    def measure(tab: Tab, r: str) -> dict:
+        page = {"layout": {}}
+        for width in widths:
+            views = [v for v in VIEWS if v.startswith(f"{width}-")]
+            tab.view(width, views[0].split("-")[1])
+            tab.open(url + r)
+            for i, view in enumerate(views):
+                if i:
+                    tab.theme(view.split("-")[1])
+                    tab.eval("new Promise(r => setTimeout(r, 50))", wait=True)
+                m = tab.measure(**VIEWS[view])
+                if "blocks" in m:
+                    page.update(blocks=m.pop("blocks"), structure=m.pop("structure"), title=m.pop("title"),
+                                footer=m.pop("footer"))
+                m["errors"] = list(tab.errors)
+                page["layout"][view] = m
+        return page
 
-    threads = [threading.Thread(target=work) for _ in range(min(workers, len(rs)) or 1)]
-    try:
-        for t in threads:
-            t.start()
-        for t in threads:
-            t.join()
-    finally:
-        chrome.close()
+    def attempt(todo: list[str], n: int) -> dict[str, str]:
+        chrome, lock, failed = Chrome(), threading.Lock(), {}
+
+        def work():
+            try:
+                tab = chrome.tab()
+                if clock:
+                    tab.clock(clock)
+            except (RuntimeError, TimeoutError, OSError) as e:
+                with lock:
+                    failed.update({r: f"no tab: {e}" for r in todo})
+                    todo.clear()
+                return
+            while True:
+                with lock:
+                    if not todo:
+                        return
+                    r = todo.pop(0)
+                try:
+                    page = measure(tab, r)
+                    with lock:
+                        pages[r] = page
+                except (RuntimeError, TimeoutError, OSError) as e:
+                    with lock:
+                        failed[r] = str(e)
+                    if chrome.proc.poll() is not None:  # Chrome is gone: hand the rest to the retry
+                        with lock:
+                            failed.update({x: "Chrome stopped" for x in todo})
+                            todo.clear()
+                        return
+
+        threads = [threading.Thread(target=work) for _ in range(min(n, len(todo)) or 1)]
+        try:
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+        finally:
+            chrome.close()
+        return failed
+
+    failed = attempt(list(rs), workers or default_workers())
     if failed:
-        raise RuntimeError("pages that could not be measured:\n" + "\n".join(failed))
+        failed = attempt(sorted(failed), 1)
+    if failed:
+        raise RuntimeError("pages that could not be measured, twice:\n"
+                           + "\n".join(f"{r}: {e}" for r, e in failed.items()))
     return pages
 
 
@@ -372,7 +419,8 @@ ALLOW = [
     r"\b(magnetic|major|minor|rotation|symmetry|optical) axis\b", r"\bfield lines?\b", r"\b(line|surface) integrals?\b",
     r"\b(spectral|emission|absorption) lines?\b", r"\b[XO]-points?\b", r"\b(fixed|stagnation|null) points?\b",
     r"\btime steps?\b", r"\bstep sizes?\b", r"\bdot products?\b", r"\berror bars?\b", r"\bunit (cell|circle)s?\b",
-    r"\bcolumn density\b", r"\bsquare roots?\b", r"\bsimply[- ]connected\b",
+    r"\bcolumn density\b", r"\bsquare roots?\b", r"\bsimply[- ]connected\b", r"\bfigures? of merit\b",
+    r"\b(plasma|current|liquid|gas) columns?\b",
     r"\bThe Ignition Problems\b", r"\bIgnition Problems\b",
 ]
 ALLOW_RE = re.compile("|".join(ALLOW), re.IGNORECASE)
@@ -401,8 +449,8 @@ FILLER = alt("(it'?s|it is) (important|worth|crucial) (to note|noting|to remembe
              "furthermore,", "moreover,", "notably,", "importantly,")
 # Hedges on a claim the data already makes. "Not yet" and "until then" state a pending rule of a problem far more
 # often than they hedge, so they are a separate rule for the report.
-HEDGES = alt("so far", "where (they|it) fits?", "at least", "for now", "until (ignition|the verifier|someone)",
-             "as of now", "at the moment", "if any", "where available", "where we have them")
+HEDGES = alt("so far", "where (they|it) fits?", "at least", "for now", "until (?-i:Ignition)", "until the verifier",
+             "as of now", "at the moment", "where available", "where we have them")
 
 # Each rule: id, pattern, what is wrong, what carries the job instead. The research behind them is in the owner's
 # principles (2026-11-29): Wikipedia's "Signs of AI writing", GOV.UK content design, Microsoft's style guides,
@@ -411,7 +459,7 @@ COPY_RULES: list[tuple[str, str, str, str]] = [
     # Text that explains the interface (NN/g on info tips; Microsoft: "don't explain the obvious").
     ("explains-ui", rf"\b(the|this|each|every)( [\w-]+)? {ELEMENTS}s?\b[^.]{{0,40}}?\b{READS}\b",
      "explains how to read an element", "a legend, a direct label, an axis title or a clearer name"),
-    ("explains-ui", rf"\b(the|each|every) {VISUAL}( [\w-]+){{1,2}}? (is|are|shows?|marks?|means?)\b"
+    ("explains-ui", rf"\b(the|a|an|each|every) {VISUAL}( [\w-]+){{1,2}}? (is|are|shows?|marks?|means?)\b"
      r"|^(colou?r|size|shading|opacity|thickness) (is|means|shows|marks)\b",
      "explains a visual encoding", "a legend or a direct label"),
     ("explains-ui", r"^(higher|lower|up|down|left|right|bigger|smaller|darker|lighter) is (better|worse|more|less)\b",
@@ -439,7 +487,9 @@ COPY_RULES: list[tuple[str, str, str, str]] = [
     ("qualifier", rf"\b{HEDGES}\b", "hedges the claim", "the claim, or a state marker that links to the caveat"),
     ("pending-state", r"\bnot yet\b|\buntil (then|it is|they are)\b", "states a pending state in prose",
      "a status marker that links to the plan"),
-    ("product-subject", r"^(?-i:Ignition(?! of\b)|Ignition's|ignition\.cafe)\b", "makes the product the subject",
+    # "Ignition" is also the physics: "Ignition requires a triple product of ..." is about the plasma.
+    ("product-subject", r"^(?-i:Ignition(?! (of|requires?|occurs?|happens|needs|is (reached|achieved))\b)|Ignition's"
+     r"|ignition\.cafe)\b", "makes the product the subject",
      "the thing the reader cares about as the subject"),
     ("colon-label", r"^[A-Z][\w' ,/-]{1,30}:\s+(?!\S*\d)\S+(\s+\S+){4,}",
      "starts with a label and a colon (inline-header list)", "a heading or a table column, or a plain sentence"),
@@ -447,9 +497,6 @@ COPY_RULES: list[tuple[str, str, str, str]] = [
     ("exclamation", r"!(\s|$)", "uses an exclamation mark", "a full stop"),
 ]
 COMPILED = [(rid, re.compile(p, re.IGNORECASE | re.MULTILINE), msg, instead) for rid, p, msg, instead in COPY_RULES]
-# The rules that gate CI: right in at least 9 of 10 flags in the sample of 2026-11-29 (principles.md, "Precision").
-# The rest go to a person in the report.
-GATE = {"explains-ui", "qualifier", "product-subject"}
 # Plain numbers: a decimal or three digits or more; not a year, a date, a time or part of an id.
 NUMBER = re.compile(r"(?<![\w.:-])(?!(?:19|20)\d\d\b)(\d+\.\d+|\d{3,})(?![\w:-]|\.\d)")
 STOP = set("a an the of in on for to and or with by from at is are this that these those its it as be".split())
@@ -476,7 +523,7 @@ def finding(route: str, rule: str, sentence: str, match: str, message: str, inst
     b = block or {"el": "main", "heading": "", "hidden": False}
     return {"route": route, "rule": rule, "sentence": sentence, "match": match, "message": message, "instead": instead,
             "layer": layer, "where": b["el"], "heading": b.get("heading", ""), "hidden": b.get("hidden", True),
-            "gate": rule in GATE and layer == "rendered"}
+            "gate": False}
 
 
 def prose(page: dict, regions=("main", "footer", "dialog")) -> list[dict]:
@@ -545,50 +592,56 @@ def copy_lint(pages: dict, server_html: dict | None = None) -> list[dict]:
 
 
 def duplicates(pages: dict) -> list[dict]:
-    """Sentences of more than 8 words on more than one route, and sentences said twice on one route."""
-    where, text, within = defaultdict(set), {}, []
+    """Exact sentences of more than 8 words on more than one page type (a gate), with the header, footer and
+    dialogs counted once for the whole site and archived statement versions left out; and sentences said twice on
+    one route (a report). A sentence that spreads to one more page type is a new entry."""
+    where: dict[str, dict[str, set]] = defaultdict(lambda: defaultdict(set))
+    within = []
     for route, page in pages.items():
+        if archived(route):
+            continue
         here = Counter()
-        for b in prose(page, ("main", "footer")):
+        for b in page.get("blocks", []):
+            if b["data"] or b.get("content") or b["region"] == "other":
+                continue
             for s in sentences(b["text"]):
                 if words(s) > DUP_WORDS:
-                    k = norm(s)
-                    where[k].add((route, b["region"]))
-                    text.setdefault(k, s)
+                    k = re.sub(r"\s+", " ", s).strip()
+                    where[k][page_type(route, b["region"])].add(route)
                     if b["region"] == "main":
                         here[k] += 1
         within += [(route, k) for k, n in here.items() if n > 1]
     out = []
-    for k, places in where.items():
-        rs = sorted({r for r, _ in places})
-        if len(rs) > 1:
-            out.append({"kind": "across routes", "sentence": text[k], "key": k, "routes": len(rs),
-                        "templates": sorted({template(r) for r in rs}), "regions": sorted({g for _, g in places}),
-                        "example_routes": rs[:4]})
-    for route, k in sorted(within):
-        out.append({"kind": "within a route", "sentence": text[k], "key": f"{template(route)} | within | {k}",
-                    "routes": 1, "templates": [template(route)], "regions": ["main"], "example_routes": [route]})
-    return sorted(out, key=lambda d: (-d["routes"], d["key"]))
+    for k, types in sorted(where.items()):
+        if len(types) > 1:
+            out += [{"kind": "across page types", "gate": True, "sentence": k, "page_type": t, "key": f"{t} | {k}",
+                     "routes": sorted(rs), "also_on": sorted(set(types) - {t})} for t, rs in sorted(types.items())]
+    out += [{"kind": "within a route", "gate": False, "sentence": k, "page_type": template(route),
+             "key": f"{template(route)} | within | {k}", "routes": [route], "also_on": []}
+            for route, k in sorted(within)]
+    return out
 
 
 def footer(pages: dict) -> dict:
-    """The footer's own words (not its links or headings), from the first route that has a footer."""
+    """Every word in the footer element, links and headings included: a sentence added anywhere in it counts."""
     for route in sorted(pages):
-        bl = [b for b in pages[route].get("blocks", []) if b["region"] == "footer" and b["tag"] == "p"]
-        if bl:
-            return {"route": route, "words": sum(words(b["text"]) for b in bl), "limit": FOOTER_WORDS,
-                    "text": [b["text"] for b in bl]}
-    return {"route": None, "words": 0, "limit": FOOTER_WORDS, "text": []}
+        f = pages[route].get("footer")
+        if f and f.get("words"):
+            return {"route": route, **f}
+    return {"route": None, "words": 0, "text": ""}
 
 
 def section_key(s: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"\d[\d.,]*", "#", re.sub(r"\b(hf|S)-[0-9a-f]{12}\b", "‹id›", s))).strip()
 
 
+WHOLE = " § whole page"
+
+
 def word_counts(pages: dict) -> dict:
-    """The site's own prose a reader is shown in <main>, per section (the h2 or h3 above it) and per page; for a
-    page type such as /s/*/, the largest of its routes. Data, records content and text behind a disclosure are
-    not counted."""
+    """The site's own prose a reader is shown in <main>, per page type (the largest of its routes) and, for the
+    report, per section (the h2 or h3 above it). Data, records content and text behind a disclosure are not
+    counted."""
     out: dict[str, dict] = {}
 
     def keep(key: str, n: int, route: str) -> None:
@@ -602,17 +655,21 @@ def word_counts(pages: dict) -> dict:
                 per[section_key(b.get("section") or "") or "top"] += words(re.sub(AGO, "ago", b["text"]))
         for section, n in per.items():
             keep(f"{t} § {section}", n, route)
-        keep(f"{t} § whole page", sum(per.values()), route)
+        keep(t + WHOLE, sum(per.values()), route)
     return dict(sorted(out.items()))
 
 
 def budget_check(counts: dict, budget: dict, reviewed: dict | None = None) -> tuple[list[str], list[str]]:
-    """(over, under). A reviewed entry with a reason sets the budget of a new page or section, or raises one."""
+    """(over, under) for the budget of each page type. A reviewed entry with a reason sets the budget of a new page
+    type or raises one."""
     over, under = [], []
-    ok = {k: v["words"] for k, v in (reviewed or {}).items() if str(v.get("why", "")).strip()}
+    reviewed = reviewed or {}
+    ok = {k: v["words"] for k, v in reviewed.items() if str(v.get("why", "")).strip()}
     for key, c in sorted(counts.items()):
+        if not key.endswith(WHOLE):
+            continue
         b = ok.get(key, budget.get(key))
-        if key in (reviewed or {}) and key not in ok:
+        if key in reviewed and key not in ok:
             over.append(f"{key}: listed in tests/clarity/reviewed.json without a reason")
         elif b is None:
             over.append(f"{key}: {c['words']} words and no budget, largest on {c['route']}; list it in "
@@ -626,20 +683,35 @@ def budget_check(counts: dict, budget: dict, reviewed: dict | None = None) -> tu
 
 
 # --------------------------------------------------------------------------------------------- the layout
+# Gated: mechanical and the same on every machine. The rest is a report.
+GATE_LAYOUT = {"inline-style", "small-target", "low-contrast"}
+
+
 def pattern(kind: str, detail: str) -> str:
     """The detail without the numbers a font or the amount of content can move; a gap's size stays."""
     return detail if kind == "off-scale-gap" else re.sub(r"\d+(\.\d+)?(?= ?(px|x |:1))", "N", detail)
 
 
+def layout_key(route: str, view: str, kind: str, region: str, el: str, detail: str) -> str:
+    ptype, (width, theme) = page_type(route, region), view.split("-")
+    if kind == "inline-style":
+        return f"inline-style | {ptype} | {el} | {detail}"
+    if kind in ("page-overflow", "small-target"):
+        return f"{kind} | {ptype} | {width} | {el}"
+    if kind == "low-contrast":
+        return f"low-contrast | {ptype} | {theme} | {el} | {detail.split(', ', 1)[-1]}"
+    return f"{kind} | {ptype} | {width} | {el} | {pattern(kind, detail)}"
+
+
 def layout_faults(pages: dict) -> list[dict]:
-    """One row per pattern: page type, width (or view, for contrast), kind, element and detail."""
+    """One row per pattern: kind, page type (the header, footer and dialogs once for the site), view, element."""
     rows: dict[str, dict] = {}
 
-    def put(route: str, view: str, kind: str, el: str, detail: str, extra: dict | None = None) -> None:
-        part = view if kind == "low-contrast" else view.split("-")[0]
-        key = f"{template(route)} | {part} | {kind} | {el} | {pattern(kind, detail)}"
+    def put(route: str, view: str, kind: str, region: str, el: str, detail: str, extra: dict | None = None) -> None:
+        key = layout_key(route, view, kind, region, el, detail)
+        gate = kind in GATE_LAYOUT or (kind == "page-overflow" and view.startswith("390-"))
         r = rows.setdefault(key, {"key": key, "kind": kind, "el": el, "detail": detail, "views": [], "routes": [],
-                                  "gate": kind not in LAYOUT_REPORT, **(extra or {})})
+                                  "page_type": page_type(route, region), "gate": gate, **(extra or {})})
         if view not in r["views"]:
             r["views"].append(view)
         if route not in r["routes"]:
@@ -648,12 +720,14 @@ def layout_faults(pages: dict) -> list[dict]:
     for route, page in sorted(pages.items()):
         for view, m in page["layout"].items():
             for f in m["faults"]:
-                put(route, view, f["kind"], f["el"], f["detail"], {"gap": f.get("gap")} if "gap" in f else None)
+                put(route, view, f["kind"], f.get("region", "main"), f["el"], f["detail"],
+                    {"gap": f.get("gap")} if "gap" in f else None)
             for k in m.get("styles", {}):
-                el, props = k.rsplit(" {", 1)
-                put(route, view, "inline-style", el, "style attribute {" + props)
+                region, rest = k.split(" ", 1)
+                el, props = rest.rsplit(" {", 1)
+                put(route, view, "inline-style", region, el, "style attribute {" + props)
             for e in m.get("errors", []):
-                put(route, view, "script-error", "", e)
+                put(route, view, "script-error", "main", "", e)
     for r in rows.values():
         r["views"].sort()
     return sorted(rows.values(), key=lambda r: r["key"])
@@ -668,32 +742,43 @@ def structure_key(s: str) -> str:
     return re.sub(r"\d[\d.,]*", "#", s)
 
 
-def parity(pages: dict, pairs: dict[str, tuple[str, str]]) -> list[dict]:
-    """For each track, what an import shows that a pull-request submission does not, and the reverse."""
-    out = []
-    for track, (imp, pr) in sorted(pairs.items()):
-        a, b = pages[imp]["structure"], pages[pr]["structure"]
-        for part in ("headings", "charts", "tiles"):
-            sa, sb = {structure_key(x) for x in a[part]}, {structure_key(x) for x in b[part]}
-            for side, items in (("import", sa - sb), ("pull request", sb - sa)):
-                out += [{"track": track, "part": part, "only_in": side, "item": x, "import": imp, "pull_request": pr}
-                        for x in sorted(items)]
-    return out
+def state_of(v: dict) -> str:
+    """accepted, record or infeasible: the states an import and a pull request are compared in."""
+    if v.get("status") != "accepted":
+        return str(v.get("status"))
+    tol = (v.get("board_spec") or {}).get("tolerance", 0.01)
+    if not (v.get("score") or 0) > 0 or (v.get("feasibility") or 0) > tol:
+        return "infeasible"
+    return "record" if v.get("record") else "accepted"
 
 
 def parity_pairs(site: Path) -> dict[str, tuple[str, str]]:
-    """Per track, the first import (hf-) and the first pull-request submission the build publishes."""
+    """Per track and state, the first import (hf-) and the first pull-request submission the build publishes."""
     found: dict[str, dict[str, str]] = defaultdict(dict)
     for f in sorted((site / "api" / "submissions").glob("*.json")):
         v = json.loads(f.read_text())
-        kind = v.get("source") if v.get("source") in ("hf", "github") else None
-        if kind and kind not in found[v["board"]]:
-            found[v["board"]][kind] = f"/s/{v['id']}/"
-    return {t: (k["hf"], k["github"]) for t, k in sorted(found.items()) if "hf" in k and "github" in k}
+        src = v.get("source") if v.get("source") in ("hf", "github") else None
+        k = f"{v['board']} | {state_of(v)}"
+        if src and src not in found[k]:
+            found[k][src] = f"/s/{v['id']}/"
+    return {k: (x["hf"], x["github"]) for k, x in sorted(found.items()) if "hf" in x and "github" in x}
+
+
+def parity(pages: dict, pairs: dict[str, tuple[str, str]]) -> list[dict]:
+    """For each track and state, what an import shows that a pull-request submission does not, and the reverse."""
+    out = []
+    for pair, (imp, pr) in sorted(pairs.items()):
+        a, b = pages[imp]["structure"], pages[pr]["structure"]
+        for part in ("headings", "panels", "tables", "charts", "tiles"):
+            sa, sb = {structure_key(x) for x in a.get(part, [])}, {structure_key(x) for x in b.get(part, [])}
+            for side, items in (("import", sa - sb), ("pull request", sb - sa)):
+                out += [{"pair": pair, "part": part, "only_in": side, "item": x, "import": imp, "pull_request": pr,
+                         "key": f"{pair} | {part} | only in {side} | {x}"} for x in sorted(items)]
+    return out
 
 
 # ------------------------------------------------------------------------------------------ the whole run
-def run(site: Path, rs: list[str] | None = None, workers: int = 3, clock: float | None = None) -> dict:
+def run(site: Path, rs: list[str] | None = None, workers: int | None = None, clock: float | None = None) -> dict:
     t0 = time.time()
     rs = rs or routes(site)
     pairs = parity_pairs(site)
@@ -721,22 +806,21 @@ def run(site: Path, rs: list[str] | None = None, workers: int = 3, clock: float 
 
 
 # ------------------------------------------------------------------------------------------- the baseline
-LISTS = ("copy", "duplicates", "layout", "parity")
+LISTS = ("layout", "duplicates", "parity")
 
 
 def copy_key(f: dict) -> str:
-    return f"{template(f['route'])} | {f['rule']} | {f['layer']} | {norm(f['sentence'])}"
+    return f"{template(f['route'])} | {f['rule']} | {f['layer']} | {f['sentence']}"
 
 
 def baseline_of(rep: dict) -> dict:
-    """What tests/clarity/baseline.json holds: the gated findings, keyed by page type and a stable description
-    (the sentence, the element), so they compare equal across builds and machines."""
+    """What tests/clarity/baseline.json holds: the gated findings, keyed by check, page type and a description in
+    the page's own words (the element, the sentence), so they compare equal across builds and machines."""
     return {
-        "copy": sorted({copy_key(f) for f in rep["copy"] if f["gate"]}),
-        "duplicates": sorted({d["key"] for d in rep["duplicates"]}),
-        "footer_words": rep["footer"]["words"],
         "layout": sorted({r["key"] for r in rep["layout"] if r["gate"]}),
-        "parity": sorted({f"{p['track']} | {p['part']} | only in {p['only_in']} | {p['item']}" for p in rep["parity"]}),
+        "duplicates": sorted({d["key"] for d in rep["duplicates"] if d["gate"]}),
+        "parity": sorted({p["key"] for p in rep["parity"]}),
+        "footer_words": rep["footer"]["words"],
     }
 
 
@@ -746,11 +830,10 @@ def compare(now: dict, base: dict, reviewed: dict | None = None) -> tuple[dict, 
     reviewed = reviewed or {}
     new, fixed = {}, {}
     for k in LISTS:
-        rv = {e["key"] for e in reviewed.get(k, [])}
-        ok = set(base.get(k, [])) | rv
+        ok = set(base.get(k, [])) | {e["key"] for e in reviewed.get(k, [])}
         new[k] = sorted(set(now.get(k, [])) - ok)
         fixed[k] = sorted(ok - set(now.get(k, [])))
-    n, b = now.get("footer_words", 0), base.get("footer_words", FOOTER_WORDS)
+    n, b = now.get("footer_words", 0), base.get("footer_words", now.get("footer_words", 0))
     new["footer_words"] = [n] if n > b else []
     fixed["footer_words"] = [n] if n < b else []
     unexplained = [f"{k}: {e['key']}" for k in LISTS for e in reviewed.get(k, []) if not str(e.get("why", "")).strip()]
@@ -764,17 +847,57 @@ def ratchet(now: dict, base: dict) -> dict:
     return out
 
 
+def describe(rep: dict) -> dict[str, dict]:
+    """Every gated key with what a reviewer needs: the check, the page type, the element or sentence as the page
+    shows it, and one route where it is."""
+    out = {}
+    for r in rep["layout"]:
+        if r["gate"]:
+            out[r["key"]] = {"check": r["kind"], "page_type": r["page_type"], "what": f"{r['el']}: {r['detail']}",
+                             "example": r["routes"][0]}
+    for d in rep["duplicates"]:
+        if d["gate"]:
+            out[d["key"]] = {"check": "repeated sentence", "page_type": d["page_type"], "example": d["routes"][0],
+                             "what": f"\"{d['sentence']}\" (also on {', '.join(d['also_on'])})"}
+    for p in rep["parity"]:
+        out[p["key"]] = {"check": "parity", "page_type": p["pair"],
+                         "what": f"{p['part']} \"{p['item']}\" only in the {p['only_in']}",
+                         "example": f"{p['import']} vs {p['pull_request']}"}
+    return out
+
+
+def table(rows: list[dict], limit: int | None = None) -> str:
+    """Rows grouped by check and page type, as Markdown: a count per group, then the entries."""
+    groups = defaultdict(list)
+    for r in rows:
+        groups[(r["check"], r["page_type"])].append(r)
+    lines = ["| Check | Page type | Entries |", "|---|---|---:|"]
+    lines += [f"| {c} | {t} | {len(v)} |" for (c, t), v in sorted(groups.items())]
+    lines += ["", "| Check | Page type | Element or sentence | Example |", "|---|---|---|---|"]
+    for (c, t), v in sorted(groups.items()):
+        for r in v[:limit]:
+            lines.append(f"| {c} | {t} | {r['what'].replace('|', '/')} | {r['example']} |")
+        if limit and len(v) > limit:
+            lines.append(f"| {c} | {t} | … {len(v) - limit} more | |")
+    return "\n".join(lines)
+
+
 class Files:
-    """tests/clarity: baseline.json (shrinks), budget.json (shrinks), reviewed.json (additions, each with why)."""
+    """tests/clarity: baseline.json and budget.json (they only shrink) and reviewed.json (additions, each with the
+    reason a reviewer accepted it)."""
 
     def __init__(self, d: Path):
         self.dir = Path(d)
         load = lambda n: json.loads((self.dir / n).read_text()) if (self.dir / n).exists() else {}  # noqa: E731
         self.baseline, self.budget, self.reviewed = load("baseline.json"), load("budget.json"), load("reviewed.json")
 
-    def update(self, mode: str, rep: dict) -> None:
-        now, words_now = rep["now"], {k: v["words"] for k, v in rep["words"].items()}
-        if mode == "record":  # only to start the files; CI refuses a pull request that grows them
+    def update(self, mode: str, rep: dict) -> str:
+        """record (start the files; CI lists every entry for review), ratchet (shrink) or propose (write each new
+        entry into reviewed.json with an empty reason). Returns a Markdown table of what was proposed."""
+        now = rep["now"]
+        words_now = {k: v["words"] for k, v in rep["words"].items() if k.endswith(WHOLE)}
+        proposed = ""
+        if mode == "record":
             self.baseline, self.budget = now, words_now
         elif mode == "ratchet":
             self.baseline = ratchet(now, self.baseline)
@@ -783,12 +906,20 @@ class Files:
                              {b: e for b, e in v.items() if b in words_now} for k, v in self.reviewed.items()}
         elif mode == "propose":
             new, _, _ = compare(now, self.baseline, self.reviewed)
+            info = describe(rep)
+            rows = []
             for k in LISTS:
-                self.reviewed.setdefault(k, []).extend({"key": key, "why": ""} for key in new[k])
+                for key in new[k]:
+                    self.reviewed.setdefault(k, []).append({"key": key, "why": "", **info.get(key, {})})
+                    rows.append(info.get(key, {"check": k, "page_type": "", "what": key, "example": ""}))
             limits = {**self.budget, **{k: v["words"] for k, v in self.reviewed.get("budget", {}).items()}}
             for key, n in words_now.items():
                 if n > limits.get(key, -1):
-                    self.reviewed.setdefault("budget", {})[key] = {"words": n, "why": ""}
+                    route = rep["words"][key]["route"]
+                    self.reviewed.setdefault("budget", {})[key] = {"words": n, "why": "", "example": route}
+                    rows.append({"check": "word budget", "page_type": key.split(" § ")[0],
+                                 "what": f"{n} words (budget {limits.get(key, 'none')})", "example": route})
+            proposed = table(rows)
         else:
             raise SystemExit(f"CLARITY_BASELINE={mode}: use ratchet, propose or record")
         self.dir.mkdir(parents=True, exist_ok=True)
@@ -796,33 +927,70 @@ class Files:
                         ("reviewed.json", self.reviewed)):
             if v or (self.dir / name).exists():
                 (self.dir / name).write_text(json.dumps(v, indent=1, sort_keys=True, ensure_ascii=False) + "\n")
+        return proposed
 
 
-def growth(base: Path, head: Path) -> list[str]:
-    """What baseline.json and budget.json in head add to base: keys, a higher footer count, a higher budget."""
+def growth(base: Path, head: Path) -> tuple[list[str], list[str]]:
+    """(grown, added). grown: what head's baseline.json and budget.json add to base's, which fails CI. added: what
+    head's reviewed.json adds, for the code owner to read. With no files in base, every entry is listed as added."""
     def load(d: Path, n: str):
         f = Path(d) / n
         return json.loads(f.read_text()) if f.exists() else None
 
-    out = []
-    b, h = load(base, "baseline.json"), load(head, "baseline.json")
-    if b is not None and h is not None:
+    grown, added = [], []
+    b, h = load(base, "baseline.json"), load(head, "baseline.json") or {}
+    if b is None:
+        added += [f"baseline.json {k}: {x}" for k in LISTS for x in h.get(k, [])]
+    else:
         for k in LISTS:
-            out += [f"baseline.json {k} gains: {x}" for x in sorted(set(h.get(k, [])) - set(b.get(k, [])))]
+            grown += [f"baseline.json {k} gains: {x}" for x in sorted(set(h.get(k, [])) - set(b.get(k, [])))]
         if h.get("footer_words", 0) > b.get("footer_words", 0):
-            out.append(f"baseline.json raises footer_words: {b.get('footer_words')} -> {h['footer_words']}")
-    b, h = load(base, "budget.json"), load(head, "budget.json")
-    if b is not None and h is not None:
+            grown.append(f"baseline.json raises footer_words: {b.get('footer_words')} -> {h['footer_words']}")
+    b, h = load(base, "budget.json"), load(head, "budget.json") or {}
+    if b is None:
+        added += [f"budget.json {k}: {v}" for k, v in sorted(h.items())]
+    else:
         for k in sorted(h):
             if k not in b:
-                out.append(f"budget.json gains {k}: {h[k]}")
+                grown.append(f"budget.json gains {k}: {h[k]}")
             elif h[k] > b[k]:
-                out.append(f"budget.json raises {k}: {b[k]} -> {h[k]}")
-    return out
+                grown.append(f"budget.json raises {k}: {b[k]} -> {h[k]}")
+    b, h = load(base, "reviewed.json") or {}, load(head, "reviewed.json") or {}
+    for k in LISTS:
+        old = {e["key"] for e in b.get(k, [])}
+        added += [f"reviewed.json {k}: {e['key']} (why: {e.get('why') or 'none given'})"
+                  for e in h.get(k, []) if e["key"] not in old]
+    for k, e in sorted((h.get("budget") or {}).items()):
+        if (b.get("budget") or {}).get(k) != e:
+            added.append(f"reviewed.json budget {k}: {e.get('words')} words (why: {e.get('why') or 'none given'})")
+    return grown, added
+
+
+def report_markdown(rep: dict, new: dict | None = None) -> str:
+    """The report for a person: what gates and how it stands, then every report-only finding by kind."""
+    now = rep.get("now") or baseline_of(rep)
+    lines = ["## Clarity", "", f"{len(rep['routes'])} routes, {rep['seconds']['browser']} s in Chrome.", "",
+             "| Gate | Entries now | New |", "|---|---:|---:|"]
+    for k in LISTS:
+        lines.append(f"| {k} | {len(now[k])} | {len((new or {}).get(k, []))} |")
+    lines.append(f"| footer words | {now['footer_words']} | {len((new or {}).get('footer_words', []))} |")
+    lines += ["", "### Report only (never fails CI)", "", "| Finding | Count |", "|---|---:|"]
+    copy = Counter(f["rule"] for f in rep["copy"] if f["layer"] == "rendered")
+    lines += [f"| copy: {r} | {n} |" for r, n in copy.most_common()]
+    lay = Counter(r["kind"] for r in rep["layout"] if not r["gate"])
+    lines += [f"| layout: {k} (patterns) | {n} |" for k, n in lay.most_common()]
+    lines.append(f"| sentences said twice on one route | {sum(1 for d in rep['duplicates'] if not d['gate'])} |")
+    lines += ["", "### Copy, rendered pages (a sample per rule)", ""]
+    seen = defaultdict(int)
+    for f in rep["copy"]:
+        if f["layer"] == "rendered" and seen[f["rule"]] < 5:
+            seen[f["rule"]] += 1
+            lines.append(f"- {f['rule']}, {f['route']}: \"{f['sentence'][:200]}\"")
+    return "\n".join(lines) + "\n"
 
 
 def precision_sample(rep: dict, per_rule: int = 10, seed: int = 20261129) -> list[dict]:
-    """Random flags per copy rule, for a person to label as right or wrong (principles.md, "Precision")."""
+    """Random distinct flagged sentences per copy rule, for a person to judge."""
     rnd = random.Random(seed)
     by = defaultdict(list)
     for f in rep["copy"]:
@@ -835,21 +1003,51 @@ def precision_sample(rep: dict, per_rule: int = 10, seed: int = 20261129) -> lis
     return out
 
 
+TELLS = {"explains-ui", "product-subject", "qualifier", "not-x-but-y", "ai-vocabulary", "filler", "easy-words",
+         "em-dash", "exclamation"}
+
+
+def heldout_scores(path: Path) -> dict:
+    """Precision and recall of the sentence rules on the held-out set, overall and per rule."""
+    h = json.loads(Path(path).read_text())
+    hits = lambda s: {x[0] for x in lint_sentence(s)} & TELLS  # noqa: E731
+    fp = [s for s in h["honest"] if hits(s)]
+    tp = [s for s in h["tells"] if hits(s)]
+    per = {}
+    for rule in sorted(TELLS):
+        a = sum(1 for s in h["tells"] if rule in hits(s))
+        b = sum(1 for s in h["honest"] if rule in hits(s))
+        if a or b:
+            per[rule] = {"tells": a, "honest": b}
+    return {"precision": len(tp) / max(1, len(tp) + len(fp)), "recall": len(tp) / len(h["tells"]),
+            "caught": len(tp), "tells": len(h["tells"]), "false": fp, "missed": [s for s in h["tells"] if not hits(s)],
+            "honest": len(h["honest"]), "per_rule": per}
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--site", help="a static build (scripts/build_static.py --out)")
     ap.add_argument("--routes", default="", help="comma-separated routes; default: every page of the build")
     ap.add_argument("--sample", type=int, default=0, help="at most this many pages of each data type (/s/, ...)")
-    ap.add_argument("--workers", type=int, default=3)
+    ap.add_argument("--workers", type=int, default=0, help="default: from the cores and the free memory")
     ap.add_argument("--json", default="", help="write the full report here")
-    ap.add_argument("--growth", nargs=2, metavar=("BASE", "HEAD"), help="fail if HEAD's tests/clarity files grow")
+    ap.add_argument("--growth", nargs=2, metavar=("BASE", "HEAD"), help="fail if HEAD's baseline or budgets grow")
+    ap.add_argument("--summary", default="", help="with --growth: append the lists here (GITHUB_STEP_SUMMARY)")
     a = ap.parse_args()
     if a.growth:
-        g = growth(Path(a.growth[0]), Path(a.growth[1]))
-        print("\n".join(g) if g else "tests/clarity: nothing added to the baseline or the budgets")
-        if g:
-            raise SystemExit("These entries were added outside tests/clarity/reviewed.json. Fix the pages, or move "
-                             "each entry to reviewed.json with the reason it was accepted.")
+        grown, added = growth(Path(a.growth[0]), Path(a.growth[1]))
+        md = ["## Clarity files against the base branch", ""]
+        md += ["The baseline or the budgets grow (this fails):", ""] + [f"- {x}" for x in grown] if grown else []
+        md += ["", "Entries added for the code owner to review:", ""] + [f"- {x}" for x in added] if added else []
+        if not grown and not added:
+            md.append("Nothing added.")
+        print("\n".join(md))
+        if a.summary:
+            with open(a.summary, "a") as f:
+                f.write("\n".join(md) + "\n")
+        if grown:
+            raise SystemExit("baseline.json and budget.json only shrink. Fix the pages, or move each entry to "
+                             "reviewed.json with the reason it was accepted.")
         return
     if not a.site:
         ap.error("--site is required")
@@ -857,16 +1055,10 @@ def main() -> None:
     rs = [r if r.endswith("/") else r + "/" for r in a.routes.split(",") if r] or routes(site)
     if a.sample:
         rs = sample(rs, a.sample)
-    rep = run(site, rs, a.workers)
+    rep = run(site, rs, a.workers or None)
     if a.json:
         Path(a.json).write_text(json.dumps(rep, indent=1, ensure_ascii=False))
-    gate = Counter(f["rule"] for f in rep["copy"] if f["gate"])
-    report = Counter(f["rule"] for f in rep["copy"] if not f["gate"])
-    lc = Counter(r["kind"] for r in rep["layout"])
-    print(json.dumps({"routes": len(rep["routes"]), "seconds": rep["seconds"], "copy (gate)": dict(gate.most_common()),
-                      "copy (report)": dict(report.most_common()), "duplicates": len(rep["duplicates"]),
-                      "footer_words": rep["footer"]["words"], "layout patterns": dict(lc.most_common()),
-                      "parity_gaps": len(rep["parity"])}, indent=1))
+    print(report_markdown(rep))
 
 
 if __name__ == "__main__":

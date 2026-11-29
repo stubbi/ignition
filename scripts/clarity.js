@@ -193,7 +193,7 @@
       if (!major.length) continue;
       const m = major.sort((a, b) => count[b] - count[a])[0];
       add("near-miss-edge", el, `text starts ${r1(Math.abs(e - m))} px ${e > m ? "right" : "left"} of the edge `
-        + `at ${m} px that ${count[m]} other blocks share`);
+        + `most text on the page shares`);
     }
 
     // Targets under 24 by 24 px (WCAG 2.2, 2.5.8) with its inline and spacing exceptions, and 2 px of tolerance
@@ -226,7 +226,7 @@
     const styled = [...document.querySelectorAll("[style]")].filter(el => !el.closest("svg") || el.tagName === "svg");
     res.styles = {};
     for (const el of styled) {
-      const k = `${name(el)} {${el.getAttribute("style").replace(/:[^;]+/g, "").replace(/\s+/g, "")}}`;
+      const k = `${region(el)} ${name(el)} {${el.getAttribute("style").replace(/:[^;]+/g, "").replace(/\s+/g, "")}}`;
       res.styles[k] = (res.styles[k] || 0) + 1;
     }
     res.styled = styled.length;
@@ -289,7 +289,9 @@
   // whatever it holds. Content from the records (method notes, commit bodies, library entries, report bodies)
   // is marked, so it is counted apart from the site's own copy.
   const CODE = "code,pre,kbd,samp,.mono,.hash,.handle,var";
-  const DATA = "table,dl,.kpis,.rh-meta,.num,svg,.plegend,.preadout,nav,.crumbs,.bar,.pill,.meta,.hist .hs,.ovt";
+  // Data, not prose: tables, tiles, labels, legends, and problem statements, whose wording is the definition.
+  const DATA = "table,dl,.kpis,.rh-meta,.num,svg,.plegend,.preadout,nav,.crumbs,.bar,.pill,.meta,.hist .hs,.ovt,"
+    + ".legi,.legend,figcaption,.statement,.bigsteps";
   const lib = /^\/(library|reports)\//.test(location.pathname);
   const CONTENT = ".md,.hb,pre,.libitems li > div > p" + (lib ? ",.article > p.statement,p.lede" : "");
   const blocks = new Map(), order = [];
@@ -337,20 +339,30 @@
     return (h ? htext(h) : headOf.get(el) || "").trim();
   };
   res.structure = {
-    // Headings the submitter wrote (method notes, file names) and the page's own id are data, not the view.
+    // Headings the submitter wrote (method notes, file names) and the page's own id are data, not the view;
+    // a panel's heading is counted with the panel.
     headings: [...app.querySelectorAll("h1,h2,h3,h4")]
-      .filter(h => shown(h) && !h.closest(".md") && !h.matches(".fname"))
+      .filter(h => shown(h) && !h.closest(".md,.panel") && !h.matches(".fname"))
       .map(h => h.tagName.toLowerCase() + " " + htext(h).replace(/\b(hf|S)-[0-9a-f]{12}\b/g, "‹id›")),
     charts: [...app.querySelectorAll("svg,canvas,figure.pchart")]
       .filter(el => shown(el) && !el.parentElement.closest("svg,figure.pchart") && R(el).width > 80
         && R(el).height > 60)
       .map(el => `${el.tagName.toLowerCase()}${el.classList.length ? "." + el.classList[0] : ""} in "${sect(el)}"`),
+    panels: [...app.querySelectorAll(".panel")].filter(shown).map(p => {
+      const h = p.querySelector("h2,h3,h4");
+      return h ? htext(h).replace(/\b(hf|S)-[0-9a-f]{12}\b/g, "‹id›") : "panel." + [...p.classList].join(".");
+    }),
+    tables: [...app.querySelectorAll("table")].filter(t => shown(t) && !t.closest(".md")).map(t => `${sect(t)}: `
+      + [...t.querySelectorAll("thead th, tr:first-child th")].map(th => htext(th)).join(" | ")),
     // A tile that shows 0 or a dash makes no comparison: "frontier moved 0" says nothing about the frontier.
     tiles: [...app.querySelectorAll(".kpis > div")].map(d => {
       const v = (d.querySelector("b") || {}).textContent || "", l = (d.querySelector("span") || {}).textContent || "";
       return l.trim() + (/^\s*([–-]|0|)\s*$/.test(v) ? " (no value)" : "");
     }),
   };
+  const foot = document.querySelector("footer");
+  res.footer = {words: foot ? (foot.innerText.match(/[A-Za-z0-9][\w'’.-]*/g) || []).length : 0,
+    text: foot ? foot.innerText.replace(/\s+/g, " ").trim() : ""};
   res.title = document.title;
   return res;
 }
