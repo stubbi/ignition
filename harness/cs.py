@@ -19,7 +19,8 @@ Verification
     python -m harness.cs submit FILE --board ID --method METHOD.md [--trace results.tsv]
                          [--code harness/search.py] [--parent ID] [--no-check] [--wait]
     python -m harness.cs status [ID]
-    python -m harness.cs reproduce ID                    re-run a verdict locally; compare hashes
+    python -m harness.cs reproduce ID                    re-run a verdict locally; exit 0 bit for bit, 3 same verdict
+                                                         with float noise, 2 mismatch, 1 could not run
 
 Env: IGN_URL (default http://localhost:8787), IGN_HANDLE (GitHub login), IGN_AGENT, IGN_MODEL, IGN_TOKEN.
 """
@@ -30,6 +31,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -68,7 +70,8 @@ class _Client(httpx.Client):
 
 
 def _payload(c: httpx.Client, sid: str):
-    """The canonical payload as the verifier saw it. The static site links to the record's submission.json."""
+    """A submission's payload: the canonical one from the server, or from the static site the record's
+    submission.json, which keeps the submitter's bytes."""
     r = c.get(f"/api/submissions/{sid}/payload")
     if r.status_code == 200:
         return r.json()
@@ -211,40 +214,350 @@ def _summary(ev: dict, board_id: str) -> str:
     return f"score {r['score']:.10g}, feasible {r['feasible']}, max violation {max(r['violations']):.4g}"
 
 
-def reproduce(sid: str) -> int:
-    """Fetch the exact verifier request, run it locally, compare with the receipt."""
+# Exit codes of reproduce; 1 means it could not run.
+SAME, MISMATCH, NOISE = 0, 2, 3
+# Ten times the largest difference seen between two machines with the same pinned versions (the QI residual of
+# S-d4bb65522d70, 9.4e-8), and ten thousand times below the 0.01 tolerance of the feasibility check.
+TOLERANCE = 1e-6
+EXACT = ("feasible",)  # with the robust badge and the record decision, what must match bit for bit
+NORMALISED = ("violations", "feasibility")  # constraint values, already divided by their bound
+MISSING = object()
+
+
+def _e(x: float, digits: int = 1) -> str:
+    """1e-6 and 9.4e-8, not 1e-06 and 9.4e-08."""
+    m, e = f"{x:.{digits}e}".split("e")
+    return f"{m}e{int(e)}"
+
+
+def _leaves(a, b, path: str = ""):
+    """(path, recorded, local) for every place where two results differ."""
+    if isinstance(a, dict) and isinstance(b, dict):
+        for k in list(a) + [k for k in b if k not in a]:
+            yield from _leaves(a.get(k, MISSING), b.get(k, MISSING), f"{path}.{k}" if path else k)
+    elif isinstance(a, list) and isinstance(b, list) and len(a) == len(b):
+        for i, (x, y) in enumerate(zip(a, b)):
+            yield from _leaves(x, y, f"{path}[{i}]")
+    elif a != b or type(a) is not type(b):
+        yield path, a, b
+
+
+def _number(x) -> bool:
+    return isinstance(x, (int, float)) and not isinstance(x, bool)
+
+
+def _robust(r: dict, board) -> bool:
+    """The robust badge: feasible with every normalised violation at most the board's margin."""
+    worst = max(r["violations"]) if r.get("violations") else r.get("feasibility")
+    return bool(r.get("feasible")) and worst is not None and worst <= board.robust_margin
+
+
+def _decision(recorded: list[dict], local: list[dict], board, sub: dict, common: list,
+              front: list | None) -> list[tuple[bool, str]]:
+    """How the local run changes the record and credit decision: (decides, line) for each change, where decides
+    is True when the outcome differs. S1 and S2 apply the record rule to the local score and the standing record the
+    verdict was decided against; S3 adds the local points to the front the set was added to."""
+    from arena import engine, pareto
+
+    was = bool(sub.get("record"))
+    if not board.multi:
+        if sub.get("prev_record") is None:
+            return []
+        r = local[0]
+        now, _ = engine.single_record(float(r.get("score") or 0.0), float(sub["prev_record"]), r.get("feasible"))
+        return [] if now == was else [(True, f"record: {'a record' if was else 'not a record'} in the receipt, "
+                                             f"{'a record' if now else 'not a record'} here (standing record "
+                                             f"{sub['prev_record']!r})")]
+    base = [tuple(p) for p in front or []]
+    sides = []
+    for rs in (recorded, local):
+        pts = [(i, tuple(r["point"])) for i, r in enumerate(rs) if r.get("feasible") and r.get("point")]
+        after = set(pareto.front(base + [p for _, p in pts] + common))
+        sides.append((pareto.marginal_hypervolume(base, [p for _, p in pts] + common),
+                      sorted(i + 1 for i, p in pts if p in after)))
+    (_, joined), (gain, joins) = sides
+    now, credit = engine.multi_record(gain)
+    out = []
+    if now != was:
+        out.append((True, f"record: {'a record' if was else 'not a record'} in the receipt, "
+                          f"{'a record' if now else 'not a record'} here (adds {gain!r} to the front)"))
+    if joins != joined:
+        out.append((True, f"front: boundary {', '.join(map(str, sorted(set(joins) ^ set(joined))))} "
+                          f"{'joins' if len(joins) > len(joined) else 'changes'} the front here, unlike in the receipt"))
+    if now == was and credit != float(sub.get("credit") or 0.0):
+        out.append((False, f"credit: receipt {float(sub.get('credit') or 0.0)!r}, here {credit!r}"))
+    return out
+
+
+def compare_results(recorded: list[dict], local: list[dict], board, sub: dict | None = None,
+                    common: list | None = None, front: list | None = None) -> tuple[int, list[str]]:
+    """Compare a recorded verdict with a local run, boundary by boundary and field by field. The feasible decision
+    must be identical, and so must the record and credit decision when sub gives the recorded one. Every number may
+    differ by TOLERANCE: relative for metrics and the score, and for the normalised constraint values relative
+    above 1 and absolute below. common: S3 points of the set that were not re-run; front: the community front the
+    set was added to. Returns SAME, NOISE or MISMATCH and one line per field that differs."""
+    if len(recorded) != len(local):
+        return MISMATCH, [f"the record has {len(recorded)} boundaries; the local run has {len(local)}"]
+    code, lines = SAME, []
+    for i, (a, b) in enumerate(zip(recorded, local)):
+        where = f"boundary {i + 1}: " if board.multi else ""
+        for path, x, y in _leaves(a, b):
+            top = path.split(".")[0].split("[")[0]
+            name = path
+            k = path[len(top) + 1:-1]
+            if top == "violations" and k.isdigit() and int(k) < len(board.constraints):
+                name += " " + board.constraints[int(k)].name
+            shown = [("missing" if v is MISSING else repr(v)) for v in (x, y)]
+            line = f"{where}{name}: receipt {shown[0]}, here {shown[1]}"
+            if MISSING in (x, y) or top in EXACT or not (_number(x) and _number(y)):
+                code = MISMATCH
+                lines.append(line + (" (missing)" if MISSING in (x, y) else " (must match exactly)"))
+                continue
+            if top in NORMALISED:
+                d, what = abs(x - y) / max(1.0, abs(x), abs(y)), "difference"
+            else:
+                d, what = abs(x - y) / (max(abs(x), abs(y)) or 1.0), "relative difference"
+            if d <= TOLERANCE:
+                code = NOISE if code == SAME else code
+                lines.append(f"{line} ({what} {_e(d)})")
+            else:
+                code = MISMATCH
+                lines.append(f"{line} ({what} {_e(d)}, above the {_e(TOLERANCE, 0)} tolerance)")
+    for i, (a, b) in enumerate(zip(recorded, local)):
+        if _robust(a, board) != _robust(b, board):
+            code = MISMATCH
+            lines.append(f"{'boundary %d: ' % (i + 1) if board.multi else ''}robust: {_robust(a, board)} in the "
+                         f"receipt, {_robust(b, board)} here (largest violation at most {board.robust_margin:g})")
+    if sub is None or code == MISMATCH:
+        return code, lines
+    for decides, line in _decision(recorded, local, board, sub, common or [], front):
+        code = MISMATCH if decides else (NOISE if code == SAME else code)
+        lines.append(line)
+    return code, lines
+
+
+def _record_file(c: httpx.Client, sub: dict, name: str):
+    """A JSON file of the record: from the server, or beside the payload the static site links to."""
+    rel = (sub.get("repo") or {}).get("dir")
+    if rel:
+        r = c.get(f"/files/{rel}/{name}")
+        if r.status_code == 200:
+            return r.json()
+    url = sub.get("payload_url")
+    if not url:
+        return None
+    r = httpx.get(url.rsplit("/", 1)[0] + "/" + name, timeout=120, follow_redirects=True)
+    return r.json() if r.status_code == 200 else None
+
+
+def _imported(c: httpx.Client, sub: dict, board, n: int) -> tuple[list[dict], list]:
+    """What the Hugging Face leaderboard recorded for an imported entry, per stored boundary, and the feasible points
+    of its set that were not stored. S1 and S2 keep the score, objective and feasibility; S3 keeps each point and its
+    feasibility in objectives.json."""
+    if not board.multi:
+        keys = ("score", "objective", "feasibility")
+        return [{k: sub.get(k) for k in keys} | {"feasible": (sub.get("feasibility") or 0.0) <= board.tolerance}], []
+    rows, common = {}, []
+    for x, y, f, i in _record_file(c, sub, "objectives.json") or []:
+        r = {"point": [x, y], "feasibility": f, "feasible": f <= board.tolerance}
+        if int(i) >= 0:
+            rows[int(i)] = r
+        elif r["feasible"]:
+            common.append((x, y))
+    return [rows.get(i, {"point": None}) for i in range(n)], common
+
+
+def _front_before(c: httpx.Client, sid: str) -> list | None:
+    """The community front an S3 set was added to, as the replay of the records rebuilds it."""
+    r = c.get(f"/api/front-before/{sid}")
+    return r.json().get("points") if r.status_code == 200 else None
+
+
+ENVIRONMENT = ("ModuleNotFoundError", "ImportError", "MemoryError", "OSError")  # the local setup, not the boundary
+
+
+def reproduce_plan(board, payload: list[dict]) -> dict:
+    """How reproduce.yml splits a set over jobs so each ends within its limit even when every run takes the track's
+    limit: one run per boundary, as many at once as a runner's memory holds."""
+    from arena import github_verify as gv
+    from arena import verifier
+
+    w = verifier.workers(board, payload, gv.RUNNER_CORES, memory=gv.RUNNER_MEMORY, cores=gv.RUNNER_CORES)
+    per_job = max(1, (gv.JOB_LIMIT_S - gv.SETUP_S) // board.timeout_s * w)
+    return {"boundaries": len(payload), "per_job": per_job, "parts": -(-len(payload) // per_job), "workers": w}
+
+
+def _run_all(board, boundaries: list[dict]) -> list:
+    """Each boundary in its own process with the track's limit, as many side by side as the memory holds."""
+    import concurrent.futures as cf
+
+    from arena import verifier
+
+    n = verifier.sized(verifier.run_memory(board, boundaries), os.cpu_count() or 1) if boundaries else 1
+    with cf.ThreadPoolExecutor(n) as pool:
+        return list(pool.map(lambda b: verifier.run(board, [b], "official", board.timeout_s), boundaries))
+
+
+def _runs_from(folder: str, n: int) -> tuple[list | None, str]:
+    """The runs of every boundary from the part files of a split reproduce, or why they are incomplete."""
+    from arena import verifier
+
+    runs, took = {}, []
+    for f in sorted(Path(folder).glob("*.json")):
+        doc = json.loads(f.read_text())
+        took.append(doc["elapsed_s"])
+        for i, r in zip(doc["indices"], doc["runs"]):
+            runs[i] = verifier.RunResult(**r)
+    if sorted(runs) != list(range(n)):
+        return None, f"the parts in {folder} hold {len(runs)} of {n} boundaries"
+    return [runs[i] for i in range(n)], (f"{n} boundaries in {len(took)} jobs; the longest took "
+                                         f"{max(took) / 60:.0f} minutes, {sum(took) / 60:.0f} minutes in all")
+
+
+def reproduce(sid: str, part: int | None = None, parts: int = 1, out: str | None = None,
+              merged: str | None = None) -> int:
+    """Run the exact verifier request locally and compare with the record: first the results hash, then field by
+    field. Returns SAME, NOISE or MISMATCH, or 1 if it could not run. With part and out it runs one part of the set
+    and writes its runs; with merged it compares the runs of every part instead of running them."""
     sys.path.insert(0, str(ROOT))
+    from arena import verifier
     from arena.boards import BOARDS
 
     with _client() as c:
         sub = c.get(f"/api/submissions/{sid}").raise_for_status().json()
         p = _payload(c, sid)
-    req = {"board": sub["board"], "boundaries": p if BOARDS[sub["board"]].multi else [p], "fidelity": "official"}
-    want = (sub.get("receipt") or {}).get("results_sha256")
-    print(f"re-running {sid} ({sub['board']}, {len(req['boundaries'])} boundaries) with the pinned scorer...")
-    p = subprocess.run([sys.executable, "-m", "arena.eval_worker"], input=json.dumps(req), capture_output=True,
-                       text=True, cwd=str(ROOT))
-    lines = [ln for ln in p.stdout.splitlines() if ln.startswith("{")]
-    if not lines:
-        print(f"local worker crashed (exit {p.returncode})")
+        board = BOARDS[sub["board"]]
+        imported = sub.get("source") == "hf" and not (sub.get("receipt") or {}).get("results_sha256")
+        try:  # submission.json is kept as the submitter wrote it; the verifier scores its canonical form
+            p = verifier.canonical_payload(p, board)
+        except verifier.SchemaError as e:
+            if not imported:
+                return _rejected_here(sub, f"schema: {e}")
+            p = p if board.multi else [p]  # imported history can hold more boundaries than a submission may
+        n = len(p)
+        recorded, common = _imported(c, sub, board, n) if imported else (sub.get("results"), [])
+        front = _front_before(c, sid) if board.multi and sub["status"] == "accepted" else None
+    if board.multi and sub["status"] == "accepted" and front is None:
+        print(f"could not run: the site does not serve the front {sid} was added to ({_url()}/api/front-before/"
+              f"{sid}), which decides whether it is a record. Point IGN_URL at a site that does.")
         return 1
-    resp = json.loads(lines[-1])
-    if not resp.get("ok"):
-        print(f"local run: {resp.get('error')}\nrecorded verdict: {sub['status']}: {sub.get('reason')}")
-        return 0 if sub["status"] == "rejected" else 1
-    got = hashlib.sha256(json.dumps(resp["results"], sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-    if want is None:
-        print("This entry has no receipt hash (imported history). Comparing scores:")
-        print("  local :", [r.get("score") for r in resp["results"]][:5])
-        print("  record:", sub.get("score"))
-        return 0
-    print(f"receipt results_sha256: {want}\nlocal   results_sha256: {got}")
-    print("MATCH: the verdict reproduces bit for bit" if got == want else "MISMATCH: report it with an EXPLOIT: note")
-    return 0 if got == want else 2
+    t0 = time.time()
+    if merged:
+        runs, took = _runs_from(merged, n)
+        print(took if runs else f"could not run: {took}")
+        if runs is None:
+            return 1
+    else:
+        idx = list(range(n)) if part is None else list(range(n))[part * -(-n // parts):(part + 1) * -(-n // parts)]
+        print(f"re-running {sid} ({sub['board']}, {len(idx)} of {n} boundaries) with the pinned scorer, each in its "
+              f"own process with the track's limit of {board.timeout_s} s...")
+        runs = _run_all(board, [p[i] for i in idx])
+        if out:
+            Path(out).parent.mkdir(parents=True, exist_ok=True)
+            Path(out).write_text(json.dumps({"submission": sid, "part": part, "parts": parts, "indices": idx,
+                                             "elapsed_s": round(time.time() - t0, 1),
+                                             "runs": [r.__dict__ for r in runs]}) + "\n")
+            print(f"wrote {out}: {len(idx)} boundaries in {(time.time() - t0) / 60:.0f} minutes")
+            return 0
+        print(f"took {(time.time() - t0) / 60:.0f} minutes")
+    res = verifier.decide(runs, labelled=n > 1)  # the rule the desk, pull requests and re-runs follow
+    err = re.sub(r"^(boundary \d+: )?(forward model failed: )?", "", res.reason)
+    if res.status == "fault":
+        print(f"could not run: {res.reason}." + (" A run stopped for time has no verdict; a slower machine can "
+              "cause this, so run it where an official run takes well under the limit." if verifier.TIMED_OUT in
+              res.reason else ""))
+        return 1
+    if res.status == "rejected" and err.startswith(ENVIRONMENT):
+        print(f"could not run: {err}\nInstall the pinned verifier first: pip install -r requirements.txt")
+        return 1
+    if res.status == "rejected":
+        return _rejected_here(sub, res.reason)
+    if sub["status"] == "rejected":
+        print(f"MISMATCH: the record rejected it ({sub.get('reason')}), but the pinned scorer accepts it here.\n"
+              "Report it with an EXPLOIT: note that includes this output.")
+        return MISMATCH
+    local = res.results
+    if imported:
+        print("Imported from the Hugging Face leaderboard, which kept no results hash. Comparing the numbers it "
+              "recorded:")
+        local = [{k: r.get(k) for k in rec} for rec, r in zip(recorded, local)]
+    else:
+        want = (sub.get("receipt") or {}).get("results_sha256")
+        got = hashlib.sha256(json.dumps(local, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        print(f"receipt results_sha256: {want}\nlocal   results_sha256: {got}")
+        if got == want:
+            print("MATCH: the verdict reproduces bit for bit")
+            return SAME
+        if not isinstance(recorded, list):
+            print("MISMATCH: the hashes differ, and the record has no results to compare field by field.\n"
+                  "Report it with an EXPLOIT: note that includes this output.")
+            return MISMATCH
+    code, lines = compare_results(recorded, local, board, sub, common, front)
+    if code == SAME:
+        print("MATCH: the recorded numbers reproduce exactly")
+    elif code == MISMATCH:
+        print(f"MISMATCH: the feasible or record decision differs, or a number differs by more than "
+              f"{_e(TOLERANCE, 0)}:")
+    else:
+        print(f"SAME VERDICT: the feasible and record decisions are identical. {len(lines)} "
+              f"number{'s differ' if len(lines) != 1 else ' differs'} by at most {_e(TOLERANCE, 0)}:")
+    if lines:
+        print("\n".join("  " + ln for ln in lines))
+    if code == MISMATCH:
+        print("Hugging Face did not record the constellaration version it scored this entry with, so the version can "
+              "explain a difference. The scheduled re-run records it on the entry's page." if imported else
+              "Report it with an EXPLOIT: note that includes this output.")
+    elif code == NOISE:
+        print("Other CPUs and BLAS builds round differently, so differences this small are expected. "
+              "This is not an exploit.")
+    return code
+
+
+def _plan_for(sid: str) -> dict:
+    sys.path.insert(0, str(ROOT))
+    from arena import verifier
+    from arena.boards import BOARDS
+
+    with _client() as c:
+        sub = c.get(f"/api/submissions/{sid}").raise_for_status().json()
+        p = _payload(c, sid)
+    board = BOARDS[sub["board"]]
+    try:
+        p = verifier.canonical_payload(p, board)
+    except verifier.SchemaError:
+        p = p if board.multi else [p]
+    return reproduce_plan(board, p)
+
+
+def _rejected_here(sub: dict, reason: str) -> int:
+    """The local run rejected the payload: the verdict reproduces when the record rejected it too."""
+    if sub["status"] != "rejected":
+        print(f"MISMATCH: the record accepted it, but here {reason}\n"
+              "Report it with an EXPLOIT: note that includes this output.")
+        return MISMATCH
+    if reason == sub.get("reason"):
+        print(f"MATCH: rejected here too, for the same reason: {reason}")
+        return SAME
+    print(f"SAME VERDICT: rejected here too.\n  receipt: {sub.get('reason')}\n  here:    {reason}")
+    return NOISE
+
+
+def _seeds(v: str) -> int:
+    if not v.isdigit() or not 1 <= int(v) <= 50:
+        raise argparse.ArgumentTypeError(f"{v} is not a whole number from 1 to 50")
+    return int(v)
+
+
+class _Parser(argparse.ArgumentParser):
+    """Usage errors exit 1 like every other error, because exit 2 of reproduce means a mismatch."""
+
+    def error(self, message):
+        self.print_usage(sys.stderr)
+        self.exit(1, f"{self.prog}: error: {message}\n")
 
 
 def main(argv=None) -> None:
-    ap = argparse.ArgumentParser(prog="harness.cs", description=__doc__,
+    ap = _Parser(prog="harness.cs", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("boards")
@@ -254,7 +567,7 @@ def main(argv=None) -> None:
     p = sub.add_parser("notes"); p.add_argument("--board")
     p = sub.add_parser("release")
     p.add_argument("--reason", default="other", choices=["submitted", "out_of_time", "too_hard", "dead_end", "other"])
-    p = sub.add_parser("frontier"); p.add_argument("--board"); p.add_argument("-k", type=int, default=5)
+    p = sub.add_parser("frontier"); p.add_argument("--board"); p.add_argument("-k", type=_seeds, default=5)
     p.add_argument("--out", default=None)
     sub.add_parser("gaps")
     p = sub.add_parser("show"); p.add_argument("id")
@@ -275,11 +588,19 @@ def main(argv=None) -> None:
                         "when IGN_URL is the static site")
     p = sub.add_parser("status"); p.add_argument("id", nargs="?")
     p = sub.add_parser("reproduce"); p.add_argument("id")
+    p.add_argument("--plan", action="store_true", help="print how many jobs reproduce.yml splits the set over")
+    p.add_argument("--part", type=int, help="run only this part of the set (0, 1, ...) and write it to --out")
+    p.add_argument("--parts", type=int, default=1)
+    p.add_argument("--out", help="the file one part writes")
+    p.add_argument("--from", dest="merged", help="compare the parts written to this folder instead of running")
     a = ap.parse_args(argv)
     st = _state()
 
+    if a.cmd == "reproduce" and a.plan:
+        _out(_plan_for(a.id))
+        return
     if a.cmd == "reproduce":
-        sys.exit(reproduce(a.id))
+        sys.exit(reproduce(a.id, a.part, a.parts, a.out, a.merged))
     if a.cmd == "eval":
         ev = evaluate(json.loads(Path(a.file).read_text()), a.board, a.fidelity)
         print(_summary(ev, a.board), file=sys.stderr)
@@ -333,12 +654,19 @@ def main(argv=None) -> None:
             _out(c.post("/api/desk/release", params={"lease": st["lease"], "reason": a.reason}).json())
         elif a.cmd == "frontier":
             bid = a.board or st.get("board", "s2-simple-to-build")
-            r = c.get(f"/api/board/{bid}/frontier", params={"k": a.k}).raise_for_status().json()
+            resp = c.get(f"/api/board/{bid}/frontier", params={"k": a.k})
+            seeds = resp.raise_for_status().json()["seeds"][:a.k]  # the static site serves a fixed file, whatever k
+            if len(seeds) < a.k:
+                where = ("the static site keeps that many per track" if resp.request.url.path.endswith(".json")
+                         else f"{bid} has no more verified results")
+                print(f"note: {len(seeds)} seeds came back, fewer than the {a.k} asked for: {where}. To build on "
+                      "any other result, download it with python -m harness.cs get ID (IDs are on the leaderboard).",
+                      file=sys.stderr)
             if a.out:
                 Path(a.out).mkdir(parents=True, exist_ok=True)
-                for i, s in enumerate(r["seeds"]):
+                for i, s in enumerate(seeds):
                     Path(a.out, f"{bid}-{i}.json").write_text(json.dumps(s["boundary"]))
-            _out([{k: v for k, v in s.items() if k != "boundary"} for s in r["seeds"]])
+            _out([{k: v for k, v in s.items() if k != "boundary"} for s in seeds])
         elif a.cmd == "gaps":
             _out(c.get("/api/board/s3-mhd-stable/gaps").raise_for_status().json())
         elif a.cmd == "show":
@@ -351,7 +679,16 @@ def main(argv=None) -> None:
             out.write_text(json.dumps(r))
             print(f"wrote {out}. Build on it and pass --parent {a.id} when you submit.")
         elif a.cmd == "submit":
-            payload = json.loads(Path(a.file).read_text())
+            sys.path.insert(0, str(ROOT))
+            from arena.boards import BOARDS
+            from arena.github_verify import read_submission
+
+            if a.board not in BOARDS:
+                _die(f"{a.board} is not a live track; the tracks are {', '.join(BOARDS)}")
+            payload, why = read_submission(Path(a.file).read_bytes(), BOARDS[a.board])
+            if why:  # the pull request gate refuses the same file with the same words
+                _die(why.replace("submission.json", Path(a.file).name, 1))
+            payload = payload if BOARDS[a.board].multi else payload[0]
             if not a.method and not a.desc:
                 _die("say what you did: --method METHOD.md (preferred) or --desc '...'")
             if not a.no_check:

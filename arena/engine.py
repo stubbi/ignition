@@ -266,6 +266,7 @@ class Engine:
                     receipt=json.dumps(rc), results=json.dumps(res.results),
                     reason=f"{why}: the second run did not reproduce the first bit for bit")
                 return
+            self.store.set_front_before(board.id, sub["id"], pareto.front(base))
             front_after = set(pareto.front(base + new_pts))
             keep = [(i, x, y, sub["payload"][i]) for (i, r), (x, y) in zip(feas, new_pts)
                     if (x, y) in front_after]
@@ -288,10 +289,11 @@ class Engine:
             sha = self.repo.write_submission(*v, trailers=trailers)
             self.store.update_submission(sid, commit_sha=sha)
 
-    def stage(self, sid: str, trailers: list[str] | None = None) -> str | None:
-        """Write and stage a finished verdict without committing it; returns its commit message."""
+    def stage(self, sid: str, trailers: list[str] | None = None, keep: frozenset[str] = frozenset()) -> str | None:
+        """Write and stage a finished verdict without committing it; returns its commit message. keep: files of the
+        record directory already in place (see RecordsRepo.stage_submission)."""
         v = self._verdict(sid)
-        return None if v is None else self.repo.stage_submission(*v, trailers=trailers)
+        return None if v is None else self.repo.stage_submission(*v, trailers=trailers, keep=keep)
 
     def _verdict(self, sid: str):
         if self.repo is None:

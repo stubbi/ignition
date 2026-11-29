@@ -80,7 +80,9 @@ def main() -> None:
     ap.add_argument("--board", required=True)
     ap.add_argument("--seed", required=True, help="boundary JSON to start from")
     ap.add_argument("--budget", type=float, default=30, help="minutes")
-    ap.add_argument("--workers", type=int, default=os.cpu_count() or 1)
+    ap.add_argument("--workers", type=int, default=os.cpu_count() or 1,
+                    help="parallel evaluations (default: all cores); each official run takes about 3 GB, 5 GB at 14 "
+                         "modes")
     ap.add_argument("--lam", type=int, default=None, help="offspring per generation")
     ap.add_argument("--sigma", type=float, default=2e-3)
     ap.add_argument("--fidelity", default="very_low_fidelity")

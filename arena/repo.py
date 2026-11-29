@@ -76,8 +76,8 @@ Open a pull request that adds one directory under `submissions/`; `python -m har
 from the [code repository](https://github.com/stubbi/ignition) writes it for you. The workflow in
 `.github/workflows/verify.yml` runs from main, reads your pull request as data, runs the verifier pinned in
 `verifier.lock.json` twice and signs the receipt. It then lands your files and the verdict as one new commit by
-your GitHub account, with your credit, and closes the pull request. Rejected results land too: a documented dead
-end is a result.
+your GitHub account, with your credit, and closes the pull request. A `submit/` branch in this repository is then
+deleted; a branch in your fork is yours to keep. Rejected results land too: a documented dead end is a result.
 
 ## Check a result yourself
 
@@ -147,6 +147,22 @@ def _check_entry(meta, rc, obj) -> None:
     if obj is not None and not (isinstance(obj, list) and all(
             isinstance(p, list) and len(p) == 4 and all(_number(x) and x is not None for x in p) for p in obj)):
         raise BadRecord("objectives.json must be a list of [x, y, feasibility, index]")
+
+
+def record_meta(sub: dict, board: Board) -> dict:
+    """The meta.json of a record, from its submission row: every field, in the order every record uses."""
+    return {
+        "id": sub["id"], "board": board.id, "format": board.format, "source": sub.get("source", "arena"),
+        "handle": sub["handle"], "agent": sub.get("agent") or "", "model": sub.get("model") or "",
+        "lease": sub.get("lease"), "parent": sub.get("parent"), "created": sub["created"],
+        "created_iso": iso(sub["created"]), "description": sub.get("description") or "",
+        "compute": sub.get("compute") or {}, "visibility": sub.get("visibility", "private"),
+        "n_boundaries": sub.get("n_boundaries"),
+    }
+
+
+def meta_json(meta: dict) -> str:
+    return json.dumps(meta, indent=2) + "\n"
 
 
 def author_of(handle: str) -> tuple[str, str]:
@@ -231,8 +247,9 @@ class RecordsRepo:
 
     def stage_submission(self, sub: dict, board: Board, attachments: list[dict], front=None,
                          objectives: list | None = None, frontier: dict | None = None,
-                         trailers: list[str] | None = None) -> str:
-        """Write and stage one verdict's files without committing. Returns its commit message."""
+                         trailers: list[str] | None = None, keep: frozenset[str] = frozenset()) -> str:
+        """Write and stage one verdict's files without committing. Returns its commit message. keep names files of
+        the record directory already in place, such as those of a pull request, which are staged as they are."""
         bad = fields.problems(sub, description_limit=2000, multiline_description=True)
         if bad:
             raise ValueError(f"{sub.get('id')}: " + "; ".join(bad))
@@ -241,16 +258,9 @@ class RecordsRepo:
             d = self.path / rel
             d.mkdir(parents=True, exist_ok=True)
             payload = sub.get("payload")
-            meta = {
-                "id": sub["id"], "board": board.id, "format": board.format, "source": sub.get("source", "arena"),
-                "handle": sub["handle"], "agent": sub.get("agent") or "", "model": sub.get("model") or "",
-                "lease": sub.get("lease"), "parent": sub.get("parent"), "created": sub["created"],
-                "created_iso": iso(sub["created"]), "description": sub.get("description") or "",
-                "compute": sub.get("compute") or {}, "visibility": sub.get("visibility", "private"),
-                "n_boundaries": sub.get("n_boundaries"),
-            }
-            (d / "meta.json").write_text(json.dumps(meta, indent=2) + "\n")
-            if payload is not None:
+            meta = record_meta(sub, board)
+            (d / "meta.json").write_text(meta_json(meta))
+            if payload is not None and "submission.json" not in keep:
                 body = payload if board.multi else payload[0]
                 txt = json.dumps(body, indent=1)
                 if len(txt) > 100_000:  # large sets: compact, same numbers
@@ -263,11 +273,12 @@ class RecordsRepo:
             receipt["payload_sha256"] = sub.get("payload_hash")
             (d / "receipt.json").write_text(json.dumps(receipt, indent=1, default=str) + "\n")
             method = (sub.get("method") or "").strip()
-            (d / "METHOD.md").write_text((method or sub.get("description") or "No method note.") + "\n")
+            if "METHOD.md" not in keep:
+                (d / "METHOD.md").write_text((method or sub.get("description") or "No method note.") + "\n")
             for a in attachments:
-                if a["kind"] == "trace":
+                if a["kind"] == "trace" and "trace.tsv" not in keep:
                     (d / "trace.tsv").write_text(a["content"])
-                elif a["kind"] == "code":
+                elif a["kind"] == "code" and f"code/{Path(a['name']).name}" not in keep:
                     (d / "code").mkdir(exist_ok=True)
                     (d / "code" / Path(a["name"]).name).write_text(a["content"])
             if objectives is not None:
@@ -441,9 +452,9 @@ class RecordsRepo:
 
         def load(name: str, default=None):
             try:
-                return json.loads((d / name).read_text()) if (d / name).exists() else default
+                return verifier.read_json((d / name).read_bytes(), name) if (d / name).exists() else default
             except ValueError as err:
-                raise BadRecord(f"{name} is not valid JSON ({err})") from None
+                raise BadRecord(str(err)) from None
 
         meta, rc, sub, obj = load("meta.json"), load("receipt.json", {}), load("submission.json"), load("objectives.json")
         _check_entry(meta, rc, obj)
@@ -484,6 +495,7 @@ def replay(entries: list[dict]) -> None:
             prev = best.get(b.id, 0.0)
             der["prev_record"] = prev
             record, credit = engine.single_record(score, prev)
+            der["record_changed"] = 0 in ov and record != engine.single_record(float(rc.get("score") or 0.0), prev)[0]
             if record:
                 der.update(record=1, credit=credit)
                 best[b.id] = score
@@ -502,8 +514,15 @@ def replay(entries: list[dict]) -> None:
                 pts = [((float(r["point"][0]), float(r["point"][1])), i) for i, r in enumerate(res)
                        if r.get("feasible")]
             base = fronts.get(b.id, [])
+            der["front_before"] = base
             der["prev_record"] = pareto.hypervolume(base)
             record, credit = engine.multi_record(pareto.marginal_hypervolume(base, [p for p, _ in pts]))
+            if ov and e["objectives"] is not None:  # the same record and front with Hugging Face's numbers?
+                theirs = [((float(x), float(y)), int(i)) for x, y, f, i in e["objectives"] if f <= b.tolerance]
+                joins = [{i for p, i in side if p in set(pareto.front(base + [q for q, _ in side]))}
+                         for side in (pts, theirs)]
+                der["record_changed"] = (joins[0] != joins[1] or record != engine.multi_record(
+                    pareto.marginal_hypervolume(base, [p for p, _ in theirs]))[0])
             if record:
                 der.update(record=1, credit=credit)
             merged = pareto.front(base + [p for p, _ in pts])
@@ -522,8 +541,12 @@ def reindex(repo: RecordsRepo, store) -> dict:
     skipped: list[dict] = []
     entries = repo.entries(skipped)
     replay(entries)
+    for e in entries:
+        if e["derived"].get("record_changed") and e.get("rerun"):
+            rerun.record_changed(e["rerun"])
     store.x("DELETE FROM submissions")
     store.x("DELETE FROM front_points")
+    store.x("DELETE FROM front_before")
     store.x("DELETE FROM attachments")
     counts: dict[str, int] = {}
     n = 0
@@ -531,7 +554,8 @@ def reindex(repo: RecordsRepo, store) -> dict:
         try:
             _index(repo, store, e)
         except (OSError, ValueError, KeyError, TypeError, IndexError) as err:
-            for table, col in (("submissions", "id"), ("front_points", "submission"), ("attachments", "submission")):
+            for table, col in (("submissions", "id"), ("front_points", "submission"), ("front_before", "submission"),
+                               ("attachments", "submission")):
                 store.x(f"DELETE FROM {table} WHERE {col}=?", (e["meta"]["id"],))
             print(f"skipped {e['rel']}: {err}", file=sys.stderr)
             skipped.append({"dir": e["rel"], "reason": str(err)})
@@ -550,9 +574,13 @@ def _index(repo: RecordsRepo, store, e: dict) -> None:
         if not (e.get("rerun") or {}).get("done"):
             rc["reason"] = HF_REASON
     b = BOARDS[m["board"]]
-    payload = None
+    payload = shape = None
     if e["payload"] is not None:
-        payload = e["payload"] if b.multi else [e["payload"]]
+        try:  # a pull request's submission.json lands as sent; the index holds what the verifier scored
+            payload = verifier.canonical_payload(e["payload"], b)
+            shape = verifier.shape_hash(payload)
+        except verifier.SchemaError:
+            payload = e["payload"] if b.multi else [e["payload"]]
     score, objective, feasibility = rc.get("score"), rc.get("objective"), rc.get("feasibility")
     ours = (e.get("rerun_overrides") or {}).get(0, False)
     if not b.multi and ours is not False:
@@ -561,7 +589,7 @@ def _index(repo: RecordsRepo, store, e: dict) -> None:
         "INSERT OR REPLACE INTO submissions (id, board, handle, agent, model, lease, source, created, finished, "
         "status, reason, payload, payload_hash, n_boundaries, description, compute, score, objective, "
         "feasibility, credit, record, robust, prev_record, results, verify_s, versions, attempts, "
-        "visibility, parent, receipt, method, rerun) VALUES (" + ",".join("?" * 32) + ")",
+        "visibility, parent, receipt, method, rerun, shape_hash) VALUES (" + ",".join("?" * 33) + ")",
         (m["id"], b.id, m["handle"], m.get("agent"), m.get("model"), m.get("lease"), m.get("source", "arena"),
          m["created"], rc.get("finished") or m["created"], rc.get("status"), rc.get("reason"),
          json.dumps(payload) if payload is not None else None,
@@ -572,7 +600,9 @@ def _index(repo: RecordsRepo, store, e: dict) -> None:
          json.dumps(rc.get("versions") or {}), 1, m.get("visibility", "private"), m.get("parent"),
          json.dumps(rc.get("receipt")) if rc.get("receipt") is not None else None,
          (e["dir"] / "METHOD.md").read_text() if (e["dir"] / "METHOD.md").exists() else None,
-         json.dumps(e["rerun"]) if e.get("rerun") else None))
+         json.dumps(e["rerun"]) if e.get("rerun") else None, shape))
+    if "front_before" in der:
+        store.set_front_before(b.id, m["id"], der["front_before"])
     if der["front_idx"] and payload is not None:
         store.add_front_points(b.id, m["id"], [(i, p[0], p[1], payload[i]) for i, p in der["front_idx"]
                                                if i < len(payload)])

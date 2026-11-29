@@ -41,6 +41,7 @@ jobs:
         run: |
           code=$(git rev-parse HEAD); records=$(git -C records rev-parse HEAD)
           live=$(curl -fsS --max-time 20 "$SITE/build.json" || echo '{}')
+          printf '%s' "$live" > "$RUNNER_TEMP/live-build.json"
           changed=true
           if [ "$EVENT" = schedule ] && [ "$(jq -r .code <<<"$live")" = "$code" ] \
              && [ "$(jq -r .records <<<"$live")" = "$records" ]; then changed=false; fi
@@ -59,7 +60,10 @@ jobs:
           python -I scripts/build_static.py --records records --out _site --base "$SITE" \
             --records-web "https://github.com/$RECORDS" --code-web "https://github.com/${{ github.repository }}" \
             --cname "${{ vars.CNAME || 'ignition.cafe' }}" \
-            --code-sha "${{ steps.rev.outputs.code }}" --records-sha "${{ steps.rev.outputs.records }}"
+            --code-sha "${{ steps.rev.outputs.code }}" --records-sha "${{ steps.rev.outputs.records }}" \
+            --live-build "$RUNNER_TEMP/live-build.json"
+          jq -r 'if (.left_out | length) > 0 then "### Records left out of this build", "",
+            (.left_out[] | "- `\(.id)`: \(.why)") else empty end' _site/build.json >> "$GITHUB_STEP_SUMMARY"
       - if: steps.rev.outputs.changed == 'true'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with: {path: _site}

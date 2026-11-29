@@ -575,10 +575,17 @@ def test_p1_states_what_the_checker_does_with_a_failed_or_slow_run():
     # The checker: an exception in the forward model is a rejection; a timeout is a fault, which is not a verdict.
     assert 'resp = {"ok": False' in inspect.getsource(eval_worker.main)
     run = inspect.getsource(verifier.run)
-    assert 'RunResult("fault", f"timeout after' in run and 'RunResult("rejected", f"forward model failed' in run
+    assert 'RunResult("fault", f"{TIMED_OUT}' in run and 'RunResult("rejected", f"forward model failed' in run
     assert "timeout_s=board.timeout_s" in inspect.getsource(verifier.run_each)
     assert "verifier.run_each(board, boundaries)" in inspect.getsource(engine.Engine.process)
-    assert 'status = "ok" if bad is None else bad[1].status' in inspect.getsource(github_verify.run_dir)
+    R = verifier.RunResult
+    runs = [R("fault", verifier.TIMED_OUT, [], 1.0, {}), R("rejected", "forward model failed: a", [], 1.0, {}),
+            R("rejected", "forward model failed: b", [], 1.0, {})]
+    d = verifier.decide(runs)
+    assert d.status == "rejected" and d.reason == "boundary 2: forward model failed: a", "the first rejection decides"
+    assert verifier.decide(runs[:1] + [R("ok", "", [{}], 1.0, {})]).status == "fault", "else no verdict"
+    assert github_verify.ORDER[0] == "rejected" and set(github_verify.ORDER[1:]) == {"unstable", "fault"}
+    assert "for st in ORDER" in inspect.getsource(github_verify._merge), "the parts of a set merge by the same rule"
     assert "single-threaded" in p1["checker"] and "each boundary runs in its own process" in st.lower()
     note = next(m["text"] for m in p1["amendments"] if m["version"] == "1.2")
     assert "as in constellaration and on the ConStellaration leaderboard" not in note

@@ -256,7 +256,7 @@ def front_history(bid: str, view: str = DEFAULT_VIEW):
 
 
 @app.get("/api/board/{bid}/frontier")
-def frontier(bid: str, k: int = Query(5, le=50)):
+def frontier(bid: str, k: int = Query(5, ge=1, le=50)):
     return {"board": bid, "seeds": engine.seeds(_board(bid), k)}
 
 
@@ -420,12 +420,17 @@ def submit(body: dict = Body(...)):
     queued = [s for s in store.queued() if s["handle"] == handle]
     if len(queued) >= MAX_QUEUED_PER_HANDLE:
         raise HTTPException(429, f"{len(queued)} submissions already queued for {handle}")
+    from .github_verify import shape_error
+
+    why = shape_error(body["payload"], b)  # the shapes the pull request gate takes, with the same words
+    if why:
+        raise HTTPException(422, f"REJECTED (schema): {why.replace('submission.json', 'payload', 1)}")
     try:
         payload = verifier.canonical_payload(body["payload"], b)
     except (verifier.SchemaError, json.JSONDecodeError) as e:
         raise HTTPException(422, f"REJECTED (schema): {e}") from e
-    h = verifier.payload_hash(payload)
-    dup = store.by_hash(b.id, h)
+    h, shape = verifier.payload_hash(payload), verifier.shape_hash(payload)
+    dup = store.by_shape(b.id, shape) or store.by_hash(b.id, h)
     if dup:
         return JSONResponse({"id": dup["id"], "status": "duplicate",
                              "detail": "identical payload already submitted",
@@ -439,7 +444,7 @@ def submit(body: dict = Body(...)):
     store.insert_submission(
         id=sid, board=b.id, handle=handle, agent=body["agent"], model=body["model"],
         lease=body.get("lease") or None, source="arena", created=time.time(), status="queued", reason="",
-        payload=json.dumps(payload), payload_hash=h, n_boundaries=len(payload),
+        payload=json.dumps(payload), payload_hash=h, shape_hash=shape, n_boundaries=len(payload),
         description=str(body.get("description", ""))[:2000],
         compute=json.dumps(body.get("compute") or {}), visibility="private",
         parent=body.get("parent") or None,
@@ -554,6 +559,19 @@ def get_payload(sid: str):
         raise HTTPException(404, "payload not stored (imported entries keep only front points)")
     p = s["payload"] if BOARDS[s["board"]].multi else s["payload"][0]
     return JSONResponse(p, headers={"content-disposition": f'attachment; filename="{sid}.json"'})
+
+
+@app.get("/api/front-before/{sid}")
+def get_front_before(sid: str):
+    """S3: the community front this set was added to, from the replay of the records. Its marginal hypervolume
+    decides the record and the credit, so `harness.cs reproduce` checks the decision against it."""
+    s = _visible_or_404(sid)
+    pts = store.front_before(sid)
+    if pts is None:
+        raise HTTPException(404, f"{sid} is not an accepted set on a multi-objective track")
+    from . import pareto
+
+    return {"board": s["board"], "submission": sid, "points": pts, "hypervolume": pareto.hypervolume(pts)}
 
 
 @app.get("/api/submissions/{sid}/request")

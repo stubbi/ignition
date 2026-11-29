@@ -37,6 +37,9 @@ CREATE TABLE IF NOT EXISTS front_points (
   board TEXT, submission TEXT, idx INTEGER, x REAL, y REAL, boundary TEXT,
   PRIMARY KEY (board, submission, idx)
 );
+CREATE TABLE IF NOT EXISTS front_before (
+  submission TEXT PRIMARY KEY, board TEXT, points TEXT
+);
 """
 
 
@@ -49,9 +52,10 @@ class Store:
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.executescript(SCHEMA)
         cols = {r[1] for r in self._db.execute("PRAGMA table_info(submissions)")}
-        for col in ("parent", "receipt", "method", "commit_sha", "rerun"):  # migrate older databases
+        for col in ("parent", "receipt", "method", "commit_sha", "rerun", "shape_hash"):  # migrate older databases
             if col not in cols:
                 self._db.execute(f"ALTER TABLE submissions ADD COLUMN {col} TEXT")
+        self._db.execute("CREATE INDEX IF NOT EXISTS sub_shape ON submissions(board, shape_hash)")
 
     # ------------------------------------------------------------------ helpers
     def q(self, sql: str, args: tuple = ()) -> list[dict]:
@@ -117,6 +121,11 @@ class Store:
         r = self.q("SELECT * FROM submissions WHERE board=? AND payload_hash=?", (board, h))
         return _decode(r[0]) if r else None
 
+    def by_shape(self, board: str, h: str) -> dict | None:
+        """The submission with this verifier.shape_hash: the copy check of the desk and the pull request gate."""
+        r = self.q("SELECT * FROM submissions WHERE board=? AND shape_hash=? ORDER BY created LIMIT 1", (board, h))
+        return _decode(r[0]) if r else None
+
     def queued(self) -> list[dict]:
         return [_decode(r) for r in self.q(
             "SELECT * FROM submissions WHERE status IN ('queued') ORDER BY created")]
@@ -163,6 +172,15 @@ class Store:
             self._db.executemany(
                 "INSERT OR IGNORE INTO front_points VALUES (?,?,?,?,?,?)",
                 [(board, sid, i, x, y, json.dumps(b)) for i, x, y, b in pts])
+
+    def set_front_before(self, board: str, sid: str, points) -> None:
+        """The community front an S3 set was decided against, kept so anyone can check the decision."""
+        self.x("INSERT OR REPLACE INTO front_before VALUES (?,?,?)",
+               (sid, board, json.dumps([[float(x), float(y)] for x, y in points])))
+
+    def front_before(self, sid: str) -> list | None:
+        r = self.q("SELECT points FROM front_before WHERE submission=?", (sid,))
+        return json.loads(r[0]["points"]) if r else None
 
     def front_points(self, board: str, with_boundary: bool = False) -> list[dict]:
         cols = "submission, idx, x, y" + (", boundary" if with_boundary else "")
