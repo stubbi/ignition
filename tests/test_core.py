@@ -152,3 +152,27 @@ def test_api_roundtrip(tmp_path, monkeypatch):
             r = c.post("/api/submit", json={"board": "s2-simple-to-build", "handle": bad, "agent": "t",
                                             "model": "m", "payload": _boundary(0.004, 6)})
             assert r.status_code == 400, (bad, r.text)
+
+
+def test_public_view_hides_private_lineage(tmp_path, monkeypatch):
+    monkeypatch.setenv("ARENA_DB", str(tmp_path / "view.db"))
+    monkeypatch.setenv("ARENA_VIEW", "public")
+    import importlib
+
+    import arena.server as srv
+
+    importlib.reload(srv)
+    from fastapi.testclient import TestClient
+
+    t = time.time()
+    rows = [("hf-a", "hf", "public", None), ("S-priv", "arena", "private", "hf-a"),
+            ("S-pub", "arena", "public", "S-priv")]
+    with TestClient(srv.app) as c:
+        for sid, source, vis, parent in rows:
+            srv.store.insert_submission(id=sid, board="s2-simple-to-build", handle="alice", source=source,
+                                        status="accepted", visibility=vis, parent=parent, created=t, finished=t)
+        assert c.get("/api/submissions/hf-a").json()["children"] == []
+        assert c.get("/api/submissions/S-priv").status_code == 404
+        assert c.get("/api/submissions/S-pub").json()["parent"] is None
+    monkeypatch.setenv("ARENA_VIEW", "all")
+    importlib.reload(srv)

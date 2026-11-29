@@ -40,7 +40,7 @@ def main() -> None:
 
     tmp = tempfile.mkdtemp()
     os.environ.update(ARENA_DB=f"{tmp}/index.db", ARENA_REPO=str(Path(a.records).resolve()), ARENA_NO_WORKERS="1",
-                      ARENA_PUBLIC_URL=a.base, ARENA_REPO_WEB=a.records_web, ARENA_VIEW="all")
+                      ARENA_PUBLIC_URL=a.base, ARENA_REPO_WEB=a.records_web, ARENA_VIEW="public")
     sys.path.insert(0, str(ROOT))
     from fastapi.testclient import TestClient
 
@@ -104,8 +104,6 @@ def main() -> None:
             for x in ("notes", "reading") + (("front", "gaps") if BOARDS[b].multi else ()):
                 api(f"/api/board/{b}/{x}")
             api(f"/api/board/{b}/frontier?k=5", f"/api/board/{b}/frontier")
-        for h in sorted(handles):
-            api(f"/api/solver/{quote(h, safe=SAFE)}")
 
         # Large sets are trimmed here; the full payload is the record's submission.json in the records repository.
         def static_sub(v: dict) -> dict:
@@ -122,10 +120,21 @@ def main() -> None:
 
         from arena.store import Store
 
+        # The public view: imported entries, and desk entries their owners published.
         st = Store(os.environ["ARENA_DB"])
-        for row in st.q("SELECT id FROM submissions ORDER BY created"):
+        for row in st.q("SELECT id, handle FROM submissions WHERE source != 'arena' OR visibility = 'public' "
+                        "ORDER BY created"):
             api(f"/api/submissions/{row['id']}?payload=true", f"/api/submissions/{row['id']}", static_sub)
             sids.append(row["id"])
+            handles.add(row["handle"])
+        for h in sorted(handles):
+            api(f"/api/solver/{quote(h, safe=SAFE)}")
+        known = set(sids)
+        for sid in sids:
+            v = json.loads((out / "api" / "submissions" / f"{sid}.json").read_text())
+            stray = [x for x in (v.get("children") or []) + [v.get("parent")] if x and x not in known]
+            if stray:
+                raise SystemExit(f"{sid} links to submissions this site does not publish: {stray}")
 
         # search index for the browser
         index = [{"kind": "problem", "label": f"{p['id']}. {p['title']}", "path": f"/problems/{p['id']}",
@@ -162,7 +171,8 @@ def main() -> None:
         (out / "404.html").write_text(nf)
 
         # ---- feeds, agent files, badges, report files
-        for p in ("/robots.txt", "/sitemap.xml", "/llms.txt", "/records.xml", "/reports.xml"):
+        for p in ("/robots.txt", "/sitemap.xml", "/llms.txt", "/records.xml", "/reports.xml",
+                  "/api/library/export.bib", "/api/library/export.ris", "/api/library/export.csl.json"):
             (out / p.lstrip("/")).write_text(get(p).text)
         (out / "badge").mkdir(exist_ok=True)
         for h in sorted(handles):

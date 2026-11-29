@@ -400,9 +400,13 @@ def artifacts(view: str = DEFAULT_VIEW, limit: int = 200):
     return {"registry": REGISTRY, "designs": designs}
 
 
+def _hidden(s: dict) -> bool:
+    return DEFAULT_VIEW == "public" and s["source"] == "arena" and s["visibility"] != "public"
+
+
 def _visible_or_404(sid: str) -> dict:
     s = store.submission(sid)
-    if not s or (DEFAULT_VIEW == "public" and s["source"] == "arena" and s["visibility"] != "public"):
+    if not s or _hidden(s):
         raise HTTPException(404, "unknown submission")
     return s
 
@@ -413,7 +417,11 @@ def get_submission(sid: str, payload: bool = False):
     s = _visible_or_404(sid)
     if not payload:
         s.pop("payload", None)
-    s["children"] = [r["id"] for r in store.q("SELECT id FROM submissions WHERE parent=? ORDER BY created", (sid,))]
+    s["children"] = [r["id"] for r in store.q("SELECT id, source, visibility FROM submissions WHERE parent=? "
+                                              "ORDER BY created", (sid,)) if not _hidden(r)]
+    parent = store.submission(s["parent"]) if s.get("parent") else None
+    if parent and _hidden(parent):
+        s["parent"] = None
     s["attachments"] = store.attachments(sid, with_content=False)
     b = BOARDS[s["board"]]
     s["board_spec"] = b.spec()
