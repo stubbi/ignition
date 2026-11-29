@@ -90,31 +90,38 @@ def _on(doc):
     return doc.get("on", doc.get(True))
 
 
-def test_only_the_notes_workflow_reads_the_model_key_and_only_on_main():
+def test_notes_are_computed_on_main_without_a_key_and_the_model_is_opt_in():
     notes = ROOT / "records-workflows" / "record-notes.yml"
     for wf in ALL_WORKFLOWS + sorted((ROOT / ".github" / "workflows").glob("*.yml")):
         assert wf == notes or "ANTHROPIC_API_KEY" not in wf.read_text(), wf.name
     doc = yaml.safe_load(notes.read_text())
     on = _on(doc)
     assert set(on) == {"workflow_run", "schedule", "workflow_dispatch"}, "no push, no pull request"
-    assert on["workflow_run"]["workflows"] == ["Verify submissions", "Import from Hugging Face"]
+    assert on["workflow_run"]["workflows"] == ["Verify submissions", "Import from Hugging Face",
+                                              "Re-run imported history"], "a re-run changes facts too"
+    assert set(on["workflow_dispatch"]["inputs"]) == {"id", "all"}
     assert doc["permissions"] == {}
-    (job,) = doc["jobs"].values()
-    assert "github.ref == 'refs/heads/main'" in job["if"], "a dispatch on another branch never gets the key"
-    assert job["permissions"] == {"contents": "write"} and job["concurrency"]["group"] == "records-main"
-    assert job["environment"] == "record-notes"
-    assert job["env"] == {"HAS_KEY": "${{ secrets.ANTHROPIC_API_KEY != '' }}"}, "only whether a key exists"
-    readers = [st for st in job["steps"] if "ANTHROPIC_API_KEY" in json.dumps(st.get("env") or {})]
+    jobs = doc["jobs"]
+    assert set(jobs) == {"computed", "model"}
+    for name, job in jobs.items():
+        assert "github.ref == 'refs/heads/main'" in job["if"], name
+        assert job["permissions"] == {"contents": "write"} and job["concurrency"]["group"] == "records-main"
+        for st in job["steps"]:
+            run = st.get("run") or ""
+            assert "secrets." not in run and "$ANTHROPIC_API_KEY" not in run and "${ANTHROPIC_API_KEY" not in run, st
+            assert "${{ inputs." not in run, "inputs reach the shell as variables, never as code"
+            assert "cache" not in (st.get("with") or {}), "no cache shared with pull request jobs"
+            if str(st.get("uses", "")).startswith("actions/checkout@") and (st.get("with") or {}).get("path") == "records":
+                assert st["with"].get("ref") == "main", "the records, and with them the pin, come from main"
+        push = next(st for st in job["steps"] if "push origin HEAD:main" in (st.get("run") or ""))
+        assert "env" not in push and push["if"].startswith("always()") and "pull --rebase" in push["run"]
+    computed, model = jobs["computed"], jobs["model"]
+    assert "vars.NOTES_MODEL_CHOOSES != 'true'" in computed["if"] and "vars.NOTES_MODEL_CHOOSES == 'true'" in model["if"]
+    assert "environment" not in computed and "secrets" not in json.dumps(computed).replace("secrets.SITE_DISPATCH_TOKEN", "")
+    assert model["environment"] == "record-notes"
+    assert model["env"] == {"HAS_KEY": "${{ secrets.ANTHROPIC_API_KEY != '' }}"}, "only whether a key exists"
+    readers = [st for st in model["steps"] if "ANTHROPIC_API_KEY" in json.dumps(st.get("env") or {})]
     assert len(readers) == 1 and readers[0]["env"]["ANTHROPIC_API_KEY"] == "${{ secrets.ANTHROPIC_API_KEY }}"
-    for st in job["steps"]:
-        run = st.get("run") or ""
-        assert "secrets." not in run and "$ANTHROPIC_API_KEY" not in run and "${ANTHROPIC_API_KEY" not in run, st
-        assert "${{ inputs." not in run, "inputs reach the shell as variables, never as code"
-        assert "cache" not in (st.get("with") or {}), "no cache shared with pull request jobs where the key is"
-        if str(st.get("uses", "")).startswith("actions/checkout@") and (st.get("with") or {}).get("path") == "records":
-            assert st["with"].get("ref") == "main", "the records, and with them the pin, come from main"
-    push = next(st for st in job["steps"] if "push origin HEAD:main" in (st.get("run") or ""))
-    assert "env" not in push and push["if"].startswith("always()"), "notes and ledger are pushed even after a failure"
 
 
 def test_no_job_near_pull_requests_can_start_or_cancel_workflows():
