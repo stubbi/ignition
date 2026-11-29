@@ -467,7 +467,7 @@ REGISTRY = [
      "by": "Gomez-Serrano, Liehr, Taylor", "url": "https://arxiv.org/abs/2609.24739",
      "note": "Seed for P11, Grad's conjecture at stellarator periods"},
     {"kind": "dataset", "title": "TokaMark (MAST tokamak benchmark)", "by": "UKAEA, IBM, STFC",
-     "url": "https://github.com/UKAEA-IBM-STFC-Fusion-FMs/tokamark_baseline", "note": "Planned board N6"},
+     "url": "https://github.com/UKAEA-IBM-STFC-Fusion-FMs/tokamark_baseline", "note": "Data and tasks of P7, plasma prediction"},
 ]
 
 

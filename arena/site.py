@@ -19,8 +19,23 @@ from urllib.parse import quote
 
 from fastapi import Body, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Response
+from starlette.convertors import Convertor, register_url_convertor
 
 from . import aliases, content, verdicts
+
+
+class StatementVersion(Convertor):
+    """1.0, 1.1-edited: a version key of a problem statement, so /problems/P1/agent.txt stays free."""
+    regex = r"[0-9]+\.[0-9]+(?:-edited)?"
+
+    def convert(self, value: str) -> str:
+        return value
+
+    def to_string(self, value: str) -> str:
+        return value
+
+
+register_url_convertor("statement_version", StatementVersion())
 from .boards import BOARDS
 
 SITE = "Ignition"
@@ -187,8 +202,9 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
                         f"<h2>The problems</h2><ul>{rows}</ul>")
                 return f"{t} · {SITE}", d, body, []
             t = "Lean desk"
-            d = ("The tracks of the Ignition Problems that are checked by a Lean 4 proof or by certified numerics, and "
-                 "how a Lean submission is checked.")
+            d = ("The Ignition Problems checked by a Lean 4 proof or by certified numerics: P4, a record problem with "
+                 "one certified track, and P11 and P12, decisive problems with parts. Also how a Lean submission is "
+                 "checked.")
             rows = "".join(f"<li><a href='/problems/{c['problem']}'>{esc(c['label'])}: {esc(c['title'])}</a>. "
                            f"{esc(c['status_label'])}. Checked by {esc(c['verifier'])}.</li>"
                            for c in _pr.catalog() if c["verification"] != "simulated")
@@ -287,6 +303,10 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
     @app.get("/problems/{pid}", include_in_schema=False, response_class=HTMLResponse)
     def problem_page(pid: str, request: Request):
         return shell(request, f"/problems/{pid}")
+
+    @app.get("/problems/{pid}/{key:statement_version}", include_in_schema=False, response_class=HTMLResponse)
+    def problem_version_page(pid: str, key: str, request: Request):
+        return shell(request, f"/problems/{pid}/{key}")
 
     @app.get("/library/{iid}", include_in_schema=False, response_class=HTMLResponse)
     def library_page(iid: str, request: Request):

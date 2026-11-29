@@ -1447,7 +1447,7 @@ function boardRow(c){
     <div><div class="bname">${c.problem ? `<span class="mono">${esc(c.label || c.problem)}</span> ` : ""}${esc(c.title)}</div><div class="barea">${c.problem_title && c.problem_title !== c.title ? `${esc(c.problem)}. ${esc(c.problem_title)}` : esc(c.area)}</div></div>
     <div><div class="bsum">${esc(c.summary)}</div><div class="bver">Verifier: ${esc(c.verifier)}${c.format ? `. Format <span class="mono">${esc(c.format)}</span>` : ""}</div></div>
     <div>${badge(c.verification)}<div>${stageMeter(c.status)}</div></div>
-    <div class="brec">${live ? `<b class="num">${fmt(c.record)}</b><span>current record</span>` : `<span>Opens when its checker is pinned</span>`}</div></${tag}>`;
+    <div class="brec">${live ? `<b class="num">${fmt(c.record)}</b><span>current record</span>` : `<span>${c.status === "draft" ? "Opens when its statement is released and its checker is pinned" : "Opens when its checker is pinned"}</span>`}</div></${tag}>`;
 }
 const LADDER = `<div class="simulated"><h4>Simulated</h4><p>A pinned physics code computes the score. Exact for the code, a proxy for reality. Records are re-run in a fresh process; other verdicts are audited at random.</p></div>
   <div class="certified"><h4>Certified</h4><p>Validated numerics: interval arithmetic and rigorous integration give guaranteed bounds, so solver artifacts cannot be exploited.</p></div>
@@ -1511,7 +1511,8 @@ async function pHome(){
 }
 async function pBoard(id){
   const multi = id === "s3-mhd-stable";
-  const [lb, prog, seed, notes, prob] = await Promise.all([api(`/api/board/${id}/leaderboard`), api(`/api/board/${id}/progress`).catch(() => null), !multi ? api(`/api/board/${id}/frontier?k=1`).then(x => x.seeds[0]).catch(() => null) : null, api(`/api/board/${id}/notes`).catch(() => ({notes: []})), api("/api/problems").then(d => d.problems.find(p => p.boards.includes(id))).catch(() => null)]);
+  const [lb, prog, seed, notes, probs] = await Promise.all([api(`/api/board/${id}/leaderboard`), api(`/api/board/${id}/progress`).catch(() => null), !multi ? api(`/api/board/${id}/frontier?k=1`).then(x => x.seeds[0]).catch(() => null) : null, api(`/api/board/${id}/notes`).catch(() => ({notes: []})), api("/api/problems").catch(() => null)]);
+  const allp = probs ? probs.problems : [], prob = allp.find(p => p.boards.includes(id)) || null;
   const b = lb.board;
   const steps = prog ? prog.records : stepsFromRecords(lb.records), T = trk(b), am = aliasMap(lb.aliases), rows = groupSolvers(lb), tail = frontTail(lb);
   const r = lb.records, first = r[0]?.value, last = lb.community_value, holder = tail ? {handle: tail.handle, source: tail.source, created: tail.t} : r.at(-1); document.title = `Track ${TRACK[id] || ""} ${b.title} leaderboard · Ignition`;
@@ -1519,6 +1520,7 @@ async function pBoard(id){
   const nsub = lb.solvers.reduce((a, s) => a + s.submissions, 0), nchk = steps.filter(checked).length;
   const extra = tail ? `${nameOf(tail.handle)}'s result on ${dayLong(tail.t)} raised the front hypervolume by ${gv(b, tail.gain)}, which did not count as a new record.` : "";
   $("#app").innerHTML = `<div class="crumbs"><a href="${L("/problems")}" data-link>Problems</a> / ${prob ? `<a href="${L("/problems/" + prob.id)}" data-link>${prob.id}. ${esc(prob.title)}</a> / ` : ""}Track ${TRACK[id] || esc(id)}</div>
+  ${allp.length ? problemRail(allp, prob ? prob.id : null) : ""}${prob ? trackRail(prob, id) : ""}
   <h1 class="page">Track ${TRACK[id] || ""}: ${esc(b.title.replace(/^S\d\s*/, ""))}</h1>
   <div class="chips">${statusChip("live")}${badge("simulated")}${prob ? `<a class="chip chip-link" href="${L("/problems/" + prob.id)}" data-link>Part of ${prob.id}</a>` : `<span class="chip">Part of the problems</span>`}<span class="chip">Format <span class="mono">${esc(b.format)}</span></span></div>
   <p class="lede" style="max-width:44em;font-size:18px">${esc(b.summary)}</p>
@@ -1714,7 +1716,7 @@ async function pArtifacts(){
 }
 async function pLean(){
   const cat = (await api("/api/catalog")).filter(c => c.verification !== "simulated"); document.title = "Lean desk · Ignition";
-  $("#app").innerHTML = `<div class="crumbs">Lean desk</div><h1 class="page">Lean desk</h1><p class="sub">Where a result can be stated as mathematics, it is proved in Lean 4 against a pinned Mathlib, with a human-audited statement core. Certified tracks bound their scores with rigorous numerics and move to Lean-checked certificates as tooling allows. These are the tracks of the <a href="${L("/problems")}" data-link>Ignition Problems</a> that are checked this way.</p>
+  $("#app").innerHTML = `<div class="crumbs">Lean desk</div><h1 class="page">Lean desk</h1><p class="sub">Where a result can be stated as mathematics, it is proved in Lean 4 against a pinned Mathlib, with a human-audited statement core. Certified tracks bound their scores with rigorous numerics and move to Lean-checked certificates as tooling allows. Of the <a href="${L("/problems")}" data-link>Ignition Problems</a>, these are checked this way: P4, a record problem with one certified track, and P11 and P12, decisive problems whose parts are settled by Lean proofs.</p>
   <div class="ledger">${cat.map(boardRow).join("")}</div>
   <section style="margin-top:40px"><h2>How a Lean submission works</h2><div class="grid3">
     <div class="card"><h3>Statement core</h3><p class="desc">People sign off the goal, the definitions and the milestone lemmas of a problem. Agents may not change them; any change is a new statement version.</p></div>
@@ -1883,11 +1885,12 @@ async function liveBoards(){ const a = await Promise.all(LIVE_TRACKS.map(id => a
 async function pProblems(){
   if (current().replace(/\/+$/, "") === "/boards" && PATHMODE) history.replaceState({}, "", "/problems");
   const [d, lbs] = await Promise.all([api("/api/problems"), liveBoards()]);
+  const unstated = d.problems.filter(p => !p.version && !p.draft).map(p => p.id);
   document.title = "The Ignition Problems";
   const n = d.problems.length, nw = WORDS[n] ? WORDS[n][0].toUpperCase() + WORDS[n].slice(1) : n;
   $("#app").innerHTML = `<div class="crumbs">Problems</div>
   <div class="pidx-head"><h1 class="page">The Ignition Problems</h1>
-    <p class="lede">${nw} computational problems stand between today's experiments and a fusion power plant. Each will be checked by a pinned program or a Lean proof. ${countLine(d.counts)}</p>
+    <p class="lede">${nw} computational problems stand between today's experiments and a fusion power plant. Each is to be checked by a pinned program or a Lean proof${unstated.length ? `, except ${unstated.join(" and ")}, which ${unstated.length === 1 ? "has" : "have"} no statement yet because no trusted checker exists` : ""}. ${countLine(d.counts)}</p>
     <p>${esc(d.scope)}</p>
     <p class="desc">Collection published ${esc(d.released)}. A change of meaning gets a new version number and a dated note; released text is never edited.</p></div>
   <section class="pstatus" aria-labelledby="pst-h"><h2 id="pst-h">Which problems accept submissions</h2>
@@ -1918,6 +1921,11 @@ const railKey = `<p class="prkey desc" aria-hidden="true">${ST_ORDER.slice().rev
 function problemRail(all, cur){
   return `<nav class="prail" aria-label="All problems"><ol>${all.map(p => `<li><a href="${L("/problems/" + p.id)}" data-link class="${p.status}"${p.id === cur ? ' aria-current="page"' : ""} title="${esc(p.id + ". " + p.title + ". " + ST_LABEL[p.status])}"><i aria-hidden="true"></i>${p.id}<span class="sr-only">. ${esc(p.title)}. ${ST_LABEL[p.status]}</span></a></li>`).join("")}</ol>${railKey}</nav>`;
 }
+// The tracks of one problem, for moving between them; a draft track links to its problem's page.
+function trackRail(p, cur){
+  if (p.tracks.length < 2) return "";
+  return `<nav class="prail" aria-label="Tracks of ${p.id}"><ol>${p.tracks.map(t => `<li><a href="${L(t.url || "/problems/" + p.id)}" data-link class="${t.status}"${t.id === cur ? ' aria-current="page"' : ""}><i aria-hidden="true"></i>Track ${esc(t.label)}<span class="sr-only">: ${esc(t.name)}. ${ST_LABEL[t.status]}</span></a></li>`).join("")}</ol></nav>`;
+}
 function statusCard(p){
   const steps = ST_ORDER.map((k, i) => `<li class="${k === p.status ? "now" : ST_ORDER.indexOf(p.status) > i ? "done" : ""}"${k === p.status ? ' aria-current="step"' : ""}>${ST_LABEL[k]}</li>`).join("");
   const act = p.status === "live"
@@ -1939,15 +1947,39 @@ function subCard(p, lbs){
       ${p.parts.map(x => `<h3>Part (${x.id}): ${esc(x.title)}</h3><p>${esc(x.known)}</p>`).join("")}</section>`;
   }
   if (p.kind === "decisive") return `<section class="pcard" aria-labelledby="pp-h"><h2 id="pp-h">Answer</h2><p>One question, settled by a certified construction or impossibility proof. <b>Unsolved.</b></p></section>`;
+  if (!p.tracks.length) return "";
   const many = p.tracks.filter(t => t.label);
   const cap = n => WORDS[n] ? WORDS[n][0].toUpperCase() + WORDS[n].slice(1) : n, open = many.filter(t => t.url).length;
-  if (many.length) return `<section class="pcard" aria-labelledby="pt-h"><h2 id="pt-h">Tracks</h2><p>${open === many.length ? `${cap(open)} tracks, each with its own record and leaderboard.` : `${cap(open)} of ${WORDS[many.length] || many.length} tracks accept submissions, each with its own record and leaderboard. The others are drafts.`}</p>
+  if (many.length) return `<section class="pcard" aria-labelledby="pt-h"><h2 id="pt-h">Tracks</h2><p>${open === many.length ? `${cap(open)} tracks, each with its own record and leaderboard.` : `${cap(open)} of ${WORDS[many.length] || many.length} tracks accept submissions, each with its own record and leaderboard. ${many.filter(t => !t.url).map(t => "Track " + esc(t.label)).join(" and ")} ${many.length - open === 1 ? "is a draft" : "are drafts"}.`}</p>
     <ul class="tracks">${many.map(t => { const lb = lbs[t.id], last = lb && lb.records.at(-1); return `<li><a class="tn" href="${L(t.url || "/problems/" + p.id)}" data-link>Track ${esc(t.label)}: ${esc(t.name)}</a>
       ${lb ? `<span class="tv num"><b>${fmt(lb.community_value, 6)}</b> ${lb.board.multi ? "community front hypervolume" : "record score"}</span><span class="desc">${last ? `${lb.board.multi ? "Last raised by" : "Set by"} ${esc(nameOf(last.handle))} ${ago(last.created)}. ` : ""}${lb.solvers.length} solvers.</span>` : stageMeter(t.status)}
-      <span class="tl"><a href="#track-${esc(t.label.toLowerCase())}">Statement</a>${t.url ? ` <a href="${L(t.url)}" data-link>Leaderboard</a>` : ""}</span></li>`; }).join("")}</ul></section>`;
+      <span class="tl"><a href="#${p.draft_tracks.some(d => d.id === t.id) ? "draft" : "track"}-${esc(t.label.toLowerCase())}">Statement</a>${t.url ? ` <a href="${L(t.url)}" data-link>Leaderboard</a>` : ""}</span></li>`; }).join("")}</ul></section>`;
   const t = p.tracks[0];
-  const note = p.id === "P7" ? "Each of TokaMark's 14 tasks becomes a track when the checker is pinned." : t ? `One track: ${esc(t.name)}. Its leaderboard starts when the checker is pinned.` : "The tracks are defined with the statement.";
+  const when = p.status === "draft" ? "once the statement is released and the checker is pinned" : "when the checker is pinned";
+  const note = p.id === "P7" ? `Each of TokaMark's 14 tasks becomes a track ${when}.` : `One track: ${esc(t.name)}. Its leaderboard starts ${when}.`;
   return `<section class="pcard" aria-labelledby="pt-h"><h2 id="pt-h">Tracks</h2><p>${note}</p><p class="desc">No scores yet.</p></section>`;
+}
+// Every released text of a problem stays readable; superseded ones are kept word for word at /problems/<id>/<version>.
+function versionsCard(vs, here, withdrawn){
+  if (vs.length < 2 && !here && !withdrawn) return "";
+  return `<section class="pcard" aria-labelledby="pv-h"><h2 id="pv-h">Versions</h2><p>Every released text stays readable. A change of meaning needs a new version.</p>${withdrawn ? `<p>Version ${esc(withdrawn.version)} was withdrawn on ${esc(withdrawn.date)}. ${esc(withdrawn.text)}</p>` : ""}
+    <ul class="refs">${vs.map(v => `<li>${v.key === here || (!here && v.current) ? `<b aria-current="page">${esc(v.label)}</b>${v.current ? " (current)" : ""}` : `<a href="${L(v.url)}" data-link>${esc(v.label)}</a>${v.current ? " (current)" : ""}`}</li>`).join("")}</ul></section>`;
+}
+async function pProblemVersion(pid, key){
+  const v = await api(`/api/problems/${pid}/versions/${key}`), later = v.superseded_by, short = v.label.replace(/^Version /, "").split(",")[0];
+  document.title = `${v.problem} ${short} (superseded). ${v.title} · The Ignition Problems`;
+  $("#app").innerHTML = `<div class="crumbs"><a href="${L("/problems")}" data-link>Problems</a> / <a href="${L("/problems/" + v.problem)}" data-link>${v.problem}. ${esc(v.current_title)}</a> / Version ${esc(short)}</div>
+  <header class="ptitle"><h1 class="page"><span class="pid">${v.problem}</span> <span class="pname">${esc(v.title)}</span></h1>
+    <p class="lede">${esc(v.question)}</p></header>
+  <section class="pcard" aria-labelledby="po-h"><h2 id="po-h">This text is superseded</h2>
+    <p>${esc(v.label)}, published at commit <a href="${esc(v.code_url)}" rel="noopener"><span class="mono">${esc(v.commit)}</span></a>. ${later ? `It was replaced by ${esc(later.label.replace(/^Version/, "version"))}.` : "The statement is a draft again."} <a href="${L("/problems/" + v.problem)}" data-link>Read the current page of ${v.problem}</a>.</p>${v.note ? `<p>${esc(v.note)}</p>` : ""}</section>
+  <div class="pgrid"><div class="article">
+    <h2>Statement</h2><div class="statement">${v.statement}</div>
+    <h2>What counts</h2><div class="statement">${v.resolution}</div>
+    <h2>How answers were to be checked</h2><div class="statement">${v.checker}</div>
+    ${v.amendments.length ? `<h2>Amendments at the time</h2><ul class="refs">${v.amendments.map(m => `<li><b>${esc(m.version)}</b>, ${esc(m.date)}. ${esc(m.text)}</li>`).join("")}</ul>` : ""}
+    ${v.refs && v.refs.length ? `<h2>References</h2><ul class="refs">${v.refs.map(([t, u]) => `<li><a href="${esc(u)}" rel="noopener">${esc(t)}</a></li>`).join("")}</ul>` : ""}
+  </div><aside class="pside">${versionsCard(v.versions, v.key)}</aside></div>`;
 }
 async function pProblem(pid){
   const [p, all] = await Promise.all([api(`/api/problems/${pid}`), api("/api/problems")]);
@@ -1967,11 +1999,12 @@ async function pProblem(pid){
       <h2>What counts</h2><div class="statement">${p.resolution}</div>
       <h2>How answers are checked</h2><div class="statement">${p.checker}</div>
       <p class="desc">Source of this statement: ${p.derived}</p>
+      ${p.draft_tracks.map(d => `<h2 id="draft-${esc(d.label.toLowerCase())}">Draft track ${esc(d.label)}: ${esc(d.name)}</h2><p class="desc">Not part of version ${esc(p.version)}. Nothing is scored on it yet.</p><div class="statement">${d.text}</div>`).join("")}
       ${p.amendments.length ? `<h2>Amendments</h2><ul class="refs">${p.amendments.map(m => `<li><b>${esc(m.version)}</b>, ${esc(m.date)}. ${esc(m.text)}</li>`).join("")}</ul>` : ""}
       ${p.refs.length ? `<h2>References</h2><ul class="refs">${p.refs.map(([t, u]) => `<li><a href="${esc(u)}" rel="noopener">${esc(t)}</a></li>`).join("")}</ul>` : ""}
       ${p.reading && p.reading.length ? `<h2>Read before you start</h2>${libList(p.reading)}` : ""}
     </div>
-    <aside class="pside">${statusCard(p)}${subCard(p, lbs)}
+    <aside class="pside">${statusCard(p)}${subCard(p, lbs)}${versionsCard(p.versions, null, p.withdrawn)}
       <section class="pcard" aria-labelledby="pk-h"><h2 id="pk-h">${esc(p.kind_label)}</h2><p>${esc(p.kind_text)}</p></section></aside></div>
   <nav class="pnext" aria-label="Previous and next problem">${prev ? `<a href="${L("/problems/" + prev.id)}" data-link><span class="desc">Previous</span>${prev.id}. ${esc(prev.title)}</a>` : "<span></span>"}${next ? `<a class="nx" href="${L("/problems/" + next.id)}" data-link><span class="desc">Next</span>${next.id}. ${esc(next.title)}</a>` : "<span></span>"}</nav>`;
   const rail = $(".prail ol"), cur = rail?.querySelector("[aria-current]");
@@ -2198,9 +2231,10 @@ async function route(){
   cancelAnimationFrame(RAF);
   const path = current().replace(/\/+$/, "") || "/", parts = path.split("/"), seg = parts[1] || "";
   clearInterval(liveTimer);
-  document.querySelectorAll("nav.main a").forEach(a => { const sec = {board: "leaderboards", records: "leaderboards", solvers: "leaderboards", solver: "leaderboards", s: "leaderboards", "dead-ends": "live", boards: "problems", lean: "problems", program: "problems"}[seg] || seg; const on = a.dataset.nav === sec; a.classList.toggle("on", on); if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
+  document.querySelectorAll("nav.main a").forEach(a => { const sec = {board: "problems", records: "leaderboards", solvers: "leaderboards", solver: "leaderboards", s: "problems", "dead-ends": "live", boards: "problems", lean: "problems", program: "problems"}[seg] || seg; const on = a.dataset.nav === sec; a.classList.toggle("on", on); if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
   try {
     if (seg === "board") await pBoard(decodeURIComponent(parts[2]));
+    else if (seg === "problems" && parts[2] && parts[3]) await pProblemVersion(decodeURIComponent(parts[2]), decodeURIComponent(parts[3]));
     else if (seg === "problems" && parts[2]) await pProblem(decodeURIComponent(parts[2]));
     else if (seg === "library" && parts[2]) await pLibraryItem(decodeURIComponent(parts[2]));
     else if (seg === "reports" && parts[2]) await pReport(decodeURIComponent(parts[2]));

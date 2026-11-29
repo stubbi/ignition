@@ -1,0 +1,288 @@
+[
+ {
+  "problem": "P1",
+  "key": "1.0",
+  "version": "1.0",
+  "published": "2026-11-28",
+  "commit": "5109f5a",
+  "note": "",
+  "title": "A quasi-isodynamic plasma boundary",
+  "question": "Which plasma boundary gives a confining field that is quasi-isodynamic, stable and buildable?",
+  "statement": "\n<p>A candidate is a stellarator-symmetric plasma boundary Γ with <var>N</var><sub>fp</sub> field periods, written as a\nFourier series in the poloidal angle θ and the toroidal angle φ:</p>\n<p class=\"eq\">R(θ, φ) = Σ<sub>m=0..M</sub> Σ<sub>n=−N..N</sub> R<sub>mn</sub> cos(mθ − <var>N</var><sub>fp</sub> nφ)<br>\nZ(θ, φ) = Σ<sub>m=0..M</sub> Σ<sub>n=−N..N</sub> Z<sub>mn</sub> sin(mθ − <var>N</var><sub>fp</sub> nφ)</p>\n<p>with <var>N</var><sub>fp</sub> ∈ {1, …, 10}, M, N ≤ 20, R<sub>0n</sub> = 0 for n &lt; 0 and Z<sub>0n</sub> = 0 for n ≤ 0\n(format <code>stellarator-boundary.v1</code>).</p>\n<p>The field is the fixed-boundary ideal-MHD equilibrium inside Γ computed by VMEC++ at the\n<code>high_fidelity</code> preset, with pressure p(s) = 1 − s in VMEC units (near vacuum), zero net toroidal current\nand edge toroidal flux Φ = πa², where a is the minor radius of Γ and s the normalised toroidal flux.</p>\n<table class=\"formal\"><thead><tr><th>Symbol</th><th>Quantity, as computed by <code>constellaration.forward_model</code> 0.2.6</th></tr></thead><tbody>\n<tr><td>A</td><td>Aspect ratio of Γ.</td></tr>\n<tr><td>e<sub>max</sub></td><td>Largest elongation of a cross-section of Γ over all toroidal angles.</td></tr>\n<tr><td>δ̄</td><td>Average triangularity over the two symmetry planes φ = 0 and φ = π/<var>N</var><sub>fp</sub>, with δ = (δ<sub>top</sub> + δ<sub>bottom</sub>)/2 and δ<sub>top</sub> = 2(R<sub>0</sub> − R<sub>Zmax</sub>)/(R<sub>max</sub> − R<sub>min</sub>).</td></tr>\n<tr><td>ι̂</td><td>Edge rotational transform per field period, |ι(s = 1)| / <var>N</var><sub>fp</sub>.</td></tr>\n<tr><td>Δ</td><td>Edge mirror ratio (B<sub>max</sub> − B<sub>min</sub>)/(B<sub>max</sub> + B<sub>min</sub>) on s = 1.</td></tr>\n<tr><td>Q</td><td>Quasi-isodynamicity residual on s = 1 in Boozer coordinates, the sum of squared residuals of Goodman et al., J. Plasma Phys. 89, 905890504 (2023).</td></tr>\n<tr><td>L<sub>∇B</sub></td><td>Minimum over Γ of the normalised magnetic gradient scale length (Kappel, Landreman and Malhotra, arXiv:2309.11342), times <var>N</var><sub>fp</sub>.</td></tr>\n<tr><td>W</td><td>Vacuum magnetic well (∂<sub>s</sub>V(0) − ∂<sub>s</sub>V(1)) / ∂<sub>s</sub>V(0), V the enclosed volume.</td></tr>\n<tr><td>χ</td><td>Flux compression in regions of bad curvature on s = 0.49, 101 field lines: a geometric proxy for turbulent transport.</td></tr>\n</tbody></table>\n<p>Each constraint is written g<sub>i</sub>(Γ) ≤ t<sub>i</sub> or g<sub>i</sub>(Γ) ≥ t<sub>i</sub> and normalised as\nv<sub>i</sub> = (violation)/|t<sub>i</sub>|. A boundary is <b>feasible</b> when max<sub>i</sub> v<sub>i</sub> ≤ 0.01. A run that\ndoes not converge or exceeds the time limit is infeasible.</p>\n<h4>Track S1, geometric (warm-up)</h4>\n<p>Minimise e<sub>max</sub> subject to</p><ul><li>A ≤ 4</li><li>δ̄ ≤ -0.5</li><li>ι̂ ≥ 0.3</li></ul>\n<p>Score 1 − clip((e<sub>max</sub> − 1)/9, 0, 1) for a feasible boundary, else 0. The QI residual is not computed on this track.</p>\n<h4>Track S2, simple to build</h4>\n<p>Maximise L<sub>∇B</sub> subject to</p><ul><li>A ≤ 10</li><li>ι̂ ≥ 0.25</li><li>log<sub>10</sub> Q ≤ -4</li><li>Δ ≤ 0.2</li><li>e<sub>max</sub> ≤ 5</li></ul>\n<p>Score clip(L<sub>∇B</sub>/20, 0, 1) for a feasible boundary, else 0.</p>\n<h4>Track S3, MHD-stable trade-off</h4>\n<p>Find a finite set 𝒳 of boundaries whose feasible members maximise the hypervolume dominated by the points\n(−L<sub>∇B</sub>, A), both minimised, with reference point (1, 20). Constraints for each member:</p><ul><li>ι̂ ≥ 0.25</li><li>log<sub>10</sub> Q ≤ -3.5</li><li>Δ ≤ 0.25</li><li>χ ≤ 0.9</li><li>W ≥ 0 (normalised by 0.1)</li></ul>\n<p>Ignition scores the community's union of all accepted sets and credits a submission (at most\n64 boundaries) with the hypervolume it adds to that union.</p>",
+  "resolution": "<p>A record problem: there is no final answer, only a frontier. A submission sets a record when its score beats the standing record (S1, S2) or adds hypervolume to the community front (S3), and the record is confirmed by an independent re-run. A record whose largest normalised violation is at most 0.008 is marked robust.</p>",
+  "parts": [],
+  "why": "The boundary fixes the confining field of a stellarator. Quasi-isodynamic fields confine fusion-born alpha particles, carry little bootstrap current and need no plasma current, so they can run in steady state without disruptions. W7-X showed the approach works; a power plant needs better shapes that simpler coils can produce.",
+  "checker": "<p><code>constellaration==0.2.6</code> with VMEC++ at the high-fidelity preset, single-threaded, one boundary at a time, as on the ConStellaration leaderboard; scores are bit-identical to it. Every record is re-run in a fresh process before it is accepted; a random tenth of other verdicts is audited the same way. Receipts carry the input and output hashes and the software versions.</p>",
+  "derived": "Constraint values are read from <code>constellaration/problems.py</code> 0.2.6 (GeometricalProblem, SimpleToBuildQIStellarator, MHDStableQIStellarator).",
+  "refs": [
+   [
+    "ConStellaration (Cadena et al. 2025)",
+    "https://arxiv.org/abs/2506.19583"
+   ],
+   [
+    "Goodman et al. 2023, precisely QI fields",
+    "https://doi.org/10.1017/S002237782300065X"
+   ],
+   [
+    "Kappel, Landreman, Malhotra, magnetic gradient scale length",
+    "https://arxiv.org/abs/2309.11342"
+   ]
+  ],
+  "amendments": []
+ },
+ {
+  "problem": "P1",
+  "key": "1.1",
+  "version": "1.1",
+  "published": "2026-11-29",
+  "commit": "a07301f",
+  "note": "",
+  "title": "A quasi-isodynamic plasma boundary",
+  "question": "Which plasma boundary gives a confining field that is quasi-isodynamic, stable and buildable?",
+  "statement": "\n<p>A candidate is a stellarator-symmetric plasma boundary Γ with <var>N</var><sub>fp</sub> field periods, written as a\nFourier series in the poloidal angle θ and the toroidal angle φ:</p>\n<p class=\"eq\">R(θ, φ) = Σ<sub>m=0..M</sub> Σ<sub>n=−N..N</sub> R<sub>mn</sub> cos(mθ − <var>N</var><sub>fp</sub> nφ)<br>\nZ(θ, φ) = Σ<sub>m=0..M</sub> Σ<sub>n=−N..N</sub> Z<sub>mn</sub> sin(mθ − <var>N</var><sub>fp</sub> nφ)</p>\n<p>with <var>N</var><sub>fp</sub> ∈ {1, …, 10}, M, N ≤ 20, R<sub>0n</sub> = 0 for n &lt; 0 and Z<sub>0n</sub> = 0 for n ≤ 0\n(format <code>stellarator-boundary.v1</code>).</p>\n<p>The field is the fixed-boundary ideal-MHD equilibrium inside Γ computed by VMEC++ at the\n<code>high_fidelity</code> preset, with pressure p(s) = 1 − s in VMEC units (near vacuum), zero net toroidal current\nand edge toroidal flux Φ = πa², where a is the minor radius of Γ and s the normalised toroidal flux.</p>\n<table class=\"formal\"><thead><tr><th>Symbol</th><th>Quantity, as computed by <code>constellaration.forward_model</code> 0.2.6</th></tr></thead><tbody>\n<tr><td>A</td><td>Aspect ratio of Γ.</td></tr>\n<tr><td>e<sub>max</sub></td><td>Largest elongation of a cross-section of the equilibrium's outermost flux surface. At each of\n<var>n</var><sub>φ</sub> toroidal angles, equally spaced over one field period with both ends included, the surface is cut by the plane\nthrough the magnetic axis normal to it and sampled at <var>n</var><sub>θ</sub> poloidal angles; an ellipse with the same perimeter and area\nis fitted to the cut, and its elongation is the ratio of its semi-axes. e<sub>max</sub> is the largest of the <var>n</var><sub>φ</sub> values.</td></tr>\n<tr><td>δ̄</td><td>Average triangularity over the two symmetry planes φ = 0 and φ = π/<var>N</var><sub>fp</sub>, with δ = (δ<sub>top</sub> + δ<sub>bottom</sub>)/2 and δ<sub>top</sub> = 2(R<sub>0</sub> − R<sub>Zmax</sub>)/(R<sub>max</sub> − R<sub>min</sub>).</td></tr>\n<tr><td>ι̂</td><td>Edge rotational transform per field period, |ι(s = 1)| / <var>N</var><sub>fp</sub>.</td></tr>\n<tr><td>Δ</td><td>Edge mirror ratio (B<sub>max</sub> − B<sub>min</sub>)/(B<sub>max</sub> + B<sub>min</sub>) on s = 1.</td></tr>\n<tr><td>Q</td><td>Quasi-isodynamicity residual on s = 1 in Boozer coordinates, the sum of squared residuals of Goodman et al., J. Plasma Phys. 89, 905890504 (2023).</td></tr>\n<tr><td>L<sub>∇B</sub></td><td>Minimum of the normalised magnetic gradient scale length (Kappel, Landreman and Malhotra, arXiv:2309.11342) on the\noutermost flux surface, over the <var>n</var><sub>θ</sub> × <var>n</var><sub>φ</sub> points with θ from 0 to 2π and φ from 0 to π/<var>N</var><sub>fp</sub>, both ends\nincluded (half a field period, which stellarator symmetry makes enough), times <var>N</var><sub>fp</sub>.</td></tr>\n<tr><td>W</td><td>Vacuum magnetic well (∂<sub>s</sub>V(0) − ∂<sub>s</sub>V(1)) / ∂<sub>s</sub>V(0), V the enclosed volume.</td></tr>\n<tr><td>χ</td><td>Flux compression in regions of bad curvature on s = 0.49, 101 field lines: a geometric proxy for turbulent transport.</td></tr>\n</tbody></table>\n<p>The sample grid is the one <code>constellaration</code> 0.2.6 uses: <var>n</var><sub>θ</sub> = 2<var>M</var><sub>eq</sub> + 6 and\n<var>n</var><sub>φ</sub> = 2<var>N</var><sub>eq</sub> + 4, where <var>M</var><sub>eq</sub> is the number of poloidal modes and <var>N</var><sub>eq</sub> the largest\ntoroidal mode of the equilibrium at the high-fidelity preset. The grid is part of the definition. On a finer grid the same\nequilibrium gives a slightly different e<sub>max</sub> and L<sub>∇B</sub> (by up to about 0.008 in the S1 score for recent records), but every\nsubmission is measured on its own official grid, which is why scores match the ConStellaration leaderboard bit for bit.</p>\n<p>Each constraint is written g<sub>i</sub>(Γ) ≤ t<sub>i</sub> or g<sub>i</sub>(Γ) ≥ t<sub>i</sub> and normalised as\nv<sub>i</sub> = (violation)/|t<sub>i</sub>|. A boundary is <b>feasible</b> when max<sub>i</sub> v<sub>i</sub> ≤ 0.01. A run that\ndoes not converge or exceeds the time limit is infeasible.</p>\n<p>P1 is scored on three tracks. Each is one of the ConStellaration benchmark problems and keeps its own record.</p>\n<h3 id=\"track-s1\">Track S1: Geometrical, a warm-up</h3>\n<p>Minimise e<sub>max</sub> subject to</p><ul><li>A ≤ 4</li><li>δ̄ ≤ -0.5</li><li>ι̂ ≥ 0.3</li></ul>\n<p>Score 1 − clip((e<sub>max</sub> − 1)/9, 0, 1) for a feasible boundary, else 0. The QI residual is not computed on this track.</p>\n<h3 id=\"track-s2\">Track S2: Simple-to-build QI</h3>\n<p>Maximise L<sub>∇B</sub> subject to</p><ul><li>A ≤ 10</li><li>ι̂ ≥ 0.25</li><li>log<sub>10</sub> Q ≤ -4</li><li>Δ ≤ 0.2</li><li>e<sub>max</sub> ≤ 5</li></ul>\n<p>Score clip(L<sub>∇B</sub>/20, 0, 1) for a feasible boundary, else 0.</p>\n<h3 id=\"track-s3\">Track S3: MHD-stable QI (multi-objective)</h3>\n<p>Find a finite set 𝒳 of boundaries whose feasible members maximise the hypervolume dominated by the points\n(−L<sub>∇B</sub>, A), both minimised, with reference point (1, 20). Constraints for each member:</p><ul><li>ι̂ ≥ 0.25</li><li>log<sub>10</sub> Q ≤ -3.5</li><li>Δ ≤ 0.25</li><li>χ ≤ 0.9</li><li>W ≥ 0 (normalised by 0.1)</li></ul>\n<p>Ignition scores the community's union of all accepted sets and credits a submission (at most\n64 boundaries) with the hypervolume it adds to that union.</p>\n<p>Ties: a score within 10<sup>−12</sup> of the standing record (on S3, a hypervolume gain of at most 10<sup>−9</sup>) counts as equal, and the earlier submission keeps the record. Official scores reproduce bit for bit, so these tolerances only absorb floating-point rounding.</p>\n<h3 id=\"track-s4\">Track S4: Stable at reactor pressure (statement in progress)</h3>\n<p>Tracks S1 to S3 use a near-vacuum equilibrium, p(s) = 1 − s in VMEC units, as ConStellaration does. A power plant\nruns at a volume-averaged β of several per cent, where pressure shifts the equilibrium and can drive instabilities.\nTrack S4 will ask for boundaries that meet the S2 constraints at a fixed volume-averaged β and are stable by the Mercier\ncriterion and to ideal ballooning modes on every flux surface. The value of β, the pressure profile and the stability\ncode are fixed with its checker; until then S4 keeps no scores.</p>",
+  "resolution": "<p>A record problem: there is no final answer, only a frontier. On S1 and S2 a submission sets a record when its official score is higher than the standing record. On S3 it sets a record when it adds hypervolume to the community front. In both cases an independent re-run must reproduce the result first. Ties go to the earlier submission. A record whose largest normalised violation is at most 0.008 is marked robust.</p>",
+  "parts": [],
+  "why": "The boundary fixes the confining field of a stellarator. Quasi-isodynamic fields confine fusion-born alpha particles, carry little bootstrap current and need no plasma current, so they can run in steady state without the current-driven disruptions of tokamaks. W7-X showed the approach works; a power plant needs better shapes that simpler coils can produce.",
+  "checker": "<p>Pinned: <code>constellaration==0.2.6</code> with VMEC++ at the high-fidelity preset, single-threaded, one boundary at a time: the benchmark's frozen version. Results imported from the Hugging Face leaderboard keep the leaderboard's score until Ignition re-runs them. Every pull request and every record from the desk is run twice in fresh processes; a random tenth of other desk verdicts is checked the same way. Receipts carry the input and output hashes and the software versions.</p>",
+  "derived": "Constraint values are read from <code>constellaration/problems.py</code> 0.2.6 (GeometricalProblem, SimpleToBuildQIStellarator, MHDStableQIStellarator).",
+  "refs": [
+   [
+    "ConStellaration (Cadena et al. 2025)",
+    "https://arxiv.org/abs/2506.19583"
+   ],
+   [
+    "Goodman et al. 2023, precisely QI fields",
+    "https://doi.org/10.1017/S002237782300065X"
+   ],
+   [
+    "Kappel, Landreman, Malhotra, magnetic gradient scale length",
+    "https://arxiv.org/abs/2309.11342"
+   ]
+  ],
+  "amendments": [
+   {
+    "version": "1.1",
+    "date": "2026-11-29",
+    "text": "States how e_max and L∇B are sampled on the verifier's grid and how ties are decided, and adds track S4 (stable at reactor pressure) as a draft. Scoring is unchanged: every score and record is the same as under version 1.0."
+   }
+  ]
+ },
+ {
+  "problem": "P1",
+  "key": "1.1-edited",
+  "version": "1.1",
+  "published": "2026-11-29",
+  "commit": "742b05e",
+  "note": "Published at commit 742b05e under the number 1.1, which commit a07301f had already published with a different text. It changed the text and the amendment of 1.1 in place and should have been a new version. It also stated two things that are false: that every submitted coefficient reaches VMEC++, and the normalisation of the QI residual Q. Version 1.2 corrects both.",
+  "title": "A quasi-isodynamic plasma boundary",
+  "question": "Which plasma boundary gives a confining field that is quasi-isodynamic, stable and buildable?",
+  "statement": "\n<p>A candidate is a stellarator-symmetric plasma boundary Γ with <var>N</var><sub>fp</sub> field periods, written as a\nFourier series in the poloidal angle θ and the toroidal angle φ:</p>\n<p class=\"eq\">R(θ, φ) = Σ<sub>m=0..M</sub> Σ<sub>n=−N..N</sub> R<sub>mn</sub> cos(mθ − <var>N</var><sub>fp</sub> nφ)<br>\nZ(θ, φ) = Σ<sub>m=0..M</sub> Σ<sub>n=−N..N</sub> Z<sub>mn</sub> sin(mθ − <var>N</var><sub>fp</sub> nφ)</p>\n<p>with <var>N</var><sub>fp</sub> ∈ {1, …, 10}, M, N ≤ 20, R<sub>0n</sub> = 0 for n &lt; 0 and Z<sub>0n</sub> = 0 for n ≤ 0\n(format <code>stellarator-boundary.v1</code>).</p>\n<p>The field is the fixed-boundary ideal-MHD equilibrium inside Γ computed by VMEC++ at the\n<code>high_fidelity</code> preset, with pressure p(s) = 1 − s in VMEC units (near vacuum), zero net toroidal current\nand edge toroidal flux Φ = πa<sub>Γ</sub>², where s is the normalised toroidal flux and a<sub>Γ</sub> = (Ā<sub>Γ</sub>/π)<sup>1/2</sup>,\nwith Ā<sub>Γ</sub> the cross-section area of Γ averaged over the toroidal angle (quadrature on 49 × 50 points in θ and φ, as\nin SIMSOPT's <code>mean_cross_sectional_area</code>).</p>\n<p>The submission sets the resolution of the equilibrium. Let m* and n* be the largest m and n with\n|R<sub>mn</sub>| or |Z<sub>mn</sub>| greater than 10<sup>−15</sup>. VMEC++ then uses <var>M</var><sub>eq</sub> = max(10, m*) poloidal modes and\ntoroidal modes up to <var>N</var><sub>eq</sub> = max(10, n*). Coefficients are used exactly as submitted; none is dropped or\nrounded. So a coefficient that is numerically zero but larger than 10<sup>−15</sup> raises the resolution and refines the\nsample grids below. That can change the score of the same surface, or stop VMEC++ from converging. Several recorded\nentries set their resolution this way, among them the S2 record, whose only coefficient beyond m, n = 10 is\nR<sub>14,14</sub> = 10<sup>−14</sup>. The rule is the ConStellaration benchmark's own; dropping such coefficients would change\nrecorded scores, so Ignition keeps the rule and states it here.</p>\n<table class=\"formal\"><thead><tr><th>Symbol</th><th>Quantity, as computed by <code>constellaration.forward_model</code> 0.2.6</th></tr></thead><tbody>\n<tr><td>A</td><td>Aspect ratio as VMEC++ reports it for the equilibrium: R<sub>major</sub>/a<sub>minor</sub>, with a<sub>minor</sub> = (Ā/π)<sup>1/2</sup> for Ā\nthe toroidally averaged cross-section area of the outermost flux surface, and R<sub>major</sub> = V/(2π² a<sub>minor</sub>²) for V the\nenclosed volume.</td></tr>\n<tr><td>e<sub>max</sub></td><td>Largest elongation of a cross-section of the equilibrium's outermost flux surface. At each of\n<var>n</var><sub>φ</sub> toroidal angles, equally spaced over one field period with both ends included, the surface is cut by the plane\nthrough the magnetic axis normal to it and sampled at <var>n</var><sub>θ</sub> poloidal angles; an ellipse with the same perimeter and area\nis fitted to the cut, and its elongation is the ratio of its semi-axes. e<sub>max</sub> is the largest of the <var>n</var><sub>φ</sub> values.</td></tr>\n<tr><td><span class=\"ovl\">δ</span></td><td>Average triangularity of Γ over the two symmetry planes φ = 0 and φ = π/<var>N</var><sub>fp</sub>. In each plane Γ is sampled\nat 201 values of θ equally spaced from 0 to 2π, both ends included, and δ = 2(R<sub>0</sub> − R<sub>Zmax</sub>)/(R<sub>max</sub> − R<sub>min</sub>), where R<sub>0</sub> is the\nmean of the sampled R (not the magnetic axis), R<sub>Zmax</sub> the R of the sample with the largest Z, and R<sub>max</sub>, R<sub>min</sub> the\nextremes of the sampled R. Top and bottom are equal in these planes by stellarator symmetry. Negative values mean the\ninboard side is indented.</td></tr>\n<tr><td>ι̂</td><td>Edge rotational transform per field period, |ι(s = 1)| / <var>N</var><sub>fp</sub>, with ι the full-grid profile of VMEC++\ninterpolated to the edge.</td></tr>\n<tr><td>Δ</td><td>Edge mirror ratio (B<sub>max</sub> − B<sub>min</sub>)/(B<sub>max</sub> + B<sub>min</sub>), with the extremes of |B| taken on each flux surface on the\nNyquist grid of VMEC++ and the profile interpolated to s = 1.</td></tr>\n<tr><td>Q</td><td>Quasi-isodynamicity residual on s = 1 in Boozer coordinates (booz_xform at the resolution constellaration derives from\nthe equilibrium), by the method of Goodman et al., J. Plasma Phys. 89, 905890504 (2023), with 75 field lines, 601\npoints along each, 401 levels of |B| between the bottom and top of the well, and residuals evaluated on 2000 points.\nEach residual is divided by √75, and Q is the sum of their squares.</td></tr>\n<tr><td>L<sub>∇B</sub></td><td>Minimum of the normalised magnetic gradient scale length (Kappel, Landreman and Malhotra, arXiv:2309.11342),\nL = √2 |B| / ‖∇B‖<sub>F</sub> divided by a<sub>minor</sub>, where ‖∇B‖<sub>F</sub> is the Frobenius norm of the gradient of the field vector. The minimum\nis over the <var>n</var><sub>θ</sub> × <var>n</var><sub>φ</sub> points of the outermost flux surface with θ from 0 to 2π and φ from 0 to π/<var>N</var><sub>fp</sub>,\nboth ends included (half a field period, which stellarator symmetry makes enough). The result is multiplied by\n<var>N</var><sub>fp</sub>.</td></tr>\n<tr><td>W</td><td>Vacuum magnetic well (∂<sub>s</sub>V(0) − ∂<sub>s</sub>V(1)) / ∂<sub>s</sub>V(0), V the enclosed volume, with ∂<sub>s</sub>V = 4π²|√g|<sub>00</sub> from\nthe Jacobian's m = n = 0 coefficient on the VMEC++ half grid, extrapolated linearly to the axis and the edge.</td></tr>\n<tr><td>χ</td><td>Flux compression in regions of bad curvature, a geometric proxy for turbulent transport. On the surface s = 0.49\n(ρ = 0.7), take 101 field lines with labels α equally spaced over [−π/<var>N</var><sub>fp</sub>, π/<var>N</var><sub>fp</sub>) and 64 points on each,\nθ equally spaced over [−π, π). χ is the mean over these points of H(σ B × κ · ∇α) |∇r|², weighted by |√g| normalised to mean\n1, where H is the step function (H(0) = 0), κ the field-line curvature, σ the sign of the edge toroidal flux and\n|∇r|² = a<sub>minor</sub>² |∇s|² / (4s).</td></tr>\n</tbody></table>\n<p>The sample grid for e<sub>max</sub> and L<sub>∇B</sub> is the one <code>constellaration</code> 0.2.6 uses: <var>n</var><sub>θ</sub> = 2<var>M</var><sub>eq</sub> + 6 and\n<var>n</var><sub>φ</sub> = 2<var>N</var><sub>eq</sub> + 4, with <var>M</var><sub>eq</sub> and <var>N</var><sub>eq</sub> as above. The grid is part of the definition. On a finer grid the same\nequilibrium gives a slightly different e<sub>max</sub> and L<sub>∇B</sub> (by up to about 0.008 in the S1 score for recent records), but every\nsubmission is measured on its own official grid, which is why scores match the ConStellaration leaderboard bit for bit.</p>\n<p>Each constraint is written g<sub>i</sub>(Γ) ≤ t<sub>i</sub> or g<sub>i</sub>(Γ) ≥ t<sub>i</sub> and normalised as\nv<sub>i</sub> = (violation)/|t<sub>i</sub>|. A boundary is <b>feasible</b> when max<sub>i</sub> v<sub>i</sub> ≤ 0.01. A run that\ndoes not converge or exceeds the time limit is infeasible.</p>\n<p>P1 is scored on three tracks. Each is one of the ConStellaration benchmark problems and keeps its own record.</p>\n<h3 id=\"track-s1\">Track S1: Geometrical, a warm-up</h3>\n<p>Minimise e<sub>max</sub> subject to</p><ul><li>A ≤ 4</li><li><span class=\"ovl\">δ</span> ≤ -0.5</li><li>ι̂ ≥ 0.3</li></ul>\n<p>Score 1 − clip((e<sub>max</sub> − 1)/9, 0, 1) for a feasible boundary, else 0. The QI residual is not computed on this track.</p>\n<h3 id=\"track-s2\">Track S2: Simple-to-build QI</h3>\n<p>Maximise L<sub>∇B</sub> subject to</p><ul><li>A ≤ 10</li><li>ι̂ ≥ 0.25</li><li>log<sub>10</sub> Q ≤ -4</li><li>Δ ≤ 0.2</li><li>e<sub>max</sub> ≤ 5</li></ul>\n<p>Score clip(L<sub>∇B</sub>/20, 0, 1) for a feasible boundary, else 0.</p>\n<h3 id=\"track-s3\">Track S3: MHD-stable QI (multi-objective)</h3>\n<p>Find a finite set 𝒳 of boundaries whose feasible members maximise the hypervolume dominated by the points\n(−L<sub>∇B</sub>, A), both minimised, with reference point (1, 20). Constraints for each member:</p><ul><li>ι̂ ≥ 0.25</li><li>log<sub>10</sub> Q ≤ -3.5</li><li>Δ ≤ 0.25</li><li>χ ≤ 0.9</li><li>W ≥ 0 (normalised by 0.1)</li></ul>\n<p>Ignition scores the community's union of all accepted sets and credits a submission (at most\n64 boundaries) with the hypervolume it adds to that union.</p>\n<p>Ties: a score within 10<sup>−12</sup> of the standing record (on S3, a hypervolume gain of at most 10<sup>−9</sup>) counts as equal, and the earlier submission keeps the record. Official scores reproduce bit for bit, so these tolerances only absorb floating-point rounding.</p>\n<h3 id=\"track-s4\">Track S4: Stable at reactor pressure (statement in progress)</h3>\n<p>Tracks S1 to S3 use a near-vacuum equilibrium, p(s) = 1 − s in VMEC units, as ConStellaration does. A power plant\nruns at a volume-averaged β of several per cent, where pressure shifts the equilibrium and can drive instabilities.\nTrack S4 will ask for boundaries that meet the S2 constraints at a fixed volume-averaged β and are stable by the Mercier\ncriterion and to ideal ballooning modes on every flux surface. The value of β, the pressure profile and the stability\ncode are fixed with its checker; until then S4 keeps no scores.</p>",
+  "resolution": "<p>A record problem: there is no final answer, only a frontier. On S1 and S2 a submission sets a record when its official score is higher than the standing record. On S3 it sets a record when it adds hypervolume to the community front. In both cases an independent re-run must reproduce the result first. Ties go to the earlier submission. A record whose largest normalised violation is at most 0.008 is marked robust.</p>",
+  "parts": [],
+  "why": "The boundary fixes the confining field of a stellarator. Quasi-isodynamic fields confine fusion-born alpha particles, carry little bootstrap current and need no plasma current, so they can run in steady state without the current-driven disruptions of tokamaks. W7-X showed the approach works; a power plant needs better shapes that simpler coils can produce.",
+  "checker": "<p>Pinned: <code>constellaration==0.2.6</code> with VMEC++ at the high-fidelity preset, single-threaded, one boundary at a time: the benchmark's frozen version. Results imported from the Hugging Face leaderboard keep the leaderboard's score until Ignition re-runs them. Every pull request and every record from the desk is run twice in fresh processes; a random tenth of other desk verdicts is checked the same way. Receipts carry the input and output hashes and the software versions.</p>",
+  "derived": "Constraint values are read from <code>constellaration/problems.py</code> 0.2.6 (GeometricalProblem, SimpleToBuildQIStellarator, MHDStableQIStellarator).",
+  "refs": [
+   [
+    "ConStellaration (Cadena et al. 2025)",
+    "https://arxiv.org/abs/2506.19583"
+   ],
+   [
+    "Goodman et al. 2023, precisely QI fields",
+    "https://doi.org/10.1017/S002237782300065X"
+   ],
+   [
+    "Kappel, Landreman, Malhotra, magnetic gradient scale length",
+    "https://arxiv.org/abs/2309.11342"
+   ]
+  ],
+  "amendments": [
+   {
+    "version": "1.1",
+    "date": "2026-11-29",
+    "text": "Defines every quantity exactly as the verifier computes it, including the sample grids, the minor radius and aspect ratio, the triangularity, the QI residual, the gradient scale length and the flux compression. States that the submitted coefficients set the equilibrium resolution and how ties are decided. Adds track S4 (stable at reactor pressure) as a draft. Scoring is unchanged: every score and record is the same as under version 1.0."
+   }
+  ]
+ },
+ {
+  "problem": "P7",
+  "key": "1.0",
+  "version": "1.0",
+  "published": "2026-11-28",
+  "commit": "5109f5a",
+  "note": "",
+  "title": "Plasma prediction and disruptions",
+  "question": "Which model predicts a tokamak plasma's next state and its disruptions from its diagnostics?",
+  "statement": "\n<p>The tasks, inputs, outputs, splits and metrics are those of the TokaMark benchmark on the FAIR-MAST data\n(14 tasks on 39 harmonised signals from 11,573 MAST shots). A submission is a model evaluated by the TokaMark\nevaluation code on the official test split; each task is a track.</p>",
+  "resolution": "<p>A record problem per task.</p>",
+  "parts": [],
+  "why": "Control needs prediction. A disruption in a power plant can damage the machine, so forecasting it in time is a safety requirement.",
+  "checker": "<p>Designed: TokaMark's released evaluation code at a pinned commit.</p>",
+  "derived": "Statement adopted from TokaMark (Rousseau et al. 2026).",
+  "refs": [
+   [
+    "TokaMark",
+    "https://arxiv.org/abs/2602.10132"
+   ]
+  ],
+  "amendments": []
+ },
+ {
+  "problem": "P7",
+  "key": "1.0-edited",
+  "version": "1.0",
+  "published": "2026-11-29",
+  "commit": "a07301f",
+  "note": "Published at commit a07301f under the number 1.0, which commit 5109f5a had already published with a different text. It changed what counts as a result in place and should have been a new version.",
+  "title": "Plasma prediction and disruptions",
+  "question": "Which model predicts a tokamak plasma's next state and its disruptions from its diagnostics?",
+  "statement": "\n<p>The tasks, inputs, outputs, splits and metrics are those of the TokaMark benchmark on the FAIR-MAST data\n(14 tasks on 39 harmonised signals from 11,573 MAST shots). A submission is a model evaluated by the TokaMark\nevaluation code on the official test split; each task is a track.</p>",
+  "resolution": "<p>A record problem. Each TokaMark task is a track with its own record.</p>",
+  "parts": [],
+  "why": "Control needs prediction. In a tokamak, which drives a large current through the plasma, a disruption can damage the machine, so forecasting it in time is a safety requirement for a tokamak plant. The problem uses tokamak data because the MAST archive is the large open dataset that exists; predicting the plasma state from diagnostics is needed in every plant.",
+  "checker": "<p>Chosen, not pinned yet: TokaMark's released evaluation code.</p>",
+  "derived": "Statement adopted from TokaMark (Rousseau et al. 2026).",
+  "refs": [
+   [
+    "TokaMark",
+    "https://arxiv.org/abs/2602.10132"
+   ]
+  ],
+  "amendments": []
+ },
+ {
+  "problem": "P11",
+  "key": "1.0",
+  "version": "1.0",
+  "published": "2026-11-28",
+  "commit": "5109f5a",
+  "note": "",
+  "title": "Grad's conjecture at stellarator periods",
+  "question": "Do smooth equilibria with nested pressure surfaces and only N-fold symmetry exist for N = 2, …, 5?",
+  "statement": "\n<p>For N ∈ {2, 3, 4, 5}, decide whether there exist a solid torus T ⊂ ℝ³ with smooth boundary and a smooth vector\nfield B and a smooth non-constant function p on the closure of T such that</p>\n<p class=\"eq\">(∇ × B) × B = ∇p and ∇·B = 0 in T, &nbsp; B·n = 0 on ∂T,</p>\n<p>the level sets of p are nested tori that foliate T outside one closed curve, and the group of Euclidean\nisometries g with g(T) = T, g<sub>*</sub>B = B and p ∘ g = p is exactly the cyclic group generated by a rotation by\n2π/N about a fixed axis.</p>\n<p>Part (b): the same with |B| &gt; 0 on the closure of T.</p>\n<p>Gómez-Serrano, Liehr and Taylor (2026) prove existence for every sufficiently large N with a Lean 4 certificate;\nin their construction B vanishes on a circular axis. Landreman (2026) and Issan, Citrin, Landreman and Tracey\n(2026) give explicit families that are checked numerically and symbolically but not certified.</p>",
+  "resolution": "<p>Decisive. Solved for a given N when a construction or an impossibility proof is certified in Lean 4 against the audited statement core, with no axioms beyond the language's three standard ones. Part (a) and part (b) are separate prizes of honour.</p>",
+  "parts": [],
+  "why": "Stellarator design assumes smooth 3D equilibria with nested surfaces exist. Grad conjectured in 1967 that, with non-constant pressure, they need a continuous symmetry. Counterexamples now exist for large N; real stellarators have N between 2 and 5.",
+  "checker": "<p>In progress: Lean 4 with Mathlib at a pinned version; the statement core is audited by humans and frozen before proofs are accepted.</p>",
+  "derived": "Statement by the Ignition editors from the cited papers; open for review.",
+  "refs": [
+   [
+    "Gómez-Serrano, Liehr, Taylor 2026",
+    "https://arxiv.org/abs/2609.24739"
+   ],
+   [
+    "Landreman 2026",
+    "https://arxiv.org/abs/2609.26742"
+   ],
+   [
+    "Issan, Citrin, Landreman, Tracey 2026",
+    "https://arxiv.org/abs/2610.07304"
+   ],
+   [
+    "Grad 1967, Toroidal containment of a plasma",
+    "https://doi.org/10.1063/1.1761965"
+   ]
+  ],
+  "amendments": []
+ },
+ {
+  "problem": "P11",
+  "key": "1.0-edited",
+  "version": "1.0",
+  "published": "2026-11-29",
+  "commit": "a07301f",
+  "note": "Published at commit a07301f under the number 1.0, which commit 5109f5a had already published with a different text. It changed the statement, the parts and what counts as a result in place and should have been a new version.",
+  "title": "Grad's conjecture at stellarator periods",
+  "question": "Do smooth equilibria with nested pressure surfaces and only N-fold symmetry exist for N = 2, …, 5?",
+  "statement": "\n<h3 id=\"part-a\">Part (a)</h3>\n<p>For N ∈ {2, 3, 4, 5}, decide whether there exist a solid torus T ⊂ ℝ³ with smooth boundary and a smooth vector\nfield B and a smooth non-constant function p on the closure of T such that</p>\n<p class=\"eq\">(∇ × B) × B = ∇p and ∇·B = 0 in T, &nbsp; B·n = 0 on ∂T,</p>\n<p>the level sets of p are nested tori that foliate T outside one closed curve, and the group of Euclidean\nisometries g with g(T) = T, g<sub>*</sub>B = B and p ∘ g = p is exactly the cyclic group generated by a rotation by\n2π/N about a fixed axis.</p>\n<p>This is part (a). Each value of N is a separate question. N = 2 to 5 are the periods of most optimised stellarator\ndesigns; a certified answer for any other N below the threshold of the known construction is recorded as well.</p>\n<h3 id=\"part-b\">Part (b)</h3>\n<p>The same question with, in addition, |B| &gt; 0 on the closure of T.</p>\n<h3 id=\"known-results\">Known results</h3>\n<p>Gómez-Serrano, Liehr and Taylor (2026) prove existence for every N above a threshold N<sub>0</sub>, with a Lean 4\ncertificate; the proof does not compute N<sub>0</sub>. In their construction B vanishes on a circular axis. Landreman (2026) and Issan, Citrin, Landreman and Tracey\n(2026) give explicit families that are checked numerically and symbolically but not certified.</p>",
+  "resolution": "<p>Decisive. Solved for a given N when a construction or an impossibility proof is certified in Lean 4 against the audited statement core, with no axioms beyond the language's three standard ones. Part (a) and part (b) are settled separately, and each N on its own.</p>",
+  "parts": [
+   {
+    "id": "a",
+    "title": "Nested surfaces",
+    "question": "For each N = 2, 3, 4, 5: does an equilibrium exist as in the statement, with exactly N-fold symmetry?"
+   },
+   {
+    "id": "b",
+    "title": "Nested surfaces with a field that never vanishes",
+    "question": "The same, with |B| > 0 on the closure of T."
+   }
+  ],
+  "why": "Stellarator design assumes smooth 3D equilibria with nested surfaces exist. Grad conjectured in 1967 that, with non-constant pressure, they need a continuous symmetry. Counterexamples now exist for every sufficiently large number of field periods N, but the proof does not say how large. Most optimised stellarator designs use N = 2 to 5 (W7-X has 5); heliotrons use more (LHD has 10).",
+  "checker": "<p>Being built: Lean 4 with Mathlib. The statement core is being written; people audit it and it is frozen before proofs are accepted.</p>",
+  "derived": "Statement by the Ignition editors from the cited papers; open for review.",
+  "refs": [
+   [
+    "Gómez-Serrano, Liehr, Taylor 2026",
+    "https://arxiv.org/abs/2609.24739"
+   ],
+   [
+    "Landreman 2026",
+    "https://arxiv.org/abs/2609.26742"
+   ],
+   [
+    "Issan, Citrin, Landreman, Tracey 2026",
+    "https://arxiv.org/abs/2610.07304"
+   ],
+   [
+    "Grad 1967, Toroidal containment of a plasma",
+    "https://doi.org/10.1063/1.1761965"
+   ]
+  ],
+  "amendments": []
+ },
+ {
+  "problem": "P12",
+  "key": "1.0",
+  "version": "1.0",
+  "published": "2026-11-28",
+  "commit": "5109f5a",
+  "note": "",
+  "title": "Quasisymmetry in a volume",
+  "question": "Can a non-axisymmetric magnetohydrostatic equilibrium be exactly quasisymmetric on every surface?",
+  "statement": "\n<p>Decide whether there exist a solid torus T and a smooth solution (B, p) of (∇ × B) × B = ∇p, ∇·B = 0 in T with\nB·n = 0 on ∂T, with nested toroidal flux surfaces foliating T outside a magnetic axis and |B| &gt; 0, such that the\nsolution has no continuous Euclidean symmetry and |B| is quasisymmetric on every flux surface: in Boozer\ncoordinates (ψ, θ, φ), |B| = f(ψ, Mθ − Nφ) for fixed integers M and N ≠ 0.</p>\n<p>Constant pressure (force-free or vacuum fields) counts. Approximate quasisymmetry, or exact\nquasisymmetry on a single surface, does not.</p>",
+  "resolution": "<p>Decisive. Solved by a construction or an impossibility proof, certified in Lean 4 against the audited statement core.</p>",
+  "parts": [],
+  "why": "Quasisymmetric stellarators are designed as if exact quasisymmetry in a volume were possible. Near-axis theory suggests it is overdetermined; optimisers reach it only approximately. The answer tells designers what to aim for.",
+  "checker": "<p>Designed: Lean 4 with Mathlib; the Boozer-coordinate definition is part of the audited core.</p>",
+  "derived": "Statement by the Ignition editors; open for review.",
+  "refs": [
+   [
+    "Sengupta et al., KdV solitons and quasisymmetry",
+    "https://arxiv.org/abs/2302.13924"
+   ],
+   [
+    "Garren and Boozer 1991, existence of quasihelically symmetric stellarators",
+    "https://doi.org/10.1063/1.859835"
+   ]
+  ],
+  "amendments": []
+ },
+ {
+  "problem": "P12",
+  "key": "1.0-edited",
+  "version": "1.0",
+  "published": "2026-11-29",
+  "commit": "a07301f",
+  "note": "Published at commit a07301f under the number 1.0, which commit 5109f5a had already published with a different text. It changed the statement in place and should have been a new version. Commit 742b05e published the same text as version 1.1.",
+  "title": "Quasisymmetry in a volume",
+  "question": "Can a non-axisymmetric magnetohydrostatic equilibrium be exactly quasisymmetric on every surface?",
+  "statement": "\n<p>Decide whether there exist a solid torus T and a smooth solution (B, p) of (∇ × B) × B = ∇p, ∇·B = 0 in T with\nB·n = 0 on ∂T, with nested toroidal flux surfaces foliating T outside a magnetic axis and |B| &gt; 0, such that the\nsolution has no continuous Euclidean symmetry and |B| is quasisymmetric on every flux surface: in Boozer\ncoordinates (ψ, θ, φ), |B| = f(ψ, Mθ − Nφ) for fixed integers (M, N) ≠ (0, 0). This covers quasi-axisymmetry\n(N = 0), quasi-helical symmetry (M ≠ 0 and N ≠ 0) and quasi-poloidal symmetry (M = 0).</p>\n<p>Constant pressure (force-free or vacuum fields) counts. Approximate quasisymmetry, or exact\nquasisymmetry on a single surface, does not.</p>",
+  "resolution": "<p>Decisive. Solved by a construction or an impossibility proof, certified in Lean 4 against the audited statement core.</p>",
+  "parts": [],
+  "why": "Quasisymmetric stellarators are designed as if exact quasisymmetry in a volume were possible. Near-axis theory suggests it is overdetermined; optimisers reach it only approximately. The answer tells designers what to aim for.",
+  "checker": "<p>Chosen, not pinned yet: Lean 4 with Mathlib. The Boozer-coordinate definition will be part of the audited statement core, which is not written yet.</p>",
+  "derived": "Statement by the Ignition editors; open for review.",
+  "refs": [
+   [
+    "Sengupta et al., KdV solitons and quasisymmetry",
+    "https://arxiv.org/abs/2302.13924"
+   ],
+   [
+    "Garren and Boozer 1991, existence of quasihelically symmetric stellarators",
+    "https://doi.org/10.1063/1.859835"
+   ]
+  ],
+  "amendments": []
+ }
+]

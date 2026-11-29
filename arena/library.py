@@ -98,14 +98,15 @@ SEED: list[dict] = [
          published="2026-09-21", source="arXiv", url="https://arxiv.org/abs/2609.24739", arxiv="2609.24739",
          summary="Smooth magnetohydrostatic equilibria on a solid torus whose only Euclidean symmetry is a cyclic rotation "
                  "group, for every sufficiently large number of periods N. The main theorem is certified in Lean 4. Small N "
-                 "is left open, which is the target of Ignition's Lean mission.",
+                 "is left open: the proof does not say how large N must be. Ignition's problem P11 asks for N = 2 to 5.",
          tags="lean-grad-small-n lean theory equilibrium"),
     dict(kind="paper", title="Analytic toroidal 3D MHD equilibria and steady Euler flows with invariant surfaces",
          authors="M. Landreman", published="2026-09-22", source="arXiv", url="https://arxiv.org/abs/2609.26742",
          arxiv="2609.26742",
          summary="Two explicit families of non-axisymmetric equilibria with exact nested flux surfaces, which are further "
-                 "counterexamples to Grad's conjecture and exact test cases for equilibrium codes. The formulas were "
-                 "checked numerically with DESC.",
+                 "counterexamples to Grad's conjecture and exact test cases for equilibrium codes. Two field periods with "
+                 "stellarator symmetry, and a pressure gradient that vanishes only on the magnetic axis. The equations "
+                 "were checked by hand, and supplementary scripts compare them with numerical equilibria.",
          tags="lean-grad-small-n theory equilibrium verification"),
     dict(kind="paper", title="Analytic non-axisymmetric 3D MHD equilibria without stellarator symmetry",
          authors="O. Issan; J. Citrin; M. Landreman; B. Tracey", published="2026-10-05", source="arXiv",
@@ -124,8 +125,8 @@ SEED: list[dict] = [
          authors="W. Sengupta; N. Nikulsin; S. Buller; et al.", published="2026-04-19", source="arXiv (v4)",
          url="https://arxiv.org/abs/2302.13924", arxiv="2302.13924", license="CC BY 4.0",
          summary="Links quasisymmetric field strength to finite-gap KdV soliton potentials, which cuts the free parameters "
-                 "of |B| on a surface to three and bounds how much volume can be quasisymmetric. Background for the "
-                 "quasisymmetry-in-a-volume mission.",
+                 "of |B| on a surface to three and bounds how much volume can be quasisymmetric. Background for P12, "
+                 "quasisymmetry in a volume.",
          tags="lean-quasisymmetry theory quasisymmetry"),
     dict(kind="paper", title="MRX: A differentiable 3D MHD equilibrium solver without nested flux surfaces",
          authors="T. Blickhan; J. Stratton; A. A. Kaptanoglu", published="2025-10-30", source="arXiv",
@@ -176,7 +177,7 @@ SEED: list[dict] = [
          summary="Monte Carlo neutron and photon transport. Candidate scorer for tritium breeding ratio on the breeding "
                  "blanket board.", tags="n3-breeding-blanket codes neutronics"),
     dict(kind="code", title="Mathlib", source="Lean community", url="https://github.com/leanprover-community/mathlib4",
-         summary="The Lean 4 mathematics library that Ignition's Lean missions build on.", tags="lean codes"),
+         summary="The Lean 4 mathematics library that the Lean-checked Ignition Problems, P11 and P12, build on.", tags="lean codes"),
     # ---------------- datasets
     dict(kind="dataset", title="ConStellaration dataset", source="Proxima Fusion on Hugging Face",
          url="https://huggingface.co/datasets/proxima-fusion/constellaration",
