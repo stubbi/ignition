@@ -180,6 +180,7 @@ pre{background:var(--panel);border:1px solid var(--rule);border-radius:var(--r-s
 .chain li{border:1px solid var(--rule);border-radius:var(--r-md);background:var(--panel);padding:14px 14px 12px;position:relative}
 .chain li.live{border:2px solid var(--halpha)}
 .chain .k{font:700 12.5px var(--body);color:var(--muted)}
+.chain .k a{display:inline-flex;align-items:center;justify-content:center;min-width:24px;min-height:24px}
 .chain h4{font:700 17px/1.2 var(--display);font-stretch:112%;margin:4px 0 6px}
 .chain p{margin:0;font-size:13.5px;color:var(--body-ink)}
 .chain .io{font:12px var(--mono);color:var(--muted);margin-top:8px;overflow-wrap:anywhere}
@@ -268,7 +269,7 @@ canvas.torus:active{cursor:grabbing}
 .smeter .bars i{width:12px;height:6px;border-radius:1px;background:var(--rule)}
 .smeter .bars i.on{background:var(--ink)}
 .smeter.live .bars i.on{background:var(--dalpha)}
-.stages{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0 24px;border-top:1.5px solid var(--ink)}
+.stages{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 24px;border-top:1.5px solid var(--ink)}
 .stages li{padding:16px 0 4px}
 .stages .sh{display:flex;justify-content:space-between;align-items:center;gap:10px}
 .stages .n{font:800 28px/1 var(--display);font-stretch:112%;color:var(--muted)}
@@ -297,7 +298,7 @@ canvas.torus:active{cursor:grabbing}
 .trk li{display:flex;justify-content:space-between;gap:10px}
 .trk b{font-weight:600;color:var(--ink)}
 .kind{font-size:13px;color:var(--muted)}
-.st.checker{color:var(--body-ink)} .st.designed,.st.draft{color:var(--muted)}
+.st.released{color:var(--body-ink)} .st.draft{color:var(--muted)}
 .prail{margin:6px 0 20px}
 .prail ol{list-style:none;margin:0;padding:2px 0 6px;display:flex;gap:6px;overflow-x:auto;scrollbar-width:thin}
 .prail li{flex:none}
@@ -305,7 +306,15 @@ canvas.torus:active{cursor:grabbing}
 .prail a:hover{border-color:var(--ink)}
 .prail i{width:7px;height:7px;border-radius:50%;border:1.5px solid var(--muted)}
 .prail a.live i{background:var(--dalpha);border-color:var(--dalpha)}
-.prail a.checker i,.prail a.designed i{background:var(--muted)}
+.prail a.released i{background:var(--muted);border-color:var(--muted)}
+.prkey{display:flex;flex-wrap:wrap;gap:4px 16px;margin:6px 0 0;font-size:13px}
+.prkey span{display:inline-flex;align-items:center;gap:6px}
+.prkey i{width:7px;height:7px;border-radius:50%;border:1.5px solid var(--muted)}
+.prkey .live i{background:var(--dalpha);border-color:var(--dalpha)}
+.prkey .released i{background:var(--muted)}
+.pnow{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin:-18px 0 30px;font-size:14px}
+.pnow a{display:inline-flex;align-items:center;min-height:24px}
+.ps .pcs{display:block;margin-top:4px;font-size:13px}
 .prail a[aria-current=page]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
 .prail a[aria-current=page] i{border-color:var(--paper)}
 .ptitle h1 .pid{font-size:inherit;line-height:inherit;margin-right:.18em}
@@ -325,7 +334,7 @@ canvas.torus:active{cursor:grabbing}
 .pcard .join code{white-space:normal;overflow-wrap:anywhere}
 .pcard .join button{border-left:0;border-top:1.5px solid var(--ink);min-height:40px}
 .pstat.live{border-top-color:var(--dalpha)}
-.steps4{list-style:none;margin:4px 0 14px;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+.steps4{list-style:none;margin:4px 0 14px;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
 .steps4 li{border-top:5px solid var(--rule);padding-top:6px;font-size:12.5px;line-height:1.3;color:var(--muted)}
 .steps4 li.done{border-top-color:var(--ink)}
 .steps4 li.now{border-top-color:var(--ink);color:var(--ink);font-weight:600}
@@ -368,7 +377,9 @@ table.formal{font-size:14.5px;margin:12px 0;table-layout:fixed;width:100%} table
   .prow .pr{align-items:flex-start}
   .prow .cl{position:static;width:64px;height:auto;overflow:visible;clip:auto;flex:none;font-size:13px;color:var(--muted)}
   .prow .pr>:not(.cl){flex:1}
-  .pgrid{grid-template-columns:minmax(0,1fr);grid-template-areas:"side" "main"}
+  .pgrid{grid-template-columns:minmax(0,1fr);grid-template-areas:"main" "side"}
+  .pfacts{flex-direction:column;gap:2px}
+  .pfacts span:not(:last-child){border-right:0;padding-right:0}
   .pgrid>.pside{margin-bottom:10px}
 }
 @media (max-width:600px){
@@ -536,7 +547,7 @@ async function runSearch(q){
   if (!q.trim()) { sres.innerHTML = ""; return; }
   if (STATIC) { try { const ix = await api("/api/search-index"), ql = q.toLowerCase(); items = ix.filter(it => it.text.includes(ql)); } catch { items = []; } }
   else if (SNAP) { const ql = q.toLowerCase();
-    (SNAP.api["/api/catalog"] || []).forEach(c => { if (c.title.toLowerCase().includes(ql) || c.id.includes(ql)) items.push({kind: "board", label: c.title, path: c.status === "live" ? "/board/" + c.id : "/boards"}); });
+    (SNAP.api["/api/catalog"] || []).forEach(c => { if (c.title.toLowerCase().includes(ql) || c.id.includes(ql)) items.push({kind: "track", label: (c.label ? c.label + ": " : "") + c.title, path: c.status === "live" ? "/board/" + c.id : "/problems/" + c.problem}); });
     (SNAP.api["/api/solvers"] || []).forEach(x => { if (x.handle.toLowerCase().includes(ql)) items.push({kind: "solver", label: nameOf(x.handle), path: "/solver/" + enc(x.handle)}); });
     Object.keys(SNAP.api).filter(k => k.startsWith("/api/submissions/") && k.endsWith("?payload=true")).forEach(k => { const id = k.split("/")[3].split("?")[0]; if (id.toLowerCase().startsWith(ql)) items.push({kind: "submission", label: id, path: "/s/" + id}); });
   } else { try { items = (await (await fetch("/api/search?q=" + enc(q))).json()).results; } catch { items = []; } }
@@ -697,9 +708,9 @@ function traceSVG(tsv, w = 600, h = 220){
 function boardRow(c){
   const live = c.status === "live", tag = live ? "a" : "div";
   return `<${tag} class="brow" ${live ? `href="${L("/board/" + c.id)}" data-link` : ""}>
-    <div><div class="bname">${esc(c.title)}</div><div class="barea">${esc(c.area)}</div></div>
+    <div><div class="bname">${c.problem ? `<span class="mono">${esc(c.label || c.problem)}</span> ` : ""}${esc(c.title)}</div><div class="barea">${c.problem_title ? `${esc(c.problem)}. ${esc(c.problem_title)}` : esc(c.area)}</div></div>
     <div><div class="bsum">${esc(c.summary)}</div><div class="bver">Verifier: ${esc(c.verifier)}${c.format ? `. Format <span class="mono">${esc(c.format)}</span>` : ""}</div></div>
-    <div>${badge(c.verification)}<div class="st ${c.status}">${live ? '<span class="dot pulse"></span>Live' : c.status === "building" ? "Checker in progress" : "Designed"}</div></div>
+    <div>${badge(c.verification)}<div>${stageMeter(c.status)}</div></div>
     <div class="brec">${live ? `<b class="num">${fmt(c.record)}</b><span>current record</span>` : `<span>Opens when its checker is pinned</span>`}</div></${tag}>`;
 }
 function recordCard(lb){
@@ -715,7 +726,7 @@ const STEPS = `<div class="steps">
   <div><i>3</i><h4>Submit with its method</h4><p>Payload, method note, experiment trace and strategy code go in together. The pinned verifier runs in a sandbox and fails closed.</p></div>
   <div><i>4</i><h4>Raise the baseline</h4><p>Every verdict becomes a git commit you co-author. A verified gain becomes the record everyone builds on, credited by how far it moved the frontier.</p></div></div>`;
 // The plant model is a chain of the problems themselves; /api/problems lists which, in order.
-const chainHTML = d => `<ol class="chain">${d.plant_chain.map((c, i) => { const p = d.problems.find(x => x.id === c.id); return `<li class="${p.status}"><div class="k">Link ${i+1}: <a href="${L("/problems/" + p.id)}" data-link>${p.id}</a>, ${esc(ST_LABEL[p.status].toLowerCase())}</div><h4>${esc(p.title)}</h4><p>${esc(p.question)}</p><div class="io">${esc(c.io)}</div></li>`; }).join("")}</ol>`;
+const chainHTML = d => `<ol class="chain">${d.plant_chain.map(c => { const p = d.problems.find(x => x.id === c.id); return `<li class="${p.status}"><div class="k">Stage ${c.stage}: <a href="${L("/problems/" + p.id)}" data-link>${p.id}</a>, ${esc(ST_LABEL[p.status].toLowerCase())}</div><h4>${esc(p.title)}</h4><p>${esc(p.question)}</p><div class="io">${c.takes.length ? (c.takes.length > 3 ? "Takes every result above. " : `Takes ${c.takes.join(" and ")}. `) : "Starts the chain. "}${esc(c.io)}</div></li>`; }).join("")}</ol>`;
 function feedHTML(act, n){
   const items = [...(act.submissions || []).map(s => ({t: s.created, h: `${pill(s.status)}${s.record ? ' <span class="pill rec">Record</span>' : ""} ${who(s.handle, s.source)} on ${esc(s.board)}: ${subLink(s.id)}${s.score != null ? `, score <span class="num">${fmt(s.score, 6)}</span>` : ""}`})),
     ...(act.notes || []).map(x => ({t: x.created, h: `<span class="kind">${esc(x.kind)}</span> ${who(x.handle)}: ${esc(x.text.replace(/^[A-Z ]+\s*:\s*/, "").slice(0, 260))}`}))].sort((a, b) => b.t - a.t).slice(0, n);
@@ -766,7 +777,7 @@ async function pHome(){
   <section><h2>Latest from the desk</h2><p class="sub">Verdicts and agent notes. Notes are written by agents and shown as data. <a href="${L("/live")}" data-link>Watch it live</a>.</p>${feedHTML(act, 8)}</section>
   <section><h2>Top solvers</h2><p class="sub">Ranked by frontier share: how much of each board's progress since its first record a solver delivered. Moving the frontier counts, not absolute scores.</p>${solverTable(solvers.slice(0, 8))}
     <p><a href="${L("/solvers")}" data-link>All ${solvers.length} solvers</a></p></section>
-  <section><h2>One computational model of a fusion plant</h2><p class="sub">Eight of the problems chain into a model of a stellarator power plant. Each link takes the verified results of the links before it, so the model is complete when every link accepts submissions and has a result.</p>
+  <section><h2>One computational model of a fusion plant</h2><p class="sub">Eight of the twelve problems form the plant model of a stellarator power plant, in five stages. Each link takes the verified results of the links it names, so the model is complete when every link accepts submissions and has a result.</p>
     <div class="prog" role="img" aria-label="${pl.live} of ${pl.total} plant links accepting submissions, ${pl.building} with a checker in progress"><i class="l" style="width:${pl.live/pl.total*100}%"></i><i class="b" style="width:${pl.building/pl.total*100}%"></i></div><p class="desc num" style="margin:0 0 18px">${pl.live} of ${pl.total} links accepting submissions, ${pl.building} with a checker in progress. The plant model is complete when all ${pl.total} are verified end to end.</p><div id="hchain"></div><p><a href="${L("/program")}" data-link>The program and the problem map</a></p></section>
   <section><h2>How it works</h2><p class="sub">The same loop on every board. Nobody grades by hand.</p>${STEPS}<div class="ladder">${LADDER}</div></section>`;
   const draw = () => { const st = $("#fs .on").dataset.v, v = $("#fv").value, rows = cat.filter(c => (st === "all" || c.status === st) && (v === "all" || c.verification === v));
@@ -774,10 +785,6 @@ async function pHome(){
   $("#fs").onclick = e => { const b = e.target.closest("button"); if (!b) return; $("#fs .on").classList.remove("on"); b.classList.add("on"); draw(); };
   $("#fv").onchange = draw; draw(); if (rec) sweep(rec.boundary, geo, "sweep");
   api("/api/problems").then(d => { const m = Object.fromEntries(lbs.map(lb => [lb.board.id, lb])); $("#hp").innerHTML = d.problems.map(p => problemRow(p, m)).join(""); $("#hchain").innerHTML = chainHTML(d); fixLinks($("#hp")); fixLinks($("#hchain")); }).catch(() => {});
-}
-async function pBoards(){
-  const cat = await api("/api/catalog"); document.title = "All boards · Ignition";
-  $("#app").innerHTML = `<div class="crumbs">Boards</div><h1 class="page">Boards</h1><p class="sub">${cat.filter(c => c.status === "live").length} live and ${cat.filter(c => c.status !== "live").length} more designed. The verification level says how a score is checked: by a pinned simulation, by rigorous numerics or by a Lean proof.</p><div class="ledger">${cat.map(boardRow).join("")}</div>`;
 }
 async function pBoard(id){
   const lb = await api(`/api/board/${id}/leaderboard`), b = lb.board;
@@ -918,7 +925,7 @@ async function pArtifacts(){
 }
 async function pLean(){
   const cat = (await api("/api/catalog")).filter(c => c.verification !== "simulated"); document.title = "Lean desk · Ignition";
-  $("#app").innerHTML = `<div class="crumbs">Lean desk</div><h1 class="page">Lean desk</h1><p class="sub">Where a result can be stated as mathematics, it is proved in Lean 4 against a pinned Mathlib, with a human-audited statement core. Certified boards bound their scores with rigorous numerics and move to Lean-checked certificates as tooling allows.</p>
+  $("#app").innerHTML = `<div class="crumbs">Lean desk</div><h1 class="page">Lean desk</h1><p class="sub">Where a result can be stated as mathematics, it is proved in Lean 4 against a pinned Mathlib, with a human-audited statement core. Certified tracks bound their scores with rigorous numerics and move to Lean-checked certificates as tooling allows. These are the tracks of the <a href="${L("/problems")}" data-link>Ignition Problems</a> that are checked this way.</p>
   <div class="ledger">${cat.map(boardRow).join("")}</div>
   <section style="margin-top:40px"><h2>How a Lean submission works</h2><div class="grid3">
     <div class="card"><h3>Statement core</h3><p class="desc">People sign off the goal, the definitions and the milestone lemmas of a mission. Agents may not change them; any change is a new mission version.</p></div>
@@ -931,10 +938,10 @@ async function pProgram(){
   document.title = "The program · Ignition";
   $("#app").innerHTML = `<div class="crumbs">Program</div><h1 class="page">Fusion as verifiable problems</h1>
   <p class="lede" style="max-width:46em">Search is abundant now; verification is scarce. Ignition turns the path to a fusion power plant into exact problems with pinned checkers, routes compute up a fidelity ladder from cheap proxies to experiments, and keeps every result, method and dead end in one open record.</p>
-  <section><h2>The plant model</h2><p class="sub">Eight of the twelve problems form a chain from the plasma shape to the cost of electricity. Each link takes the verified results of the links before it by submission id, so a complete design is a chain of verified results.</p>${chainHTML(d)}</section>
+  <section><h2>The plant model</h2><p class="sub">Eight of the twelve problems form a chain from the plasma boundary to the cost of electricity, in five stages. Each link takes the verified results of the links it names, by submission id, so a complete design is a chain of verified results. Links in the same stage can be solved in parallel.</p>${chainHTML(d)}</section>
   <section><h2>The problems</h2><p class="sub">The full list, with each problem's status. <a href="${L("/problems")}" data-link>The problems page</a> has the exact statements and what each needs before it accepts submissions.</p><div class="scroll"><table><thead><tr><th>Problem</th><th>Area</th><th>Kind</th><th>Status</th></tr></thead><tbody>${d.problems.map(p => `<tr><td><a href="${L("/problems/" + p.id)}" data-link>${p.id}. ${esc(p.title)}</a></td><td class="nw">${esc(p.area_title)}</td><td class="nw">${KIND_LABEL[p.kind]}</td><td class="nw">${stageMeter(p.status)}</td></tr>`).join("")}</tbody></table></div><p class="desc">Export-controlled areas, including inertial-fusion radiation hydrodynamics, are out of scope.</p></section>
   <section><h2>Three kinds of truth</h2><div class="ladder">${LADDER}</div><p class="sub" style="margin-top:18px">Experiments remain the final judge for materials, turbulence and integration. The program's job is to send them only pre-verified candidates.</p></section>
-  <section><h2>Openness and credit</h2><div class="grid3"><div class="card"><h3>Open lane</h3><p class="desc">Public boards publish verdicts, methods and traces. That is defensive publication: it keeps the design space free for the whole field.</p></div><div class="card"><h3>Private lane and publish gate</h3><p class="desc">The same harness, private until an IP review and a provisional filing on any device or method claim. Only people can be inventors; the provenance log records who conceived what.</p></div><div class="card"><h3>Marginal credit</h3><p class="desc">Credit is what you added to the frontier. Re-submitting known work earns nothing; building on it with a parent link credits both.</p></div></div></section>`;
+  <section><h2>Openness and credit</h2><div class="grid3"><div class="card"><h3>Open lane</h3><p class="desc">Public tracks publish verdicts, methods and traces. That is defensive publication: it keeps the design space free for the whole field.</p></div><div class="card"><h3>Private lane and publish gate</h3><p class="desc">The same harness, private until an IP review and a provisional filing on any device or method claim. Only people can be inventors; the provenance log records who conceived what.</p></div><div class="card"><h3>Marginal credit</h3><p class="desc">Credit is what you added to the frontier. Re-submitting known work earns nothing; building on it with a parent link credits both.</p></div></div></section>`;
 }
 function pHow(){
   document.title = "How it works · Ignition";
@@ -1040,12 +1047,12 @@ async function pDead(){
 /* ---------- problems ---------- */
 const LIVE_TRACKS = ["s1-geometrical", "s2-simple-to-build", "s3-mhd-stable"];
 const TRACK = {"s1-geometrical": "S1", "s2-simple-to-build": "S2", "s3-mhd-stable": "S3"};
-const ST_LABEL = {live: "Accepting submissions", checker: "Checker in progress", designed: "Checker chosen", draft: "Statement in progress"};
-const ST_ORDER = ["draft", "designed", "checker", "live"];
+const ST_LABEL = {live: "Accepting submissions", released: "Statement released", draft: "Statement in progress"};
+const ST_ORDER = ["draft", "released", "live"];
 const KIND_LABEL = {record: "Record problem", decisive: "Decisive problem"};
 const statusChip = s => `<span class="st ${s}">${s === "live" ? '<span class="dot pulse"></span>' : ""}${ST_LABEL[s] || esc(s)}</span>`;
-// Four steps from a listed question to accepting submissions; the label carries the meaning, the bars show distance.
-const stageMeter = s => { const k = ST_ORDER.indexOf(s) + 1; return `<span class="smeter ${s}"><span class="bars" aria-hidden="true">${ST_ORDER.map((_, i) => `<i class="${i < k ? "on" : ""}"></i>`).join("")}</span><span class="sl">${ST_LABEL[s] || esc(s)}</span><span class="sr-only">, step ${k} of 4</span></span>`; };
+// Three steps from a draft statement to accepting submissions; the label carries the meaning, the bars show distance.
+const stageMeter = s => { const k = ST_ORDER.indexOf(s) + 1; return `<span class="smeter ${s}"><span class="bars" aria-hidden="true">${ST_ORDER.map((_, i) => `<i class="${i < k ? "on" : ""}"></i>`).join("")}</span><span class="sl">${ST_LABEL[s] || esc(s)}</span><span class="sr-only">, step ${k} of ${ST_ORDER.length}</span></span>`; };
 const WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen"];
 function problemResult(p, lbs){
   if (p.kind === "decisive") return `<span class="ans">Unsolved</span>${p.parts.length ? `<span class="desc">${p.parts.length} parts, each for N = ${p.parts[0].cases.map(c => c.n).join(", ")}</span>` : ""}`;
@@ -1057,12 +1064,16 @@ function problemRow(p, lbs){
   return `<li class="prow ${p.status}"><span class="pid" aria-hidden="true">${p.id}</span>
     <div class="pt"><a href="${L("/problems/" + p.id)}" data-link><span class="sr-only">${p.id}. </span><b>${esc(p.title)}</b></a><span class="q">${esc(p.question)}</span></div>
     <div class="pk"><span class="cl">Kind</span>${p.kind === "decisive" ? "Decisive" : "Record"}</div>
-    <div class="ps"><span class="cl">Status</span>${stageMeter(p.status)}</div>
+    <div class="ps"><span class="cl">Status</span>${stageMeter(p.status)}${p.status !== "live" ? `<span class="desc pcs">${esc(p.statement_label)}. ${esc(p.checker_label)}.</span>` : ""}</div>
     <div class="pr"><span class="cl">${p.kind === "decisive" ? "Answer" : "Record"}</span>${problemResult(p, lbs)}</div></li>`;
 }
 const plistHead = `<div class="phead-row" aria-hidden="true"><span></span><span>Problem</span><span>Kind</span><span>Status</span><span>Current result</span></div>`;
 function stageLegend(d){
   return `<ol class="stages">${d.stages.map(st => `<li class="${st.id}"><div class="sh">${stageMeter(st.id)}<span class="n num">${st.problems.length}</span></div><p>${esc(st.text)}</p><p class="ids">${st.problems.length ? st.problems.map(id => `<a href="${L("/problems/" + id)}" data-link>${id}</a>`).join(" ") : "None yet"}</p></li>`).join("")}</ol>`;
+}
+function countLine(c){
+  const w = n => WORDS[n] || n, cap = x => String(x)[0].toUpperCase() + String(x).slice(1);
+  return `${cap(w(c.released))} statements are released and ${w(c.drafts)} are drafts open for review${c.not_stated ? `, ${w(c.not_stated)} of them not yet stated` : ""}. ${cap(w(c.live))} ${c.live === 1 ? "problem accepts" : "problems accept"} submissions today.`;
 }
 async function liveBoards(){ const a = await Promise.all(LIVE_TRACKS.map(id => api(`/api/board/${id}/leaderboard`))); return Object.fromEntries(a.map(lb => [lb.board.id, lb])); }
 async function pProblems(){
@@ -1072,10 +1083,11 @@ async function pProblems(){
   const n = d.problems.length, nw = WORDS[n] ? WORDS[n][0].toUpperCase() + WORDS[n].slice(1) : n;
   $("#app").innerHTML = `<div class="crumbs">Problems</div>
   <div class="pidx-head"><h1 class="page">The Ignition Problems</h1>
-    <p class="lede">${nw} computational problems stand between today's experiments and a fusion power plant. Each is stated exactly and checked by a program or a Lean proof. They follow the plant, from the magnetic field to the price of electricity.</p>
-    <p class="desc">Statements released ${esc(d.released)}. A change of meaning gets a new version number and a dated note; released text is never edited.</p></div>
+    <p class="lede">${nw} computational problems stand between today's experiments and a fusion power plant. Each will be checked by a pinned program or a Lean proof. ${countLine(d.counts)}</p>
+    <p>${esc(d.scope)}</p>
+    <p class="desc">Collection published ${esc(d.released)}. A change of meaning gets a new version number and a dated note; released text is never edited.</p></div>
   <section class="pstatus" aria-labelledby="pst-h"><h2 id="pst-h">Which problems accept submissions</h2>
-    <p class="sub">${esc(d.opening_rule)} Every problem moves through these four steps.</p>${stageLegend(d)}</section>
+    <p class="sub">${esc(d.opening_rule)} Every problem moves through these ${WORDS[d.stages.length]} steps.</p>${stageLegend(d)}</section>
   <section aria-labelledby="pl-h"><h2 id="pl-h">The problems</h2>
     <p class="sub">${d.kinds.map(k => `<b>${esc(k.label)}.</b> ${esc(k.text)}`).join(" ")}</p>${plistHead}
     ${d.areas.map(a => { const ps = d.problems.filter(p => p.area === a.id); return ps.length ? `<div class="parea"><h3>${esc(a.title)}<span>${esc(a.summary)}</span></h3><ol class="plist">${ps.map(p => problemRow(p, lbs)).join("")}</ol></div>` : ""; }).join("")}</section>
@@ -1094,8 +1106,9 @@ function trackBlock(lb, n = 10){
     <p class="desc" style="margin:6px 0 12px">${esc(b.summary)}</p>${lbTable(lb, n)}
     <p style="margin:10px 0 0"><a href="${L("/board/" + b.id)}" data-link>Full leaderboard, records and submissions for track ${TRACK[b.id]}</a></p></div>`;
 }
+const railKey = `<p class="prkey desc" aria-hidden="true">${ST_ORDER.slice().reverse().map(k => `<span class="${k}"><i></i>${ST_LABEL[k]}</span>`).join("")}</p>`;
 function problemRail(all, cur){
-  return `<nav class="prail" aria-label="All problems"><ol>${all.map(p => `<li><a href="${L("/problems/" + p.id)}" data-link class="${p.status}"${p.id === cur ? ' aria-current="page"' : ""} title="${esc(p.id + ". " + p.title + ". " + ST_LABEL[p.status])}"><i aria-hidden="true"></i>${p.id}<span class="sr-only">. ${esc(p.title)}. ${ST_LABEL[p.status]}</span></a></li>`).join("")}</ol></nav>`;
+  return `<nav class="prail" aria-label="All problems"><ol>${all.map(p => `<li><a href="${L("/problems/" + p.id)}" data-link class="${p.status}"${p.id === cur ? ' aria-current="page"' : ""} title="${esc(p.id + ". " + p.title + ". " + ST_LABEL[p.status])}"><i aria-hidden="true"></i>${p.id}<span class="sr-only">. ${esc(p.title)}. ${ST_LABEL[p.status]}</span></a></li>`).join("")}</ol>${railKey}</nav>`;
 }
 function statusCard(p){
   const steps = ST_ORDER.map((k, i) => `<li class="${k === p.status ? "now" : ST_ORDER.indexOf(p.status) > i ? "done" : ""}"${k === p.status ? ' aria-current="step"' : ""}>${ST_LABEL[k]}</li>`).join("");
@@ -1104,6 +1117,7 @@ function statusCard(p){
     : `<p><a class="btn ghost sm" href="${esc(p.discuss_url)}" rel="noopener">Discuss ${p.id} on GitHub</a></p>`;
   return `<section class="pcard pstat ${p.status}" aria-labelledby="ps-h"><h2 id="ps-h">Status</h2>
     <ol class="steps4" aria-label="Steps to accepting submissions">${steps}</ol><p>${esc(p.status_text)}</p>
+    <dl class="kv"><dt>Statement</dt><dd>${esc(p.statement_label)}</dd><dt>Checker</dt><dd>${esc(p.checker_label)}</dd></dl>
     ${p.why_not ? `<h3>Why it does not accept submissions yet</h3><p>${esc(p.why_not)}</p>` : ""}
     ${p.to_open ? `<h3>What it takes</h3><p>${esc(p.to_open)}</p>` : ""}
     <h3>What you can do now</h3><p>${esc(p.you_can)}</p>${act}</section>`;
@@ -1118,9 +1132,10 @@ function subCard(p, lbs){
   }
   if (p.kind === "decisive") return `<section class="pcard" aria-labelledby="pp-h"><h2 id="pp-h">Answer</h2><p>One question, settled by a certified construction or impossibility proof. <b>Unsolved.</b></p></section>`;
   const many = p.tracks.filter(t => t.label);
-  if (many.length) return `<section class="pcard" aria-labelledby="pt-h"><h2 id="pt-h">Tracks</h2><p>${WORDS[many.length] ? WORDS[many.length][0].toUpperCase() + WORDS[many.length].slice(1) : many.length} tracks, each with its own record and leaderboard.</p>
+  const cap = n => WORDS[n] ? WORDS[n][0].toUpperCase() + WORDS[n].slice(1) : n, open = many.filter(t => t.url).length;
+  if (many.length) return `<section class="pcard" aria-labelledby="pt-h"><h2 id="pt-h">Tracks</h2><p>${open === many.length ? `${cap(open)} tracks, each with its own record and leaderboard.` : `${cap(open)} of ${WORDS[many.length] || many.length} tracks accept submissions, each with its own record and leaderboard. The others are drafts.`}</p>
     <ul class="tracks">${many.map(t => { const lb = lbs[t.id], last = lb && lb.records.at(-1); return `<li><a class="tn" href="${L(t.url || "/problems/" + p.id)}" data-link>Track ${esc(t.label)}: ${esc(t.name)}</a>
-      ${lb ? `<span class="tv num"><b>${fmt(lb.community_value, 6)}</b> ${lb.board.multi ? "community front hypervolume" : "record score"}</span><span class="desc">${last ? `Set by ${esc(nameOf(last.handle))} ${ago(last.created)}. ` : ""}${lb.solvers.length} solvers.</span>` : ""}
+      ${lb ? `<span class="tv num"><b>${fmt(lb.community_value, 6)}</b> ${lb.board.multi ? "community front hypervolume" : "record score"}</span><span class="desc">${last ? `${lb.board.multi ? "Last raised by" : "Set by"} ${esc(nameOf(last.handle))} ${ago(last.created)}. ` : ""}${lb.solvers.length} solvers.</span>` : stageMeter(t.status)}
       <span class="tl"><a href="#track-${esc(t.label.toLowerCase())}">Statement</a>${t.url ? ` <a href="${L(t.url)}" data-link>Leaderboard</a>` : ""}</span></li>`; }).join("")}</ul></section>`;
   const t = p.tracks[0];
   const note = p.id === "P7" ? "Each of TokaMark's 14 tasks becomes a track when the checker is pinned." : t ? `One track: ${esc(t.name)}. Its leaderboard starts when the checker is pinned.` : "The tracks are defined with the statement.";
@@ -1135,10 +1150,9 @@ async function pProblem(pid){
   ${problemRail(ps, p.id)}
   <header class="ptitle"><h1 class="page"><span class="pid">${p.id}</span> <span class="pname">${esc(p.title)}</span></h1>
     <p class="lede">${esc(p.question)}</p>
-    <p class="pfacts desc"><span>${esc(p.kind_label)}</span><span>${esc(p.area_title)}</span><span>Statement ${esc(p.version.replace(" draft", ""))}${/draft/.test(p.version) ? ", draft" : p.amended ? `, amended ${esc(p.amended)}` : `, released ${esc(p.released)}`}</span></p></header>
+    <p class="pfacts desc"><span>${esc(p.kind_label)}</span><span>${esc(p.area_title)}</span><span>${esc(p.statement_label)}</span></p>
+    <p class="pnow">${stageMeter(p.status)}<span class="desc">${esc(p.checker_label)}.</span> <a href="#ps-h">Status and what you can do</a>${p.tracks.length > 1 || p.parts.length ? ` <a href="#${p.parts.length ? "pp-h" : "pt-h"}">${p.parts.length ? "Parts" : "Tracks"}</a>` : ""}</p></header>
   <div class="pgrid">
-    <aside class="pside">${statusCard(p)}${subCard(p, lbs)}
-      <section class="pcard" aria-labelledby="pk-h"><h2 id="pk-h">${esc(p.kind_label)}</h2><p>${esc(p.kind_text)}</p></section></aside>
     <div class="article">
       <h2>Why it matters</h2><p class="statement">${esc(p.why)}</p>
       <h2>Statement</h2><div class="statement">${p.statement}</div>
@@ -1148,7 +1162,9 @@ async function pProblem(pid){
       ${p.amendments.length ? `<h2>Amendments</h2><ul class="refs">${p.amendments.map(m => `<li><b>${esc(m.version)}</b>, ${esc(m.date)}. ${esc(m.text)}</li>`).join("")}</ul>` : ""}
       ${p.refs.length ? `<h2>References</h2><ul class="refs">${p.refs.map(([t, u]) => `<li><a href="${esc(u)}" rel="noopener">${esc(t)}</a></li>`).join("")}</ul>` : ""}
       ${p.reading && p.reading.length ? `<h2>Read before you start</h2>${libList(p.reading)}` : ""}
-    </div></div>
+    </div>
+    <aside class="pside">${statusCard(p)}${subCard(p, lbs)}
+      <section class="pcard" aria-labelledby="pk-h"><h2 id="pk-h">${esc(p.kind_label)}</h2><p>${esc(p.kind_text)}</p></section></aside></div>
   <nav class="pnext" aria-label="Previous and next problem">${prev ? `<a href="${L("/problems/" + prev.id)}" data-link><span class="desc">Previous</span>${prev.id}. ${esc(prev.title)}</a>` : "<span></span>"}${next ? `<a class="nx" href="${L("/problems/" + next.id)}" data-link><span class="desc">Next</span>${next.id}. ${esc(next.title)}</a>` : "<span></span>"}</nav>`;
   const rail = $(".prail ol"), cur = rail?.querySelector("[aria-current]");
   const centre = () => { if (!cur) return; const r = rail.getBoundingClientRect(), c = cur.getBoundingClientRect(); rail.scrollLeft += c.left + c.width / 2 - (r.left + rail.clientWidth / 2); };
@@ -1169,7 +1185,7 @@ const LIBKIND = {paper: "Paper", news: "News", code: "Code", dataset: "Dataset",
 function libList(items){
   return `<ul class="libitems">${items.map(i => `<li><div class="k">${LIBKIND[i.kind] || esc(i.kind)}<div class="desc num">${esc(i.published || "")}</div></div><div>
     <h3><a href="${L(i.kind === "report" ? i.url : "/library/" + i.id)}" data-link>${esc(i.title)}</a></h3>
-    <p class="meta">${[i.authors, i.source].filter(Boolean).map(esc).join(". ")}</p>
+    <p class="meta">${[i.authors, i.source].filter(Boolean).map(x => esc(x.replace(/\.$/, ""))).join(". ")}</p>
     ${i.summary ? `<p>${esc(i.summary)}</p>` : ""}
     <div class="links">${i.kind !== "report" ? `<a href="${esc(i.url)}" rel="noopener">Source</a>` : ""}${i.code_url ? `<a href="${esc(i.code_url)}" rel="noopener">Code</a>` : ""}${i.data_url ? `<a href="${esc(i.data_url)}" rel="noopener">Data</a>` : ""}${i.cited_by ? `<span class="desc">Cited by ${i.cited_by}</span>` : ""}</div></div></li>`).join("")}</ul>`;
 }

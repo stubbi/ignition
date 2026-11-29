@@ -10,7 +10,7 @@ from arena.boards import BOARDS, CATALOG
 def test_every_problem_has_an_explained_status():
     d = problems.all_public()
     stage_ids = [st["id"] for st in d["stages"]]
-    assert stage_ids == ["draft", "designed", "checker", "live"]
+    assert stage_ids == ["draft", "released", "live"]
     listed = [pid for st in d["stages"] for pid in st["problems"]]
     assert sorted(listed) == sorted(p["id"] for p in problems.PROBLEMS), "each problem in exactly one stage"
     for p in d["problems"]:
@@ -19,19 +19,50 @@ def test_every_problem_has_an_explained_status():
             assert p["why_not"] and p["to_open"], f"{p['id']} must say why it is not open and what it takes"
 
 
-def test_every_board_belongs_to_exactly_one_problem():
+def test_status_follows_the_statement_version_and_the_checker_state():
+    prefix = {"pinned": "Pinned", "chosen": "Chosen, not pinned", "building": "Being built", "none": "None chosen"}
+    for p in map(problems.public, problems.PROBLEMS):
+        st, ck = p["status"], p["checker_state"]
+        assert p["checker"].startswith("<p>" + prefix[ck]), f"{p['id']}: checker text says otherwise than {ck}"
+        if st == "live":
+            assert p["statement_released"] and ck == "pinned" and any(b in BOARDS for b in p["boards"]), p["id"]
+        elif st == "released":
+            assert p["statement_released"] and ck in ("chosen", "building"), p["id"]
+        else:
+            assert not p["statement_released"], p["id"]
+            assert p["statement_label"].startswith(("Draft", "Not stated")), p["id"]
+        assert ("draft" in (p["version"] or "")) == p["statement_label"].startswith("Draft"), p["id"]
+    d = problems.all_public()
+    c = d["counts"]
+    assert c["released"] + c["drafts"] == c["problems"] == len(problems.PROBLEMS)
+    assert c["live"] == len(next(st for st in d["stages"] if st["id"] == "live")["problems"])
+
+
+def test_every_track_belongs_to_exactly_one_problem_and_says_which():
     for bid in [*BOARDS, *(c["id"] for c in CATALOG)]:
         owners = [p["id"] for p in problems.PROBLEMS if bid in p["boards"]]
         assert len(owners) == 1, f"{bid} belongs to {owners}"
+    for c in CATALOG:
+        assert bid_owner(c["id"]) == c["problem"]
+    for e in [*map(problems.live_entry, BOARDS.values()), *problems.catalog()]:
+        assert e["problem"] in e["label"] and e["problem_title"], e["id"]
+        assert e["status"] in ("draft", "released", "live") and e["status_label"], e["id"]
+
+
+def bid_owner(bid):
+    return next(p["id"] for p in problems.PROBLEMS if bid in p["boards"])
 
 
 def test_track_names_are_the_board_titles_everywhere():
     p1 = problems.by_id("P1")
-    assert [t["label"] for t in p1["tracks"]] == ["S1", "S2", "S3"]
+    assert [t["label"] for t in p1["tracks"]] == ["S1", "S2", "S3", "S4"]
     for t in p1["tracks"]:
-        assert t["url"] == f"/board/{t['id']}"
         assert f"Track {t['label']}: {t['name']}" in p1["statement"]
-        assert BOARDS[t["id"]].title == f"{t['label']} {t['name']}"
+        if t["id"] in BOARDS:
+            assert t["url"] == f"/board/{t['id']}" and t["status"] == "live"
+            assert BOARDS[t["id"]].title == f"{t['label']} {t['name']}"
+        else:
+            assert t["url"] is None and t["status"] == "draft"
 
 
 def test_decisive_problems_have_parts_not_tracks():
@@ -45,12 +76,24 @@ def test_decisive_problems_have_parts_not_tracks():
         assert f'id="part-{x["id"]}"' in p11["statement"]
 
 
-def test_plant_chain_is_made_of_problems():
-    ids = [pid for pid, _ in problems.PLANT_CHAIN]
-    assert len(ids) == len(set(ids))
-    assert set(ids) <= {p["id"] for p in problems.PROBLEMS}
+def test_plant_chain_takes_only_from_earlier_stages():
+    stage = {link["id"]: link["stage"] for link in problems.PLANT_CHAIN}
+    assert len(stage) == len(problems.PLANT_CHAIN)
+    assert set(stage) <= {p["id"] for p in problems.PROBLEMS}
+    for link in problems.PLANT_CHAIN:
+        for src in link["takes"]:
+            assert stage[src] < link["stage"], f"{link['id']} takes {src} from a later stage"
+    assert [link["stage"] for link in problems.PLANT_CHAIN] == sorted(stage.values())
     pl = problems.plant_links()
-    assert pl["total"] == len(ids) and pl["live"] == 1
+    assert pl["total"] == len(stage) and pl["live"] == 1
+
+
+def test_known_errors_stay_out():
+    text = " ".join(str(v) for p in map(problems.public, problems.PROBLEMS) for v in p.values())
+    text += " ".join(str(c) for c in CATALOG)
+    assert not re.search(r"between 2 and 5|range real stellarators use", text)
+    assert "(M, N) ≠ (0, 0)" in problems.by_id("P12")["statement"]
+    assert "in plant order" not in text
 
 
 def test_status_words_are_not_overloaded():

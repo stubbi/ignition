@@ -1,15 +1,19 @@
-"""Evidence for the minimum record improvement per track.
+"""Does a record need a minimum step? Evidence from the official verifier.
 
-For recent record boundaries on S1 and S2 this computes the official score, then the same metric of the
-same equilibrium on a finer sample grid. The official scorer takes a maximum (S1: elongation) or a
-minimum (S2: gradient scale length) over a grid at the Nyquist resolution of the equilibrium, so a score
-can move by up to the grid's discretisation error without the shape getting better. Record steps smaller
-than that error are not resolved by the scorer.
+For the most recent records on S1 and S2 this solves the equilibrium exactly as the official verifier does
+(constellaration's high-fidelity settings), then asks two questions:
 
-The equilibria are solved at VMEC++'s low-fidelity preset to keep the run to minutes; the sample grid is
-the official one (the Nyquist grid of the high-fidelity resolution) and finer multiples of it. The grid
-error is a property of the shape and the grid, so the equilibrium's fidelity does not change its size;
-`recorded_score` is kept next to `official_grid` so the effect of the faster equilibrium is visible.
+1. Does the official score reproduce? `official_grid` is the metric on the official sample grid, the
+   Nyquist grid of the equilibrium; `reproduces` says whether it equals the recorded score bit for bit.
+   If it does, the official score has no run-to-run noise, and any gain in it is a gain in the stated
+   objective.
+2. Does the size of an official step say how much the shape improved? The same equilibrium is sampled on
+   grids 4 and 8 times finer. The official score takes a maximum (S1: elongation) or a minimum (S2:
+   gradient scale length) over the official grid, so it differs from the fine-grid value; if official
+   steps and fine-grid steps between consecutive records disagree in size, a threshold on the official
+   step neither removes noise nor keeps only large improvements.
+
+`--fidelity low_fidelity` reproduces the earlier, faster run; its equilibria are not the official ones.
 
     python analysis/record_threshold.py --records ../ignition-records --db index.db --out analysis/out/record_threshold.json
 """
@@ -60,7 +64,8 @@ def main() -> None:
     ap.add_argument("--records", required=True)
     ap.add_argument("--db", required=True)
     ap.add_argument("--out", required=True)
-    ap.add_argument("--last", type=int, default=5)
+    ap.add_argument("--last", type=int, default=3)
+    ap.add_argument("--fidelity", default="high_fidelity", choices=("high_fidelity", "low_fidelity"))
     a = ap.parse_args()
     db = sqlite3.connect(a.db)
     db.row_factory = sqlite3.Row
@@ -74,13 +79,19 @@ def main() -> None:
             boundary = surface_rz_fourier.SurfaceRZFourier.model_validate(json.loads(path.read_text()))
             t0 = time.time()
             settings = fm.ConstellarationSettings.default_high_fidelity_skip_qi()
-            settings.vmec_preset_settings.fidelity = "low_fidelity"
+            settings.vmec_preset_settings.fidelity = a.fidelity
             _, eq = fm.forward_model(boundary, settings=settings)
             sc = fn(eq, *official_grid(boundary))
-            row = {"id": r["id"], "recorded_score": r["score"], "official_grid": sc[1], "grid_4x": sc[4],
-                   "grid_8x": sc[8], "discretisation_error": abs(sc[8] - sc[1]), "seconds": round(time.time() - t0, 1)}
+            row = {"id": r["id"], "created": r["created"], "recorded_score": r["score"], "official_grid": sc[1],
+                   "reproduces": sc[1] == r["score"], "grid_4x": sc[4], "grid_8x": sc[8],
+                   "discretisation_error": abs(sc[8] - sc[1]), "fidelity": a.fidelity,
+                   "seconds": round(time.time() - t0, 1)}
             res[bid].append(row)
             print(bid, json.dumps(row), flush=True)
+    for rows in res.values():  # rows are newest first: compare each record with the one it replaced
+        for new, old in zip(rows, rows[1:]):
+            new["official_step"] = new["official_grid"] - old["official_grid"]
+            new["fine_step"] = new["grid_8x"] - old["grid_8x"]
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     Path(a.out).write_text(json.dumps(res, indent=1) + "\n")
 

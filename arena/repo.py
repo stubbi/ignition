@@ -40,11 +40,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import pareto, verifier
-from .boards import BOARDS, BY_HF_TYPE, Board, multi_verdict, single_verdict
+from .boards import BOARDS, BY_HF_TYPE, Board
 from .formats import FORMATS
 from .notebooks import make_notebook
 
 BOT_NAME, BOT_EMAIL = "Ignition verifier", "verifier@ignition.cafe"
+EPS = 1e-12
 
 # The workflows a new records repository starts with (copied from records-workflows/ in the code repo).
 WORKFLOWS_DIR = Path(__file__).resolve().parent.parent / "records-workflows"
@@ -292,13 +293,10 @@ class RecordsRepo:
 def replay(entries: list[dict]) -> None:
     """Recompute record / credit / prev_record / front membership chronologically.
 
-    The same rules as the live engine (boards.single_verdict and boards.multi_verdict): S1/S2 credit =
-    gain over the best score so far, a record needs the track's record_min_gain over the standing
-    record; S3 credit = hypervolume added to the community front. Mutates each entry, adding a
-    'derived' dict.
+    The same rules as the live engine: S1/S2 credit = score - previous record; S3 credit =
+    hypervolume added to the community front. Mutates each entry, adding a 'derived' dict.
     """
     best: dict[str, float] = {}
-    standing: dict[str, float] = {}
     fronts: dict[str, list[tuple[float, float]]] = {}
     for e in entries:
         m, rc = e["meta"], e["receipt"]
@@ -309,15 +307,11 @@ def replay(entries: list[dict]) -> None:
             continue
         if not b.multi:
             score = float(rc.get("score") or 0.0)
-            der["prev_record"] = standing.get(b.id, 0.0)
-            if score > 0:
-                is_rec, credit = single_verdict(b, der["prev_record"], best.get(b.id, 0.0), score)
-                if credit > 0:
-                    der["credit"] = credit
-                    best[b.id] = score
-                if is_rec:
-                    der["record"] = 1
-                    standing[b.id] = score
+            prev = best.get(b.id, 0.0)
+            der["prev_record"] = prev
+            if score > 0 and score > prev + EPS:
+                der.update(record=1, credit=score - prev)
+                best[b.id] = score
         else:
             if e["objectives"] is not None:  # imported: [[x, y, feasibility, boundary_index or -1], ...]
                 pts = [((float(x), float(y)), int(i)) for x, y, f, i in e["objectives"] if f <= b.tolerance]
@@ -329,7 +323,7 @@ def replay(entries: list[dict]) -> None:
             der["prev_record"] = pareto.hypervolume(base)
             gain = pareto.marginal_hypervolume(base, [p for p, _ in pts])
             if gain > 1e-9:
-                der.update(record=int(multi_verdict(b, gain)), credit=gain)
+                der.update(record=1, credit=gain)
             merged = pareto.front(base + [p for p, _ in pts])
             on = set(merged)
             der["front_idx"] = [(i, p) for p, i in pts if p in on and i >= 0]

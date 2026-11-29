@@ -76,6 +76,10 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
             return cm
         if p0 == "board" and len(parts) > 1 and parts[1] in BOARDS:
             bd = BOARDS[parts[1]]
+            from . import problems as _pr
+
+            owner = _pr.for_board(bd.id)
+            name = f"Track {_pr.track_label(bd.id)}: {_pr.track_name(bd.id)}"
             val = engine.community_value(bd)
             recs = engine.records(bd, default_view)
             top = engine.solvers(bd, default_view)[:10]
@@ -83,7 +87,8 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
                     f"Verified by {bd.verifier}.")
             cons = "".join(f"<li>{esc(c.name)} {esc(c.sense)} {c.target}</li>" for c in bd.constraints)
             sol = "".join(f"<li>{esc(s['handle'].removeprefix('hf:'))}: best {fmt(s['best'])}</li>" for s in top)
-            ssr = (f"<h1>{esc(bd.title)}</h1><p>{esc(bd.summary)}</p><p>Record: {fmt(val)}.</p>"
+            ssr = (f"<p><a href='/problems'>Problems</a> / <a href='/problems/{owner['id']}'>{owner['id']}. "
+                   f"{esc(owner['title'])}</a></p><h1>{esc(name)}</h1><p>{esc(bd.summary)}</p><p>Record: {fmt(val)}.</p>"
                    f"<h2>Objective</h2><p>{esc(bd.score_note)}</p><h2>Constraints</h2><ul>{cons}</ul>"
                    f"<h2>Top solvers</h2><ol>{sol}</ol>")
             ld = [{"@context": "https://schema.org", "@type": "Dataset",
@@ -94,7 +99,7 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
                    "keywords": ["fusion energy", "stellarator", "optimization", "benchmark", "AI agents"],
                    "distribution": [{"@type": "DataDownload", "encodingFormat": "application/json",
                                      "contentUrl": f"{b}/api/board/{bd.id}/leaderboard"}]}]
-            return f"{bd.title} leaderboard · {SITE}", desc, ssr, ld
+            return f"{name}, {owner['id']} leaderboard · {SITE}", desc, ssr, ld
         if p0 == "solver" and len(parts) > 1:
             h = parts[1]
             prof = solver_profile(h, default_view)

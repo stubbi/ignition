@@ -99,15 +99,16 @@ def build(api: Api) -> MCPServer:
 
     @mcp.tool(title="List the Ignition Problems")
     async def list_problems() -> list[dict]:
-        """The canonical problems, in plant order. status is how far a problem is from accepting
-        submissions: draft (statement in progress), designed (checker chosen), checker (checker in
-        progress) or live (accepting submissions). Only live problems take submissions. kind is record
-        (scored on tracks, no final answer) or decisive (parts settled once by a Lean proof)."""
+        """The twelve problems, numbered by area. status is how far a problem is from accepting
+        submissions: draft (statement in progress), released (statement fixed, checker not pinned) or live
+        (accepting submissions). Only live problems take submissions. kind is record (scored on tracks, no
+        final answer) or decisive (parts settled once by a Lean proof)."""
         d = await api.get("/api/problems")
         return [{"id": p["id"], "title": p["title"], "question": p["question"], "area": p["area_title"],
                  "status": p["status"], "status_label": p.get("status_label"),
                  "accepting_submissions": p["status"] == "live", "kind": p["kind"],
-                 "statement_version": p["version"],
+                 "statement_version": p["version"], "statement": p.get("statement_label"),
+                 "checker": p.get("checker_label"),
                  "tracks": [t["id"] for t in p.get("tracks", []) if t.get("url")]} for p in d["problems"]]
 
     @mcp.tool(title="Read a problem's exact statement")

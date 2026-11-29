@@ -49,9 +49,6 @@ class Board:
     hints: tuple[str, ...] = field(default_factory=tuple)
     summary: str = ""
     format: str = "stellarator-boundary.v1"
-    # Smallest gain over the standing record that sets a new record, in score units (S3: hypervolume).
-    # Smaller gains are verified and credited but leave the record where it is.
-    record_min_gain: float = 0.0
 
     def spec(self) -> dict:
         return {
@@ -71,7 +68,6 @@ class Board:
             "verifier": self.verifier,
             "timeout_s": self.timeout_s,
             "max_boundaries": self.max_boundaries,
-            "record_min_gain": self.record_min_gain,
             "fidelity_ladder": list(self.fidelity_ladder),
             "hints": list(self.hints),
         }
@@ -99,9 +95,8 @@ S1 = Board(
                    "absolute value since 0.2.6"),
     ),
     credit="record_delta",
-    record_min_gain=1e-3,  # see analysis/record_threshold.py: the official grid resolves steps to ~2e-4..3e-3
     summary="Make the plasma boundary as round as possible while keeping it compact, "
-            "D-shaped and twisted enough. The warm-up board; close to saturation.",
+            "D-shaped and twisted enough. The warm-up track; close to saturation.",
     timeout_s=1800,
     fidelity_ladder=LADDER,
     hints=(
@@ -127,12 +122,11 @@ S2 = Board(
         Constraint("max elongation", "max_elongation", "<=", 5.0),
     ),
     credit="record_delta",
-    record_min_gain=1e-3,  # see analysis/record_threshold.py: the official grid resolves steps to ~2e-4..3e-3
     summary="Maximize the magnetic gradient length, a proxy for simple coils, while keeping "
             "quasi-isodynamic quality, mirror ratio and elongation in bounds. Most headroom.",
     fidelity_ladder=LADDER,
     hints=(
-        "Most headroom of the three boards (record 0.69558 = L_gradB 13.91 of 20).",
+        "Most headroom of the three tracks (record 0.69558 = L_gradB 13.91 of 20).",
         "The QI residual is usually the binding constraint; screen it first.",
         "Top entries use nfp=3 and 7..15 poloidal modes; continuation in mode count helps.",
     ),
@@ -156,7 +150,6 @@ S3 = Board(
         Constraint("vacuum well", "vacuum_well", ">=", 0.0, "normalized by max(0.1, bound)"),
     ),
     credit="marginal_hypervolume",
-    record_min_gain=0.1,  # the S2 step in L∇B (0.02) over an aspect-ratio interval of 5
     format="stellarator-boundary-set.v1",
     summary="Trade compactness against coil simplicity for ideal-MHD-stable QI shapes. "
             "Scored as a shared Pareto front: you earn the area your points add.",
@@ -198,67 +191,50 @@ def normalized_violations(board: Board, m: dict) -> list[float]:
 
 
 # ----------------------------------------------------------------------------- catalog
-# Boards that are designed but not yet verifiable here. Shown on the site so solvers
-# see where the program is going; each opens the day its pinned checker exists.
+# Tracks that are stated but not yet verifiable here. Each belongs to one problem in arena/problems.py,
+# which also gives its status; the catalog holds only what the track itself fixes.
 # verification: simulated | certified (validated numerics) | lean (proof-checked)
-TIE = 1e-12  # scores closer than this are equal
-
-
-def single_verdict(board: Board, record: float, best: float, score: float) -> tuple[bool, float]:
-    """(is_record, credit) for a feasible score on a single-objective track.
-
-    `record` is the standing record and `best` the best verified score so far; the rule keeps
-    best - record below record_min_gain. Any gain over `best` is credited, so credits add up to the
-    frontier's movement; a record needs at least record_min_gain over the standing record.
-    """
-    credit = score - best if score > best + TIE else 0.0
-    return credit > 0 and score >= record + board.record_min_gain - TIE, credit
-
-
-def multi_verdict(board: Board, gain: float) -> bool:
-    """Whether hypervolume `gain` added to the community front sets a record (the gain is credited anyway)."""
-    return gain > 1e-9 and gain >= board.record_min_gain - TIE
-
-
 CATALOG: list[dict] = [
-    {"id": "n1-coils-certified", "title": "Coils, certified", "area": "Stellarator engineering",
-     "verification": "certified", "status": "building",
-     "summary": "Find coils that reproduce a frontier plasma surface. Field error, coil spacing and "
-                "curvature are bounded rigorously with interval arithmetic over the explicit "
-                "Biot-Savart integral - no PDE in the loop.",
-     "verifier": "SIMSOPT geometry + interval-arithmetic Biot-Savart bounds", "format": "coil-set.v1",
-     "plant_link": "coils"},
-    {"id": "lean-grad-small-n", "title": "Grad's conjecture at small N", "area": "Theory",
-     "verification": "lean", "status": "building",
-     "summary": "Counterexamples to Grad's conjecture exist for every sufficiently large number of "
-                "field periods. Settle N = 2 to 5, the range real stellarators use.",
-     "verifier": "Lean 4 + Mathlib, audited statement core", "format": "lean-proof.v1", "plant_link": "theory"},
-    {"id": "lean-quasisymmetry", "title": "Quasisymmetry in a volume", "area": "Theory",
-     "verification": "lean", "status": "planned",
-     "summary": "Can exact quasisymmetry hold in a whole toroidal volume under force balance? "
-                "A proof either way changes what optimizers should aim for.",
-     "verifier": "Lean 4 + Mathlib, audited statement core", "format": "lean-proof.v1", "plant_link": "theory"},
-    {"id": "n2-alpha-confinement", "title": "Alpha confinement", "area": "Plasma core",
-     "verification": "simulated", "status": "planned",
-     "summary": "Minimize fusion-alpha loss fraction of frontier shapes at reactor scale.",
-     "verifier": "SIMPLE guiding-centre Monte Carlo", "format": "stellarator-boundary.v1",
-     "plant_link": "alphas"},
-    {"id": "n3-breeding-blanket", "title": "Breeding blanket", "area": "Fuel cycle",
-     "verification": "simulated", "status": "planned",
-     "summary": "Maximize tritium breeding ratio at fixed shielding and thickness; scored with "
-                "Monte Carlo error bars.",
-     "verifier": "OpenMC", "format": "openmc-model.v1", "plant_link": "blanket"},
-    {"id": "n4-plant-cost", "title": "Plant cost", "area": "Economics",
-     "verification": "simulated", "status": "planned",
-     "summary": "Minimize cost of electricity of a self-consistent plant design point.",
-     "verifier": "PROCESS systems code", "format": "plant-point.v1", "plant_link": "plant"},
-    {"id": "n5-tokamak-scenario", "title": "Tokamak scenario", "area": "Plasma core",
-     "verification": "simulated", "status": "planned",
-     "summary": "Maximize fusion gain within actuator limits in a transport simulator.",
-     "verifier": "TORAX", "format": "plant-point.v1", "plant_link": "scenario"},
-    {"id": "n6-plasma-prediction", "title": "Plasma prediction", "area": "Operations",
-     "verification": "simulated", "status": "planned",
-     "summary": "Forecast disruptions and plasma state on held-out MAST shots.",
-     "verifier": "TokaMark, private test split", "format": "timeseries-forecast.v1",
-     "plant_link": "operations"},
+    {"id": "s4-reactor-beta", "problem": "P1", "track": "S4", "title": "Stable at reactor pressure",
+     "verification": "simulated",
+     "summary": "Keep the S2 constraints at a volume-averaged beta of a power plant and stay stable to "
+                "ideal-MHD interchange and ballooning modes.",
+     "verifier": "None chosen: VMEC++ at finite pressure with a Mercier and ballooning check are candidates",
+     "format": "stellarator-boundary.v1"},
+    {"id": "n2-alpha-confinement", "problem": "P2", "title": "Alpha confinement",
+     "verification": "simulated",
+     "summary": "Minimise the fraction of fusion alphas lost from a boundary scaled to reactor size.",
+     "verifier": "SIMPLE guiding-centre tracing", "format": "stellarator-boundary.v1"},
+    {"id": "n1-coils-certified", "problem": "P4", "title": "Coils, certified",
+     "verification": "certified",
+     "summary": "Find coils that reproduce a frontier plasma boundary. Field error, coil spacing and "
+                "curvature are bounded rigorously with interval arithmetic over the Biot-Savart integral.",
+     "verifier": "SIMSOPT geometry with interval-arithmetic Biot-Savart bounds", "format": "coil-set.v1"},
+    {"id": "n5-tokamak-scenario", "problem": "P6", "title": "Tokamak scenario",
+     "verification": "simulated",
+     "summary": "Maximise fusion gain within actuator limits in a transport simulator.",
+     "verifier": "TORAX", "format": "plant-point.v1"},
+    {"id": "n6-plasma-prediction", "problem": "P7", "title": "TokaMark tasks",
+     "verification": "simulated",
+     "summary": "Forecast plasma state and disruptions on held-out MAST shots; each TokaMark task is a track.",
+     "verifier": "TokaMark evaluation code", "format": "timeseries-forecast.v1"},
+    {"id": "n3-breeding-blanket", "problem": "P8", "title": "Breeding blanket",
+     "verification": "simulated",
+     "summary": "Minimise blanket thickness at a tritium breeding ratio of at least 1.10, with Monte Carlo "
+                "error bars.",
+     "verifier": "OpenMC with a pinned nuclear data library", "format": "openmc-model.v1"},
+    {"id": "n4-plant-cost", "problem": "P10", "title": "Plant cost",
+     "verification": "simulated",
+     "summary": "Minimise the cost of electricity of a self-consistent plant design point.",
+     "verifier": "An open systems code; PROCESS is the candidate", "format": "plant-point.v1"},
+    {"id": "lean-grad-small-n", "problem": "P11", "title": "Grad's conjecture at stellarator periods",
+     "verification": "lean",
+     "summary": "Equilibria with nested surfaces and only N-fold symmetry are proved to exist for every "
+                "sufficiently large N. Settle N = 2 to 5, the periods of most optimised stellarator designs.",
+     "verifier": "Lean 4 with Mathlib, audited statement core", "format": "lean-proof.v1"},
+    {"id": "lean-quasisymmetry", "problem": "P12", "title": "Quasisymmetry in a volume",
+     "verification": "lean",
+     "summary": "Can exact quasisymmetry hold on every surface of a non-symmetric equilibrium? A proof "
+                "either way tells optimisers what to aim for.",
+     "verifier": "Lean 4 with Mathlib, audited statement core", "format": "lean-proof.v1"},
 ]

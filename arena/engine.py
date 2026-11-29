@@ -23,9 +23,10 @@ import traceback
 from concurrent.futures import ThreadPoolExecutor
 
 from . import pareto, verifier
-from .boards import BOARDS, Board, multi_verdict, single_verdict
+from .boards import BOARDS, Board
 from .store import Store
 
+EPS = 1e-12
 RESCORE_RECORDS = os.environ.get("ARENA_RESCORE_RECORDS", "1") == "1"
 AUDIT_RATE = float(os.environ.get("ARENA_AUDIT_RATE", "0.1"))  # share of non-record verdicts re-run
 
@@ -155,12 +156,8 @@ class Engine:
                       f"{viol[worst]:.4g} > tolerance {board.tolerance}")
         with self._finalize_lock:
             best = self.store.best(board.id)
-            prev = self._standing(board)
-            is_record, credit = (single_verdict(board, prev, best["score"] if best else 0.0, score)
-                                 if r["feasible"] else (False, 0.0))
-            if credit > 0 and not is_record:
-                reason = (f"verified: {credit:.3g} above the best score, below the record step of "
-                          f"{board.record_min_gain:g}")
+            prev = best["score"] if best else 0.0
+            is_record = r["feasible"] and score > prev + EPS
             again, why = self._second_run(sub, board, is_record)
             rc = receipt(sub, res, again, why)
             if again is not None and not rc["second_run"]["match"]:
@@ -172,7 +169,7 @@ class Engine:
             self.store.update_submission(
                 sub["id"], status="accepted", receipt=json.dumps(rc), reason=("NEW RECORD - " if is_record else "") + reason,
                 attempts=attempts, score=score, objective=r["objective"], feasibility=r["feasibility"],
-                credit=credit, record=int(is_record), robust=int(robust),
+                credit=(score - prev) if is_record else 0.0, record=int(is_record), robust=int(robust),
                 prev_record=prev, results=json.dumps(res.results), verify_s=res.elapsed_s,
                 versions=json.dumps(res.versions), finished=time.time())
 
@@ -185,7 +182,7 @@ class Engine:
             base = [(p["x"], p["y"]) for p in self.store.front_points(board.id)]
             base_hv = pareto.hypervolume(base)
             gain = pareto.marginal_hypervolume(base, new_pts)
-            is_record = multi_verdict(board, gain)
+            is_record = gain > 1e-9
             again, why = self._second_run(sub, board, is_record)
             rc = receipt(sub, res, again, why)
             if again is not None and not rc["second_run"]["match"]:
@@ -200,9 +197,7 @@ class Engine:
             self.store.add_front_points(board.id, sub["id"], keep)
             reason = (f"NEW RECORD - added {gain:.4f} hypervolume ({len(keep)} new front points)"
                       if is_record else
-                      f"verified: {len(feas)}/{len(res.results)} feasible, "
-                      + (f"added {gain:.4g} hypervolume, below the record step of {board.record_min_gain:g}"
-                         if gain > 1e-9 else "no area added to the front"))
+                      f"verified: {len(feas)}/{len(res.results)} feasible, no area added to the front")
             self.store.update_submission(
                 sub["id"], status="accepted", receipt=json.dumps(rc), reason=reason, attempts=attempts,
                 score=own_hv,
@@ -234,15 +229,11 @@ class Engine:
         self.store.update_submission(sid, commit_sha=sha)
 
     # ------------------------------------------------------------------ views
-    def _standing(self, board: Board) -> float:
-        r = self.store.q("SELECT MAX(score) v FROM submissions WHERE board=? AND record=1 AND status='accepted'",
-                         (board.id,))
-        return (r[0]["v"] if r else None) or 0.0
-
     def community_value(self, board: Board) -> float:
         if board.multi:
             return pareto.hypervolume([(p["x"], p["y"]) for p in self.store.front_points(board.id)])
-        return self._standing(board)
+        b = self.store.best(board.id)
+        return b["score"] if b else 0.0
 
     def records(self, board: Board, view: str = "all") -> list[dict]:
         rows = self.store.q(
