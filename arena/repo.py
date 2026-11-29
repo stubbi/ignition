@@ -495,6 +495,7 @@ def replay(entries: list[dict]) -> None:
             prev = best.get(b.id, 0.0)
             der["prev_record"] = prev
             record, credit = engine.single_record(score, prev)
+            der["record_changed"] = 0 in ov and record != engine.single_record(float(rc.get("score") or 0.0), prev)[0]
             if record:
                 der.update(record=1, credit=credit)
                 best[b.id] = score
@@ -516,6 +517,9 @@ def replay(entries: list[dict]) -> None:
             der["front_before"] = base
             der["prev_record"] = pareto.hypervolume(base)
             record, credit = engine.multi_record(pareto.marginal_hypervolume(base, [p for p, _ in pts]))
+            if ov and e["objectives"] is not None:  # the same decision with Hugging Face's numbers?
+                theirs = [(float(x), float(y)) for x, y, f, _ in e["objectives"] if f <= b.tolerance]
+                der["record_changed"] = record != engine.multi_record(pareto.marginal_hypervolume(base, theirs))[0]
             if record:
                 der.update(record=1, credit=credit)
             merged = pareto.front(base + [p for p, _ in pts])
@@ -534,6 +538,9 @@ def reindex(repo: RecordsRepo, store) -> dict:
     skipped: list[dict] = []
     entries = repo.entries(skipped)
     replay(entries)
+    for e in entries:
+        if e["derived"].get("record_changed") and e.get("rerun"):
+            rerun.record_changed(e["rerun"])
     store.x("DELETE FROM submissions")
     store.x("DELETE FROM front_points")
     store.x("DELETE FROM front_before")

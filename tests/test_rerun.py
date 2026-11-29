@@ -290,3 +290,65 @@ def test_a_rerun_gives_each_boundary_the_tracks_limit_and_starts_it_only_if_it_f
     # Not enough time left for a run to reach its limit: nothing starts, and it all stays pending.
     stats = rerun.run(str(repo.path), doc, 0, str(tmp_path / "out2"), workers=2, budget_s=3599)
     assert limits == [] and stats["done"] == 0 and stats["skipped"] == sum(len(u["indices"]) for u in doc["shards"][0])
+
+
+def _entry(board: str, receipt: dict | None = None, objectives=None, sid: str = "hf-000000000001") -> dict:
+    return {"meta": {"id": sid, "board": board, "source": "hf"}, "receipt": receipt or {}, "objectives": objectives,
+            "payload": None}
+
+
+def _ok(**result) -> dict:
+    return {"status": "ok", "result": result}
+
+
+# Records 578f100: Hugging Face's numbers and the pinned verifier's, for three entries the re-run called "differs".
+S2_NOISE = ({"objective": 8.614461100823894, "feasibility": 0.009034419084082979, "score": 0.4307230550411947},
+            {"objective": 8.614461100823894, "feasibility": 0.00903440869599259, "score": 0.4307230550411947,
+             "feasible": True})  # hf-27ea14b46473, largest difference 1.0e-8
+S2_REAL = ({"objective": 10.741344057450913, "feasibility": 2.040637263840793, "score": 0.0},
+           {"objective": 10.741344057450913, "feasibility": 0.008589652236311095, "score": 0.5370672028725456,
+            "feasible": True})  # hf-0e0ef5de641e: infeasible on Hugging Face, feasible here
+S3_NOISE = ([[-17.192692968638532, 12.273345645895462, 0.006261232797627946, 0]],
+            {"point": [-17.192692968638532, 12.273345645895462], "feasibility": 0.006261251452415121,
+             "feasible": True})  # hf-36c12f8a7409 boundary 163, difference 1.9e-8
+
+
+def test_a_rerun_is_classified_by_the_rule_reproduce_uses():
+    """Exact, the same verdict within 1e-6, or differs: only a number beyond 1e-6 or a changed feasible, robust or
+    record decision differs. The landed re-run files are read again, never rewritten."""
+    s2, s3 = "s2-simple-to-build", "s3-mhd-stable"
+    c = rerun.classify(_entry(s2, S2_NOISE[0]), 0, _ok(**S2_NOISE[1]))
+    assert c["outcome"] == "match" and not c["exact"] and 1e-8 < c["diff"] < 1.1e-8, c
+    c = rerun.classify(_entry(s2, S2_REAL[0]), 0, _ok(**S2_REAL[1]))
+    assert c["outcome"] == "differs" and abs(c["diff"] - 2.032047611604482) < 1e-12, c
+    c = rerun.classify(_entry(s3, objectives=S3_NOISE[0]), 0, _ok(**S3_NOISE[1]))
+    assert c["outcome"] == "match" and not c["exact"], c
+    same = rerun.classify(_entry(s2, S2_NOISE[0]), 0, _ok(**{**S2_NOISE[1], "feasibility": S2_NOISE[0]["feasibility"]}))
+    assert same["outcome"] == "match" and same["exact"]
+    at = {"objective": 8.0, "feasibility": BOARDS[s2].robust_margin, "score": 0.4}
+    over = {**at, "feasibility": BOARDS[s2].robust_margin + 5e-9, "feasible": True}
+    assert rerun.classify(_entry(s2, at), 0, _ok(**over))["outcome"] == "differs", "the robust badge changes"
+    big = {**S2_NOISE[1], "objective": 8.614461100823894 * (1 + 2e-6)}
+    assert rerun.classify(_entry(s2, S2_NOISE[0]), 0, _ok(**big))["outcome"] == "differs"
+
+
+def test_numbers_within_the_tolerance_that_change_a_record_differ(tmp_path):
+    repo = RecordsRepo(tmp_path / "records")
+    b = BOARDS["s2-simple-to-build"]
+    for k, sid in enumerate(("hf-first", "hf-tie")):  # the same score twice: the second ties, it is not a record
+        repo.write_submission({"id": sid, "handle": "hf:someone", "source": "hf", "created": 1751000000.0 + k,
+                               "finished": 1751000000.0 + k, "status": "accepted", "reason": "imported",
+                               "visibility": "public", "score": 0.5, "objective": 10.0, "feasibility": 0.005,
+                               "payload": [_boundary(41 + k)], "payload_hash": "hf:" + sid, "n_boundaries": 1}, b, [])
+    by = {e["meta"]["id"]: e for e in repo.entries()}
+    up = {"objective": 10.0 * (1 + 1e-9), "feasibility": 0.005, "score": 0.5 * (1 + 1e-9), "feasible": True}
+    _rerun_file(by["hf-tie"], "a.json", [{"index": 0, **_ok(**up)}])
+    from arena.repo import reindex
+    from arena.store import Store
+
+    store = Store(tmp_path / "i.db")
+    reindex(repo, store)
+    s = store.submission("hf-tie")["rerun"]
+    assert store.submission("hf-tie")["record"] == 1, "Ignition's numbers make it a record"
+    assert s["differs"] == 1 and s["match"] == 0 and s["state"] == "issues"
+    assert "record decision" in s["issues"][0]["reason"]

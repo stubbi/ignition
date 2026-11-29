@@ -32,8 +32,9 @@ from .boards import BOARDS
 KIND = "ignition-rerun/1"
 SLICE = 50  # boundaries per output file
 MAX_FAULTS = 3
-REL_TOL = 1e-9  # "match" means the numbers agree to nine significant digits; most agree bit for bit
+TOLERANCE = 1e-6  # harness.cs reproduce's: within it, with the same decisions, a re-run gives the same verdict
 COMPLETED = ("match", "differs")  # the only outcomes whose numbers replace the imported ones
+AUDIT_TOL = 1e-9  # a new verifier fails the audit if a number the boards use moves beyond nine significant digits
 
 
 def _payload(e: dict) -> list[dict]:
@@ -101,12 +102,16 @@ def classify(e: dict, i: int, r: dict) -> dict:
     if r.get("second") and not r["second"].get("match"):
         return {"outcome": "unstable", "reason": "our two runs of this boundary disagree"}
     ref = _reference(e, i)
-    ours = _ours(e["meta"]["board"], r["result"])
+    board = BOARDS[e["meta"]["board"]]
+    ours = _ours(board.id, r["result"])
     if ref is None:
         return {"outcome": "match", "reason": "no reference value was published", "diff": None}
     diff = max(abs(a - b) for a, b in zip(ours, ref))
-    scale = max(1.0, *(abs(x) for x in ref))
-    return {"outcome": "match" if diff <= REL_TOL * scale else "differs", "diff": diff,
+    feas = 2 if board.multi else 1  # the feasibility, a normalised value: compared relative above 1, absolute below
+    close = all(abs(a - b) / (max(1.0, abs(a), abs(b)) if k == feas else (max(abs(a), abs(b)) or 1.0)) <= TOLERANCE
+                for k, (a, b) in enumerate(zip(ours, ref)))
+    decisions = [(f[feas] <= board.tolerance, f[feas] <= board.robust_margin) for f in (ours, ref)]
+    return {"outcome": "match" if close and decisions[0] == decisions[1] else "differs", "diff": diff,
             "exact": diff == 0.0, "ours": list(ours), "reference": list(ref)}
 
 
@@ -136,6 +141,20 @@ def summary(e: dict, done: dict | None = None) -> dict | None:
     out["state"] = ("none" if n == 0 else "pending" if out["done"] == 0 else "partial" if out["done"] < n
                     else "match" if out["match"] == n else "issues")
     return out
+
+
+def record_changed(s: dict) -> None:
+    """The replay found that this entry's record or credit decision is not the same with Ignition's numbers as with
+    Hugging Face's: one of its boundaries differs, however small the change. An entry already counted as differing
+    keeps its counts."""
+    if s["differs"] or not s["match"]:
+        return
+    s["match"] -= 1
+    s["differs"] += 1
+    s["issues"].insert(0, {"index": None, "outcome": "differs", "numbers": "ours",
+                           "reason": "with Ignition's numbers the record decision is not Hugging Face's"})
+    if s["done"] == s["total"]:
+        s["state"] = "issues"
 
 
 def overrides(e: dict, done: dict) -> dict[int, tuple[float, ...]]:
@@ -422,7 +441,7 @@ def audit_report(repo_path: str, folder: str) -> dict:
             else:
                 cur, new = _current(e, i), _ours(e["meta"]["board"], r["result"])
                 diff = None if cur is None else max(abs(a - b) for a, b in zip(new, cur))
-                if diff is not None and diff <= REL_TOL * max(1.0, *(abs(x) for x in cur)):
+                if diff is not None and diff <= AUDIT_TOL * max(1.0, *(abs(x) for x in cur)):
                     out["match"] += 1
                 else:
                     out["differs"].append({**where, "now": cur, "new": list(new), "diff": diff})

@@ -1105,7 +1105,7 @@ const gv = (b, g) => (g > 0 ? "+" : "") + (b.multi ? (g !== 0 && Math.abs(g) < .
 /* Where a result was checked. `here`: verified when it was submitted. Imported results carry the status of their
    re-run here (`reverify.status`); only `here` and `matched` count as checked with the same result. An unknown
    status is treated as not re-run. */
-const CHECK = {here: "Verified here when it was submitted", matched: "Re-run here with the same result",
+const CHECK = {here: "Verified here when it was submitted", matched: "Re-run here: same verdict",
   differs: "Re-run here: the result differs", failed: "Re-run here: the run failed",
   unstable: "Re-run here: two runs gave different results",
   partial: "Imported from Hugging Face. Re-run here in part so far",
@@ -2130,7 +2130,7 @@ function rerunText(r){
   if (!r || r.state === "pending") return "Scored by Hugging Face. Ignition's verifier has not re-run it yet; it is in the queue.";
   const bad = r.differs + r.fails + r.unstable + (r.unfinished || 0), all = r.done === r.total, many = r.total > 1;
   const head = all ? "Re-run by Ignition's verifier" : `Re-run by Ignition's verifier: ${nf(r.done)} of ${nf(r.total)} boundaries so far`;
-  if (!bad) return head + (many ? `, all ${all ? "" : "re-run ones "}match Hugging Face` : ": matches Hugging Face") + (r.exact === r.done ? ", digit for digit." : ".");
+  if (!bad) return head + (many ? `, all ${all ? "" : "re-run ones "}give Hugging Face's verdict` : ": Hugging Face's verdict") + (r.exact === r.done ? ", bit for bit." : ", numbers within 1e-6.");
   const parts = [r.differs ? `${nf(r.differs)} differ (largest difference ${fmt(r.max_diff, 6)})` : "", r.fails ? `${nf(r.fails)} fail here` : "", r.unstable ? `${nf(r.unstable)} gave two different results` : "", r.unfinished ? `${nf(r.unfinished)} could not finish (the verifier crashed or timed out three times)` : ""].filter(Boolean);
   return `${head}: ${parts.join(", ")}. Records and credit use Ignition's numbers.`;
 }
@@ -2180,14 +2180,14 @@ async function pRerun(){
   const issues = r.issues.map(x => `<tr><td><a href="${L("/s/" + x.id)}" data-link class="mono">${esc(x.id)}</a></td><td>Track ${TRACK[x.board] || esc(x.board)}</td><td>${esc(nameOf(x.handle))}</td><td class="r">${nf(x.differs)}</td><td class="r">${nf(x.fails)}</td><td class="r">${nf(x.unstable)}</td><td class="r">${x.max_diff ? fmt(x.max_diff, 6) : "–"}</td></tr>`).join("");
   $("#app").innerHTML = `<div class="crumbs">Re-runs</div><h1 class="page">Re-runs of the imported history</h1>
   <p class="sub">The boards start from the public history of the ConStellaration leaderboard on Hugging Face, scored there. Ignition runs every stored boundary again with its own pinned verifier on GitHub's servers, signs the output and keeps it in the records repository. Until an entry is re-run, the site shows the Hugging Face numbers and says so.</p>
-  <section><h2>Progress</h2><div class="scroll"><table class="num"><thead><tr><th>Track</th><th class="r">Entries done</th><th class="r">Boundaries done</th><th class="r">Match</th><th class="r">Digit for digit</th><th class="r">Differ</th><th class="r">Fail here</th><th class="r">Two results</th><th class="r">Not finished</th></tr></thead><tbody>${rows}</tbody></table></div></section>
+  <section><h2>Progress</h2><div class="scroll"><table class="num"><thead><tr><th>Track</th><th class="r">Entries done</th><th class="r">Boundaries done</th><th class="r">Same verdict</th><th class="r">Bit for bit</th><th class="r">Differ</th><th class="r">Fail here</th><th class="r">Two results</th><th class="r">Not finished</th></tr></thead><tbody>${rows}</tbody></table></div></section>
   <section><h2>Differences</h2>${issues ? `<p class="sub">Where Ignition's verifier disagrees with Hugging Face, records and credit use Ignition's numbers. Each entry lists both.</p><div class="scroll"><table class="num"><thead><tr><th>Entry</th><th>Track</th><th>Solver</th><th class="r">Differ</th><th class="r">Fail here</th><th class="r">Two results</th><th class="r">Largest difference</th></tr></thead><tbody>${issues}</tbody></table></div>` : `<p class="sub">None so far.</p>`}</section>
   <section><h2>How a re-run works</h2><div class="md"><ol>
     <li>Four times a day a workflow in the records repository lists the stored boundaries that have no result from Ignition's verifier yet.</li>
     <li>Records go first, then the boundaries on today's S3 community front, then the rest, oldest first. Records and front points run twice, and both runs must agree.</li>
     <li>Up to 12 jobs run at once, so new submissions never wait behind the re-run. Each job runs four copies of the verifier named in <a href="${esc(web)}/blob/main/verifier.lock.json" rel="noopener">verifier.lock.json</a>.</li>
     <li>One job signs every output file with a build provenance attestation and commits it, unchanged, to the submission's <span class="mono">rerun/</span> folder. A run that stops halfway loses nothing; the next one continues.</li>
-    <li>"Match" means the numbers agree to nine significant digits; most agree digit for digit. A boundary that fails here, or gives two different results, is listed above.</li>
+    <li>"Same verdict" is reproduce's rule: the same decisions, and numbers within 1e-6. A boundary that fails here, or gives two different results, is listed above.</li>
   </ol></div>
   <p class="sub">Check a file yourself: <span class="mono">gh attestation verify submissions/&lt;track&gt;/&lt;year&gt;/&lt;month&gt;/&lt;id&gt;/rerun/&lt;file&gt;.json -R ${esc(web.replace("https://github.com/", ""))}</span>. The workflow and its runs are at <a href="${esc(web)}/actions/workflows/rerun.yml" rel="noopener">rerun.yml</a>.</p></section>
   <section><h2>Latest runs</h2>${r.runs.length ? `<ul class="feed">${r.runs.map(c => `<li><time>${esc(c.authored.slice(0, 10))}</time><div><a href="${esc(web)}/commit/${esc(c.sha)}" rel="noopener" class="mono">${esc(c.sha.slice(0, 8))}</a> ${esc(c.subject.replace(/^rerun:\s*/, ""))}</div></li>`).join("")}</ul>` : `<p class="sub">The first run has not finished yet.</p>`}</section>`;
