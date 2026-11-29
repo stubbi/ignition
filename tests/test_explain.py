@@ -50,6 +50,8 @@ def test_imported_infeasible_entry_says_it_scores_zero():
     assert e["headline"] == "S2 entry, not feasible: largest violation 1.6993"
     text = " ".join(e["summary"])
     assert "largest normalised violation is 1.6993" in text and "scores 0" in text
+    assert "Its magnetic gradient length L∇B is 5.3162." in text and "score = L∇B / 20" not in text
+    assert ex.state(s, S2) == "infeasible"
     assert "did not set a record" not in text  # an infeasible entry is not a near miss
 
 

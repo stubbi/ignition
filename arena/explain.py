@@ -151,6 +151,16 @@ def headline(s: dict, board: Board) -> str:
     return f"{t} entry: {val}"
 
 
+def state(s: dict, board: Board) -> str:
+    """The one-word verdict a list shows: verified, imported, reran-*, infeasible, rejected, fault, queued, running."""
+    st = s.get("status")
+    if st != "accepted":
+        return st or "queued"
+    if not board.multi and feasible(s, board) is False:
+        return "infeasible"
+    return evidence(s)["state"]
+
+
 def evidence(s: dict) -> dict:
     """Where the verdict comes from, as a state and a sentence. `reverify` is filled by the re-run, if any."""
     rv = s.get("reverify") or {}
@@ -221,10 +231,11 @@ def summary(s: dict, board: Board, ctx: dict | None = None) -> list[str]:
         out.append(f"One boundary with {shp['n_field_periods']} field periods and Fourier modes up to "
                    f"m = {shp['max_m']}, n = {shp['max_n']}.")
     o = OBJECTIVES.get(board.objective_metric)
-    if o and s.get("objective") is not None:
-        out.append(f"Its {o['name']} is {num(s['objective'])}, which gives a score of {num(s.get('score'))} "
-                   f"({o['formula']}).")
     fv, cs = s.get("feasibility"), ctx.get("checks") or []
+    if o and s.get("objective") is not None:
+        out.append(f"Its {o['name']} is {num(s['objective'])}." if fv is not None and fv > board.tolerance else
+                   f"Its {o['name']} is {num(s['objective'])}, which gives a score of {num(s.get('score'))} "
+                   f"({o['formula']}).")
     if fv is not None and fv > board.tolerance:
         broken = [c["label"] for c in cs if c["state"] == "broken"]
         out.append(f"It breaks {'the constraint on ' + ', '.join(broken) if broken else 'the constraints'}: the "
@@ -425,7 +436,7 @@ def explain(s: dict, board: Board, ctx: dict | None = None, base_url: str = "htt
     head = headline(s, board)
     cs = ctx.get("checks") or []
     b = binding(cs)
-    return {"headline": head, "summary": summary(s, board, ctx), "evidence": evidence(s),
+    return {"headline": head, "summary": summary(s, board, ctx), "evidence": evidence(s), "state": state(s, board),
             "checks": cs, "binding": b["label"] if b else None, "shape": ctx.get("shape"),
             "context": {k: ctx.get(k) for k in ("record_before", "record_today", "n_feasible",
                                                 "points_on_front_now") if ctx.get(k) is not None},

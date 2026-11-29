@@ -164,6 +164,7 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
         rows = [r for r in rows if view != "public" or r["source"] == "hf" or r["visibility"] == "public"]
         for r in rows:
             r["headline"] = _explain.headline(r, BOARDS[r["board"]])
+            r["state"] = _explain.state(r, BOARDS[r["board"]])
         boards = {}
         for r in rows:
             if r["status"] != "accepted":

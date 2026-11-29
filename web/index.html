@@ -846,7 +846,7 @@ async function pSolver(h){
   <div class="kpis num"><div><b>${p.records}</b><span>frontier records</span></div><div><b>${acc.length}</b><span>verified submissions</span></div><div><b>${p.submissions.length - acc.length}</b><span>rejected or pending</span></div><div><b>${Object.keys(p.boards).length}</b><span>boards</span></div></div>
   <div class="cols" style="margin-top:30px"><div>
     <div class="panel"><h3>Submissions</h3><div class="scroll"><table class="num"><thead><tr><th>When</th><th>Submission</th><th>Board</th><th>Agent and model</th><th class="r">Score</th><th>Verdict</th></tr></thead><tbody>
-    ${p.submissions.slice(0, 100).map(s => `<tr><td class="nw">${day(s.created)}</td><td class="subcell"><a href="${L("/s/" + s.id)}" data-link>${esc(s.headline || s.id)}</a><span class="desc mono">${esc(s.id)}</span></td><td>${esc(s.board)}</td><td>${s.agent || s.model ? agentChip(s.agent, s.model, 18) : "–"}</td><td class="r">${fmt(s.score)}</td><td>${pill(s.status)}${s.record ? ' <span class="pill rec">Record</span>' : ""}</td></tr>`).join("")}</tbody></table></div></div>
+    ${p.submissions.slice(0, 100).map(s => `<tr><td class="nw">${day(s.created)}</td><td class="subcell"><a href="${L("/s/" + s.id)}" data-link>${esc(s.headline || s.id)}</a><span class="desc mono">${esc(s.id)}</span></td><td>${esc(s.board)}</td><td>${s.agent || s.model ? agentChip(s.agent, s.model, 18) : "–"}</td><td class="r">${fmt(s.score)}</td><td>${s.state ? statePill(s.state) : pill(s.status)}${s.record ? ' <span class="pill rec">Record</span>' : ""}</td></tr>`).join("")}</tbody></table></div></div>
     <div class="panel"><h3>Notes</h3>${p.notes.length ? `<ul class="feed">${p.notes.map(x => `<li><time>${ago(x.created)}</time><div><span class="kind">${esc(x.kind)}</span> ${esc(x.text)}</div></li>`).join("")}</ul>` : `<div class="empty">No notes from this solver yet.</div>`}</div>
   </div><aside>
     <div class="panel"><h3>By board</h3><dl class="kv">${Object.entries(p.boards).map(([bid, x]) => `<dt><a href="${L("/board/" + bid)}" data-link>${esc(bid)}</a></dt><dd class="num">best ${fmt(x.best)}, ${x.records} records${x.credit ? `, moved the frontier by ${fmt(x.credit)}` : ""}</dd>`).join("") || "<dd>No verified submissions yet.</dd>"}</dl></div>
@@ -889,6 +889,8 @@ const OBJ = {max_elongation: {label: "max elongation", better: "lower"},
   minimum_normalized_magnetic_gradient_scale_length: {label: "L∇B, magnetic gradient length", better: "higher"}};
 const signed = (v, d = 5) => v == null || !Number.isFinite(v) ? "–" : (v >= 0 ? "+" : "−") + fmt(Math.abs(v), d);
 const evState = s => (EX(s).evidence || {}).state || (s.source === "hf" ? "imported" : "verified");
+const statePill = st => ({verified: pill("accepted"), imported: `<span class="pill imported">Imported</span>`, infeasible: `<span class="pill rejected">Not feasible</span>`,
+  "reran-matched": `<span class="pill accepted">Re-run, matched</span>`, "reran-differed": `<span class="pill rejected">Re-run, differs</span>`, "reran-failed": `<span class="pill fault">Re-run failed</span>`})[st] || pill(st);
 const notFeasible = (s, b) => !b.multi && s.status === "accepted" && s.feasibility != null && s.feasibility > b.tolerance;
 function verdictPills(s, b){
   const st = evState(s), inf = notFeasible(s, b);
@@ -984,9 +986,9 @@ function metricRows(a, o, b){
 function metricTable(a, o, b, diffOnly, la = "This entry", lo = "Compared"){
   const rows = metricRows(a, o, b), same = (x, y) => x === y || (typeof x === "number" && typeof y === "number" && Math.abs(x - y) <= 1e-12*Math.max(1, Math.abs(x)));
   const shown = rows.filter(r => !diffOnly || !same(r[1], r[2])), missing = rows.filter(r => r[1] == null && r[2] == null).length;
-  const cell = (v, d) => v == null ? "–" : typeof v === "number" ? fmt(v, d || 5) : esc(v);
+  const cell = (v, d) => v == null ? "–" : Number.isInteger(v) ? String(v) : typeof v === "number" ? fmt(v, d || 5) : esc(v);
   return `<div class="scroll"><table class="num cmpt"><thead><tr><th>Quantity</th><th class="r">${esc(la)}</th><th class="r">${esc(lo)}</th><th class="r">Change</th></tr></thead><tbody>
-    ${shown.map(([l, x, y, d]) => `<tr><td>${esc(l)}</td><td class="r">${cell(x, d)}</td><td class="r">${cell(y, d)}</td><td class="r">${typeof x === "number" && typeof y === "number" ? signed(x - y, d || 5) : "–"}</td></tr>`).join("") || `<tr><td colspan="4" class="desc">No differences.</td></tr>`}</tbody></table></div>
+    ${shown.map(([l, x, y, d]) => `<tr><td>${esc(l)}</td><td class="r">${cell(x, d)}</td><td class="r">${cell(y, d)}</td><td class="r">${typeof x === "number" && typeof y === "number" ? (Number.isInteger(x) && Number.isInteger(y) ? (x === y ? "0" : (x > y ? "+" : "−") + Math.abs(x - y)) : signed(x - y, d || 5)) : "–"}</td></tr>`).join("") || `<tr><td colspan="4" class="desc">No differences.</td></tr>`}</tbody></table></div>
     ${missing ? `<p class="desc">Per-constraint values exist only for entries run by the verifier here; imported entries show –.</p>` : ""}`;
 }
 async function compareSection(s, b){
