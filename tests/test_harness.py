@@ -130,8 +130,9 @@ def test_s3_compares_each_boundary_on_its_own():
 
 
 class _Response:
-    def __init__(self, doc):
+    def __init__(self, doc, path="/api/x"):
         self.doc = doc
+        self.request = type("Request", (), {"url": type("URL", (), {"path": path})()})()
 
     def raise_for_status(self):
         return self
@@ -198,6 +199,9 @@ class _StaticSite(_Site):
         super().__init__({"board": S2.id, "seeds": [{"submission": f"S-00000000000{i}", "handle": "a", "score": 0.5 - i / 10,
                                                       "boundary": BOUNDARY} for i in range(n)]})
 
+    def get(self, url, params=None):
+        return _Response(self.doc, url.split("?")[0] + ".json")
+
 
 @pytest.mark.parametrize("k,n", [(3, 3), (1, 1), (5, 5), (8, 5)])
 def test_frontier_gives_at_most_k_seeds_whatever_the_site_returns(monkeypatch, capsys, tmp_path, k, n):
@@ -206,14 +210,44 @@ def test_frontier_gives_at_most_k_seeds_whatever_the_site_returns(monkeypatch, c
     out = capsys.readouterr()
     assert len(json.loads(out.out)) == n and len(list(tmp_path.glob("*.json"))) == n
     assert ("fewer than the" in out.err) == (k > n), out.err
+    if k > n:
+        assert "python -m harness.cs get" in out.err, "the note says how to reach the other results"
 
 
-@pytest.mark.parametrize("k", ["0", "-1"])
-def test_frontier_refuses_k_below_one(monkeypatch, k):
+@pytest.mark.parametrize("k", ["0", "-1", "51", "60", "x"])
+def test_frontier_takes_k_from_1_to_50_as_the_server_does(monkeypatch, capsys, k):
     monkeypatch.setattr(cs, "_client", lambda: _StaticSite())
     with pytest.raises(SystemExit) as e:
         cs.main(["frontier", "--board", S2.id, "-k", k])
-    assert e.value.code == 1
+    assert e.value.code == 1 and "a whole number from 1 to 50" in capsys.readouterr().err
+
+
+def test_get_seeds_takes_k_from_1_to_50_on_the_static_site_too():
+    import asyncio
+
+    import httpx
+    from mcp.server.mcpserver.exceptions import ToolError
+
+    from arena import mcp_server
+
+    seeds = {"seeds": [{"submission": f"S-00000000000{i}", "boundary": BOUNDARY} for i in range(5)]}
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        ok = req.url.path == f"/api/board/{S2.id}/frontier.json"
+        return httpx.Response(200, json=seeds) if ok else httpx.Response(404, text="no")
+
+    api = mcp_server.Api("https://static.example", httpx.AsyncClient(base_url="https://static.example",
+                                                                       transport=httpx.MockTransport(handler)))
+    mcp = mcp_server.build(api)
+
+    async def go():
+        got = await mcp.call_tool("get_seeds", {"track": S2.id, "k": 3})
+        for k in (0, 51):
+            with pytest.raises(ToolError, match="from 1 to 50"):
+                await mcp.call_tool("get_seeds", {"track": S2.id, "k": k})
+        return got
+
+    assert len(asyncio.run(go()).structured_content["result"]) == 3
 
 
 def test_the_frontier_endpoint_honours_k(tmp_path, monkeypatch):
@@ -317,7 +351,7 @@ def test_imported_history_compares_the_numbers_the_leaderboard_kept(monkeypatch,
     assert "Hugging Face" in out and "EXPLOIT" not in out
 
 
-@pytest.mark.parametrize("argv", [["reproduce"], ["reproduce", "a", "b"], ["frontier", "-k", "x"]])
+@pytest.mark.parametrize("argv", [["reproduce"], ["reproduce", "a", "b"], ["show"]])
 def test_a_usage_error_exits_1_never_the_mismatch_code(argv, capsys):
     with pytest.raises(SystemExit) as e:
         cs.main(argv)

@@ -442,9 +442,9 @@ def _rejected_here(sub: dict, reason: str) -> int:
     return NOISE
 
 
-def _positive(v: str) -> int:
-    if not v.isdigit() or int(v) < 1:
-        raise argparse.ArgumentTypeError(f"{v} is not a whole number of at least 1")
+def _seeds(v: str) -> int:
+    if not v.isdigit() or not 1 <= int(v) <= 50:
+        raise argparse.ArgumentTypeError(f"{v} is not a whole number from 1 to 50")
     return int(v)
 
 
@@ -467,7 +467,7 @@ def main(argv=None) -> None:
     p = sub.add_parser("notes"); p.add_argument("--board")
     p = sub.add_parser("release")
     p.add_argument("--reason", default="other", choices=["submitted", "out_of_time", "too_hard", "dead_end", "other"])
-    p = sub.add_parser("frontier"); p.add_argument("--board"); p.add_argument("-k", type=_positive, default=5)
+    p = sub.add_parser("frontier"); p.add_argument("--board"); p.add_argument("-k", type=_seeds, default=5)
     p.add_argument("--out", default=None)
     sub.add_parser("gaps")
     p = sub.add_parser("show"); p.add_argument("id")
@@ -546,10 +546,13 @@ def main(argv=None) -> None:
             _out(c.post("/api/desk/release", params={"lease": st["lease"], "reason": a.reason}).json())
         elif a.cmd == "frontier":
             bid = a.board or st.get("board", "s2-simple-to-build")
-            r = c.get(f"/api/board/{bid}/frontier", params={"k": a.k}).raise_for_status().json()
-            seeds = r["seeds"][:a.k]  # the static site serves a fixed file and ignores k
+            resp = c.get(f"/api/board/{bid}/frontier", params={"k": a.k})
+            seeds = resp.raise_for_status().json()["seeds"][:a.k]  # the static site serves a fixed file, whatever k
             if len(seeds) < a.k:
-                print(f"note: only {len(seeds)} seeds came back for {bid}, fewer than the {a.k} asked for",
+                where = ("the static site keeps that many per track" if resp.request.url.path.endswith(".json")
+                         else f"{bid} has no more verified results")
+                print(f"note: {len(seeds)} seeds came back, fewer than the {a.k} asked for: {where}. To build on "
+                      "any other result, download it with python -m harness.cs get ID (IDs are on the leaderboard).",
                       file=sys.stderr)
             if a.out:
                 Path(a.out).mkdir(parents=True, exist_ok=True)
