@@ -168,12 +168,15 @@ def site(tmp_path_factory):
 
 def visit(url: str) -> tuple[str, set[str]]:
     """The page as Chrome rendered it, and every URL the page itself requested. Chrome's own traffic (component
-    updates, account checks) carries a different network isolation key and is left out."""
+    updates, account checks) carries a different network isolation key and is left out. Chrome 158 sends its
+    autofill query for the page's forms (content-autofill.googleapis.com) under the page's key, so that query is
+    switched off with the feature Chromium provides for hermetic tests."""
     import tempfile
 
     log = Path(tempfile.mkdtemp()) / "net.json"
     p = subprocess.run([CHROME, "--headless=new", "--no-sandbox", "--disable-gpu", "--disable-background-networking",
                         "--disable-component-update", "--disable-sync", "--no-first-run", "--disable-default-apps",
+                        "--disable-features=AutofillServerCommunication",
                         "--virtual-time-budget=10000", f"--log-net-log={log}", "--dump-dom", url],
                        capture_output=True, text=True, timeout=120)
     raw = log.read_text()
