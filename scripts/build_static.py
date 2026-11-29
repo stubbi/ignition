@@ -38,6 +38,9 @@ def main() -> None:
     ap.add_argument("--cname", default="ignition.cafe")
     ap.add_argument("--records-raw", default="", help="where the payload and notebook download links point; default: the records repo's raw URL")
     ap.add_argument("--code-sha", default="")
+    ap.add_argument("--board-cards", action="store_true",
+                    help="render each track's share card from the records being built (needs google-chrome); "
+                         "without it, or if rendering fails, the cards committed under web/og are published")
     ap.add_argument("--records-sha", default="")
     a = ap.parse_args()
 
@@ -168,7 +171,7 @@ def main() -> None:
         # ---- pages
         for p in ("/", "/problems", "/leaderboards", "/live", "/dead-ends", "/library", "/reports", "/records",
                   "/solvers", "/artifacts", "/lean", "/program", "/how", "/faq", "/join", "/propose", "/developers",
-                  "/brand", "/boards", "/rerun"):
+                  "/brand", "/boards", "/rerun", "/about"):
             page(p)
         for pb in problems.PROBLEMS:
             page(f"/problems/{pb['id']}")
@@ -184,7 +187,7 @@ def main() -> None:
         for s in sids:
             page(f"/s/{s}")
         nf = get("/").text.replace("<script>window.IGN_MODE='path';</script>", flag)
-        (out / "404.html").write_text(nf)
+        (out / "404.html").write_text(not_found_page(nf))
 
         # ---- feeds, agent files, badges, report files
         for p in ("/robots.txt", "/sitemap.xml", "/llms.txt", "/records.xml", "/reports.xml",
@@ -208,12 +211,15 @@ def main() -> None:
     (out / "skill.md").write_text((ROOT / "skills" / "ignition" / "SKILL.md").read_text())
 
     web = ROOT / "web"
-    for f in ("favicon.svg", "og.png", "logo.svg", "logo-dark.svg", "mark.svg", "mark-dark.svg", "spectrum.svg"):
+    for f in ("favicon.svg", "favicon.ico", "apple-touch-icon.png", "site.webmanifest", "og.png", "logo.svg",
+              "logo-dark.svg", "mark.svg", "mark-dark.svg", "spectrum.svg"):
         if (web / f).exists():
             shutil.copy(web / f, out / f)
     for d in ("og", "brand", "fonts"):
         if (web / d).exists():
             shutil.copytree(web / d, out / d, dirs_exist_ok=True)
+    if a.board_cards:
+        board_cards(out)
     (out / ".nojekyll").write_text("")
     if a.cname:
         (out / "CNAME").write_text(a.cname + "\n")
@@ -267,6 +273,42 @@ CONTENT = re.compile(r"""(?:\bsrc\s*=\s*["']?|\.src\s*=\s*[`"']|setAttribute\(\s
 LINKREL = re.compile(r"""<link\b[^>]*\brel=["']?(?:stylesheet|icon|preload|modulepreload|manifest|preconnect|dns-prefetch|"""
                      r"""prefetch|prerender)[^>]*>""", re.I)
 SRCSET = re.compile(r"""\bsrcset\s*=\s*["']([^"']*)["']""", re.I)
+
+
+def not_found_page(home: str) -> str:
+    """404.html is the app's shell, so an address the build does not know still reaches the router. It must not
+    present itself as the home page: its own title, no canonical address, no structured data, and noindex."""
+    t = re.sub(r"<title>.*?</title>", "<title>Not found · Ignition</title>", home, count=1, flags=re.S)
+    t = re.sub(r'<link rel="canonical"[^>]*>', '<meta name="robots" content="noindex">', t, count=1)
+    t = re.sub(r'<meta property="og:url"[^>]*>', "", t, count=1)
+    t = re.sub(r'<script type="application/ld\+json">.*?</script>\n?', "", t, flags=re.S)
+    return re.sub(r'(<main id="app"[^>]*>).*?(</main>)',
+                  r'\1<h1 class="page">This page does not exist</h1><p class="sub">Try the '
+                  r'<a href="/problems">problems</a> or the <a href="/">home page</a>.</p>\2', t, count=1, flags=re.S)
+
+
+def board_cards(out: Path) -> int:
+    """Render each track's share card from the records just built, so a card never names an old record. Best
+    effort: if the renderer is missing or fails, the cards committed under web/og stay, and the build goes on."""
+    try:
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import make_brand
+
+        n = 0
+        for b in json.loads((out / "api" / "boards.json").read_text()):
+            lb = json.loads((out / "api" / "board" / b["id"] / "leaderboard.json").read_text())
+            tmp = out / "og" / f".{b['id']}.png"
+            make_brand._shot(make_brand.board_card(b, lb), tmp)
+            if tmp.stat().st_size < 10_000:
+                raise RuntimeError(f"card for {b['id']} came out empty")
+            tmp.replace(out / "og" / f"{b['id']}.png")
+            n += 1
+        return n
+    except Exception as e:  # noqa: BLE001  a share card must never stop a build
+        for stray in (out / "og").glob(".*.png"):
+            stray.unlink()
+        print(f"board cards: kept the committed ones ({e})", file=sys.stderr)
+        return 0
 
 
 def submitted(out: Path, f: Path) -> bool:

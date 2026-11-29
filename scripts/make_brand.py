@@ -177,9 +177,47 @@ def og_board(title: str, value: str, label: str, solver: str, when: str) -> str:
             f'<div class="big">{mark(470, "dark", phi=0.25)}</div><div class="sp">{spectrum()}</div></body></html>')
 
 
+def board_card(b: dict, lb: dict) -> str:
+    """One track's share card, from its spec and its leaderboard: the same data its page shows."""
+    import datetime as _dt
+
+    last = lb["records"][-1] if lb.get("records") else None
+    value = f"{lb['community_value']:.4f}" if lb.get("community_value") is not None else "open"
+    label = "Community front hypervolume" if b.get("multi") else "Record score"
+    solver = (last or {}).get("handle", "nobody yet").split(":")[-1]
+    when = _dt.datetime.fromtimestamp(last["created"], _dt.timezone.utc).strftime("%-d %B %Y") if last else "–"
+    return og_board(b["title"], value, label, solver, when)
+
+
+def icons(web: Path) -> None:
+    """The icons a client asks for by convention, drawn from the same tile as favicon.svg."""
+    tile = web / "favicon.svg"
+    for size, name in ((180, "apple-touch-icon.png"), (48, ".favicon-48.png")):
+        with tempfile.NamedTemporaryFile("w", suffix=".html", delete=False) as f:
+            f.write(f'<!DOCTYPE html><html><body style="margin:0;background:{L["ink"]}">'
+                    f'<img src="file://{tile}" width="{size}" height="{size}" style="display:block"></body></html>')
+        subprocess.run(["google-chrome", "--headless=new", "--no-sandbox", "--disable-gpu", "--hide-scrollbars",
+                        f"--window-size={size},{size}", f"--screenshot={web / name}", f"file://{f.name}"],
+                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    png = (web / ".favicon-48.png").read_bytes()
+    (web / ".favicon-48.png").unlink()
+    # An .ico file may hold a PNG as it is: a 6-byte header, one 16-byte directory entry, then the image.
+    head = (0).to_bytes(2, "little") + (1).to_bytes(2, "little") + (1).to_bytes(2, "little")
+    entry = bytes([48, 48, 0, 0]) + (1).to_bytes(2, "little") + (32).to_bytes(2, "little") \
+        + len(png).to_bytes(4, "little") + (22).to_bytes(4, "little")
+    (web / "favicon.ico").write_bytes(head + entry + png)
+    (web / "site.webmanifest").write_text(json.dumps({
+        "name": "Ignition", "short_name": "Ignition", "description": "Open problems for fusion energy, checked by "
+        "pinned programs and Lean proofs.", "start_url": "/", "display": "browser", "background_color": D["paper"],
+        "theme_color": D["paper"], "icons": [{"src": "/apple-touch-icon.png", "sizes": "180x180", "type": "image/png"},
+                                             {"src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml"}]},
+        indent=1) + "\n")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--og", action="store_true")
+    ap.add_argument("--icons", action="store_true", help="also render favicon.ico, apple-touch-icon.png and the web manifest")
     ap.add_argument("--boards", metavar="URL", help="render one card per live board from this server")
     a = ap.parse_args()
     web = ROOT / "web"
@@ -191,6 +229,9 @@ def main() -> None:
     (web / "spectrum.svg").write_text(spectrum())
     palette_files(web)
     print("wrote favicon, marks, lockups, spectrum, brand/tokens.css, brand/palette.json")
+    if a.icons:
+        icons(web)
+        print("wrote favicon.ico, apple-touch-icon.png, site.webmanifest")
     if a.og:
         _shot(og_home(), web / "og.png")
         print("wrote og.png")
@@ -199,13 +240,7 @@ def main() -> None:
         boards = json.load(urllib.request.urlopen(a.boards.rstrip("/") + "/api/boards"))  # noqa: S310
         for b in boards:
             lb = json.load(urllib.request.urlopen(f"{a.boards.rstrip('/')}/api/board/{b['id']}/leaderboard"))  # noqa: S310
-            last = lb["records"][-1] if lb["records"] else None
-            value = f"{lb['community_value']:.4f}" if lb.get("community_value") is not None else "open"
-            label = "Community front hypervolume" if b.get("multi") else "Record score"
-            solver = (last or {}).get("handle", "nobody yet").split(":")[-1]
-            import datetime as _dt
-            when = _dt.datetime.fromtimestamp(last["created"], _dt.timezone.utc).strftime("%-d %B %Y") if last else "–"
-            _shot(og_board(b["title"], value, label, solver, when), web / "og" / f"{b['id']}.png")
+            _shot(board_card(b, lb), web / "og" / f"{b['id']}.png")
             print("wrote og/" + b["id"] + ".png")
 
 
