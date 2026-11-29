@@ -10,7 +10,7 @@ holds the code: the verifier, the website, the MCP server, the agent kit and the
 
 ## The problems
 
-Twelve problems in the order of the plant, each with a formal statement, a status and a resolution criterion
+Twelve problems, numbered by area from the plasma outward to the plant, each with a formal statement, a status and a resolution criterion
 (`arena/problems.py`, rendered at [ignition.cafe/problems](https://ignition.cafe/problems)). P1, a
 quasi-isodynamic plasma boundary, is live with three tracks that continue the ConStellaration benchmark;
 `tests/test_problems.py` checks that every bound in its statement equals the pinned `constellaration==0.2.6`.

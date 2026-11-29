@@ -47,15 +47,25 @@ def _public(it: dict) -> dict:
     return out
 
 
+def _clip(text: str, n: int = 300) -> str:
+    """At most n characters, ending at a sentence if one ends in the second half, else at a word."""
+    if len(text) <= n:
+        return text
+    cut = text[:n]
+    end = max(cut.rfind(". "), cut.rfind("? "))
+    return cut[:end + 1] if end > n // 2 else cut[:cut.rfind(" ")].rstrip(",;:") + "…"
+
+
 def register(app, store, repo, base) -> None:
     @app.get("/api/problems")
+    @app.get("/api/problems.json", include_in_schema=False)  # the same path as on the static site
     def api_problems():
         """The Ignition Problems: every problem with its formal statement, status and tracks."""
         return prob.all_public()
 
     @app.get("/api/problems/{pid}")
     def api_problem(pid: str):
-        p = prob.by_id(pid)
+        p = prob.by_id(pid.removesuffix(".json"))
         if not p:
             raise HTTPException(404, "unknown problem; see /api/problems")
         return {**p, "reading": [_public(i) for i in lib.for_problem(store, p["id"], 12)]}
@@ -196,10 +206,15 @@ def meta(path: str, b: str, store, repo, site: str):
     if parts[0] == "problems" and len(parts) == 1:
         allp = prob.all_public()
         rows = "".join(f"<li><a href='/problems/{p['id']}'>{p['id']}. {esc(p['title'])}</a>: {esc(p['question'])} "
-                       f"({esc(p['status'])})</li>" for p in allp["problems"])
-        desc = ("The Ignition Problems: the computational problems between today's experiments and a fusion power "
-                "plant, each with a formal statement, a pinned checker and a resolution criterion.")
-        return (f"The Ignition Problems · {site}", desc, f"<h1>The Ignition Problems</h1><p>{esc(desc)}</p><ol>{rows}</ol>",
+                       f"{esc(p['kind_label'])}. Status: {esc(p['status_label'])}. {esc(p['statement_label'])}. "
+                       f"{esc(p['checker_label'])}.</li>" for p in allp["problems"])
+        stages = "".join(f"<dt>{esc(st['label'])}</dt><dd>{esc(st['text'])} {', '.join(st['problems']) or 'None'}.</dd>"
+                         for st in allp["stages"])
+        desc = ("The Ignition Problems: twelve computational problems between today's experiments and a fusion power "
+                "plant, each with an exact statement, a checker and a rule for what counts.")
+        return (f"The Ignition Problems · {site}", desc,
+                f"<h1>The Ignition Problems</h1><p>{esc(desc)}</p><p>{esc(allp['scope'])}</p><ol>{rows}</ol><h2>Status</h2>"
+                f"<p>{esc(allp['opening_rule'])}</p><dl>{stages}</dl>",
                 [{"@context": "https://schema.org", "@type": "ItemList", "name": "The Ignition Problems",
                   "itemListElement": [{"@type": "ListItem", "position": i + 1, "name": p["title"],
                                        "url": f"{b}/problems/{p['id']}"} for i, p in enumerate(allp["problems"])]}])
@@ -207,9 +222,35 @@ def meta(path: str, b: str, store, repo, site: str):
         p = prob.by_id(parts[1])
         if not p:
             return None
-        desc = f"{p['id']}. {p['title']}: {p['question']} {p['why']}"[:300]
-        ssr = (f"<h1>{p['id']}. {esc(p['title'])}</h1><p>{esc(p['question'])}</p><h2>Why it matters</h2><p>{esc(p['why'])}</p>"
-               f"<h2>Statement</h2>{p['statement']}<h2>Resolution</h2>{p['resolution']}<h2>Checker</h2>{p['checker']}")
+        desc = _clip(f"{p['id']}. {p['title']}: {p['question']} {p['why']}")
+        status = f"<h2>Status: {esc(p['status_label'])}</h2><p>{esc(p['status_text'])}</p>"
+        for k, t in (("why_not", "Why it does not accept submissions yet"), ("to_open", "What it takes"),
+                     ("you_can", "What you can do now")):
+            if p[k]:
+                status += f"<h3>{t}</h3><p>{esc(p[k])}</p>"
+        subs = "".join(f"<li><a href='{t['url']}'>Track {esc(t['label'])}: {esc(t['name'])}</a></li>" if t["url"] else
+                       f"<li>Track {esc(t['label'])}: {esc(t['name'])} ({esc(prob.STAGE_LABEL[t['status']].lower())})</li>"
+                       for t in p["tracks"] if t["label"])
+        subs += "".join(f"<li>Part ({x['id']}), {esc(x['title'])}: {esc(x['question'])}</li>" for x in p["parts"])
+        allp = prob.all_public()["problems"]
+        here = " aria-current='page'"
+        rail = "".join(f"<li><a href='/problems/{q['id']}'{here if q['id'] == p['id'] else ''}>{q['id']}</a></li>"
+                       for q in allp)
+        amend = "".join(f"<li>{esc(m['version'])}, {esc(m['date'])}. {esc(m['text'])}</li>" for m in p["amendments"])
+        refs = "".join(f"<li><a href='{esc(u)}' rel='noopener'>{esc(t)}</a></li>" for t, u in p["refs"])
+        near = "".join(f"<a href='/problems/{q}' rel='{r}'>{lab}: {q}</a> " for q, r, lab in
+                       ((p["prev"], "prev", "Previous"), (p["next"], "next", "Next")) if q)
+        ssr = (f"<nav aria-label='All problems'><ol>{rail}</ol></nav>"
+               f"<h1>{p['id']}. {esc(p['title'])}</h1><p>{esc(p['question'])}</p>"
+               f"<p>{esc(p['kind_label'])}. {esc(p['area_title'])}. {esc(p['statement_label'])}. "
+               f"{esc(p['checker_label'])}.</p>"
+               f"<h2>Why it matters</h2><p>{esc(p['why'])}</p>"
+               f"<h2>Statement</h2>{p['statement']}<h2>What counts</h2>{p['resolution']}<h2>Checker</h2>{p['checker']}"
+               f"<p>{esc(p['kind_text'])}</p>{status}"
+               + (f"<h2>{'Tracks' if p['tracks'] else 'Parts'}</h2><ul>{subs}</ul>" if subs else "")
+               + (f"<h2>Amendments</h2><ul>{amend}</ul>" if amend else "")
+               + (f"<h2>References</h2><ul>{refs}</ul>" if refs else "")
+               + (f"<nav aria-label='Previous and next problem'>{near}</nav>" if near else ""))
         return (f"{p['id']}. {p['title']} · The Ignition Problems", desc, ssr,
                 [{"@context": "https://schema.org", "@type": "DefinedTerm", "name": p["title"], "termCode": p["id"],
                   "description": p["question"], "url": f"{b}/problems/{p['id']}",

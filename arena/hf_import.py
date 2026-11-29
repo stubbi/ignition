@@ -7,8 +7,8 @@ row with source='hf' and handle 'hf:<user>'. Records and credit are recomputed
 chronologically with the arena's rules, so the record chart and the S3
 community front start from the true public state of the art.
 
-Scores are taken from the HF results files (computed there with
-constellaration==0.2.6); nothing is re-run. Boundaries are kept for S1/S2 seeds
+Scores are taken from the HF results files; nothing is re-run. The Space did
+not record which constellaration version scored each result. Boundaries are kept for S1/S2 seeds
 and for S3 front members only.
 """
 
@@ -66,7 +66,7 @@ def import_history(store: Store, root: str) -> dict:
                       source="hf", created=created, finished=created, status="accepted",
                       reason="imported from Hugging Face", attempts=1, visibility="public",
                       description=f"HF {d['submission_filename']}",
-                      versions=json.dumps({"constellaration": "0.2.6 (HF)"}))
+                      versions=json.dumps({}))  # the Space recorded no version per result
         if not board.multi:
             score = float(d.get("score") or 0.0)
             prev = best.get(board.id, 0.0)

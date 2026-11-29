@@ -16,6 +16,7 @@ import argparse
 import atexit
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -35,7 +36,7 @@ def main() -> None:
     ap.add_argument("--records-web", default="https://github.com/stubbi/ignition-records")
     ap.add_argument("--code-web", default="https://github.com/stubbi/ignition")
     ap.add_argument("--cname", default="ignition.cafe")
-    ap.add_argument("--records-raw", default="", help="where record files are served; default: the records repo's raw URL")
+    ap.add_argument("--records-raw", default="", help="where the payload and notebook download links point; default: the records repo's raw URL")
     ap.add_argument("--code-sha", default="")
     ap.add_argument("--records-sha", default="")
     a = ap.parse_args()
@@ -43,7 +44,8 @@ def main() -> None:
     tmp = tempfile.mkdtemp(prefix="ignition-build-")
     atexit.register(shutil.rmtree, tmp, True)  # the index is about 200 MB per build
     os.environ.update(ARENA_DB=f"{tmp}/index.db", ARENA_REPO=str(Path(a.records).resolve()), ARENA_NO_WORKERS="1",
-                      ARENA_PUBLIC_URL=a.base, ARENA_REPO_WEB=a.records_web, ARENA_VIEW="public", ARENA_STATIC="1")
+                      ARENA_PUBLIC_URL=a.base, ARENA_REPO_WEB=a.records_web, ARENA_VIEW="public", ARENA_STATIC="1",
+                      ARENA_CODE_WEB=a.code_web)
     sys.path.insert(0, str(ROOT))
     from fastapi.testclient import TestClient
 
@@ -57,7 +59,7 @@ def main() -> None:
     out.mkdir(parents=True)
     built = int(time.time())
     raw = a.records_raw or a.records_web.replace("https://github.com/", "https://raw.githubusercontent.com/") + "/main/"
-    flag = (f"<script>window.IGN_STATIC=true;window.IGN_BUILT={built};window.IGN_RAW={json.dumps(raw)};"
+    flag = (f"<script>window.IGN_STATIC=true;window.IGN_BUILT={built};"
             f"window.IGN_REPO_WEB={json.dumps(a.records_web)};</script>")
     n_pages = n_api = 0
 
@@ -91,9 +93,9 @@ def main() -> None:
         # ---- API
         for p in ("/api/stats", "/api/catalog", "/api/boards", "/api/solvers", "/api/activity", "/api/dead-ends",
                   "/api/commits", "/api/formats", "/api/artifacts", "/api/problems", "/api/reports", "/api/brand",
-                  "/api/rerun"):
+                  "/api/rerun", "/api/aliases"):
             api(p)
-        api("/api/identities", transform=lambda d: local_avatars(d, out))
+        api("/api/identities", transform=lambda d: local_identities(d, c, out))
         lib = api("/api/library?limit=10000", "/api/library")
         new = api("/api/library/new?limit=10000", "/api/library/new")
         for it in lib["items"] + new["items"]:
@@ -107,7 +109,7 @@ def main() -> None:
         for b in BOARDS:
             lb = api(f"/api/board/{b}/leaderboard")
             handles |= {s["handle"] for s in lb["solvers"]}
-            for x in ("notes", "reading") + (("front", "gaps") if BOARDS[b].multi else ()):
+            for x in ("notes", "reading", "progress") + (("front", "gaps", "front-history") if BOARDS[b].multi else ()):
                 api(f"/api/board/{b}/{x}")
             api(f"/api/board/{b}/frontier?k=5", f"/api/board/{b}/frontier")
 
@@ -130,8 +132,14 @@ def main() -> None:
         st = Store(os.environ["ARENA_DB"])
         for row in st.q("SELECT id, handle FROM submissions WHERE source != 'arena' OR visibility = 'public' "
                         "ORDER BY created"):
-            api(f"/api/submissions/{row['id']}?payload=true", f"/api/submissions/{row['id']}", static_sub)
+            v = api(f"/api/submissions/{row['id']}?payload=true", f"/api/submissions/{row['id']}", static_sub)
             sids.append(row["id"])
+            # The files the page reads (the trace and the code) are served from this site, not from GitHub.
+            for f in (v.get("repo") or {}).get("files", []):
+                if f["name"] == "trace.tsv" or f["name"].startswith("code/"):
+                    dst = out / "files" / f["path"]
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy(Path(a.records) / f["path"], dst)
             handles.add(row["handle"])
         for h in sorted(handles):
             api(f"/api/solver/{quote(h, safe=SAFE)}")
@@ -199,12 +207,15 @@ def main() -> None:
     for f in ("favicon.svg", "og.png", "logo.svg", "logo-dark.svg", "mark.svg", "mark-dark.svg", "spectrum.svg"):
         if (web / f).exists():
             shutil.copy(web / f, out / f)
-    for d in ("og", "brand"):
+    for d in ("og", "brand", "fonts"):
         if (web / d).exists():
             shutil.copytree(web / d, out / d, dirs_exist_ok=True)
     (out / ".nojekyll").write_text("")
     if a.cname:
         (out / "CNAME").write_text(a.cname + "\n")
+    loads = third_party_content(out, a.base)
+    if loads:
+        raise SystemExit("pages load content from other sites:\n" + "\n".join("  " + x for x in loads[:40]))
     missing = broken_links(out, a.base)
     if missing:
         raise SystemExit("links with no file behind them:\n" + "\n".join(f"  {p}  (from {src})" for p, src in missing))
@@ -214,29 +225,72 @@ def main() -> None:
     print(json.dumps({"pages": n_pages, "api_files": n_api, "bytes": size, "built": built}))
 
 
-def local_avatars(d: dict, out: Path) -> dict:
-    """Fetch each verified photo once and serve it from this site, so visitors never load it from GitHub.
-    A photo that cannot be fetched is left out and the page shows initials."""
+def current_login(gid: int) -> str | None:
+    """The login GitHub account <gid> has now. Logins change hands, ids do not, so profile links use this."""
     import httpx
 
+    api = os.environ.get("ARENA_GITHUB_API", "https://api.github.com").rstrip("/")
+    tok = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+    try:
+        r = httpx.get(f"{api}/user/{gid}", timeout=10,
+                      headers={"accept": "application/vnd.github+json", **({"authorization": f"Bearer {tok}"} if tok else {})})
+        login = r.json().get("login") if r.status_code == 200 else None
+    except (httpx.HTTPError, ValueError):
+        return None
+    return login if isinstance(login, str) and re.fullmatch(r"[A-Za-z0-9-]{1,39}", login) else None
+
+
+def local_identities(d: dict, client, out: Path) -> dict:
+    """Write each proved photo into the site (the app fetched it once from GitHub) and resolve each account's
+    current login. A photo that cannot be fetched is left out and the page shows initials; a login that
+    cannot be resolved leaves the page linking to the pull request instead of the account."""
     (out / "avatars").mkdir(exist_ok=True)
     for v in d.get("github", {}).values():
-        url, v["avatar"] = v.pop("avatar", None), None
-        try:
-            r = httpx.get(url, timeout=20, follow_redirects=True)
-            if r.status_code == 200 and r.headers.get("content-type", "").startswith("image/") and len(r.content) < 1_000_000:
-                ext = {"image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp"}.get(
-                    r.headers["content-type"].split(";")[0], "png")
-                (out / "avatars" / f"{v['id']}.{ext}").write_bytes(r.content)
-                v["avatar"] = f"/avatars/{v['id']}.{ext}"
-        except httpx.HTTPError:
-            pass
+        r, v["avatar"] = client.get(f"/avatars/{v['id']}.png"), None
+        ext = {"image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp"}.get(
+            r.headers.get("content-type", "").split(";")[0])
+        if r.status_code == 200 and ext:
+            (out / "avatars" / f"{v['id']}.{ext}").write_bytes(r.content)
+            v["avatar"] = f"/avatars/{v['id']}.{ext}"
+        v["login_now"] = current_login(v["id"])
     return d
+
+
+HOST = r"""(?:(?:https?|wss?):)?//([^/"'`)\s,]+)"""
+CONTENT = re.compile(r"""(?:\bsrc\s*=\s*["']?|\.src\s*=\s*[`"']|setAttribute\(\s*["'](?:src|href)["']\s*,\s*[`"']|url\(\s*["']?"""
+                     r"""|@import\s+["']|\b(?:fetch|import|Worker|EventSource|WebSocket|sendBeacon|open)\(\s*(?:["'][A-Z]+["']\s*,\s*)?[`"'])"""
+                     + HOST, re.I)
+LINKREL = re.compile(r"""<link\b[^>]*\brel=["']?(?:stylesheet|icon|preload|modulepreload|manifest|preconnect|dns-prefetch|"""
+                     r"""prefetch|prerender)[^>]*>""", re.I)
+SRCSET = re.compile(r"""\bsrcset\s*=\s*["']([^"']*)["']""", re.I)
+
+
+def third_party_content(out: Path, base: str) -> list[str]:
+    """Pages may link anywhere, but everything a page loads by itself comes from this site. A static check;
+    tests/test_web_identity.py also reads the requests Chrome makes."""
+    own = base.split("//", 1)[-1].split("/", 1)[0]
+    bad = set()
+
+    def other(host: str | None) -> bool:
+        return bool(host) and host != own
+
+    for f in [*out.rglob("*.html"), *out.rglob("*.css"), *out.rglob("*.svg")]:
+        t = f.read_text(errors="replace")
+        hits = [m.group(0) for m in CONTENT.finditer(t) if other(m.group(1))]
+        hits += [m.group(0) for m in LINKREL.finditer(t)
+                 if other((re.search(r"""href=["']?""" + HOST, m.group(0)) or [None, None])[1])]
+        hits += [m.group(0) for m in SRCSET.finditer(t) if any(other(h) for h in re.findall(HOST, m.group(1)))]
+        bad.update(f"{f.relative_to(out)}: {h[:80]}" for h in hits)
+    ids = out / "api" / "identities.json"
+    if ids.exists():
+        for v in json.loads(ids.read_text()).get("github", {}).values():
+            if v.get("avatar") and not str(v["avatar"]).startswith("/"):
+                bad.add(f"api/identities.json: photo {v['avatar']}")
+    return sorted(bad)
 
 
 def broken_links(out: Path, base: str) -> list[tuple[str, str]]:
     """Every same-site link in the rendered pages and the sitemap, resolved the way GitHub Pages resolves it."""
-    import re
 
     def served(path: str) -> bool:
         p = unquote(path.split("#")[0].split("?")[0]).lstrip("/")

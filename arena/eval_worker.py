@@ -6,8 +6,8 @@
 Prints exactly one JSON line on stdout (last line). Everything else goes to stderr.
 
 `official` reproduces `constellaration.problems.<Problem>.evaluate` step by step
-(same settings, same feasibility/score functions) so that scores are
-bit-identical to the Hugging Face leaderboard, and additionally returns the full
+(same settings, same feasibility/score functions) so that scores are exactly
+those of constellaration 0.2.6, and additionally returns the full
 metrics so the arena can show constraint activity and compute marginal
 hypervolume. `low_fidelity` / `very_low_fidelity` are the cheap T0 screens.
 

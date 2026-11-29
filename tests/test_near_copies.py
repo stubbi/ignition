@@ -235,7 +235,7 @@ def _pr(repo, sid, b, base_branch="main"):
 def test_the_gate_refuses_a_near_copy_before_any_compute(tmp_path):
     from tests.test_github_verify import BOUNDARY, _land_fixture
 
-    repo, _, head, _ = _land_fixture(tmp_path, 4242)
+    repo, _, head, _ = _land_fixture(tmp_path)
     gv.land(str(repo.path), 7, head, str(tmp_path / "receipts"), "alice", 4242)
     main = repo.git("rev-parse", "HEAD").strip()
     res = gv.gate(str(repo.path), main, _pr(repo, "S-00000000000a", padded(BOUNDARY)), "mallory")
