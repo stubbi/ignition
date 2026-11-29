@@ -83,25 +83,27 @@ def sh(cwd, *args, **kw):
     subprocess.run(args, cwd=cwd, check=True, capture_output=True, **kw)
 
 
-def pull_request(repo, tmp, sid, handle, n, author_id, method="", old=False, scale=0.003, message=None):
+def pull_request(repo, tmp, sid, handle, n, author_id, method="", old=False, scale=0.003, message=None,
+                 board="s2-simple-to-build"):
     """A pull request adding one submission, verified and landed as the workflow does. old: landed the way
     pull request #2 was, before the registry and before verdicts named their pull request."""
-    b = BOARDS["s2-simple-to-build"]
+    b = BOARDS[board]
     base = repo.git("rev-parse", "HEAD").strip()
     sh(repo.path, "git", "checkout", "-q", "-b", f"pr{n}")
-    rel = f"submissions/s2-simple-to-build/2026/11/{sid}"
+    rel = f"submissions/{b.id}/2026/11/{sid}"
     d = repo.path / rel
     (d / "code").mkdir(parents=True)
     (d / "meta.json").write_text(json.dumps({"id": sid, "board": b.id, "handle": handle, "agent": "claude-code",
                                              "model": "claude-opus-5-5", "created": 1795900000.0 + n,
                                              "description": "damp"}))
-    (d / "submission.json").write_text(json.dumps(_boundary(scale, n)))
+    payload = [_boundary(scale, n), _boundary(scale * 1.5, n + 50)] if b.multi else _boundary(scale, n)
+    (d / "submission.json").write_text(json.dumps(payload))
     (d / "METHOD.md").write_text(method or "Damped one harmonic.\n")
     (d / "trace.tsv").write_text("step\tscore\n0\t0.1\n1\t0.2\n")
     (d / "code" / "damp.py").write_text("print('damp')\n")
     sh(repo.path, "git", "add", "-A")
     sh(repo.path, "git", "-c", f"user.name={'torvalds' if message else handle}", "-c", "user.email=t@x", "commit", "-q",
-       "-m", message or f"s2-simple-to-build: submit {sid}")
+       "-m", message or f"{b.id}: submit {sid}")
     head = repo.git("rev-parse", "HEAD").strip()
     work = tmp / f"pr{n}-files"
     shutil.copytree(d, work)
