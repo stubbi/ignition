@@ -251,7 +251,7 @@ h3{font:700 18px/1.25 var(--display);font-stretch:112%;margin:0 0 10px}
 .crumbs a{color:var(--muted)}
 .bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 14px}
 .seg{display:inline-flex;border:1px solid var(--rule);border-radius:var(--r-sm);overflow:hidden;background:var(--panel);flex-wrap:wrap}
-.seg button{border:0;background:transparent;padding:0 12px;min-height:36px;font:500 14px var(--body);color:var(--muted);cursor:pointer}
+.seg button{border:0;background:transparent;padding:0 12px;min-height:36px;font:500 14px var(--body);color:var(--muted);cursor:pointer;white-space:nowrap}
 .seg button.on{background:var(--ink);color:var(--paper)}
 select,input[type=search],input[type=text],input[type=url],textarea{font:500 15px var(--body);padding:8px 10px;border:1px solid var(--rule);border-radius:var(--r-sm);background:var(--panel);color:var(--ink);min-height:38px}
 textarea{width:100%;min-height:110px;resize:vertical}
@@ -649,8 +649,9 @@ details.figtable{margin:-8px 0 20px}details.figtable summary{cursor:pointer;font
 @media (max-width:600px){.ckt thead{display:none}.ckt,.ckt tbody{display:block}.ckt tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;padding:8px 0;border-bottom:1px solid var(--faint)}
   .ckt td{display:block;padding:0;border:0}.ckt td.cst{grid-column:2;grid-row:1;text-align:right}.ckt td[data-l]{grid-column:1/-1;display:flex;justify-content:space-between;gap:12px}.ckt td[data-l]::before{content:attr(data-l);color:var(--muted);font-size:13px}}
 .lineage li{margin:0 0 4px}
+.join code .idn{white-space:nowrap}
 .cmprole{font-size:14px;color:var(--muted)}.pilla{text-decoration:none;display:inline-flex;min-height:24px;align-items:center}
-.sw-l.tk-S1{background:var(--t1)}.sw-l.tk-S2{background:var(--t2)}.sw-l.tk-S3{background:var(--t3)}
+.plegend .sw-l.tk-S1,.sw-l.tk-S1{background:var(--t1)}.plegend .sw-l.tk-S2,.sw-l.tk-S2{background:var(--t2)}.plegend .sw-l.tk-S3,.sw-l.tk-S3{background:var(--t3)}
 .whohead{gap:16px;margin-top:12px}.whohead h1.page{margin:0}.whohead .prov{margin:4px 0 0}.profcols{margin-top:30px}
 .cmp{margin-top:40px}
 .cmphead{display:flex;flex-wrap:wrap;align-items:center;gap:12px 18px;margin-bottom:14px}
@@ -675,8 +676,6 @@ details.figtable{margin:-8px 0 20px}details.figtable summary{cursor:pointer;font
 .setchart svg{display:block;max-width:100%;height:auto}
 .setsel{min-height:1.6em;font-size:14px;margin:8px 0}
 .setrows tr.on td{background:var(--faint)}
-.setrows .fl2{display:none}
-@media (max-width:600px){.setrows .fl{display:none}.setrows .fl2{display:table-row}.setrows tr.has2 td{border-bottom:0;padding-bottom:2px}.setrows .fl2 td{padding-top:0;font-size:13px;color:var(--muted)}}
 .thb{all:unset;cursor:pointer;font:inherit;font-weight:700;min-height:24px}
 .thb:focus-visible,.linkb:focus-visible{outline:2px solid var(--halpha);outline-offset:2px}
 .linkb{all:unset;cursor:pointer;text-decoration:underline;min-width:24px;min-height:24px;display:inline-block}
@@ -1271,7 +1270,7 @@ function monthTicks(t0, t1, w){
    a live readout. On narrow charts the readout under the chart replaces the floating tooltip. */
 /* Rings for marked entries and their names. Rings that touch share one ring and one name. Each name takes the
    first spot beside its own ring that covers no line, dot, ring or other name; farther spots get a leader line. */
-function placeMarks(marks, obstacles, frame, charW = 7.4){
+function placeMarks(marks, obstacles, frame, charW = 6.6){
   const merged = [];
   for (const m of marks) { const o = merged.find(q => Math.hypot(q.x - m.x, q.y - m.y) < 14);
     if (o) { o.label += " and " + m.label.toLowerCase(); o.dash = o.dash && m.dash; } else merged.push({...m}); }
@@ -1282,21 +1281,21 @@ function placeMarks(marks, obstacles, frame, charW = 7.4){
     const w = m.label.length*charW, h = 14, spots = [];
     for (const r of [12, 24, 40, 60]) for (const [dx, dy] of [[1, 0], [-1, 0], [1, -1], [-1, -1], [1, 1], [-1, 1], [0, -1], [0, 1]]) {
       const cx = m.x + dx*r, cy = m.y + dy*r, x0 = dx > 0 ? cx : dx < 0 ? cx - w : cx - w/2, y0 = dy > 0 ? cy : dy < 0 ? cy - h : cy - h/2;
-      spots.push({x0, x1: x0 + w, y0, y1: y0 + h, far: r > 12}); }
+      spots.push({x0, x1: x0 + w, y0, y1: y0 + h, far: r > 12, anchor: dx > 0 ? "start" : dx < 0 ? "end" : "middle"}); }
     const near = (b, q) => Math.hypot(Math.max(b.x0 - q.x, 0, q.x - b.x1), Math.max(b.y0 - q.y, 0, q.y - b.y1));
     const cross = b => { if (!b.far) return 0; const ex = Math.max(b.x0, Math.min(m.x, b.x1)), ey = Math.max(b.y0, Math.min(m.y, b.y1)), L = Math.hypot(ex - m.x, ey - m.y) || 1;
       return merged.filter(q => q !== m && Math.abs((ex - m.x)*(m.y - q.y) - (m.x - q.x)*(ey - m.y))/L < 9 && (q.x - m.x)*(ex - m.x) + (q.y - m.y)*(ey - m.y) > 0 && Math.hypot(q.x - m.x, q.y - m.y) < L + 8).length; };
     const cost = b => obstacles.concat(rings, taken).filter(o => hit(b, o)).length + merged.filter(q => q !== m && near(b, q) < near(b, m) + 4).length + cross(b);
     const ok = spots.filter(inside);
     const best = ok.find(b => !cost(b)) || ok.sort((a, b) => cost(a) - cost(b))[0] || spots[0];
-    taken.push(best); m.box = best;
+    m.box = {...best, cost: cost(best)}; taken.push(best);
   }
   return merged;
 }
 const markSVG = m => { const b = m.box, ex = Math.max(b.x0, Math.min(m.x, b.x1)), ey = Math.max(b.y0, Math.min(m.y, b.y1)), d = Math.hypot(ex - m.x, ey - m.y);
   return `<circle cx="${m.x.toFixed(1)}" cy="${m.y.toFixed(1)}" r="6.5" fill="none" stroke="var(--paper)" stroke-width="4"/><circle cx="${m.x.toFixed(1)}" cy="${m.y.toFixed(1)}" r="6.5" fill="none" stroke="var(--ink)" stroke-width="2" ${m.dash ? 'stroke-dasharray="2 2"' : ""}/>`
     + (b.far && d > 10 ? `<line x1="${(m.x + (ex - m.x)*7/d).toFixed(1)}" y1="${(m.y + (ey - m.y)*7/d).toFixed(1)}" x2="${ex.toFixed(1)}" y2="${ey.toFixed(1)}" stroke="var(--muted)"/>` : "")
-    + `<text x="${b.x0.toFixed(1)}" y="${(b.y1 - 3).toFixed(1)}" class="pnote"><tspan class="pn-who">${esc(m.label)}</tspan></text>`; };
+    + `<text x="${(b.anchor === "end" ? b.x1 : b.anchor === "middle" ? (b.x0 + b.x1)/2 : b.x0).toFixed(1)}" y="${(b.y1 - 3).toFixed(1)}" text-anchor="${b.anchor || "start"}" class="pnote"><tspan class="pn-who">${esc(m.label)}</tspan></text>`; };
 function mountTimeChart(box, cfg){
   const out = cfg.readout ? document.getElementById(cfg.readout) : null, legend = cfg.legend ? document.getElementById(cfg.legend) : null, tip = document.createElement("div");
   tip.className = "ptip"; tip.hidden = true; tip.setAttribute("aria-hidden", "true");
@@ -1306,11 +1305,9 @@ function mountTimeChart(box, cfg){
   let lo = cfg.y.lo ?? Math.min(...vals), hi = Math.max(...vals); const pad = (hi - lo || Math.abs(hi) || 1)*.06; if (cfg.y.lo == null) lo -= pad; hi += pad;
   const events = [...new Set(S.flatMap(s => s.steps.map(x => x.t).concat((s.dots || []).map(x => x.t))))].sort((a, b) => a - b);
   let cur = -1, geom = null;
-  const draw = () => {
+  const draw = (room = 0) => {
     const w = Math.max(280, Math.round(box.clientWidth || 600)), narrow = w < 560, ends = cfg.endLabels && !(cfg.endsMin && w < cfg.endsMin);
     const h = cfg.height ? cfg.height(w) : (narrow ? 320 : 380), inside = ends && narrow && S.length === 1;
-    // Marked entries are often the latest, at the right edge: leave room there for their names.
-    const room = cfg.marks && cfg.marks.length ? Math.min(narrow ? 84 : 110, 16 + 7.4*Math.max(...cfg.marks.map(m => m.label.length))) : 0;
     const ml = narrow ? 46 : 64, mr = ends && !inside ? (cfg.endWidth || (narrow ? 64 : 150)) : 14 + room, mt = inside ? 30 : 12, mb = 42, X0 = ml, X1 = w - mr, Y0 = h - mb, Y1 = mt, YZ = Y0 - 10, YP = zeroMarks ? Y0 - 30 : Y0;
     const X = t => X0 + (t - t0)/(t1 - t0)*(X1 - X0), Y = v => YP - (v - lo)/(hi - lo)*(YP - Y1);
     const yt = niceTicks(lo, hi, narrow ? 4 : 6), xt = monthTicks(t0, t1, X1 - X0);
@@ -1359,7 +1356,11 @@ function mountTimeChart(box, cfg){
           obs.push({x0: xa, x1: xb, y0: y - 2, y1: y + 2});
           if (i + 1 < st.length) { const y2 = Y(st[i + 1].v); obs.push({x0: xb - 2, x1: xb + 2, y0: Math.min(y, y2), y1: Math.max(y, y2)}); } });
         for (const d of s.dots || []) if (d.v >= lo) obs.push({x0: X(d.t) - 4, x1: X(d.t) + 4, y0: Y(d.v) - 4, y1: Y(d.v) + 4}); }
-      g += placeMarks(cfg.marks.map(m => ({...m, x: X(m.t), y: m.v > 0 ? Y(m.v) : YZ})), obs, {x0: X0, x1: w - 4, y0: Y1, y1: Y0 - 2}).map(markSVG).join("");
+      const placed = placeMarks(cfg.marks.map(m => ({...m, x: X(m.t), y: m.v > 0 ? Y(m.v) : YZ})), obs, {x0: X0, x1: w - 4, y0: Y1, y1: Y0 - 2});
+      // A name that found no free spot beside its ring gets room at the right edge, where the latest entries are.
+      if (!room && placed.some(m => m.box.far || m.box.cost)) return draw(Math.min(narrow ? 84 : 110, 16 + 6.6*Math.max(...placed.map(m => m.label.length))));
+      if (cfg.onMarks) cfg.onMarks(placed);
+      g += placed.map(markSVG).join("");
     }
     if (inside) g += labels.map(l => `<text x="${X1}" y="${(l.y - 14).toFixed(1)}" text-anchor="end" class="pend"><tspan class="pe-v">${esc(l.text[0])}</tspan></text>`).join("");
     else {
@@ -1765,7 +1766,7 @@ function historyHTML(s, repo){
   const items = [];
   hist.forEach((c, i) => {
     const verdict = c.trusted && !!tr(c, "Verdict") && s.source !== "hf";
-    const kind = s.source === "hf" ? "Imported" : verdict ? "Verdict" : !c.trusted || i === 0 ? "Submitted" : "Change";
+    const kind = s.source === "hf" ? (/^rerun\b/i.test(c.subject || "") ? "Re-run" : "Imported") : verdict ? "Verdict" : !c.trusted || i === 0 ? "Submitted" : "Change";
     // Pull requests that landed before land wrote one commit were merged, so their own commits are in the history.
     const merged = hist.some(x => !x.trusted);
     if (verdict && prN) items.push(`<li><div class="hk">Pull request</div><p class="hs">${prURL ? `<a href="${esc(prURL)}" rel="noopener">Pull request #${prN}</a>` : `Pull request #${prN}`} ${merged ? "merged by the verifier workflow" : `closed by the verifier workflow, which landed its files in commit ${sha(c)}`}</p><p class="desc hm">after two runs of the pinned verifier gave identical results.</p></li>`);
@@ -1805,6 +1806,9 @@ const violS = (v, b) => { const s = numS(v); if (v == null || Number.isNaN(v)) r
   for (const m of [b.tolerance, b.robust_margin ?? 0.008]) if (v !== m && parseFloat(s.replace("−", "-")) === m)
     for (let d = 5; d <= 16; d++) { const x = v.toFixed(d).replace(/0+$/, "").replace(/\.$/, ""); if (parseFloat(x) !== m) return x.replace("-", "−"); }
   return s; };
+const sig3 = v => deltaS(v).replace(/^[+−]/, "");
+/* Two values with six significant digits, as the tiles print them, and more only where they would print the same. */
+const sigPair = (x, y) => { for (let n = 6; n <= 15; n++) { const a = String(Number(x.toPrecision(n))), c = String(Number(y.toPrecision(n))); if (a !== c || x === y) return [a, c].map(minus); } return [String(x), String(y)].map(minus); };
 const signedS = v => v == null || !Number.isFinite(v) ? "–" : (v >= 0 ? "+" : "−") + numS(Math.abs(v));
 /* A difference with three significant digits and no exponent (delta in arena/explain.py): −0.0000536, +0.0127. */
 const deltaS = v => { if (v == null || !Number.isFinite(v)) return "–"; if (v === 0) return "0"; const a = Math.abs(v);
@@ -1825,7 +1829,7 @@ function subSections(s, b, has = {}){
   return [["tiles", true], ["compare", one && shape], ["shape", shape], ["torus", shape], ["set", !one],
     ["record", one && s.status === "accepted"], ["checks", one && ((s.explain || {}).checks || []).length > 0],
     ["method", !!note && !/^Hugging Face submission /.test(note)], ["story", !!has.trace], ["code", !!has.code],
-    ["provenance", true], ["receipt", !!(s.receipt || {}).payload_sha256], ["lineage", true], ["cite", true], ["explore", true], ["files", true]]
+    ["provenance", true], ["receipt", !!(s.receipt || {}).payload_sha256 || !!s.rerun_receipt], ["lineage", true], ["cite", true], ["explore", true], ["files", true]]
     .filter(x => x[1]).map(x => x[0]);
 }
 const SCORED_AR = 20;  // S3 hypervolume reference point: boundaries at this aspect ratio or above add no area
@@ -1833,13 +1837,13 @@ function kpiTiles(s, b){
   const c = EX(s).context || {}, o = OBJ[objMetric(b)], t = [];
   if (b.multi) {
     const n = s.n_boundaries || 0, cnt = c.n_counting ?? c.n_feasible;
-    t.push([fmt(s.score, 6), "own hypervolume"]);
-    t.push([s.credit > 0 ? "+" + fmt(s.credit, 6) : "0", "area added to the community front"]);
+    t.push([numS(s.score), "own hypervolume"]);
+    t.push([s.credit > 0 ? "+" + numS(s.credit) : "0", "area added to the community front"]);
     t.push([cnt != null ? `${cnt.toLocaleString("en")} of ${n.toLocaleString("en")}` : n.toLocaleString("en"), cnt != null ? "boundaries that count" : "boundaries"]);
     t.push([c.points_on_front_then != null ? `${c.points_on_front_then.toLocaleString("en")} → ${(c.points_on_front_now ?? 0).toLocaleString("en")}` : "–", "points on the front: when it landed → today"]);
   } else {
     const feas = !notFeasible(s, b), today = c.record_today, before = c.record_before, par = c.parent, seen = new Set([s.id]);
-    t.push([o && s.objective != null ? sigS(s.objective) : sigS(s.score), o && s.objective != null ? `${o.short}, ${o.better} is better; score ${sigS(s.score)}` : "score"]);
+    t.push([o && s.objective != null ? sigS(s.objective) : sigS(s.score), o && s.objective != null ? `${o.short}, ${o.better} is better${feas ? `; score ${sigS(s.score)}` : ""}` : "score"]);
     if (!feas) t.push(["0", "score: a constraint is broken"]);
     else if (s.record) t.push(s.prev_record ? [deltaS(s.credit), "score over the record before it"] : ["First", "record on the track"]);
     if (feas && par && par.score != null) { t.push([deltaS(s.score - par.score), today && par.id === today.id ? "score against its parent, today's record" : `score against its parent (${sigS(par.score)})`]); seen.add(par.id); }
@@ -1850,11 +1854,10 @@ function kpiTiles(s, b){
   }
   return `<div class="kpis num xk">${t.map(([v, l]) => `<div><b>${v}</b><span>${l}</span></div>`).join("")}</div>`;
 }
-function reverifySlot(s){
-  const rv = s.reverify; if (!rv) return "";
-  const run = (rv.runs || [])[0] || rv.run_url, att = (rv.attestations || [])[0] || rv.attestation_url;
-  const bits = [rv.total && rv.done ? (rv.total === 1 ? "The boundary was re-run" : `${rv.done.toLocaleString("en")} of ${rv.total.toLocaleString("en")} boundaries re-run`) : "", run ? `<a href="${esc(run)}" rel="noopener">the run</a>` : "", att ? `<a href="${esc(att)}" rel="noopener">its attestation</a>` : ""].filter(Boolean);
-  return bits.length ? `<p class="desc">${bits.join(", ")}.</p>` : "";
+/* Ignition's re-run of an import, shown where a pull request shows its verification receipt. */
+function rerunReceipt(s){
+  const r = s.rerun_receipt, file = r.file.split("/").pop();
+  return `<div class="panel"><h3>Ignition's re-run</h3><dl class="kv"><dt>Result</dt><dd>${r.differs ? `differs from Hugging Face by up to ${sig3(r.max_diff)}` : "the same as Hugging Face"}</dd><dt>Output</dt><dd><a class="mono" href="${esc(fileHref(r.file))}">${esc(file)}</a></dd><dt>sha256</dt><dd class="hash">${esc(r.sha256)}</dd><dt>Verifier</dt><dd class="mono">${esc(Object.entries(r.verifier || {}).map(([k, v]) => k + " " + v).join(", "))}</dd>${r.elapsed_s ? `<dt>Run time</dt><dd>${Math.round(r.elapsed_s)} s</dd>` : ""}${r.run_url ? `<dt>Run</dt><dd><a href="${esc(r.run_url)}" rel="noopener">workflow run</a>${r.attestation_url ? `, <a href="${esc(r.attestation_url)}" rel="noopener">attestation</a>` : ""}</dd>` : ""}</dl></div>`;
 }
 const termsHTML = s => { const t = EX(s).terms || []; return t.length ? `<details class="xterms"><summary>What the words mean</summary><dl class="kv">${t.map(x => `<dt>${esc(x.term)}</dt><dd>${esc(x.meaning)}</dd>`).join("")}</dl></details>` : ""; };
 
@@ -1917,8 +1920,8 @@ function metricRows(a, o, b){
   const ra = (Array.isArray(a.results) && a.results[0]) || null, ro = (Array.isArray(o.results) && o.results[0]) || null;
   const sa = EX(a).shape || {}, so = EX(o).shape || {}, rows = [];
   const ob = OBJ[objMetric(b)];
-  rows.push(["Score", a.score, o.score, 6]);
-  if (ob) rows.push([ob.label[0].toUpperCase() + ob.label.slice(1), a.objective, o.objective, 5]);
+  rows.push(["Score", a.score, o.score, "sig"]);
+  if (ob) rows.push([ob.label[0].toUpperCase() + ob.label.slice(1), a.objective, o.objective, "sig"]);
   rows.push(["Largest normalised violation", a.feasibility, o.feasibility, "viol"]);
   for (const c of b.constraints) {
     const val = r => { if (!r || !r.metrics) return null; const m = r.metrics; return c.metric === "log10_qi" ? (m.qi ? Math.log10(m.qi) : null) : c.metric.startsWith("edge_rotational") ? Math.abs(m[c.metric]) : m[c.metric]; };
@@ -1931,8 +1934,8 @@ function metricRows(a, o, b){
 function metricTable(a, o, b, diffOnly, la = "This entry", lo = "Compared"){
   const rows = metricRows(a, o, b), same = (x, y) => x === y || (typeof x === "number" && typeof y === "number" && Math.abs(x - y) <= 1e-12*Math.max(1, Math.abs(x)));
   const shown = rows.filter(r => !diffOnly || !same(r[1], r[2]));
-  const cell = (v, d) => v == null ? "–" : d === "viol" && typeof v === "number" ? violS(v, b) : Number.isInteger(v) ? minus(v) : typeof v === "number" ? minus(fmt(v, d || 5)) : esc(v);
-  const cells = (x, y, d) => d !== "viol" && typeof x === "number" && typeof y === "number" && !(Number.isInteger(x) && Number.isInteger(y)) ? numPair(x, y, d || 5).map(minus) : [cell(x, d), cell(y, d)];
+  const cell = (v, d) => v == null ? "–" : d === "viol" && typeof v === "number" ? violS(v, b) : d === "sig" && typeof v === "number" ? sigS(v) : Number.isInteger(v) ? minus(v) : typeof v === "number" ? minus(fmt(v, d || 5)) : esc(v);
+  const cells = (x, y, d) => d === "sig" && typeof x === "number" && typeof y === "number" ? sigPair(x, y) : d !== "viol" && d !== "sig" && typeof x === "number" && typeof y === "number" && !(Number.isInteger(x) && Number.isInteger(y)) ? numPair(x, y, d || 5).map(minus) : [cell(x, d), cell(y, d)];
   return `<div class="scroll"><table class="num cmpt"><thead><tr><th>Quantity</th><th class="r">${esc(la)}</th><th class="r">${esc(lo)}</th><th class="r">Change</th></tr></thead><tbody>
     ${shown.map(([l, x, y, d]) => { const [cx, cy] = cells(x, y, d); return `<tr><td>${esc(l)}</td><td class="r" data-l="${esc(la)}">${cx}</td><td class="r" data-l="${esc(lo)}">${cy}</td><td class="r" data-l="Change">${typeof x === "number" && typeof y === "number" ? (Number.isInteger(x) && Number.isInteger(y) ? (x === y ? "0" : (x > y ? "+" : "−") + Math.abs(x - y)) : deltaS(x - y)) : "–"}</td></tr>`; }).join("") || `<tr><td colspan="4" class="desc">No differences.</td></tr>`}</tbody></table></div>
 `;
@@ -1943,7 +1946,7 @@ async function compareSection(s, b){
   if (!first) return null;
   const html = `<section class="cmp" aria-labelledby="cmph"><div class="cmphead"><h2 id="cmph">Compared with</h2>
     ${opts.length === 1 ? `<span class="cmprole">${esc(opts[0][1])}</span>` : `<div class="seg" role="group" aria-label="Compare this entry with">${opts.map(([id, l], i) => `<button type="button" data-cmp="${esc(id)}" aria-pressed="${i ? "false" : "true"}" class="${i ? "" : "on"}">${esc(l)}</button>`).join("")}</div>`}
-    <form class="cmpother" id="cmpform"><label for="cmpid">Another submission</label><input id="cmpid" placeholder="id, e.g. hf-ce3dcfd9032e" autocomplete="off" spellcheck="false"><button class="btn ghost sm">Compare</button></form></div>
+    <form class="cmpother" id="cmpform"><label for="cmpid">Another submission</label><input id="cmpid" placeholder="submission id" autocomplete="off" spellcheck="false"><button class="btn ghost sm">Compare</button></form></div>
     <div id="cmpbody">${opts.length ? `<p class="desc">Loading the comparison…</p>` : `<p class="desc">Nothing to compare with yet: enter the id of another ${esc(b.id)} submission.</p>`}</div></section>`;
   const init = () => {
     const show = async id => {
@@ -2007,7 +2010,8 @@ function recordAgainst(s, b){
     const ring = dash => `<svg class="sw" width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="5" fill="none" stroke="var(--ink)" stroke-width="2" ${dash ? 'stroke-dasharray="2 2"' : ""}/></svg>`;
     const legend = [[`<i class="sw-l tk-${TRACK[b.id]}"></i>`, "Record"], [`<svg class="sw" width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="3" class="pdot"/></svg>`, "Other accepted results"], ...marks.map(m => [ring(m.dash), m.label])];
     box.innerHTML = chartFigure("rcx", `Track ${TRACK[b.id]} record over time, with this entry${marks.some(m => m.dash) ? " and its parent" : ""}`, legend);
-    mountTimeChart($("#rcx"), {series: [{key: b.id, label: "Record", color: TCOL[b.id], steps, dots}], y: {lo}, readout: "rcx-out", plainDots: true, marks,
+    const onMarks = placed => { const one = placed.length < marks.length; $("#rcx-lg")?.querySelectorAll("li").forEach(li => { li.hidden = one && li.textContent === "Parent"; }); };
+    mountTimeChart($("#rcx"), {series: [{key: b.id, label: "Record", color: TCOL[b.id], steps, dots}], y: {lo}, readout: "rcx-out", plainDots: true, marks, onMarks,
       height: w => w < 560 ? 240 : 280, who: h => nameOf(h), gainFmt: T.note,
       tipValue: (x, a) => `${sv(b, a.v)}, ${T.phys(a.v)}`, dotFmt: v => sv(b, v)});
   };
@@ -2062,7 +2066,7 @@ async function setSection(s, b){
     const draw = () => { const fr = show === "both" ? [fThen, fToday] : show === "then" ? [fThen] : [fToday]; return setChart(el, set, fr, sel, {small: n > 400, label: chartLabel}); };
     let geo = draw();
     const why = p => counts(p, set) ? "counts" : p[3] == null || p[3] > set.tolerance ? "breaks a constraint, so it does not count" : "outside the scored region, so it does not count";
-    const describe = i => { const p = P[i]; return `Boundary ${p[0] + 1} of ${n.toLocaleString("en")}: aspect ratio ${fmt(p[1], 4)}, L∇B ${fmt(p[2], 4)}, largest violation ${fmt(p[3], 3)} (${why(p)})${p[6] ? ", joined the front when the set landed" : p[7] ? ", a copy of a point already on the front" : ""}${p[4] ? ", on the front today" : ""}.`; };
+    const describe = i => { const p = P[i]; return `Boundary ${p[0] + 1} of ${n.toLocaleString("en")}: aspect ratio ${fmt(p[1], 4)}, L∇B ${fmt(p[2], 4)}, largest violation ${violS(p[3], b)} (${why(p)})${p[6] ? ", joined the front when the set landed" : p[7] ? ", a copy of a point already on the front" : ""}${p[4] ? ", on the front today" : ""}.`; };
     // Rebuilding the table replaces its buttons; put focus back on the same control so keyboard users keep their place.
     const keep = () => { const f = document.activeElement; if (!f || !f.closest || !f.closest("#settab")) return null;
       return f.dataset.sort != null ? `[data-sort="${f.dataset.sort}"]` : f.dataset.page != null ? `[data-page="${f.dataset.page}"]` : f.dataset.pick != null ? `[data-pick="${f.dataset.pick}"]` : null; };
@@ -2076,8 +2080,8 @@ async function setSection(s, b){
       const lim = (set.scored_region || {}).aspect_ratio_below ?? SCORED_AR;
       // On phones the two front columns become a second line under each row (CSS hides one form or the other).
       $("#settab").innerHTML = `<div class="scroll"><table class="num setrows"><thead><tr>${th(0, "#")}${th(1, "Aspect ratio")}${th(2, "L∇B")}${th(3, "Largest violation")}${th(6, "Joined the front", "fl")}${th(4, "On the front today", "fl")}</tr></thead><tbody>
-        ${rows.slice(page*per, page*per + per).map(i => { const p = P[i], on = i === sel ? "on" : "", line2 = [p[6] ? "joined the front when the set landed" : p[7] ? "a copy of a point already on the front" : "", p[4] ? "on the front today" : ""].filter(Boolean).join("; ");
-          return `<tr class="${on} ${line2 ? "has2" : ""}"><td><button type="button" class="linkb" data-pick="${i}" aria-label="Show boundary ${p[0] + 1}">${p[0] + 1}</button></td><td class="r ${p[1] >= lim ? "bad" : ""}">${fmt(p[1], 4)}</td><td class="r">${fmt(p[2], 4)}</td><td class="r ${p[3] > set.tolerance ? "bad" : ""}">${fmt(p[3], 3)}</td><td class="fl">${p[6] ? "yes" : p[7] ? "copy" : "no"}</td><td class="fl">${p[4] ? "yes" : "no"}</td></tr>${line2 ? `<tr class="fl2 ${on}"><td colspan="4">${line2[0].toUpperCase() + line2.slice(1)}.</td></tr>` : ""}`; }).join("")}</tbody></table></div>
+        ${rows.slice(page*per, page*per + per).map(i => { const p = P[i], on = i === sel ? "on" : "";
+          return `<tr class="${on}"><td><button type="button" class="linkb" data-pick="${i}" aria-label="Show boundary ${p[0] + 1}">${p[0] + 1}</button></td><td class="r ${p[1] >= lim ? "bad" : ""}">${fmt(p[1], 4)}</td><td class="r">${fmt(p[2], 4)}</td><td class="r ${p[3] > set.tolerance ? "bad" : ""}">${violS(p[3], b)}</td><td class="fl">${p[6] ? "yes" : p[7] ? "copy" : "no"}</td><td class="fl">${p[4] ? "yes" : "no"}</td></tr>`; }).join("")}</tbody></table></div>
         <div class="pager"><button type="button" class="btn ghost sm" data-page="-1" ${page ? "" : "disabled"}>Previous</button><span class="desc num">Rows ${(page*per + 1).toLocaleString("en")}–${Math.min(rows.length, page*per + per).toLocaleString("en")} of ${rows.length.toLocaleString("en")}</span><button type="button" class="btn ghost sm" data-page="1" ${page < pages - 1 ? "" : "disabled"}>Next</button></div>`;
       $("#settab").querySelectorAll("[data-sort]").forEach(x => x.onclick = () => { const c = +x.dataset.sort; sort = [c, sort[0] === c ? -sort[1] : (c === 2 || c === 4 || c === 6 ? -1 : 1)]; page = 0; table(); });
       $("#settab").querySelectorAll("[data-pick]").forEach(x => x.onclick = () => pick(+x.dataset.pick));
@@ -2205,12 +2209,12 @@ async function pSubmission(id){
     ${has.has("code") ? `<div class="panel"><h3>Strategy code</h3>${codes.map((c, i) => `<h4 class="mono fname">${esc(c.name)}</h4><pre id="codeblk${i}" class="code">${esc(c.text)}</pre><p class="codeact">${copyBtn("codeblk" + i)}${c.path ? ` <a href="${esc(fileHref(c.path))}" rel="noopener">Open in the records repository</a>` : ""}</p>`).join("")}</div>` : ""}
   </div><aside>
     <div class="panel provpanel"><h3>Where it came from</h3>${historyHTML(s, repo)}</div>
-    ${has.has("receipt") ? `<div class="panel"><h3>Verification receipt</h3><dl class="kv"><dt>Input</dt><dd class="hash">${esc(rc.payload_sha256)}</dd><dt>Output</dt><dd class="hash">${esc(rc.results_sha256)}</dd><dt>Verifier</dt><dd class="mono">${esc(Object.entries(rc.verifier || {}).map(([k, v]) => k + " " + v).join(", "))}</dd><dt>Host</dt><dd class="mono">${esc(rc.host)}</dd><dt>Verified</dt><dd>${rc.verified_at ? when(rc.verified_at) : "–"}</dd><dt>Run time</dt><dd>${s.verify_s ? Math.round(s.verify_s) + " s" : "–"}</dd><dt>Second run</dt><dd>${sr ? `${esc(s.source === "github" ? "every pull request runs twice" : sr.why)}: ${sr.match ? '<span class="ok">bit-identical</span>' : '<span class="bad">mismatch</span>'}` : "not sampled (records always are)"}</dd></dl>${reverifySlot(s)}</div>` : ""}
+    ${has.has("receipt") ? (rc.payload_sha256 ? `<div class="panel"><h3>Verification receipt</h3><dl class="kv"><dt>Input</dt><dd class="hash">${esc(rc.payload_sha256)}</dd><dt>Output</dt><dd class="hash">${esc(rc.results_sha256)}</dd><dt>Verifier</dt><dd class="mono">${esc(Object.entries(rc.verifier || {}).map(([k, v]) => k + " " + v).join(", "))}</dd><dt>Host</dt><dd class="mono">${esc(rc.host)}</dd><dt>Verified</dt><dd>${rc.verified_at ? when(rc.verified_at) : "–"}</dd><dt>Run time</dt><dd>${s.verify_s ? Math.round(s.verify_s) + " s" : "–"}</dd><dt>Second run</dt><dd>${sr ? `${esc(s.source === "github" ? "every pull request runs twice" : sr.why)}: ${sr.match ? '<span class="ok">bit-identical</span>' : '<span class="bad">mismatch</span>'}` : "not sampled (records always are)"}</dd></dl></div>` : rerunReceipt(s)) : ""}
     <div class="panel"><h3>Lineage</h3><dl class="kv"><dt>Built on</dt><dd>${ctx.parent ? lineItem(ctx.parent) : s.parent ? subLink(s.parent) : "none recorded"}</dd><dt>Built on it</dt><dd>${kids.length ? `<ul class="plain lineage">${kids.map(c => `<li>${lineItem(c)}</li>`).join("")}</ul>` : "nobody yet"}</dd></dl></div>
     ${citePanel(s)}
     <div class="panel"><h3>Explore</h3><ul class="plain">${repo.molab ? `<li><a href="${esc(repo.molab)}" rel="noopener">Open the notebook in molab</a>, in your browser</li>` : ""}${repo.notebook ? `<li><a href="${esc(repo.notebook)}" download>explore.py</a>, the marimo notebook: <code>uvx marimo edit explore.py</code></li>` : ""}${first ? `<li><a href="${esc(s.payload_url || "/api/submissions/" + id + "/payload")}">Payload</a>, format <span class="mono">${esc(b.format)}</span>${subBytes ? `, ${(subBytes/1024).toFixed(0)} KB` : ""}</li>${STATIC ? "" : `<li><a href="/api/submissions/${esc(id)}/request">Exact verifier request</a></li>`}` : ""}<li><a href="${L(`/compare/?a=${enc(id)}`)}" data-link>Compare with another submission</a></li></ul>
-      <p class="desc xgap">Re-run the verifier, from a checkout of the Ignition code:</p><div class="join wrapc"><code id="repro">python -m harness.cs reproduce ${esc(id)}</code>${copyBtn("repro")}</div>
-      <p class="desc xgap">Start from this design:</p><div class="join wrapc"><code id="buildon">python -m harness.cs get ${esc(id)}</code>${copyBtn("buildon")}</div></div>
+      <p class="desc xgap">Re-run the verifier, from a checkout of the Ignition code:</p><div class="join wrapc"><code id="repro">python -m harness.cs reproduce <span class="idn">${esc(id)}</span></code>${copyBtn("repro")}</div>
+      <p class="desc xgap">Start from this design:</p><div class="join wrapc"><code id="buildon">python -m harness.cs get <span class="idn">${esc(id)}</span></code>${copyBtn("buildon")}</div></div>
     <div class="panel"><h3>Files in the record</h3>${(repo.files || []).length ? `<ul class="plain">${repo.files.map(f => `<li><a href="${esc(fileHref(f.path))}">${esc(f.name)}</a> <span class="desc num">${(f.bytes/1024).toFixed(1)} KB</span></li>`).join("")}</ul>${repo.web ? `<p><a href="${esc(repo.web)}" rel="noopener">View on GitHub</a></p>` : ""}` : `<p class="desc">Files appear when the verdict is committed.</p>`}</div>
   </aside></div>`;
   if (rec) rec.init();
@@ -2234,14 +2238,14 @@ async function pSubmission(id){
       const of = (s.n_boundaries || payload.length).toLocaleString("en");
       let want = null;
       const showBd = (bd, idx, label) => { cur = bd; g = plasmaSVG(bd, {w: 520, h: 380, id: "ssweep", legend: false});
-        $("#shapesvg").innerHTML = g.svg; $("#shapeh").textContent = `Shape, boundary ${idx + 1} of ${of}`; $("#shapeh").dataset.n = idx + 1; $("#shapenote").textContent = label; redraw(); torus($("#torus"), bd); };
+        $("#shapesvg").innerHTML = g.svg; $("#shapeh").textContent = `Shape, boundary ${idx + 1} of ${of}`; $("#shapeh").dataset.n = idx + 1; $("#shapenote").textContent = ""; redraw(); torus($("#torus"), bd); };
       setx.init(async (pidx, idx, label, key) => {
         want = idx;
-        if (pidx == null) { $("#shapenote").textContent = `${label} Its shape was not stored; the drawing is still boundary ${$("#shapeh").dataset.n || 1}.`; return; }
+        if (pidx == null) { $("#shapenote").textContent = `Boundary ${idx + 1}: its shape was not stored; the drawing is still boundary ${$("#shapeh").dataset.n || 1}.`; return; }
         if (payload[pidx]) return showBd(payload[pidx], idx, label);
-        const note = $("#shapenote"); note.textContent = `${label} Loading its shape…`;
-        try { const bd = await boundary(pidx, key); if (want !== idx) return; if (bd) showBd(bd, idx, label); else note.textContent = `${label} Its shape is not in the stored set.`; }
-        catch (e) { if (want === idx) note.textContent = `${label} Its shape could not be loaded (${e.message}). The table still lists every boundary's numbers.`; }
+        const note = $("#shapenote"); note.textContent = `Loading the shape of boundary ${idx + 1}…`;
+        try { const bd = await boundary(pidx, key); if (want !== idx) return; if (bd) showBd(bd, idx, label); else note.textContent = `Boundary ${idx + 1}: its shape is not in the stored set.`; }
+        catch (e) { if (want === idx) note.textContent = `Boundary ${idx + 1}: its shape could not be loaded (${e.message}).`; }
       });
     }
   }
@@ -2764,7 +2768,7 @@ function rerunText(r){
   const bad = r.differs + r.fails + r.unstable + (r.unfinished || 0), all = r.done === r.total, many = r.total > 1;
   const head = all ? "Re-run by Ignition's verifier" : `Re-run by Ignition's verifier: ${nf(r.done)} of ${nf(r.total)} boundaries so far`;
   if (!bad) return head + (many ? `, all ${all ? "" : "re-run ones "}match Hugging Face` : ": matches Hugging Face") + (r.exact === r.done ? ", digit for digit." : ".");
-  const parts = [r.differs ? `${nf(r.differs)} differ (largest difference ${fmt(r.max_diff, 6)})` : "", r.fails ? `${nf(r.fails)} fail here` : "", r.unstable ? `${nf(r.unstable)} gave two different results` : "", r.unfinished ? `${nf(r.unfinished)} could not finish (the verifier crashed or timed out three times)` : ""].filter(Boolean);
+  const parts = [r.differs ? `${nf(r.differs)} differ (largest difference ${sig3(r.max_diff)})` : "", r.fails ? `${nf(r.fails)} fail here` : "", r.unstable ? `${nf(r.unstable)} gave two different results` : "", r.unfinished ? `${nf(r.unfinished)} could not finish (the verifier crashed or timed out three times)` : ""].filter(Boolean);
   return `${head}: ${parts.join(", ")}. Records and credit use Ignition's numbers.`;
 }
 async function rerunStatus(seg, parts){
@@ -2785,8 +2789,8 @@ async function rerunStatus(seg, parts){
       if (after && !$("#rerunline")) { after.insertAdjacentHTML("afterend", `<p class="note" id="rerunline">${html}</p>`); fixLinks($("#rerunline")); }
       return;
     }
-    // Not re-run yet: the "Scored by HF" pill says so and links to how re-runs work.
-    if (s.source !== "hf" || !s.rerun || s.rerun.state === "pending") return;
+    // Not re-run yet, the "Scored by HF" pill says so and links to how re-runs work; re-run, the receipt panel does.
+    if (s.source !== "hf" || !s.rerun || s.rerun.state === "pending" || s.rerun_receipt) return;
     const files = s.rerun && s.rerun.files && s.rerun.files.length && s.repo && s.repo.web ? ` <a href="${esc(s.repo.web)}/rerun" rel="noopener">Signed output</a>.` : "";
     html = esc(rerunText(s.rerun)) + files + link;
     after = $(".bar") || $("h1.page");
@@ -2811,11 +2815,11 @@ async function pRerun(){
   document.title = "Re-runs · Ignition";
   const r = await api("/api/rerun"), web = window.IGN_REPO_WEB || "https://github.com/stubbi/ignition-records";
   const rows = Object.entries(r.boards).map(([id, t]) => `<tr><td><a href="${L("/board/" + id)}" data-link>Track ${TRACK[id] || esc(id)}</a></td><td class="r">${nf(t.entries_done)} of ${nf(t.entries)}</td><td class="r">${nf(t.done)} of ${nf(t.boundaries)}</td><td class="r">${nf(t.match)}</td><td class="r">${nf(t.exact)}</td><td class="r">${nf(t.differs)}</td><td class="r">${nf(t.fails)}</td><td class="r">${nf(t.unstable)}</td><td class="r">${nf(t.unfinished || 0)}</td></tr>`).join("");
-  const issues = r.issues.map(x => `<tr><td><a href="${L("/s/" + x.id)}" data-link class="mono">${esc(x.id)}</a></td><td>Track ${TRACK[x.board] || esc(x.board)}</td><td>${esc(nameOf(x.handle))}</td><td class="r">${nf(x.differs)}</td><td class="r">${nf(x.fails)}</td><td class="r">${nf(x.unstable)}</td><td class="r">${x.max_diff ? fmt(x.max_diff, 6) : "–"}</td></tr>`).join("");
+  const issues = r.issues.map(x => `<tr><td><a href="${L("/s/" + x.id)}" data-link class="mono">${esc(x.id)}</a></td><td>Track ${TRACK[x.board] || esc(x.board)}</td><td>${esc(nameOf(x.handle))}</td><td class="r">${nf(x.differs)}</td><td class="r">${nf(x.fails)}</td><td class="r">${nf(x.unstable)}</td><td class="r">${x.max_diff ? sig3(x.max_diff) : "–"}</td></tr>`).join("");
   $("#app").innerHTML = `<div class="crumbs">Re-runs</div><h1 class="page">Re-runs of the imported history</h1>
-  <p class="sub">The boards start from the public history of the ConStellaration leaderboard on Hugging Face, which did not record which constellaration version scored each result. Ignition re-runs every stored boundary with its pinned verifier on GitHub's servers, signs the output and keeps it in the records repository. Until then, the site shows the Hugging Face numbers.</p>
+  <p class="sub">The boards start from the public history of the ConStellaration leaderboard on Hugging Face, which did not record which constellaration version scored each result. Ignition re-runs every stored boundary with its pinned verifier on GitHub's servers, signs the output and keeps it in the records repository. A re-run result replaces the imported one.</p>
   <section><h2>Progress</h2><div class="scroll"><table class="num"><thead><tr><th>Track</th><th class="r">Entries done</th><th class="r">Boundaries done</th><th class="r">Match</th><th class="r">Digit for digit</th><th class="r">Differ</th><th class="r">Fail here</th><th class="r">Two results</th><th class="r">Not finished</th></tr></thead><tbody>${rows}</tbody></table></div></section>
-  <section><h2>Differences</h2>${issues ? `<p class="sub">Where Ignition's verifier disagrees with Hugging Face, records and credit use Ignition's numbers. Each entry lists both.</p><div class="scroll"><table class="num"><thead><tr><th>Entry</th><th>Track</th><th>Solver</th><th class="r">Differ</th><th class="r">Fail here</th><th class="r">Two results</th><th class="r">Largest difference</th></tr></thead><tbody>${issues}</tbody></table></div>` : `<p class="sub">None so far.</p>`}</section>
+  <section><h2>Differences</h2>${issues ? `<p class="sub">Where Ignition's verifier disagrees with Hugging Face, records and credit use Ignition's numbers.</p><div class="scroll"><table class="num"><thead><tr><th>Entry</th><th>Track</th><th>Solver</th><th class="r">Differ</th><th class="r">Fail here</th><th class="r">Two results</th><th class="r">Largest difference</th></tr></thead><tbody>${issues}</tbody></table></div>` : `<p class="sub">None so far.</p>`}</section>
   <section><h2>How a re-run works</h2><div class="md"><ol>
     <li>Four times a day a workflow in the records repository lists the stored boundaries that have no result from Ignition's verifier yet.</li>
     <li>Records go first, then the boundaries on today's S3 community front, then the rest, oldest first. Records and front points run twice, and both runs must agree.</li>
