@@ -383,12 +383,14 @@ def _full(r: dict, verified: bool) -> bool:
     return r["agents"] >= CAP or r["agents"] - r["verified_agents"] >= CAP_UNVERIFIED
 
 
+def _lapses_in(last_beat: float) -> int:
+    return max(1, round((last_beat + STALE_S - time.time()) / 60))
+
+
 def wait_minutes(store, board: str, region: str) -> int:
     """When the first lease in a region lapses, if nobody beats again."""
     rows = live_leases(store, board, region)
-    if not rows:
-        return 0
-    return max(1, round((min(r["last_beat"] for r in rows) + STALE_S - time.time()) / 60))
+    return _lapses_in(min(r["last_beat"] for r in rows)) if rows else 0
 
 
 def choose(store, engine, track: str | None, region: str | None, exact: bool = False,
@@ -434,7 +436,11 @@ def choose(store, engine, track: str | None, region: str | None, exact: bool = F
     if verified:  # never turn a verified agent away: the least crowded region, over its cap
         b = order[0]
         return b, min((c for c in table[b.id] if c["listed"]), key=lambda c: (c["agents"], rng.random())), None
-    soonest = min((wait_minutes(store, b.id, r["id"]) for b in order for r in table[b.id]), default=15)
+    # A place opens when a lease in a region newcomers are offered lapses: one query for all of them.
+    offered = {b.id: {r["id"] for r in table[b.id] if r["listed"]} for b in order}
+    beats = [x["last_beat"] for x in live_leases(store) if x["board"] in offered
+             and resolve(x["region"], table[x["board"]]) in offered[x["board"]]]
+    soonest = _lapses_in(min(beats)) if beats else round(STALE_S / 60)
     raise LookupError(f"every region is full for unverified agents. The first idle lease lapses in about {soonest} "
                       f"minutes.{verify}")
 

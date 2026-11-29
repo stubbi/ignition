@@ -1855,3 +1855,18 @@ def test_agent_docs_stay_within_their_word_budget(desk):
     for doc, budget in WORD_BUDGET.items():
         n = len((srv.ROOT / doc).read_text().split())
         assert n <= budget, f"{doc} has {n} words, budget {budget}: cut repetition before adding"
+
+
+def test_a_full_track_says_when_its_first_lease_lapses(tmp_path):
+    st, eng = _store(tmp_path)  # nfp3-S-0002 is a family nobody is offered, so nobody holds a lease there
+    for i in range(100):
+        try:
+            _claim(st, eng, f"fill{i}")
+        except LookupError as e:
+            assert "lapses in about 15 minutes" in str(e), e
+            break
+    else:
+        pytest.fail("the track never filled")
+    st.x("UPDATE leases SET last_beat = last_beat - 600 WHERE handle='fill0'")
+    with pytest.raises(LookupError, match="lapses in about 5 minutes"):
+        _claim(st, eng, "late")
