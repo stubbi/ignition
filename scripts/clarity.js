@@ -29,9 +29,13 @@
     }
     return parts.join(" > ");
   };
+  // By landmark: the site's chrome is a header, nav or footer outside <main> and any dialog. A <header> inside
+  // <main> is page content; so is anything outside <main> and outside those landmarks ("page").
   const region = el => {
-    const r = el.closest("header,footer,main,dialog");
-    return r ? r.tagName.toLowerCase() : "other";
+    if (el.closest("dialog")) return "dialog";
+    if (el.closest("main")) return "main";
+    const lm = el.closest("header,footer,nav");
+    return lm && !lm.closest("main,article,section") ? lm.tagName.toLowerCase() : "page";
   };
   const px = v => parseFloat(v) || 0;
   const r1 = v => Math.round(v * 2) / 2;
@@ -196,8 +200,9 @@
         + `most text on the page shares`);
     }
 
-    // Targets under 24 by 24 px (WCAG 2.2, 2.5.8) with its inline and spacing exceptions, and 2 px of tolerance
-    // so a target on the line does not flip with the font.
+    // Targets under 24 by 24 px, WCAG 2.2 success criterion 2.5.8 as written: an undersized target passes if a
+    // 24 px circle centred on its bounding box intersects no other target and no other undersized target's
+    // circle (centres 24 px apart or more), or if it is a link inside a sentence.
     const tsel = "a[href],button,input:not([type=hidden]),select,textarea,summary,[role=button],[role=link],"
       + "[role=tab],[tabindex]:not([tabindex='-1'])";
     const box = el => {
@@ -208,23 +213,29 @@
       return {left: l, top: t, right: r, bottom: b, width: r - l, height: b - t};
     };
     const tb = vis.filter(el => el.matches(tsel) && !el.closest("svg")).map(el => ({el, b: box(el)}));
-    const small = tb.filter(({b}) => b.width < 22 || b.height < 22);
+    const small = tb.filter(({b}) => b.width < 24 || b.height < 24);
     const dist = (x, y, b) => Math.hypot(Math.max(b.left - x, 0, x - b.right), Math.max(b.top - y, 0, y - b.bottom));
     const mid = b => [(b.left + b.right) / 2, (b.top + b.bottom) / 2];
     for (const {el, b} of small) {
       if (cs(el).display === "inline") {
+        // Inline: the link sits in a line of other text, so the line, not the author, sets its size.
         const blk = el.parentElement.closest("p,li,dd,td,figcaption,div");
-        if (blk && (blk.textContent || "").trim().length > (el.textContent || "").trim().length + 12) continue;
+        const own = (el.textContent || "").trim(), around = blk ? (blk.textContent || "").replace(own, "") : "";
+        if (/[A-Za-z]{3,}.*\s.*[A-Za-z]{3,}/.test(around.trim())) continue;
       }
       const [x, y] = mid(b);
-      const near = tb.find(o => o.el !== el && !o.el.contains(el) && !el.contains(o.el) && (dist(x, y, o.b) < 10
-        || (small.includes(o) && Math.hypot(x - mid(o.b)[0], y - mid(o.b)[1]) < 22)));
-      if (near) add("small-target", el, `${r1(b.width)} x ${r1(b.height)} px, within 12 px of ${name(near.el)}`);
+      const near = tb.find(o => o.el !== el && !o.el.contains(el) && !el.contains(o.el) && (dist(x, y, o.b) < 12
+        || (small.includes(o) && Math.hypot(x - mid(o.b)[0], y - mid(o.b)[1]) < 24)));
+      if (near) add("small-target", el, `${r1(b.width)} x ${r1(b.height)} px, its 24 px circle meets ${name(near.el)}`);
     }
 
-    // Style attributes, in the markup and set by the page's script.
-    const styled = [...document.querySelectorAll("[style]")].filter(el => !el.closest("svg") || el.tagName === "svg");
+    // Style attributes, in the markup and set by the page's script, SVG included, and <style> outside <head>.
+    const styled = [...document.querySelectorAll("[style]")];
     res.styles = {};
+    for (const el of document.querySelectorAll("body style")) {
+      const k = `${region(el)} ${name(el)} {style element}`;
+      res.styles[k] = (res.styles[k] || 0) + 1;
+    }
     for (const el of styled) {
       const k = `${region(el)} ${name(el)} {${el.getAttribute("style").replace(/:[^;]+/g, "").replace(/\s+/g, "")}}`;
       res.styles[k] = (res.styles[k] || 0) + 1;
@@ -269,12 +280,16 @@
       return bg;
     };
     const hex = c => "#" + c.slice(0, 3).map(v => Math.round(v).toString(16).padStart(2, "0")).join("");
-    for (const el of vis) {
-      if (el.closest("svg") || !el.closest("main,header,footer") || !ownText(el)) continue;
+    // HTML text by its colour; a chart's own text by its fill, against what is behind the chart.
+    const svgText = [...document.querySelectorAll("main svg text, footer svg text")].filter(t => shown(t)
+      && t.textContent.trim() && !t.closest("[aria-hidden=true]") && /^rgb/.test(cs(t).fill));
+    for (const el of [...vis, ...svgText]) {
+      const isSvg = el.tagName.toLowerCase() === "text";
+      if (!isSvg && (el.closest("svg") || !el.closest("main,header,footer") || !ownText(el))) continue;
       if (el.matches(":disabled") || el.closest("[aria-hidden=true]")) continue;
-      const bg = backdrop(el);
+      const bg = backdrop(isSvg ? el.closest("svg") : el);
       if (!bg) continue;
-      const fg = over(rgba(cs(el).color), bg);
+      const fg = over(rgba(isSvg ? cs(el).fill : cs(el).color), bg);
       const a = lum(fg), b = lum(bg), ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
       const size = px(cs(el).fontSize), large = size >= 24 || (size >= 18.66 && +cs(el).fontWeight >= 700);
       if (ratio < (large ? 3 : 4.5) - 0.05) {
@@ -289,9 +304,28 @@
   // whatever it holds. Content from the records (method notes, commit bodies, library entries, report bodies)
   // is marked, so it is counted apart from the site's own copy.
   const CODE = "code,pre,kbd,samp,.mono,.hash,.handle,var";
-  // Data, not prose: tables, tiles, labels, legends, and problem statements, whose wording is the definition.
-  const DATA = "table,dl,.kpis,.rh-meta,.num,svg,.plegend,.preadout,nav,.crumbs,.bar,.pill,.meta,.hist .hs,.ovt,"
-    + ".legi,.legend,figcaption,.statement,.bigsteps";
+  // Data, narrowly, for the word gates: a table of records, code, a chart's own labels, a block that is mostly
+  // numbers, and a list of records (most items link to a submission, solver, entry or report). Everything else
+  // a reader sees is prose and counts.
+  const DATA = "table,svg,pre";
+  const RECORD = "a[href^='/s/'],a[href^='/solver/'],a[href^='/library/'],a[href^='/reports/']";
+  // A generated list of records: three or more items, most linking to a record, or a card whose heading is
+  // the record's link (a library item: its title and summary are the record's own).
+  const recordList = b => {
+    const li = b.closest("li"), list = li && li.parentElement;
+    if (!list || !/^(UL|OL)$/.test(list.tagName)) return false;
+    if (li.querySelector(`:is(h2,h3,h4) :is(${RECORD})`)) return true;
+    const items = [...list.children].filter(x => x.tagName === "LI");
+    return items.length >= 3 && items.filter(x => x.querySelector(RECORD)).length * 2 >= items.length;
+  };
+  const numeric = t => {
+    const w = t.split(/\s+/).filter(Boolean);
+    return w.length > 0 && w.filter(x => /\d/.test(x)).length * 10 >= w.length * 3;
+  };
+  // Not judged by the copy rules (they are labels, legends, statements whose wording is the definition, tiles),
+  // though they count as words.
+  const EXEMPT = "dl,.kpis,.rh-meta,.num,.plegend,.preadout,nav,.crumbs,.bar,.pill,.meta,.hist .hs,.ovt,.legi,"
+    + ".legend,figcaption,.statement,.bigsteps";
   const lib = /^\/(library|reports)\//.test(location.pathname);
   const CONTENT = ".md,.hb,pre,.libitems li > div > p" + (lib ? ",.article > p.statement,p.lede" : "");
   const blocks = new Map(), order = [];
@@ -330,7 +364,8 @@
     text: (heading(b) ? htext(b) : blocks.get(b).join("")).replace(/\s+/g, " ").replace(/\s+([.,;:])/g, "$1").trim(),
     hidden: !shown(b) || !!(b.closest("details:not([open])") && !b.closest("summary")),
     content: !!b.closest(CONTENT),
-    data: !!b.closest(DATA) || /^(TD|TH|DT|DD|BUTTON|SUMMARY|LABEL|OPTION|A)$/.test(b.tagName) || heading(b),
+    data: !!b.closest(DATA) || recordList(b) || numeric(blocks.get(b).join("")),
+    exempt: !!b.closest(EXEMPT) || /^(TD|TH|DT|DD|BUTTON|SUMMARY|LABEL|OPTION|A)$/.test(b.tagName) || heading(b),
     heading_el: heading(b),
   })).filter(b => b.text && b.text !== "‹code›");
   // The sections, charts and tiles a submission page shows (principle 6).
@@ -352,6 +387,13 @@
       const h = p.querySelector("h2,h3,h4");
       return h ? htext(h).replace(/\b(hf|S)-[0-9a-f]{12}\b/g, "‹id›") : "panel." + [...p.classList].join(".");
     }),
+    // Each section of the page with what it shows: its pills, the summaries of its details, its paragraphs,
+    // whether it holds a definition list, a table or a chart. Parity compares these per kind of data.
+    sections: [...app.querySelectorAll(".panel,section")].filter(shown).map(p => ({
+      heading: htext(p.querySelector("h2,h3,h4") || p).slice(0, 80),
+      text: [...p.querySelectorAll(".pill,summary,p")].filter(shown).map(htext).join(" | ").slice(0, 600),
+      dl: !!p.querySelector("dl"), table: !!p.querySelector("table"), chart: !!p.querySelector("svg,canvas"),
+    })),
     tables: [...app.querySelectorAll("table")].filter(t => shown(t) && !t.closest(".md")).map(t => `${sect(t)}: `
       + [...t.querySelectorAll("thead th, tr:first-child th")].map(th => htext(th)).join(" | ")),
     // A tile that shows 0 or a dash makes no comparison: "frontier moved 0" says nothing about the frontier.
