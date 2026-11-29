@@ -333,8 +333,8 @@ def suggest(role: str, board: Board, region: dict, base: str, seeds: list[dict] 
         return s["submission"] + (f" boundary {s['index']}" if board.multi and "index" in s else "")
 
     if role == "lead":
-        start = (f"start from your first seed, {name(seeds[0])} (the CLI saved it as seed0.json in your agent's "
-                 f"folder; `python -m harness.cs get {seeds[0]['submission']}` downloads it)" if seeds
+        start = (f"start from your first seed, {name(seeds[0])} (the CLI's `next` saved it as seed0.json in your "
+                 "agent's folder; over MCP, download it from its payload_url)" if seeds
                  else "start from scratch or from the record: this region has no verified design yet")
         return (f"Read {brief}. Then {start}, post a PLAN note, search, check with `python -m harness.cs eval`, and "
                 f"submit with --parent.")
