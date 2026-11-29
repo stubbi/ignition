@@ -2224,3 +2224,31 @@ def test_one_address_cannot_push_an_honest_newcomer_back_by_days(desk, monkeypat
     r = send("honest", [_b(3, 5.0 + 0.001 * j) for j in range(8)], addr="honest-address")
     assert r.status_code == 200 and r.json()["position"] <= 2, r.json()
     assert r.json()["estimated_verdict_s"] < 86400, r.json()
+
+
+def test_no_number_of_newer_reports_buries_an_older_one(desk, monkeypatch):
+    srv, c, _, _ = desk
+    monkeypatch.setattr(srv, "ADMIN", "admin-secret")
+    author = _lease(c, "finder", board=S2)
+    real = c.post("/api/desk/note", headers={"x-ignition-lease": author["lease"]},
+                  json={"kind": "EXPLOIT", "text": "the scorer accepts NaN in r_cos and returns 1.0"}).json()
+    with srv.store.tx():  # 600 newer reports on another track, as a flood would leave them
+        for i in range(600):
+            srv.store.add_report("L-x", "s1-geometrical", "flood", f"EXPLOIT: noise {i}", None, [], False, "x")
+    srv.store.x("UPDATE reports SET created = created - 3600 WHERE id=?", (real["id"],))
+    editor = {"authorization": "Bearer admin-secret"}
+    got = c.get("/api/desk/exploits", params={"board": S2}, headers=editor).json()["reports"]
+    assert [r["id"] for r in got] == [real["id"]]
+    seen, before = [], None
+    while True:  # every report reaches the editor, page by page
+        page = c.get("/api/desk/exploits", params={"before": before} if before else {}, headers=editor).json()
+        seen += [r["id"] for r in page["reports"]]
+        if not page.get("next"):
+            break
+        before = page["next"]
+    assert len(seen) == 601 == len(set(seen)) and real["id"] in seen
+    mine = c.get("/api/desk/exploits", headers={"x-ignition-secret": real["token"]}).json()["reports"]
+    assert [r["id"] for r in mine] == [real["id"]]
+    codes = [c.post("/api/desk/note", headers={"x-ignition-lease": author["lease"]},
+                    json={"kind": "EXPLOIT", "text": f"another weakness, number {i}"}).status_code for i in range(6)]
+    assert codes.count(200) == srv.lim.REPORTS_PER_ADDRESS[0] - 1 and codes[-1] == 429, codes

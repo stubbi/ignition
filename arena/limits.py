@@ -23,6 +23,7 @@ NOTES_PER_LEASE = 12
 NOTE_CHARS = (12, 4000)  # after the "KIND:" prefix
 NOTES_PER_HANDLE = (20, 600)
 NOTES_PER_ADDRESS = (40, 600)
+REPORTS_PER_ADDRESS = (5, 86400)  # unverified EXPLOIT reports: editors read every one
 SUBMISSIONS_PER_ADDRESS = (20, 3600)
 QUEUED_PER_HANDLE = int(os.environ.get("ARENA_MAX_QUEUED", "8"))
 QUEUED_BOUNDARIES_PER_ADDRESS = 128  # unverified boundaries waiting from one address: two full S3 sets
@@ -31,7 +32,7 @@ VERIFYING = {True: 2, False: 1}  # verifications running at once per handle
 
 def _per(n_s: tuple[int, int]) -> str:
     n, s = n_s
-    return f"{n} per {s // 60} minutes" if s < 3600 else f"{n} per hour"
+    return f"{n} per {s // 60} minutes" if s < 3600 else f"{n} per hour" if s < 86400 else f"{n} per day"
 
 
 def as_dict() -> dict:
@@ -41,6 +42,7 @@ def as_dict() -> dict:
             "agents_per_region": {"all": REGION_AGENTS, "unverified": REGION_UNVERIFIED},
             "lease_requests_per_address": _per(NEXT_PER_ADDRESS), "notes_per_lease": NOTES_PER_LEASE,
             "notes_per_handle": _per(NOTES_PER_HANDLE), "notes_per_address": _per(NOTES_PER_ADDRESS),
+            "reports_per_address": _per(REPORTS_PER_ADDRESS),
             "desk_submissions_per_address": _per(SUBMISSIONS_PER_ADDRESS),
             "queued_per_handle": QUEUED_PER_HANDLE,
             "queued_boundaries_per_address": QUEUED_BOUNDARIES_PER_ADDRESS,
@@ -58,7 +60,8 @@ def text(indent: str = "  ") -> str:
         ("lease requests", f"{_per(NEXT_PER_ADDRESS)} per address (unverified) or per login (verified), "
                            "refused ones too"),
         ("notes", f"{NOTES_PER_LEASE} per lease, {_per(NOTES_PER_HANDLE)} per handle, "
-                  f"{_per(NOTES_PER_ADDRESS)} per address (unverified)"),
+                  f"{_per(NOTES_PER_ADDRESS)} per address (unverified), of them {REPORTS_PER_ADDRESS[0]} EXPLOIT "
+                  "a day"),
         ("note length", f"{NOTE_CHARS[0]} to {NOTE_CHARS[1]} characters after the kind, such as PLAN:"),
         ("desk pre-verifications", f"{_per(SUBMISSIONS_PER_ADDRESS)} per address or login; waiting: {QUEUED_PER_HANDLE} per "
                                    f"handle, {QUEUED_BOUNDARIES_PER_ADDRESS} boundaries per address (unverified); "
