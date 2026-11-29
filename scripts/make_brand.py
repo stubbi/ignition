@@ -1,13 +1,13 @@
 """Generate the Ignition brand assets from one palette (scripts/brand_check.py).
 
-The mark is a cappuccino cup on its saucer, and its steam is a stellarator plasma: a smoke ring drawn from the
-boundary whose every Fourier coefficient is the median of the S3 entries with three field periods
+The mark is a cappuccino cup on its saucer, and its steam is a twisted band drawn from a stellarator plasma:
+the boundary whose every Fourier coefficient is the median of the S3 entries with three field periods
 (scripts/brand_plasma.json). The median is taken coefficient by coefficient; it is a shape, not a computed
-equilibrium. The ring keeps the low modes of that boundary and a thicker tube, so its bean-shaped cross-section
-can be seen turning three times on the way round, which is what a tokamak's does not do. The signature element
-is the emission spectrum of a D-T plasma and its helium ash: four lines at their true positions between 400
-and 700 nm. The four accent colours are named after those lines; their hues are chosen for contrast on our
-grounds, not measured from the lines. The ring uses two of them, Dalpha and Hgamma.
+equilibrium. Its cross-section is elongated and makes half a turn in each field period, which a tokamak's does
+not do; the band follows that turn. The signature element is the emission spectrum of a D-T plasma and its
+helium ash: four lines at their true positions between 400 and 700 nm. The four accent colours are named after
+those lines; their hues are chosen for contrast on our grounds, not measured from the lines. The band uses two
+of them, Dalpha and Hgamma.
 
     python scripts/make_brand.py                    # favicon, marks, lockups, spectrum, palette files
     python scripts/make_brand.py --og               # also renders web/og.png and the touch icon
@@ -79,174 +79,146 @@ REF = json.loads(PLASMA_FILE.read_text()) if PLASMA_FILE.exists() else None
 
 
 # ------------------------------------------------------------------ the mark, on a 64-unit grid
-# A cappuccino bowl on its saucer, with a ring handle, and a smoke ring of steam above it. The smoke ring is the
-# plasma's boundary (REF) drawn whole, round the machine, and tilted towards the viewer. It keeps the modes
-# m <= 2 and |n| <= 1 of the median, which carry what reads at small sizes: a bean-shaped cross-section that
-# turns three times on the way round. Its tube is drawn `thick` times as wide as the plasma's, so that it shows at
-# 32 px. Its two colours are the two halves of the Fourier angle theta, 0 to pi and pi to 2 pi, rolled on by
-# `phase` turns; the lines between them sway round the tube as the cross-section turns. In motion the colours
-# turn round the tube once every ROLL_S seconds, down on the outside and up through the middle, the way a rising
-# smoke ring turns. That motion is drawing, not a flow in the plasma.
+# A cappuccino cup seen from a little above, so its rim is an open ellipse, on an elliptical saucer; above it a
+# twisted band of steam. The band follows the long axis of the plasma's cross-section (REF, every mode): that
+# axis makes half a turn in each field period, one and a half turns round the machine, so the band has three
+# half-twists and shows three crossovers. Its path is drawn as a circle and its width is chosen, not measured.
+# A band with three half-twists has one side only, so its two colours, Dalpha and Hgamma, mark which way it
+# faces you, and at one crossover (put at the back) the colour stays the same. In motion the band turns about
+# its axis once every TURN_S seconds and the crossovers travel round it. That motion is drawing.
 CUP = {"light": L["ink"], "dark": D["ink"]}
 STEAM = {"light": (SPECTRUM["d-alpha"]["light"], SPECTRUM["h-gamma"]["light"]),
          "dark": (SPECTRUM["d-alpha"]["dark"], SPECTRUM["h-gamma"]["dark"])}
-# Large (64 px and up) and small (32 px and under: the nav, the footer, the icon). The small one has a heavier
-# cup and a thicker tube seen a little more from the side, so no part is under 1.5 px wide at 32 px.
-CUP_L = {"x0": 11, "x1": 45, "top": 43, "bottom": 56, "foot": 0.42, "k": 0.85,
-         "hx": 47, "hy": 47.5, "ro": 5, "ri": 2.6, "sx0": 3, "sx1": 61, "sy": 58.6, "sh": 2.8}
-CUP_S = {"x0": 8, "x1": 46, "top": 42, "bottom": 55, "foot": 0.46, "k": 0.8,
-         "hx": 48.5, "hy": 46.5, "ro": 6, "ri": 3.2, "sx0": 2, "sx1": 62, "sy": 58.5, "sh": 4}
-RING_L = {"elev": 34, "roll": -14, "yaw": 0.87, "thick": 1.25, "m": 2, "n": 1,
-          "cx": 28.5, "cy": 25, "scale": 17, "rows": 192, "tol": 0.04, "nd": 2}
-RING_S = {**RING_L, "elev": 30, "thick": 1.6, "cx": 28, "cy": 24.5, "scale": 19, "rows": 96, "tol": 0.12, "nd": 1}
-ROLL_S, REST, FRAMES = 8, 5 / 6, 48
+# Large (64 px and up) and small (32 px and under: the nav, the footer, the icon). The small cup has a thicker
+# lip, a wider gap and a heavier handle, so each of them is at least 1.5 px wide at 32 px.
+CUP_L = {"cx": 29, "top": 41, "rx": 14.5, "k": 0.4, "lip": 2.6, "foot": 53.5, "frx": 6.5,
+         "hx": 45, "hy": 45.5, "ro": 5.4, "ri": 3.0, "sx": 30, "sy": 57, "srx": 25, "sry": 3.6, "gap": 1.1}
+CUP_S = {**CUP_L, "rx": 15.5, "lip": 3.4, "foot": 53.5, "frx": 7.5, "hx": 46.5, "ro": 6.2, "ri": 3.1,
+         "srx": 27, "sry": 4.8, "gap": 1.5}
+RING = {"elev": 54, "yaw": 1.0, "cx": 29, "cy": 20.5, "scale": 11.8, "w": 0.25, "rows": 240}
+FINE, COARSE = {"rows": 480, "tol": 0.03, "nd": 2}, {"rows": 240, "tol": 0.1, "nd": 1}
+TURN_S, FRAMES = 12, 96
 TAU = 2 * math.pi
 
 
-def ring_modes(lay: dict, ref: dict | None = None) -> list[tuple[int, int, float, float]]:
-    """(m, n, rc, zs) of every mode the ring keeps."""
+def section(phi: float, n: int = 128, ref: dict | None = None) -> list[tuple[float, float]]:
+    """The plasma's cross-section (R, Z) at toroidal angle phi, from every mode."""
     ref = ref or REF
-    rc, zs, nn = ref["r_cos"], ref["z_sin"], (len(ref["r_cos"][0]) - 1) // 2
-    return [(m, j - nn, rc[m][j], zs[m][j]) for m in range(min(len(rc), lay["m"] + 1)) for j in range(len(rc[0]))
-            if abs(j - nn) <= lay["n"] and (rc[m][j] or zs[m][j])]
-
-
-def ring_rz(phi: float, lay: dict, ref: dict | None = None) -> tuple[list[list[float]], list[list[float]]]:
-    """R and Z of the drawn tube along its cross-section at toroidal angle phi, as Fourier series in theta:
-    R = sum_m R[m][0] cos(m t) + R[m][1] sin(m t), and Z the same way. Every m >= 1 term is `thick` times the
-    plasma's."""
-    ref = ref or REF
-    R, Z = [[0.0, 0.0] for _ in range(lay["m"] + 1)], [[0.0, 0.0] for _ in range(lay["m"] + 1)]
-    for m, n, a, b in ring_modes(lay, ref):
-        c, s, k = math.cos(n * ref["n_field_periods"] * phi), math.sin(n * ref["n_field_periods"] * phi), 1 if m == 0 else lay["thick"]
-        R[m][0] += k * a * c
-        R[m][1] += k * a * s
-        Z[m][1] += k * b * c
-        Z[m][0] -= k * b * s
-    return R, Z
-
-
-def _row(phi: float, lay: dict) -> list[list[list[float]]]:
-    """The cross-section at phi on screen: Fourier series in theta for u (right), v (up) and depth (towards the
-    viewer), after turning the ring by yaw, tilting it by elev and rolling it by roll."""
-    R, Z = ring_rz(phi, lay)
-    e, r = math.radians(lay["elev"]), math.radians(lay["roll"])
-    cp, sp = math.cos(phi + lay["yaw"]), math.sin(phi + lay["yaw"])
-    ce, se, cr, sr = math.cos(e), math.sin(e), math.cos(r), math.sin(r)
-    axes = ((cr * cp - sr * se * sp, -sr * ce), (sr * cp + cr * se * sp, cr * ce), (-sp * ce, se))
-    return [[[ku * R[m][i] + kz * Z[m][i] for i in (0, 1)] for m in range(len(R))] for ku, kz in axes]
-
-
-def _ev(c: list[list[float]], t: float) -> float:
-    return sum(a * math.cos(m * t) + b * math.sin(m * t) for m, (a, b) in enumerate(c))
-
-
-def _dev(c: list[list[float]], t: float) -> float:
-    return sum(m * (b * math.cos(m * t) - a * math.sin(m * t)) for m, (a, b) in enumerate(c))
-
-
-def ring_geometry(lay: dict) -> list[dict]:
-    """`rows` cross-sections round the ring: each with its series, its depth, and the theta intervals where the
-    tube's outside faces the viewer (the rest is hidden behind the tube itself)."""
-    out, h, n = [], 1e-4, 96
-    for i in range(lay["rows"]):
-        phi = TAU * i / lay["rows"]
-        row, ahead, back = _row(phi, lay), _row(phi + h, lay), _row(phi - h, lay)
-
-        def facing(t: float) -> float:
-            du, dv = (_ev(ahead[0], t) - _ev(back[0], t)) / (2 * h), (_ev(ahead[1], t) - _ev(back[1], t)) / (2 * h)
-            return dv * _dev(row[0], t) - du * _dev(row[1], t)
-
-        g = [facing(TAU * k / n) for k in range(n)]
-
-        def root(k: int) -> float:
-            a, b = TAU * k / n, TAU * (k + 1) / n
-            for _ in range(12):
-                c = (a + b) / 2
-                a, b = (c, b) if (facing(c) > 0) == (g[k] > 0) else (a, c)
-            return (a + b) / 2
-
-        ups = [root(k) for k in range(n) if g[k] <= 0 < g[(k + 1) % n]]
-        downs = [root(k) for k in range(n) if g[k] > 0 >= g[(k + 1) % n]]
-        iv = [(a, a + min((d - a) % TAU for d in downs)) for a in ups] if ups else ([(0.0, TAU)] if g[0] > 0 else [])
-        out.append({"c": row, "depth": row[2][0][0], "iv": iv})
+    rc, zs, nfp, nn = ref["r_cos"], ref["z_sin"], ref["n_field_periods"], (len(ref["r_cos"][0]) - 1) // 2
+    out = []
+    for k in range(n):
+        t = TAU * k / n
+        r = sum(rc[m][j] * math.cos(m * t - (j - nn) * nfp * phi) for m in range(len(rc)) for j in range(len(rc[0])))
+        z = sum(zs[m][j] * math.sin(m * t - (j - nn) * nfp * phi) for m in range(len(zs)) for j in range(len(zs[0])))
+        out.append((r, z))
     return out
 
 
-def _clip(iv: list[tuple[float, float]], lo: float) -> list[tuple[float, float]]:
-    """The parts of the intervals iv inside the half turn from lo (mod 2 pi)."""
-    out = []
-    for a, b in iv:
-        for k in (-1, 0, 1, 2):
-            s, e = max(a, lo + k * TAU), min(b, lo + k * TAU + math.pi)
-            if e - s > 1e-9:
-                out.append((s, e))
-    return sorted(out)
+def long_axis(pts: list[tuple[float, float]]) -> tuple[float, float]:
+    """Direction (radians from the R axis, mod pi) of a closed curve's long axis, from its second moments of
+    area, and the ratio of its long to its short axis."""
+    a = sxx = szz = sxz = cx = cz = 0.0
+    edges = list(zip(pts, pts[1:] + pts[:1]))
+    for (x0, z0), (x1, z1) in edges:
+        c = x0 * z1 - x1 * z0
+        a, cx, cz = a + c, cx + (x0 + x1) * c, cz + (z0 + z1) * c
+    cx, cz, a = cx / (3 * a), cz / (3 * a), a / 2
+    for (x0, z0), (x1, z1) in edges:
+        x0, x1, z0, z1 = x0 - cx, x1 - cx, z0 - cz, z1 - cz
+        c = x0 * z1 - x1 * z0
+        sxx += (x0 * x0 + x0 * x1 + x1 * x1) * c
+        szz += (z0 * z0 + z0 * z1 + z1 * z1) * c
+        sxz += (x0 * z1 + 2 * x0 * z0 + 2 * x1 * z1 + x1 * z0) * c / 2
+    sxx, szz, sxz = sxx / a, szz / a, sxz / a  # the sums carry the curve's orientation; area moments do not
+    d = math.hypot((sxx - szz) / 2, sxz)
+    return 0.5 * math.atan2(2 * sxz, sxx - szz), math.sqrt(((sxx + szz) / 2 + d) / ((sxx + szz) / 2 - d))
 
 
-def halves(phase: float) -> float:
-    """Where the Dalpha half of theta starts at `phase`; the Hgamma half starts pi later."""
-    return (TAU * phase) % TAU
+@functools.lru_cache(maxsize=4)
+def axis_angles(rows: int) -> tuple[float, ...]:
+    """The long axis round the ring, unwrapped so it changes smoothly: it gains 3 pi on the way round."""
+    out: list[float] = []
+    for i in range(rows):
+        a = long_axis(section(TAU * i / rows))[0]
+        if out:
+            a += math.pi * round((out[-1] - a) / math.pi)
+        out.append(a)
+    return tuple(out)
 
 
-def ring_regions(geo: list[dict], phase: float) -> list[list[list[tuple[float, float]]]]:
-    """Polygons in (u, v) for the far half of the ring in each colour, then the near half in each colour, drawn
-    in that order. Each polygon follows the edges of one band of facing tube from row to row. The halves overlap
-    by a row so no seam shows where they meet."""
-    n = len(geo)
-    far = set(sorted(range(n), key=lambda i: geo[i]["depth"])[: n // 2])
-    layers = []
-    for f in (True, False):
-        s = next(i for i in range(n) if (i in far) == f and ((i - 1) % n in far) != f)
-        size = len(far) if f else n - len(far)
-        layers.append([(s + j) % n for j in range(-1, size + 1)])
-    out = []
-    for idx in layers:
-        for c in (0, 1):
-            lo = (halves(phase) + c * math.pi) % TAU
-            done, runs = [], []
-            for i in idx:
-                pieces, used, nxt = _clip(geo[i]["iv"], lo), set(), []
-                for run in runs:
-                    la, lb = run[-1][1], run[-1][2]
-                    hits = []
-                    for j, (a, b) in enumerate(pieces):
-                        k = round((la + lb - a - b) / 2 / TAU)
-                        if min(lb, b + k * TAU) - max(la, a + k * TAU) > -0.05:
-                            hits.append((j, k))
-                    if len(hits) == 1 and hits[0][0] not in used:
-                        j, k = hits[0]
-                        used.add(j)
-                        run.append((i, pieces[j][0] + k * TAU, pieces[j][1] + k * TAU))
-                        nxt.append(run)
-                    else:
-                        done.append(run)
-                nxt += [[(i, a, b)] for j, (a, b) in enumerate(pieces) if j not in used]
-                runs = nxt
-            polys = []
-            for run in done + runs:
-                # A band that opens, closes, splits or merges between two rows tapers to a point on the next row.
-                if run[0][0] != idx[0]:
-                    run.insert(0, ((run[0][0] - 1) % n, (run[0][1] + run[0][2]) / 2, (run[0][1] + run[0][2]) / 2))
-                if run[-1][0] != idx[-1]:
-                    run.append(((run[-1][0] + 1) % n, (run[-1][1] + run[-1][2]) / 2, (run[-1][1] + run[-1][2]) / 2))
-                polys.append(_band(geo, run))
-            out.append(polys)
-    return out
+def _band(turn: float, rows: int) -> tuple[list, list[float]]:
+    """Screen points of the band's two edges and centre on each row, and whether the band faces you there (the
+    sign of the screen cross product of the ring's direction and the band's width, which changes at a
+    crossover). The band turns about its axis by `turn` of a full turn."""
+    e = math.radians(RING["elev"])
+    ce, se, yaw = math.cos(e), math.sin(e), RING["yaw"] + TAU * turn
+    pts = []
+    for i, a in enumerate(axis_angles(rows)):
+        phi = TAU * i / rows
+        row = []
+        for s in (-1, 1, 0):
+            r, z = 1 + s * RING["w"] * math.cos(a), s * RING["w"] * math.sin(a)
+            x, y = r * math.cos(phi + yaw), r * math.sin(phi + yaw)
+            row.append((RING["cx"] + RING["scale"] * x, RING["cy"] - RING["scale"] * (y * se + z * ce), -y * ce + z * se))
+        pts.append(row)
+    facing = []
+    for i in range(rows):
+        a, b, (m, p, _) = pts[i - 1][2], pts[(i + 1) % rows][2], pts[i]
+        facing.append((b[0] - a[0]) * (p[1] - m[1]) - (b[1] - a[1]) * (p[0] - m[0]))
+    return pts, facing
 
 
-def _pt(geo: list[dict], i: int, t: float) -> tuple[float, float]:
-    return _ev(geo[i]["c"][0], t), _ev(geo[i]["c"][1], t)
+def _edge(pts: list, rows: int, k: float, side: int) -> tuple[float, float, float]:
+    """Edge `side` at fractional row k of the band followed twice round: past one lap its edges have swapped."""
+    i = math.floor(k)
+    def at(j: int) -> tuple[float, float, float]:
+        return pts[j % rows][side if (j // rows) % 2 == 0 else 1 - side]
+    p, q, t = at(i), at(i + 1), k - i
+    return tuple(p[c] + t * (q[c] - p[c]) for c in range(3))
 
 
-def _band(geo: list[dict], run: list[tuple[int, float, float]]) -> list[tuple[float, float]]:
-    """One edge of the band up the rows, across the last row, the other edge back, and across the first row."""
-    def across(i: int, a: float, b: float) -> list[tuple[float, float]]:
-        k = max(1, math.ceil(abs(b - a) / (TAU / 48)))
-        return [_pt(geo, i, a + (b - a) * q / k) for q in range(1, k)]
-    (i0, a0, b0), (i1, a1, b1) = run[0], run[-1]
-    return ([_pt(geo, i, a) for i, a, _ in run] + across(i1, a1, b1)
-            + [_pt(geo, i, b) for i, _, b in run[::-1]] + across(i0, b0, a0))
+def _crossing(pts: list, rows: int, z: int) -> tuple[float, float]:
+    """Where the two edges cross on screen near the crossover between rows z and z + 1: the row along each edge."""
+    best = None
+    for a in range(z - 10, z + 11):
+        for b in range(z - 10, z + 11):
+            p, q, r, s = _edge(pts, rows, a, 0), _edge(pts, rows, a + 1, 0), _edge(pts, rows, b, 1), _edge(pts, rows, b + 1, 1)
+            den = (q[0] - p[0]) * (s[1] - r[1]) - (q[1] - p[1]) * (s[0] - r[0])
+            if abs(den) < 1e-12:
+                continue
+            t = ((r[0] - p[0]) * (s[1] - r[1]) - (r[1] - p[1]) * (s[0] - r[0])) / den
+            u = ((r[0] - p[0]) * (q[1] - p[1]) - (r[1] - p[1]) * (q[0] - p[0])) / den
+            if 0 <= t <= 1 and 0 <= u <= 1:
+                cost = abs(a + t - z - 0.5) + abs(b + u - z - 0.5)
+                if best is None or cost < best[0]:
+                    best = (cost, a + t, b + u)
+    return (best[1], best[2]) if best else (z + 0.5, z + 0.5)
+
+
+def band_pieces(turn: float, rows: int, seam: float | None = None) -> tuple[list[tuple[int, list]], float]:
+    """The band between crossovers, far pieces first: (0 for Dalpha or 1 for Hgamma, screen polygon). `seam`
+    is the toroidal angle of the crossover where the colour stays the same; without it, the crossover furthest
+    from you. Returns the pieces and the seam used, so a sequence of frames can follow the same crossover."""
+    pts, facing = _band(turn, rows)
+    sign = lambda k: facing[k % rows] * (1 if (k // rows) % 2 == 0 else -1)  # noqa: E731
+    zeros = [k for k in range(rows) if (sign(k) > 0) != (sign(k + 1) > 0)]
+    if seam is None:
+        k0 = min(zeros, key=lambda k: pts[k][2][2])
+    else:
+        k0 = min(zeros, key=lambda k: abs((TAU * (k + 0.5) / rows - seam + math.pi) % TAU - math.pi))
+    cuts = [k for k in range(k0, k0 + rows) if (sign(k) > 0) != (sign(k + 1) > 0)] + [k0 + rows]
+    ends = {z: _crossing(pts, rows, z) for z in cuts}
+    first = sign(k0 + 1) > 0
+    pieces = []
+    for za, zb in zip(cuts, cuts[1:]):
+        (a0, b0), (a1, b1) = ends[za], ends[zb]
+        left = [_edge(pts, rows, a0, 0)] + [_edge(pts, rows, k, 0) for k in range(math.floor(a0) + 1, math.ceil(a1))] + [_edge(pts, rows, a1, 0)]
+        right = [_edge(pts, rows, b0, 1)] + [_edge(pts, rows, k, 1) for k in range(math.floor(b0) + 1, math.ceil(b1))] + [_edge(pts, rows, b1, 1)]
+        poly = left + right[::-1]
+        colour = 0 if (sign((za + zb) // 2) > 0) == first else 1
+        pieces.append((sum(p[2] for p in poly) / len(poly), colour, [p[:2] for p in poly]))
+    pieces.sort(key=lambda p: p[0])
+    return [(c, poly) for _, c, poly in pieces], TAU * (k0 + 0.5) / rows
 
 
 def _simplify(pts: list[tuple[float, float]], tol: float) -> list[tuple[float, float]]:
@@ -265,92 +237,68 @@ def _simplify(pts: list[tuple[float, float]], tol: float) -> list[tuple[float, f
     return dp(pts[: far + 1])[:-1] + dp(pts[far:] + [pts[0]])[:-1]
 
 
-@functools.lru_cache(maxsize=8)
-def _geometry(key: tuple) -> list[dict]:
-    return ring_geometry(dict(key))
-
-
-def ring_paths(phase: float = REST, lay: dict = RING_L) -> list[str]:
-    """Four paths: the far half in Dalpha and Hgamma, then the near half in Dalpha and Hgamma."""
-    geo = _geometry(tuple(sorted(lay.items())))
-    out = []
-    for polys in ring_regions(geo, phase):
-        d = ""
-        for poly in polys:
-            pts = _simplify([(lay["cx"] + lay["scale"] * u, lay["cy"] - lay["scale"] * v) for u, v in poly], lay["tol"])
-            if len(pts) >= 3:
-                d += "M" + "L".join(f"{_f(x, lay['nd'])} {_f(y, lay['nd'])}" for x, y in pts) + "Z"
-        out.append(d)
-    return out
-
-
 def _f(v: float, nd: int = 2) -> str:
     s = f"{v:.{nd}f}".rstrip("0").rstrip(".")
     return "0" if s == "-0" else s
 
 
-def _bowl(x0: float, x1: float, top: float, bottom: float, foot: float, k: float) -> str:
-    """Profile of a bowl open at the top: vertical at the rim, curving in to a flat foot."""
-    w, h = x1 - x0, bottom - top
-    fx0, fx1 = x0 + w * (1 - foot) / 2, x1 - w * (1 - foot) / 2
-    return (f"M{_f(x0)} {_f(top)}C{_f(x0)} {_f(top + k * h)} {_f(fx0 - (fx0 - x0) * .35)} {_f(bottom)} {_f(fx0)} {_f(bottom)}"
-            f"H{_f(fx1)}C{_f(fx1 + (x1 - fx1) * .35)} {_f(bottom)} {_f(x1)} {_f(top + k * h)} {_f(x1)} {_f(top)}Z")
+def _d(poly: list[tuple[float, float]], q: dict) -> str:
+    return "M" + "L".join(f"{_f(x, q['nd'])} {_f(y, q['nd'])}" for x, y in _simplify(poly, q["tol"])) + "Z"
 
 
-def _annulus(cx: float, cy: float, ro: float, ri: float) -> str:
-    return (f"M{_f(cx - ro)} {_f(cy)}a{_f(ro)} {_f(ro)} 0 1 0 {_f(2 * ro)} 0a{_f(ro)} {_f(ro)} 0 1 0 {_f(-2 * ro)} 0Z"
-            f"M{_f(cx - ri)} {_f(cy)}a{_f(ri)} {_f(ri)} 0 1 1 {_f(2 * ri)} 0a{_f(ri)} {_f(ri)} 0 1 1 {_f(-2 * ri)} 0Z")
+@functools.lru_cache(maxsize=4)
+def ring_frames(frames: int = FRAMES, rows: int = COARSE["rows"]) -> tuple[tuple[tuple[int, list], ...], ...]:
+    """Pieces for `frames` evenly spaced poses over one turn, following one seam crossover all the way round."""
+    out, seam = [], None
+    for q in range(frames):
+        pieces, seam = band_pieces(q / frames, rows, seam)
+        out.append(tuple(pieces))
+    return tuple(out)
 
 
-def _pill(x0: float, x1: float, y: float, h: float) -> str:
-    r = h / 2
-    return f"M{_f(x0 + r)} {_f(y - r)}H{_f(x1 - r)}a{_f(r)} {_f(r)} 0 0 1 0 {_f(h)}H{_f(x0 + r)}a{_f(r)} {_f(r)} 0 0 1 0 {_f(-h)}Z"
+def steam(fills=None, q: dict = COARSE, frame: int = 0, frames: int = FRAMES) -> str:
+    """One pose of the band. Without fills its paths take the theme's colours from CSS classes."""
+    pieces = ring_frames(frames, q["rows"])[frame]
+    if fills is not None:
+        return "".join(f'<path d="{_d(p, q)}" fill="{fills[c]}"/>' for c, p in pieces)
+    return "".join(f'<path class="ign-p{"ab"[c]}" d="{_d(p, q)}"/>' for c, p in pieces)
+
+
+def _ellipse(cx: float, cy: float, rx: float, ry: float, sweep: int = 1) -> str:
+    return (f"M{_f(cx - rx)} {_f(cy)}a{_f(rx)} {_f(ry)} 0 1 {sweep} {_f(2 * rx)} 0"
+            f"a{_f(rx)} {_f(ry)} 0 1 {sweep} {_f(-2 * rx)} 0Z")
 
 
 def cup_paths(g: dict = CUP_L) -> dict:
-    """The bowl, its handle (a ring, drawn only outside the bowl) and the saucer."""
-    return {"bowl": _bowl(g["x0"], g["x1"], g["top"], g["bottom"], g["foot"], g["k"]),
-            "handle": _annulus(g["hx"], g["hy"], g["ro"], g["ri"]), "saucer": _pill(g["sx0"], g["sx1"], g["sy"], g["sh"])}
+    """The cup's outline (the top half of its rim, its sides and its foot), the opening inside the rim, the
+    handle (a ring) and the saucer."""
+    cx, top, rx, ry, lip = g["cx"], g["top"], g["rx"], g["rx"] * g["k"], g["lip"]
+    fy, frx, mid = g["foot"], g["frx"], top + (g["foot"] - top) * 0.62
+    outline = (f"M{_f(cx - rx)} {_f(top)}A{_f(rx)} {_f(ry)} 0 0 1 {_f(cx + rx)} {_f(top)}"
+               f"C{_f(cx + rx)} {_f(mid)} {_f(cx + frx + 3)} {_f(fy)} {_f(cx + frx)} {_f(fy)}"
+               f"H{_f(cx - frx)}C{_f(cx - frx - 3)} {_f(fy)} {_f(cx - rx)} {_f(mid)} {_f(cx - rx)} {_f(top)}Z")
+    return {"outline": outline, "opening": _ellipse(cx, top - lip * 0.25, rx - lip, ry - lip * 0.7, 0),
+            "handle": _ellipse(g["hx"], g["hy"], g["ro"], g["ro"]) + _ellipse(g["hx"], g["hy"], g["ri"], g["ri"], 0),
+            "saucer": _ellipse(g["sx"], g["sy"], g["srx"], g["sry"])}
 
 
 def cup(fill: str, g: dict = CUP_L, prefix: str = "ign") -> str:
-    """The cup in one fill. Clip ids are prefixed so several cups can share a page."""
+    """The cup in one fill: the handle under the body, and the saucer stopping `gap` short of the body, so the
+    cup stands on it. Mask ids are prefixed so several cups can share a page."""
     p = cup_paths(g)
-    return (f'<g fill="{fill}"><clipPath id="{prefix}-out"><path d="M0 0H64V64H0Z{p["bowl"]}" clip-rule="evenodd"/>'
-            f'</clipPath><path d="{p["handle"]}" fill-rule="evenodd" clip-path="url(#{prefix}-out)"/>'
-            f'<path d="{p["bowl"]}"/><path d="{p["saucer"]}"/></g>')
+    return (f'<mask id="{prefix}-s" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64">'
+            f'<path d="M0 0H64V64H0Z" fill="#fff"/><path d="{p["outline"]}" stroke="#000" stroke-width="{_f(2 * g["gap"])}"/></mask>'
+            f'<g fill="{fill}"><path d="{p["handle"]}" fill-rule="evenodd"/>'
+            f'<path d="{p["outline"]}{p["opening"]}" fill-rule="evenodd"/><path d="{p["saucer"]}" mask="url(#{prefix}-s)"/></g>')
 
 
-def steam(phase: float = REST, fills=None, lay: dict = RING_L) -> str:
-    """The smoke ring. Without fills its paths take the theme's colours from CSS classes, in a group the page can
-    hide while a moving copy is shown."""
-    paths = ring_paths(phase, lay)
-    if fills is not None:
-        return "".join(f'<path d="{d}" fill="{fills[k % 2]}"/>' for k, d in enumerate(paths))
-    return '<g class="ign-ring">' + "".join(f'<path class="ign-p{"ab"[k % 2]}" d="{d}"/>' for k, d in enumerate(paths)) + "</g>"
-
-
-def mark_body(mode: str = "light", phase: float = REST, prefix: str = "ign", small: bool = False) -> str:
-    lay, g = (RING_S, CUP_S) if small else (RING_L, CUP_L)
-    return steam(phase, STEAM[mode], lay) + cup(CUP[mode], g, prefix)
+def mark_body(mode: str = "light", prefix: str = "ign", small: bool = False) -> str:
+    return steam(STEAM[mode], COARSE if small else FINE) + cup(CUP[mode], CUP_S if small else CUP_L, prefix)
 
 
 def mark(size: int = 64, mode: str = "light") -> str:
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="{size}" height="{size}">'
             f'<title>Ignition</title>{mark_body(mode, small=size <= 32)}</svg>')
-
-
-def mark_animated(mode: str = "light", frames: int = FRAMES // 2) -> str:
-    """The moving mark as a standalone file: `frames` poses side by side in one strip, which a CSS animation steps
-    through in ROLL_S seconds. Anyone who asks for less motion sees the first pose."""
-    lay = {**RING_L, "rows": 128, "tol": 0.08, "nd": 1}
-    strip = "".join(f'<g transform="translate({64 * q} 0)">{steam(REST + q / frames, STEAM[mode], lay)}</g>'
-                    for q in range(frames))
-    css = (f"@keyframes roll{{to{{transform:translateX({-64 * frames}px)}}}}"
-           f".roll{{animation:roll {ROLL_S}s steps({frames}) infinite}}"
-           "@media (prefers-reduced-motion:reduce){.roll{animation:none}}")
-    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">'
-            f'<title>Ignition</title><style>{css}</style><g class="roll">{strip}</g>{cup(CUP[mode])}</svg>')
 
 
 def mark_small(mode: str = "light") -> str:
@@ -359,34 +307,54 @@ def mark_small(mode: str = "light") -> str:
             f'<title>Ignition</title>{mark_body(mode, small=True)}</svg>')
 
 
+def _strip(frames: int, fills=None, ids: bool = False) -> str:
+    return "".join(f'<g transform="translate({64 * q} 0)"><g{f" id={chr(34)}ign-f{q}{chr(34)}" if ids else ""}>'
+                   f'{steam(fills, COARSE, q, frames)}</g></g>' for q in range(frames))
+
+
+def mark_animated(mode: str = "light", frames: int = FRAMES // 2) -> str:
+    """The moving mark as a standalone file: `frames` poses side by side in one strip, which a CSS animation
+    steps through in TURN_S seconds. Anyone who asks for less motion sees the first pose."""
+    css = (f"@keyframes turn{{to{{transform:translateX({-64 * frames}px)}}}}"
+           f".turn{{animation:turn {TURN_S}s steps({frames}) infinite}}"
+           "@media (prefers-reduced-motion:reduce){.turn{animation:none}}")
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">'
+            f'<title>Ignition</title><style>{css}</style><g class="turn">{_strip(frames, STEAM[mode])}</g>'
+            f'{cup(CUP[mode])}</svg>')
+
+
+def strip_file() -> str:
+    """Every pose of the moving band, for web/index.html: the nav and footer marks show the whole strip and CSS
+    steps it along; the Brand page shows one pose (#ign-f<n>) at a time. Colours come from the page's CSS."""
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0"><defs><g id="ign-strip">'
+            f'{_strip(FRAMES, ids=True)}</g></defs></svg>')
+
+
 def favicon() -> str:
     """16 to 32 px: the small mark on an ink tile, so it reads on light and dark tab bars alike."""
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="13" '
-            f'fill="{INK}"/>{steam(REST, STEAM["dark"], RING_S)}{cup(D["ink"], CUP_S, "i")}</svg>')
+            f'fill="{INK}"/>{steam(STEAM["dark"])}{cup(D["ink"], CUP_S, "i")}</svg>')
 
 
 def inline_data() -> dict:
-    """What the interface needs to draw the moving ring: the kept modes, both layouts and the timing."""
-    keys = ("elev", "roll", "yaw", "thick", "cx", "cy", "scale", "rows", "nd")
-    return {"src": REF["source"], "nfp": REF["n_field_periods"], "modes": [list(m) for m in ring_modes(RING_L)],
-            "roll": ROLL_S, "rest": REST, "frames": FRAMES,
-            "l": {k: RING_L[k] for k in keys}, "s": {k: RING_S[k] for k in keys}}
+    """What the interface needs to move the mark: where the poses are, how many, and the time for a turn."""
+    return {"src": REF["source"], "strip": "/brand/mark-strip.svg", "frames": FRAMES, "turn": TURN_S}
 
 
 def inline_defs() -> str:
-    """The shapes and data web/index.html draws the nav, footer and Brand page marks from: a small mark
-    (32 px and under) drawn still in the page, and a large one, used only on the Brand page, that the script
-    draws when it appears."""
-    empty = '<g class="ign-ring">' + "".join(f'<path id="ign-l{k}" class="ign-p{"ab"[k % 2]}" d=""/>' for k in range(4)) + "</g>"
-    marks = (f'<g id="ign-s">{steam(REST, None, RING_S)}{cup("currentColor", CUP_S, "igns")}</g>'
-             f'<g id="ign-l">{empty}{cup("currentColor", CUP_L, "ignl")}</g>')
+    """The shapes and data web/index.html draws the nav, footer and Brand page marks from: the band's first
+    pose (#ign-r0), a small mark with it (32 px and under), and a large one whose band the Brand page's script
+    can switch to other poses (#ign-lr)."""
+    marks = (f'<g id="ign-r0" class="ign-ring">{steam()}</g>'
+             f'<g id="ign-s"><use href="#ign-r0"/>{cup("currentColor", CUP_S, "igns")}</g>'
+             f'<g id="ign-l"><use id="ign-lr" href="#ign-r0"/>{cup("currentColor", CUP_L, "ignl")}</g>')
     data = json.dumps(inline_data(), separators=(",", ":"))
     return f'<defs>{marks}</defs><script type="application/json" id="ign-plasma">{data}</script>'
 
 
 def write_inline(index: Path) -> None:
     html = index.read_text()
-    new, n = re.subn(r'<defs><(?:path|g) id="ign-(?:cup|s)".*?</script>', lambda _: inline_defs(), html, count=1, flags=re.S)
+    new, n = re.subn(r'<defs><(?:path|g) id="ign-(?:cup|s|r0)".*?</script>', lambda _: inline_defs(), html, count=1, flags=re.S)
     if n != 1:
         raise SystemExit(f"{index}: the nav mark's <defs> block is missing")
     index.write_text(new)
@@ -456,7 +424,7 @@ font-family:"IBM Plex Sans",sans-serif}}
 .c{{position:absolute;inset:0 0 56px 0;padding:58px 0 0 72px}}
 .dom{{display:flex;align-items:center;gap:14px;font:800 30px Archivo,sans-serif;font-stretch:125%}}
 .dom b{{font-weight:800}} .dom span{{color:{D['muted']};font-weight:600}}
-h1{{font:800 92px/.94 Archivo,sans-serif;font-stretch:112%;letter-spacing:-.028em;margin:64px 0 26px;max-width:7.6em}}
+h1{{font:800 92px/.94 Archivo,sans-serif;font-stretch:112%;letter-spacing:-.028em;margin:64px 0 26px;max-width:7.6em;text-wrap:balance}}
 p{{font-size:28px;line-height:1.38;margin:0;color:{D['body-ink']};max-width:21em}}
 .big{{position:absolute;right:40px;top:40px}}
 .sp{{position:absolute;left:0;right:0;bottom:0;height:56px}}
@@ -483,10 +451,10 @@ def _shot(html: str, out: Path, width: int = 1200, height: int = 630) -> None:
 
 
 def big_mark(size: int = 470) -> str:
-    """The mark for the social cards, whole, saucer included: the cup in a quiet tone, so the ring and the
+    """The mark for the social cards, whole, saucer included: the cup in a quiet tone, so the band and the
     headline lead."""
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="{size}" height="{size}">'
-            f'{steam(REST, STEAM["dark"])}{cup(D["rule"], prefix="og")}</svg>')
+            f'{steam(STEAM["dark"], FINE)}{cup(D["rule"], prefix="og")}</svg>')
 
 
 def og_home() -> str:
@@ -532,6 +500,8 @@ def main() -> None:
     (web / "mark-dark.svg").write_text(mark(64, "dark"))
     (web / "mark-small.svg").write_text(mark_small())
     (web / "mark-small-dark.svg").write_text(mark_small("dark"))
+    (web / "brand").mkdir(exist_ok=True)
+    (web / "brand" / "mark-strip.svg").write_text(strip_file())
     (web / "mark-animated.svg").write_text(mark_animated())
     (web / "mark-animated-dark.svg").write_text(mark_animated("dark"))
     (web / "logo.svg").write_text(lockup())

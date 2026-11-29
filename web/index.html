@@ -216,7 +216,7 @@ header.top .wrap{display:flex;align-items:center;gap:24px;height:62px}
 .wordmark{position:relative}.ign-ring{visibility:var(--ign-ring,visible)}.ign-on>svg.ign-live{--ign-ring:hidden}
 /* The moving nav and footer marks: a strip of poses the script draws once, stepped along on the compositor. */
 .ign-win{position:absolute;left:0;top:50%;width:32px;height:32px;margin-top:-16px;overflow:hidden;pointer-events:none}
-.wordmark .ign-win svg{display:block;width:auto;height:32px;animation:ign-roll 8s steps(48) infinite}
+.wordmark .ign-win svg{display:block;width:auto;height:32px;animation:ign-roll 12s steps(96) infinite}
 @keyframes ign-roll{to{transform:translateX(-100%)}}.ign-defs{position:absolute;width:0;height:0;overflow:hidden}
 /* The site-wide motion setting: the button next to the logo and at the foot of every page, or the system's reduced-motion setting. */
 :root[data-motion=off] *,:root[data-motion=off] *::before,:root[data-motion=off] *::after{animation:none!important}
@@ -755,7 +755,7 @@ a.grp{color:var(--muted);text-decoration:underline;text-decoration-color:var(--r
 <a class="skip" href="#app">Skip to content</a>
 <header class="top"><div class="wrap">
   <a class="wordmark" href="/" data-link aria-label="ignition.cafe home" id="brand">
-    <svg viewBox="0 0 64 64" aria-hidden="true" class="ign-live"><defs><g id="ign-s"><g class="ign-ring"><path class="ign-pa" d="M45.5 32.2L42.4 32.6L42.7 32ZM48.9 29.5L49.1 27.5L48.8 25.7L48.1 23.6L46.5 20.2L44.4 17L48.1 22.5L50.2 26.8L50.7 28.8L50.6 30.6L50.2 30ZM41.6 26.8L40.9 24.4L39.7 22.3L38.1 20.2L36.1 18.3L33.9 16.5L31.4 15.1L30.1 14.6L29 14.6L27.7 15L30.2 14.3L32.6 14.4L33.8 14.7L36 16.1L38 18.2L39.6 20.9L40.8 23.9ZM28 11.5L12.8 12.9L11.1 13.2L10.1 13.9L8 17.7L9.9 14.1L10.7 13.4L12.5 12.7L14.6 12.1L17.7 11.6ZM12.4 23.1L9.1 22.5L7.7 22.6L9 21L9.4 21.8L10.3 22.5Z"/><path class="ign-pb" d="M42.7 32L42.4 32.6L41.4 32.6L40.8 32.2L40.5 30.5L40.7 31L41.3 31.5ZM45.7 29L43.9 29.5L42.8 30.1L41.4 31.4L41.7 29.7L41.5 26.5L40.8 23.9L39.6 20.9L38 18.2L37.1 17.1L35 15.3L33.8 14.7L31.4 14.2L29 14.6L27 15.8L21.5 20.7L19.3 22.1L17 23L15.8 23.2L13.6 23.3L11.7 23L9.8 22.1L11.2 16.7L10.4 13.6L11.1 13.2L12.1 13L28.1 11.4L33.5 10.5L35.9 10.6L38.2 11.5L40.5 13L43.5 15.9L45.9 19.1L47.6 22.5L48.5 24.6L49 26.6L49.1 28.3L48.9 29.5ZM10.9 20L9.4 21.8L9 21L10.8 18.2L11.2 16.6ZM10.8 13.6L11 14.3L10.9 14.1L11.4 14.5L11 14.3L10.4 14.5L9.5 15.2L10.1 13.9Z"/><path class="ign-pa" d="M7.8 22.6L9 21L8.5 21.9ZM9.6 14.7L9.3 16.6L9.4 19.3L10 22.5L10.9 24.8L12.1 27L13.7 29L15.8 30.6L18.1 31.7L20.7 32.3L25 32.5L38.4 30.8L46.7 30.9L48.3 30.4L48.9 29.5L49 29L50.3 29.2L50.7 29.6L50.4 31.4L49.4 32.9L46.9 34.8L44.7 35.8L40.9 37.1L34 39L29.8 39.9L25.8 40L23.4 39.6L22.3 39.1L20.2 37.7L15.2 33L9.3 28.3L7.4 26.1L6.7 24.2L6.7 22.4L7 21L8 17.7L8.9 15.8ZM43.1 31L44.4 31.8L45.5 32.2L42.6 32.2L42.9 30.8Z"/><path class="ign-pb" d="M11.1 14.2L13.3 15.6L14.6 16.9L16.4 19.9L17.7 24L19.6 32.5L15.8 30.6L13.7 29L12.1 27L10.9 24.8L9.7 21.4L9.3 17.4L9.6 14.7L10.4 14.1ZM18.7 31.5L19.8 33L20.2 33.3L19 32.1ZM26.4 32.4L30.7 31.6L34.5 30.2L36.6 28.8L40.4 25.6L40.9 25.5L41.8 26L44.6 28.3L45.8 29L45.4 29L49 29L48.9 29.5L48.3 30.4L46.7 30.9L38.4 30.8L34.7 31.1ZM40.8 27.5L41.5 28.9L42.9 30.8L42.6 32.2L41.3 31.9L40.6 31.4L40.5 29L40.6 26.6Z"/></g><g fill="currentColor"><clipPath id="igns-out"><path d="M0 0H64V64H0ZM8 42C8 52.4 14.67 55 18.26 55H35.74C39.33 55 46 52.4 46 42Z" clip-rule="evenodd"/></clipPath><path d="M42.5 46.5a6 6 0 1 0 12 0a6 6 0 1 0 -12 0ZM45.3 46.5a3.2 3.2 0 1 1 6.4 0a3.2 3.2 0 1 1 -6.4 0Z" fill-rule="evenodd" clip-path="url(#igns-out)"/><path d="M8 42C8 52.4 14.67 55 18.26 55H35.74C39.33 55 46 52.4 46 42Z"/><path d="M4 56.5H60a2 2 0 0 1 0 4H4a2 2 0 0 1 0 -4Z"/></g></g><g id="ign-l"><g class="ign-ring"><path id="ign-l0" class="ign-pa" d=""/><path id="ign-l1" class="ign-pb" d=""/><path id="ign-l2" class="ign-pa" d=""/><path id="ign-l3" class="ign-pb" d=""/></g><g fill="currentColor"><clipPath id="ignl-out"><path d="M0 0H64V64H0ZM11 43C11 54.05 17.41 56 20.86 56H35.14C38.59 56 45 54.05 45 43Z" clip-rule="evenodd"/></clipPath><path d="M42 47.5a5 5 0 1 0 10 0a5 5 0 1 0 -10 0ZM44.4 47.5a2.6 2.6 0 1 1 5.2 0a2.6 2.6 0 1 1 -5.2 0Z" fill-rule="evenodd" clip-path="url(#ignl-out)"/><path d="M11 43C11 54.05 17.41 56 20.86 56H35.14C38.59 56 45 54.05 45 43Z"/><path d="M4.4 57.2H59.6a1.4 1.4 0 0 1 0 2.8H4.4a1.4 1.4 0 0 1 0 -2.8Z"/></g></g></defs><script type="application/json" id="ign-plasma">{"src":"median of 10,882 boundaries with three field periods from 48 accepted entries on track S3","nfp":3,"modes":[[0,0,1.01,0.0],[0,1,0.022789,-0.169208],[1,-1,-0.042826,-0.082722],[1,0,0.10501,-0.114092],[1,1,-0.019583,0.027124],[2,-1,0.008518,-0.009337],[2,0,-0.004486,-0.001871],[2,1,-0.003882,-0.003198]],"roll":8,"rest":0.8333333333333334,"frames":48,"l":{"elev":34,"roll":-14,"yaw":0.87,"thick":1.25,"cx":28.5,"cy":25,"scale":17,"rows":192,"nd":2},"s":{"elev":30,"roll":-14,"yaw":0.87,"thick":1.6,"cx":28,"cy":24.5,"scale":19,"rows":96,"nd":1}}</script><use href="#ign-s"/></svg>
+    <svg viewBox="0 0 64 64" aria-hidden="true" class="ign-live"><defs><g id="ign-r0" class="ign-ring"><path class="ign-pa" d="M29.7 10.9L26.7 10.2L22.6 9.9L21 10.1L19.4 11L17.8 12.7L17.4 13.7L17.1 14.7L17 16.3L17.2 18.1L17.5 19.3L17.9 20.2L18.7 19.2L19.9 18.1L24.3 14.7L26.6 12.5L28 11.7Z"/><path class="ign-pa" d="M28.6 30L30.5 30.7L32.3 31L34.1 30.8L36.5 30.1L38.7 29.1L40.2 28.1L41.4 26.8L42.6 24.9L43.4 23.1L43.7 21.5L43.7 19.8L43.2 17.8L42.3 15.8L41.3 14.3L40 13.1L38.3 12L36 10.9L33.9 10.4L32 10.4L29.7 10.9L31.3 11.6L33.1 12.7L35.1 14L36.4 15.1L37.2 16.2L37.6 17.2L38 18.7L38.1 19.8L37.8 20.8L37.8 22.2L37.6 23.1L36.8 24.8L35.9 26L34.9 26.9L33.1 28L30.4 29.4Z"/><path class="ign-pb" d="M17.9 20.2L19.7 22.4L23.6 25.9L25.8 28.2L27.1 29.2L28.6 30L25.8 30.5L21.7 30.6L20.1 30.3L18.6 29.4L17.2 27.7L16.8 26.7L16.7 25.6L16.7 24.3L17 22.5L17.4 21.3Z"/></g><g id="ign-s"><use href="#ign-r0"/><mask id="igns-s" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64"><path d="M0 0H64V64H0Z" fill="#fff"/><path d="M13.5 41A15.5 6.2 0 0 1 44.5 41C44.5 48.75 39.5 53.5 36.5 53.5H21.5C18.5 53.5 13.5 48.75 13.5 41Z" stroke="#000" stroke-width="3"/></mask><g fill="currentColor"><path d="M40.3 45.5a6.2 6.2 0 1 1 12.4 0a6.2 6.2 0 1 1 -12.4 0ZM43.4 45.5a3.1 3.1 0 1 0 6.2 0a3.1 3.1 0 1 0 -6.2 0Z" fill-rule="evenodd"/><path d="M13.5 41A15.5 6.2 0 0 1 44.5 41C44.5 48.75 39.5 53.5 36.5 53.5H21.5C18.5 53.5 13.5 48.75 13.5 41ZM16.9 40.15a12.1 3.82 0 1 0 24.2 0a12.1 3.82 0 1 0 -24.2 0Z" fill-rule="evenodd"/><path d="M3 57a27 4.8 0 1 1 54 0a27 4.8 0 1 1 -54 0Z" mask="url(#igns-s)"/></g></g><g id="ign-l"><use id="ign-lr" href="#ign-r0"/><mask id="ignl-s" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64"><path d="M0 0H64V64H0Z" fill="#fff"/><path d="M14.5 41A14.5 5.8 0 0 1 43.5 41C43.5 48.75 38.5 53.5 35.5 53.5H22.5C19.5 53.5 14.5 48.75 14.5 41Z" stroke="#000" stroke-width="2.2"/></mask><g fill="currentColor"><path d="M39.6 45.5a5.4 5.4 0 1 1 10.8 0a5.4 5.4 0 1 1 -10.8 0ZM42 45.5a3 3 0 1 0 6 0a3 3 0 1 0 -6 0Z" fill-rule="evenodd"/><path d="M14.5 41A14.5 5.8 0 0 1 43.5 41C43.5 48.75 38.5 53.5 35.5 53.5H22.5C19.5 53.5 14.5 48.75 14.5 41ZM17.1 40.35a11.9 3.98 0 1 0 23.8 0a11.9 3.98 0 1 0 -23.8 0Z" fill-rule="evenodd"/><path d="M5 57a25 3.6 0 1 1 50 0a25 3.6 0 1 1 -50 0Z" mask="url(#ignl-s)"/></g></g></defs><script type="application/json" id="ign-plasma">{"src":"median of 10,882 boundaries with three field periods from 48 accepted entries on track S3","strip":"/brand/mark-strip.svg","frames":96,"turn":12}</script><use href="#ign-s"/></svg>
     <span>ignition<span class="tld">.cafe</span></span></a>
   <button type="button" class="motion markmotion" data-motion-toggle title="Pause animations" hidden><svg viewBox="0 0 12 12" aria-hidden="true"><path class="i-pause" d="M2 1h3v10H2zM7 1h3v10H7z"/><path class="i-play" d="M2 1l9 5-9 5z"/></svg><span class="lbl">Pause animations</span></button>
   <nav class="main" id="nav" aria-label="Main">
@@ -867,116 +867,51 @@ function setMotion(on, save){
   document.addEventListener("click", e => { if (e.target.closest("[data-motion-toggle]")) setMotion(!motionOn(), true); });
 }
 
-/* ---------- the mark: a smoke ring drawn from the plasma's boundary, as in scripts/make_brand.py ---------- */
+/* ---------- the mark: a twisted band whose poses scripts/make_brand.py draws into /brand/mark-strip.svg ---------- */
 const IGN = (() => { try { return JSON.parse(document.getElementById("ign-plasma").textContent); } catch (e) { return null; } })();
-const ignF = (v, nd) => v.toFixed(nd).replace(/\.?0+$/, "");
-const ignGeo = {};
-function ignGeometry(v){
-  // Rows round the ring, each the cross-section at one angle as Fourier series in theta for u (right), v (up) and
-  // depth, with the theta intervals where the tube's outside faces the viewer.
-  if (ignGeo[v]) return ignGeo[v];
-  const L = IGN[v], T = 2*Math.PI, M = Math.max(...IGN.modes.map(x => x[0])) + 1;
-  const e = L.elev*Math.PI/180, r = L.roll*Math.PI/180, ce = Math.cos(e), se = Math.sin(e), cr = Math.cos(r), sr = Math.sin(r);
-  const row = phi => {
-    const R = [...Array(M)].map(() => [0, 0]), Z = [...Array(M)].map(() => [0, 0]);
-    IGN.modes.forEach(([m, n, a, b]) => { const c = Math.cos(n*IGN.nfp*phi), s = Math.sin(n*IGN.nfp*phi), k = m ? L.thick : 1; R[m][0] += k*a*c; R[m][1] += k*a*s; Z[m][1] += k*b*c; Z[m][0] -= k*b*s; });
-    const cp = Math.cos(phi + L.yaw), sp = Math.sin(phi + L.yaw);
-    return [[cr*cp - sr*se*sp, -sr*ce], [sr*cp + cr*se*sp, cr*ce], [-sp*ce, se]].map(([ku, kz]) => R.map((_, m) => [ku*R[m][0] + kz*Z[m][0], ku*R[m][1] + kz*Z[m][1]]));
-  };
-  const ev = (c, t) => c.reduce((s, [a, b], m) => s + a*Math.cos(m*t) + b*Math.sin(m*t), 0);
-  const dev = (c, t) => c.reduce((s, [a, b], m) => s + m*(b*Math.cos(m*t) - a*Math.sin(m*t)), 0);
-  const out = [], h = 1e-4, n = 96;
-  for (let i = 0; i < L.rows; i++){
-    const phi = T*i/L.rows, c = row(phi), f = row(phi + h), b = row(phi - h);
-    const facing = t => (ev(f[1], t) - ev(b[1], t))/(2*h)*dev(c[0], t) - (ev(f[0], t) - ev(b[0], t))/(2*h)*dev(c[1], t);
-    const g = [...Array(n)].map((_, k) => facing(T*k/n));
-    const root = k => { let a = T*k/n, z = T*(k + 1)/n; for (let q = 0; q < 12; q++){ const m = (a + z)/2; if ((facing(m) > 0) === (g[k] > 0)) a = m; else z = m; } return (a + z)/2; };
-    const ups = [], downs = [];
-    for (let k = 0; k < n; k++){ const g1 = g[(k + 1) % n]; if (g[k] <= 0 && g1 > 0) ups.push(root(k)); if (g[k] > 0 && g1 <= 0) downs.push(root(k)); }
-    const iv = ups.length ? ups.map(a => [a, a + Math.min(...downs.map(d => ((d - a) % T + T) % T))]) : g[0] > 0 ? [[0, T]] : [];
-    out.push({c, depth: c[2][0][0], iv});
-  }
-  out.ev = ev;
-  return ignGeo[v] = out;
-}
-function ignPaths(phase, v){
-  // Four paths: the far half of the ring in each colour, then the near half; see ring_regions in make_brand.py.
-  const geo = ignGeometry(v), L = IGN[v], T = 2*Math.PI, n = geo.length, ev = geo.ev;
-  const pt = (i, t) => [L.cx + L.scale*ev(geo[i].c[0], t), L.cy - L.scale*ev(geo[i].c[1], t)];
-  const clip = (iv, lo) => { const o = []; iv.forEach(([a, b]) => [-1, 0, 1, 2].forEach(k => { const s = Math.max(a, lo + k*T), e = Math.min(b, lo + k*T + Math.PI); if (e - s > 1e-9) o.push([s, e]); })); return o.sort((x, y) => x[0] - y[0]); };
-  const far = new Set([...Array(n).keys()].sort((a, b) => geo[a].depth - geo[b].depth).slice(0, n >> 1));
-  const out = [];
-  [true, false].forEach(fr => {
-    const s = [...Array(n).keys()].find(i => far.has(i) === fr && far.has((i - 1 + n) % n) !== fr), size = fr ? far.size : n - far.size;
-    const idx = [...Array(size + 2)].map((_, j) => (s + j - 1 + n) % n);
-    [0, 1].forEach(c => {
-      const lo = ((c*Math.PI + T*phase) % T + T) % T, done = [];
-      let runs = [];
-      idx.forEach(i => {
-        const pieces = clip(geo[i].iv, lo), used = new Set(), nxt = [];
-        runs.forEach(run => {
-          const [, la, lb] = run[run.length - 1], hits = [];
-          pieces.forEach(([a, b], j) => { const k = Math.round((la + lb - a - b)/2/T); if (Math.min(lb, b + k*T) - Math.max(la, a + k*T) > -0.05) hits.push([j, k]); });
-          if (hits.length === 1 && !used.has(hits[0][0])) { const [j, k] = hits[0]; used.add(j); run.push([i, pieces[j][0] + k*T, pieces[j][1] + k*T]); nxt.push(run); } else done.push(run);
-        });
-        pieces.forEach(([a, b], j) => { if (!used.has(j)) nxt.push([[i, a, b]]); });
-        runs = nxt;
-      });
-      let d = "";
-      done.concat(runs).forEach(run => {
-        const mid = r => (r[1] + r[2])/2, f = v => ignF(v, L.nd);
-        if (run[0][0] !== idx[0]) run.unshift([(run[0][0] - 1 + n) % n, mid(run[0]), mid(run[0])]);
-        const z = run[run.length - 1]; if (z[0] !== idx[idx.length - 1]) run.push([(z[0] + 1) % n, mid(z), mid(z)]);
-        const across = (i, a, b) => { const k = Math.max(1, Math.ceil(Math.abs(b - a)/(T/48))); return [...Array(k - 1)].map((_, q) => pt(i, a + (b - a)*(q + 1)/k)); };
-        const [i0, a0, b0] = run[0], [i1, a1, b1] = run[run.length - 1];
-        const P = run.map(([i, a]) => pt(i, a)).concat(across(i1, a1, b1), run.slice().reverse().map(([i, , b]) => pt(i, b)), across(i0, b0, a0));
-        d += "M" + P.map(p => f(p[0]) + " " + f(p[1])).join("L") + "Z";
-      });
-      out.push(d);
-    });
-  });
-  return out;
-}
 {
-  // The nav and footer marks turn on the compositor: the script draws IGN.frames poses once, side by side in one
-  // strip, and CSS steps the strip along (.ign-win), so no frame needs layout, paint or script. The Brand page's
-  // large mark steps through the same poses by redrawing its four paths, only while it is on screen.
-  let strip = false;
-  const smalls = () => document.querySelectorAll(".wordmark svg.ign-live");
-  const buildStrip = () => {
-    if (strip || !IGN || !motionOn()) return;
-    strip = true;
-    const N = IGN.frames, NS = "http://www.w3.org/2000/svg";
-    const frames = [...Array(N)].map((_, q) => `<g transform="translate(${64*q} 0)">` + ignPaths(IGN.rest + q/N, "s").map((d, k) => `<path class="ign-p${"ab"[k % 2]}" d="${d}"/>`).join("") + "</g>").join("");
-    const defs = document.createElementNS(NS, "svg"); defs.setAttribute("aria-hidden", "true"); defs.setAttribute("class", "ign-defs");
-    defs.innerHTML = `<defs><g id="ign-strip">${frames}</g></defs>`; document.body.appendChild(defs);
-    smalls().forEach(svg => {
-      const win = document.createElement("span"); win.className = "ign-win"; win.setAttribute("aria-hidden", "true");
-      win.innerHTML = `<svg viewBox="0 0 ${64*N} 64"><use href="#ign-strip"/></svg>`;
-      svg.after(win); svg.parentNode.classList.add("ign-on");
-    });
+  // The poses are fetched once motion is on. The nav and footer marks show them as one strip that CSS steps
+  // along on the compositor (.ign-win); the Brand page's large mark shows one pose at a time (#ign-lr), changed
+  // by a timer at the same steps and only while it is on screen.
+  let ready = false, loading = false, timer = 0;
+  const lr = document.getElementById("ign-lr"), seen = new Set();
+  const step = IGN ? IGN.turn*1000/IGN.frames : 0;
+  const show = href => { if (lr.getAttribute("href") !== href) lr.setAttribute("href", href); };
+  const tick = () => {
+    clearTimeout(timer); timer = 0;
+    if (!lr) return;
+    if (!ready || !motionOn()) { show("#ign-r0"); return; }
+    if (!seen.size || document.hidden) return;
+    const now = performance.timeOrigin + performance.now();
+    show("#ign-f" + Math.floor(now/step) % IGN.frames);
+    timer = setTimeout(tick, step - now % step + 4);  // a timer may fire a little early; land just after the step
   };
-  const paths = [0, 1, 2, 3].map(k => document.getElementById("ign-l" + k)), cache = new Map(), seen = new Set();
-  const steps = IGN ? IGN.frames : 1;
-  let at = -1, frame = 0;
-  const draw = q => { if (q === at) return; if (!cache.has(q)) cache.set(q, ignPaths(IGN.rest + q/steps, "l")); cache.get(q).forEach((d, k) => paths[k].setAttribute("d", d)); at = q; };
-  const tick = now => { frame = 0; if (!seen.size || !motionOn()) return; draw(Math.floor(now/1000/IGN.roll*steps) % steps); frame = requestAnimationFrame(tick); };
-  const start = () => {
-    buildStrip();
-    if (!seen.size) return;
-    if (motionOn()) { if (!frame) frame = requestAnimationFrame(tick); } else draw(0);  // drawn still when motion is off
+  const load = () => {
+    if (loading || !IGN || !motionOn()) return;
+    loading = true;
+    fetch(IGN.strip).then(r => r.ok ? r.text() : Promise.reject(r.status)).then(t => {
+      const defs = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      defs.setAttribute("class", "ign-defs"); defs.setAttribute("aria-hidden", "true"); defs.innerHTML = t;
+      document.body.appendChild(defs);
+      document.querySelectorAll(".wordmark svg.ign-live").forEach(svg => {
+        const win = document.createElement("span"); win.className = "ign-win"; win.setAttribute("aria-hidden", "true");
+        win.innerHTML = `<svg viewBox="0 0 ${64*IGN.frames} 64"><use href="#ign-strip"/></svg>`;
+        svg.after(win); svg.parentNode.classList.add("ign-on");
+      });
+      ready = true; tick();
+    }, () => { loading = false; });
   };
-  if (IGN && paths[0]) {
+  const start = () => { load(); tick(); };
+  if (IGN) {
     const io = new IntersectionObserver(es => {
       es.forEach(e => e.isIntersecting ? seen.add(e.target) : seen.delete(e.target));
       seen.forEach(el => { if (!el.isConnected) seen.delete(el); });
-      if (seen.size && at < 0) draw(0);
-      start();
+      tick();
     });
     const watch = () => document.querySelectorAll('svg.ign-live use[href="#ign-l"]').forEach(u => io.observe(u.parentNode));
     watch(); new MutationObserver(watch).observe($("#app"), {childList: true});
-    document.addEventListener("ign-motion", start);
-    start();
+    document.addEventListener("ign-motion", start); document.addEventListener("visibilitychange", tick);
+    (window.requestIdleCallback || setTimeout)(start);
   }
 }
 
@@ -2253,10 +2188,11 @@ async function pBrand(){
   const worst = {}; d.cvd.forEach(r => { const k = r.mode + "/" + r.vision; if (!worst[k] || r.delta_e < worst[k].delta_e) worst[k] = r; });
   $("#app").innerHTML = `<div class="crumbs">Brand</div><h1 class="page">Brand</h1>
   <div class="brandmark"><figure class="tile light"><svg viewBox="0 0 64 64" role="img" aria-label="The Ignition mark on a light ground" class="ign-live"><use href="#ign-l"/></svg></figure><figure class="tile dark"><svg viewBox="0 0 64 64" role="img" aria-label="The Ignition mark on a dark ground" class="ign-live"><use href="#ign-l"/></svg></figure><figure class="tile sizes"><img src="/favicon.svg" width="16" height="16" alt="The icon at 16 pixels"><img src="/favicon.svg" width="32" height="32" alt="The icon at 32 pixels"><svg viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="The mark at 64 pixels" class="ign-live"><use href="#ign-l"/></svg></figure></div>
-  <div class="article"><p class="statement">The mark is a cappuccino cup on its saucer, and its steam is a stellarator plasma, drawn as a smoke ring. The ring's shape is the ${esc(IGN ? IGN.src : "median of the S3 boundaries with three field periods")}, taken one Fourier coefficient at a time. That makes it a shape, not a computed equilibrium, and nobody's design.</p>
-  <p class="statement">A stellarator's cross-section turns as you go round the machine, and a tokamak's does not. The ring keeps only the terms with m up to 2 and |n| up to 1. They carry the bean-shaped cross-section, which turns three times on the way round. The tube is drawn thicker than the plasma, so that it shows at small sizes. Its two colours, the Dα and Hγ accents, are the two halves of the Fourier angle θ: 0 to π and π to 2π. The lines between them sway round the tube as the cross-section turns.</p>
-  <p class="statement">In motion, the colours turn round the tube once every ${IGN ? IGN.roll : 8} seconds: down on the outside and up through the middle, as a rising smoke ring turns. This motion is drawing. It is not a flow in the plasma.</p>
-  <p class="statement">The ring stays still when your system asks for less motion. The button next to the logo, and the one below, pause it and every other animation on the site in this browser, and start them again. The same button is at the foot of every page.</p>
+  <div class="article"><p class="statement">The mark is a cappuccino cup on its saucer, and its steam is a stellarator plasma, drawn as a twisted band. The plasma's shape is the ${esc(IGN ? IGN.src : "median of the S3 boundaries with three field periods")}, taken one Fourier coefficient at a time. That makes it a shape, not a computed equilibrium, and nobody's design.</p>
+  <p class="statement">A stellarator's cross-section turns as you go round the machine, and a tokamak's does not. Here the cross-section is an elongated shape that makes half a turn in each of the three field periods, so one and a half turns on the way round. The band follows the long axis of that shape, so it twists three times. Its round path and its width are drawing.</p>
+  <p class="statement">The Dα and Hγ accents, pink and violet, show which side of the band faces you. A band with three half-twists has only one side, so at one of its three crossovers the colour stays the same.</p>
+  <p class="statement">In motion, the band turns slowly about its axis, once every ${IGN ? IGN.turn : 12} seconds, and the crossovers travel round it. This motion is drawing. It is not a flow in the plasma.</p>
+  <p class="statement">The band stays still when your system asks for less motion. The button next to the logo, and the one below, pause it and every other animation on the site in this browser, and start them again. The same button is at the foot of every page.</p>
   <p><button type="button" class="motion" data-motion-toggle title="${motionOn() ? "Pause" : "Play"} animations"><svg viewBox="0 0 12 12" aria-hidden="true"><path class="i-pause" d="M2 1h3v10H2zM7 1h3v10H7z"/><path class="i-play" d="M2 1l9 5-9 5z"/></svg><span class="lbl">${motionOn() ? "Pause" : "Play"} animations</span></button></p>
   <p class="statement">The four accent colours are named after emission lines of a deuterium-tritium plasma and its helium ash, and the spectrum strip at the foot of each page puts each line at its true wavelength. The colours themselves are chosen for contrast on our two grounds, not measured from the lines: Balmer-alpha at 656 nm is a deep red, and our Dα accent is a crimson. Data use the plasma colormap, which is perceptually uniform and reads in greyscale.</p></div>
   <section style="margin-top:30px"><h2>Colours</h2><div class="swatches">${order.map(k => { const v = d.spectrum[k]; return `<div class="sw"><i style="background:${v.light}"></i><i style="background:${v.dark};height:36px"></i><div><b>${sym[k]} ${v.nm.toFixed(1)} nm</b><div class="desc">${esc(v.line)}</div><div style="margin-top:6px">${esc(v.role)}</div><div class="mono desc" style="margin-top:6px">${v.light} light, ${v.dark} dark</div></div></div>`; }).join("")}</div>

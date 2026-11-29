@@ -1,9 +1,9 @@
 """The brand assets in web/ are exactly what scripts/make_brand.py draws, and the mark keeps the properties
-its design depends on: a cup that is not a stock coffee icon, a smoke ring that is the plasma's boundary seen
-whole with its hidden side left out, colours that are the halves of theta and far from Java's, motion that is
-continuous, seamless and turns the right way, one timing everywhere, a page script that draws what the
-generator draws, a pause control, a still mark under reduced motion, a small inline footprint, and an icon
-that reads on light and dark tab bars."""
+its design depends on: a cup that is not a stock coffee icon, a band that follows the long axis of the plasma's
+cross-section and shows three crossovers in every pose, no slivers or gaps, colours far from Java's, motion
+that is seamless and travels round the ring, poses shipped prebuilt and one timing everywhere, a pause control,
+a still mark under reduced motion, a small inline footprint, true wording, and an icon that reads on light and
+dark tab bars."""
 
 import gzip
 import importlib.util
@@ -33,6 +33,7 @@ HTML = (WEB / "index.html").read_text()
 def test_assets_match_the_generator():
     expected = {"favicon.svg": mb.favicon(), "mark.svg": mb.mark(64), "mark-dark.svg": mb.mark(64, "dark"),
                 "mark-small.svg": mb.mark_small(), "mark-small-dark.svg": mb.mark_small("dark"),
+                "brand/mark-strip.svg": mb.strip_file(),
                 "mark-animated.svg": mb.mark_animated(), "mark-animated-dark.svg": mb.mark_animated("dark"),
                 "logo.svg": mb.lockup(), "logo-dark.svg": mb.lockup("dark")}
     stale = [name for name, svg in expected.items() if (WEB / name).read_text() != svg]
@@ -42,10 +43,18 @@ def test_assets_match_the_generator():
 def test_nav_draws_the_same_shapes_and_timing():
     assert mb.inline_defs() in HTML, "run python scripts/make_brand.py: the nav mark differs from the assets"
     data = json.loads(re.search(r'<script type="application/json" id="ign-plasma">(.*?)</script>', HTML).group(1))
-    assert data["roll"] == mb.ROLL_S and data["rest"] == mb.REST and data["frames"] == mb.FRAMES
-    assert f"animation:ign-roll {mb.ROLL_S}s steps({mb.FRAMES}) infinite" in HTML, "the nav strip's CSS timing"
-    assert f"roll {mb.ROLL_S}s steps(" in mb.mark_animated()
-    assert "IGN ? IGN.roll" in HTML, "the Brand page must read the timing from the mark's data"
+    assert data["turn"] == mb.TURN_S and data["frames"] == mb.FRAMES and data["strip"] == "/brand/mark-strip.svg"
+    assert f"animation:ign-roll {mb.TURN_S}s steps({mb.FRAMES}) infinite" in HTML, "the nav strip's CSS timing"
+    assert f"turn {mb.TURN_S}s steps(" in mb.mark_animated()
+    assert "IGN ? IGN.turn" in HTML, "the Brand page must read the timing from the mark's data"
+    # The still band in the page is the strip's first pose, so nothing jumps when the strip takes over.
+    assert f'<g id="ign-f0">{mb.steam()}</g>' in mb.strip_file() and f'<g id="ign-r0" class="ign-ring">{mb.steam()}</g>' in HTML
+
+
+def test_poses_are_shipped_not_computed_in_the_page():
+    assert "fetch(IGN.strip)" in HTML
+    for name in ("ignGeometry", "ignPaths", "Math.atan2", "facing"):
+        assert name not in HTML, f"the page computes the band ({name})"
 
 
 # ------------------------------------------------------------------ the cup is ours
@@ -63,7 +72,7 @@ fa_cup = lambda d: "M96 192" + d.split("M96 192", 1)[1].split("M288 8")[0]  # no
 material_cup = lambda d: d.split("M160-120")[0]  # noqa: E731  the cup without its saucer bar
 BOX, SIZE = (0, 0, 64, 64), (512, 512)
 ROWS = (np.arange(512) + 0.5) * 64 / 512
-LAYOUTS = (("large", mb.RING_L, mb.CUP_L), ("small", mb.RING_S, mb.CUP_S))
+LAYOUTS = (("large", mb.FINE, mb.CUP_L), ("small", mb.COARSE, mb.CUP_S))
 
 
 def _fill(d: str, size=SIZE) -> np.ndarray:
@@ -72,16 +81,15 @@ def _fill(d: str, size=SIZE) -> np.ndarray:
 
 def _cup(g: dict, size=SIZE) -> np.ndarray:
     p = mb.cup_paths(g)
-    bowl = _fill(p["bowl"], size)
-    return bowl | (_fill(p["handle"], size) & ~bowl) | _fill(p["saucer"], size)
+    return _fill(p["outline"] + p["opening"], size) | _fill(p["handle"], size) | _fill(p["saucer"], size)
 
 
-def _paths(paths: list[str], size=SIZE) -> list[np.ndarray]:
-    return [sm.fill(sm.polygons(d), BOX, size, nonzero=True) for d in paths]
+def _pieces(frame: int, q: dict) -> tuple:
+    return mb.ring_frames(mb.FRAMES, q["rows"])[frame]
 
 
-def _steam(phase: float, lay: dict, size=SIZE) -> np.ndarray:
-    return np.logical_or.reduce(_paths(mb.ring_paths(phase, lay), size))
+def _steam(frame: int, q: dict, size=SIZE) -> np.ndarray:
+    return np.logical_or.reduce([sm.fill([poly], BOX, size, nonzero=True) for _, poly in _pieces(frame, q)])
 
 
 def test_the_rasteriser_is_calibrated():
@@ -110,7 +118,7 @@ def test_cup_is_not_a_stock_icon():
 def test_mark_is_not_the_mug_hot_icon():
     ref = _ref(FA_MUG)
     for name, p, g in LAYOUTS:
-        ours = _cup(g) | _steam(mb.REST, p)
+        ours = _cup(g) | _steam(0, p)
         for keep_aspect in (False, True):
             score = sm.iou(sm.normalise(ours, keep_aspect=keep_aspect), sm.normalise(ref, keep_aspect=keep_aspect))
             assert score <= 0.60, f"{name} mark vs mug-hot: {score:.2f}"
@@ -127,131 +135,121 @@ def test_ring_colours_are_far_from_javas_steam():
         assert min(delta_e(lin(b), lin(j)) for j in steam) >= 100, f"{mode} {b} must have no counterpart in Java"
 
 
-# ------------------------------------------------------------------ the ring is the stellarator
-def _vmec(phi: float, t: float, modes) -> tuple[float, float]:
-    nfp = mb.REF["n_field_periods"]
-    r = sum(a * math.cos(m * t - n * nfp * phi) for m, n, a, _ in modes)
-    z = sum(b * math.sin(m * t - n * nfp * phi) for m, n, _, b in modes)
-    return r, z
+# ------------------------------------------------------------------ the band is the stellarator
+def test_the_cross_section_is_elongated_and_makes_half_a_turn_per_period():
+    # What the Brand page says: an elongated cross-section that makes half a turn in each of the three field
+    # periods, one and a half turns round the machine. Computed from every mode of the median boundary.
+    rows = 240
+    angles = mb.axis_angles(rows)
+    per_period = rows // mb.REF["n_field_periods"]
+    assert abs(abs(angles[per_period] - angles[0]) - math.pi) < 0.02
+    assert abs(abs(angles[-1] - angles[0]) + math.pi * 3 / rows - 3 * math.pi) < 0.05
+    assert all(mb.long_axis(mb.section(2 * math.pi * k / 36))[1] > 1.8 for k in range(36)), "elongated all the way round"
+    for i in range(0, rows, 17):
+        a = mb.long_axis(mb.section(2 * math.pi * i / rows))[0]
+        assert abs((angles[i] - a + math.pi / 2) % math.pi - math.pi / 2) < 1e-9, "the band follows the long axis"
 
 
-def test_the_ring_is_the_plasma_boundary():
-    rc, zs, nn = mb.REF["r_cos"], mb.REF["z_sin"], (len(mb.REF["r_cos"][0]) - 1) // 2
-    every = [(m, j - nn, rc[m][j], zs[m][j]) for m in range(len(rc)) for j in range(len(rc[0]))]
-    whole = {**mb.RING_L, "m": 99, "n": 99, "thick": 1.0}
-    assert mb.ring_modes(whole) == [x for x in every if x[2] or x[3]]
-    for lay in (whole, mb.RING_L, mb.RING_S):
-        kept = mb.ring_modes(lay)
-        assert all(m <= lay["m"] and abs(n) <= lay["n"] for m, n, *_ in kept)
-        for phi in (0.0, 0.4, 1.9, 4.4):
-            R, Z = mb.ring_rz(phi, lay)
-            for t in (0.0, 1.0, 2.5, 4.0):
-                r0, z0 = _vmec(phi, t, [x for x in kept if x[0] == 0])
-                r1, z1 = _vmec(phi, t, [x for x in kept if x[0] > 0])
-                assert abs(mb._ev(R, t) - (r0 + lay["thick"] * r1)) < 1e-12
-                assert abs(mb._ev(Z, t) - (z0 + lay["thick"] * z1)) < 1e-12
+def test_every_pose_shows_three_crossovers():
+    # Three pieces between three crossovers, and the colour changes at two of them: a band with three
+    # half-twists has one side.
+    for q in (mb.COARSE, mb.FINE):
+        for frame in range(0, mb.FRAMES, 5 if q is mb.COARSE else 18):
+            colours = [c for c, _ in _pieces(frame, q)]
+            assert len(colours) == 3 and sorted(colours) in ([0, 0, 1], [0, 1, 1]), (frame, colours)
 
 
-def test_the_drawing_covers_the_tube_and_nothing_else():
-    # The union of the four paths is the outline of the whole projected tube: no gaps where bands meet, nothing
-    # drawn outside it. The outline comes from a dense mesh of the surface, hidden side included.
-    for name, lay, _ in LAYOUTS:
-        fine = {**lay, "tol": 0.01, "nd": 3}
-        geo = mb.ring_geometry({**lay, "rows": 240})
-        quads = []
-        n = len(geo)
-        for i in range(n):
-            for k in range(64):
-                t0, t1 = 2 * math.pi * k / 64, 2 * math.pi * (k + 1) / 64
-                q = [mb._pt(geo, i, t0), mb._pt(geo, (i + 1) % n, t0), mb._pt(geo, (i + 1) % n, t1), mb._pt(geo, i, t1)]
-                quads.append([(lay["cx"] + lay["scale"] * u, lay["cy"] - lay["scale"] * v) for u, v in q])
-        size, k = (256, 256), 256 / 64
-        mesh = np.zeros((256, 256), bool)
-        for q in quads:
-            xs, ys = [x * k for x, _ in q], [y * k for _, y in q]
+def _area(poly) -> float:
+    return abs(sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in zip(poly, poly[1:] + poly[:1]))) / 2
+
+
+def _self_crossings(poly) -> int:
+    n, hits = len(poly), 0
+    for i in range(n):
+        p, q = poly[i], poly[(i + 1) % n]
+        for j in range(i + 2, n):
+            if i == 0 and j == n - 1:
+                continue
+            r, s_ = poly[j], poly[(j + 1) % n]
+            d = (q[0] - p[0]) * (s_[1] - r[1]) - (q[1] - p[1]) * (s_[0] - r[0])
+            if abs(d) < 1e-12:
+                continue
+            t = ((r[0] - p[0]) * (s_[1] - r[1]) - (r[1] - p[1]) * (s_[0] - r[0])) / d
+            u = ((r[0] - p[0]) * (q[1] - p[1]) - (r[1] - p[1]) * (q[0] - p[0])) / d
+            hits += 1e-9 < t < 1 - 1e-9 and 1e-9 < u < 1 - 1e-9
+    return hits
+
+
+def test_no_slivers_hooks_or_tears():
+    # Each piece is a simple polygon of real size, and together they cover the band exactly: the union matches a
+    # dense mesh of the band surface, so there are no gaps at the crossovers and nothing outside the band.
+    for frame in (0, 17, 40):
+        pieces = mb.ring_frames(mb.FRAMES, mb.COARSE["rows"])[frame]
+        total = sum(_area(p) for _, p in pieces)
+        for _, poly in pieces:
+            assert _area(poly) > 0.12 * total, f"frame {frame}: a sliver of {_area(poly) / total:.1%}"
+            assert _self_crossings(mb._simplify(poly, mb.FINE["tol"])) == 0, f"frame {frame}: a piece crosses itself"
+        pts, _ = mb._band(frame / mb.FRAMES, 480)
+        size, k = (256, 256), 4
+        mesh = np.zeros(size, bool)
+        for i in range(480):
+            a, b = pts[i], pts[(i + 1) % 480]
+            quad = [a[0][:2], a[1][:2], b[1][:2], b[0][:2]] if i < 479 else [a[0][:2], a[1][:2], b[0][:2], b[1][:2]]
+            xs, ys = [x * k for x, _ in quad], [y * k for _, y in quad]
             x0, y0, x1, y1 = int(min(xs)), int(min(ys)), math.ceil(max(xs)), math.ceil(max(ys))
-            mesh[y0:y1, x0:x1] |= sm.fill([q], (x0 / k, y0 / k, x1 / k, y1 / k), (x1 - x0, y1 - y0), nonzero=True)
-        for phase in (mb.REST, 0.3, 0.55):
-            drawn = _steam(phase, fine, size)
-            assert sm.iou(drawn, mesh) > 0.985, f"{name}: the drawing and the tube differ ({sm.iou(drawn, mesh):.3f})"
+            mesh[y0:y1, x0:x1] |= sm.fill([quad], (x0 / k, y0 / k, x1 / k, y1 / k), (x1 - x0, y1 - y0), nonzero=True)
+        drawn = _steam(frame, mb.FINE, size)
+        assert sm.iou(drawn, mesh) > 0.97, f"frame {frame}: drawing and band differ ({sm.iou(drawn, mesh):.3f})"
 
 
-def test_the_colours_are_the_halves_of_theta():
-    geo = mb.ring_geometry(mb.RING_S)
-    for phase in (mb.REST, 0.1, 0.77):
-        for row in geo:
-            lo = mb.halves(phase)
-            a, b = mb._clip(row["iv"], lo), mb._clip(row["iv"], lo + math.pi)
-            length = sum(e - s for s, e in row["iv"])
-            assert abs(sum(e - s for s, e in a + b) - length) < 1e-9
-            for s_, e in a:
-                assert ((s_ - lo) % (2 * math.pi)) <= math.pi + 1e-9 and ((e - lo) % (2 * math.pi) or 2 * math.pi) <= math.pi + 1e-9
+def test_motion_travels_round_and_loops():
+    # The seam crossover is followed from pose to pose; on screen it moves with the turning band.
+    seams, seam = [], None
+    for q in range(mb.FRAMES + 1):
+        _, seam = mb.band_pieces(q / mb.FRAMES, mb.COARSE["rows"], seam)
+        seams.append(seam + 2 * math.pi * q / mb.FRAMES)
+    steps = [(b - a + math.pi) % (2 * math.pi) - math.pi for a, b in zip(seams, seams[1:])]
+    assert max(abs(s) for s in steps) < math.radians(25), "the crossovers jump"
+    assert abs(abs(sum(steps)) - 2 * math.pi) < 0.2, "the crossovers travel once round the ring in a turn"
+    last, _ = mb.band_pieces(1.0, mb.COARSE["rows"], seams[-2] - 2 * math.pi * (mb.FRAMES - 1) / mb.FRAMES)
+    first = mb.ring_frames(mb.FRAMES, mb.COARSE["rows"])[0]
+    assert [c for c, _ in last] == [c for c, _ in first], "the loop has a seam"
+    size = (128, 128)
+    for q in range(0, mb.FRAMES, 9):
+        a, b = _steam(q, mb.COARSE, size), _steam((q + 1) % mb.FRAMES, mb.COARSE, size)
+        assert (a ^ b).sum() < 0.25 * a.sum(), f"step {q} changes too much"
 
 
-def test_the_colours_turn_down_on_the_outside():
-    # As the clock runs, the start of the Dalpha half moves to larger theta. On the outside of the ring (theta 0)
-    # that is downwards, and on the inside (theta pi) upwards, as a rising smoke ring turns.
-    for lay in (mb.RING_L, mb.RING_S):
-        for phi in (0.0, 1.0, 2.1):
-            _, Z = mb.ring_rz(phi, lay)
-            assert mb._dev(Z, 0.0) < 0 < mb._dev(Z, math.pi)
-    assert all(mb.halves(p + 0.01) > mb.halves(p) for p in (0.0, 0.2, 0.5, 0.83))
-
-
-def test_motion_is_continuous_and_seamless():
-    for name, lay, _ in LAYOUTS:
-        assert mb.ring_paths(mb.REST, lay) == mb.ring_paths(mb.REST + 1, lay), "the loop has a seam"
-        size = (128, 128)
-        prev = _paths(mb.ring_paths(mb.REST, lay), size)
-        area = np.logical_or.reduce(prev).sum()
-        for q in range(1, 13):
-            cur = _paths(mb.ring_paths(mb.REST + q / mb.FRAMES, lay), size)
-            changed = sum((a ^ b).sum() for a, b in zip(prev, cur)) / 2
-            assert changed < 0.12 * area, f"{name}: {changed / area:.2f} of the ring changes colour in one step"
-            prev = cur
-
-
-def test_ring_stays_clear_of_the_cup_and_the_box():
-    for name, lay, g in LAYOUTS:
+def test_band_is_no_wider_than_the_bowl_and_clear_of_the_cup():
+    for name, q, g in LAYOUTS:
         size = (256, 256)
-        p_ = mb.cup_paths(g)
-        solid = _fill(p_["bowl"], size) | _fill(p_["handle"], size) | _fill(p_["saucer"], size)
-        for q in (0.0, 0.25, 0.5, 0.75):
-            m = _steam(mb.REST + q, lay, size)
-            assert not (m & solid).any(), f"{name} ring touches the cup"
-            assert not m[:8].any() and not m[:, :8].any() and not m[:, -8:].any(), f"{name} ring nears the edge"
+        p = mb.cup_paths(g)
+        solid = _fill(p["outline"], size) | _fill(p["handle"], size) | _fill(p["saucer"], size)
+        for frame in (0, 18, 36, 54):
+            m = _steam(frame, q, size)
+            cols = np.nonzero(m.any(axis=0))[0]
+            assert (cols[-1] - cols[0] + 1) / 4 <= 2 * g["rx"] + 1, f"{name}: the band is wider than the bowl"
+            assert not (m & solid).any(), f"{name} band touches the cup"
+            assert not m[:8].any() and not m[:, :8].any() and not m[:, -8:].any(), f"{name} band nears the edge"
 
 
 def test_small_mark_has_no_sub_pixel_detail():
-    # At 32 px one unit is half a pixel. Opening the small ring with a disc 3 units across (1.5 px) keeps nearly
-    # all of it, so no part of the tube is thinner than that.
+    # At 32 px one unit is half a pixel. Opening the band with a disc 3 units across (1.5 px) keeps all of it
+    # but the pointed ends at the crossovers.
     size, r = (256, 256), 6
     offsets = [(dy, dx) for dy in range(-r, r + 1) for dx in range(-r, r + 1) if dy * dy + dx * dx <= r * r]
 
     def shifted(m: np.ndarray, dy: int, dx: int) -> np.ndarray:
         return np.pad(m, r)[r + dy: r + dy + m.shape[0], r + dx: r + dx + m.shape[1]]
 
-    for q in (0.0, 0.3, 0.6):
-        m = _steam(mb.REST + q, mb.RING_S, size)
+    for frame in (0, 25, 50):
+        m = _steam(frame, mb.COARSE, size)
         eroded = np.logical_and.reduce([shifted(m, dy, dx) for dy, dx in offsets])
         opened = np.logical_or.reduce([shifted(eroded, dy, dx) for dy, dx in offsets])
         kept = opened.sum() / m.sum()
-        assert kept > 0.97, f"{1 - kept:.3f} of the small ring is thinner than 3 units"
+        assert kept > 0.85, f"{1 - kept:.3f} of the small band is thinner than 3 units"
     g = mb.CUP_S
-    assert g["sh"] >= 4 and g["ro"] - g["ri"] >= 2.5, "saucer and handle stay at least a pixel and a half at 32 px"
-
-
-def test_page_script_draws_what_the_generator_draws():
-    if not shutil.which("node"):
-        pytest.skip("node is not installed")
-    js = HTML[HTML.index("const ignF ="):HTML.index("\n{\n  // The nav and footer marks")]
-    data = json.dumps(mb.inline_data())
-    script = f"const IGN = {data};\n{js}\nprocess.stdout.write(JSON.stringify([ignPaths(IGN.rest, 's'), ignPaths(0.31, 'l')]));"
-    out = json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout)
-    for paths, phase, lay in ((out[0], mb.REST, mb.RING_S), (out[1], 0.31, mb.RING_L)):
-        js, py = _paths(paths, (256, 256)), _paths(mb.ring_paths(phase, {**lay, "tol": 0.01, "nd": 3}), (256, 256))
-        differ = sum((a ^ b).sum() for a, b in zip(js, py)) / sum(b.sum() for b in py)
-        assert differ < 0.02, f"the page script's ring differs from the generator's in {differ:.1%} of its area"
+    assert g["lip"] >= 3 and g["ro"] - g["ri"] >= 3 and 2 * g["sry"] >= 8, "lip, handle and saucer stay 1.5 px wide at 32 px"
 
 
 def test_inline_mark_is_small():
@@ -268,8 +266,8 @@ def test_motion_can_be_paused_and_follows_reduced_motion():
     assert ".markmotion[hidden]{display:none}" in HTML, "display:inline-flex on .motion would otherwise show the hidden button"
     assert 'matchMedia("(prefers-reduced-motion: reduce)")' in HTML
     assert '"Animations paused."' in HTML and '(on ? "Pause" : "Play") + " animations"' in HTML
-    assert "@media (prefers-reduced-motion:reduce){.roll{animation:none}}" in mb.mark_animated()
-    assert "else draw(0);  // drawn still when motion is off" in HTML
+    assert "@media (prefers-reduced-motion:reduce){.turn{animation:none}}" in mb.mark_animated()
+    assert 'if (!ready || !motionOn()) { show("#ign-r0"); return; }' in HTML, "still when motion is off"
 
 
 def test_icon_reads_on_its_tile():
@@ -300,8 +298,10 @@ def test_small_mark_file_has_no_tile():
 
 def test_physics_wording_is_true():
     brand = HTML[HTML.index("async function pBrand()"):HTML.index("/* ---------- router ---------- */")]
+    source = Path(mb.__file__).read_text()
     for claim in ("taken one Fourier coefficient at a time", "not a computed equilibrium",
-                  "the two halves of the Fourier angle θ", "sway round the tube", "This motion is drawing"):
+                  "an elongated shape that makes half a turn in each of the three field periods",
+                  "Its round path and its width are drawing", "has only one side", "This motion is drawing"):
         assert claim in brand, claim
-    for wrong in ("winds across", "flux surface", "straightened out"):
-        assert wrong not in brand and wrong not in Path(mb.__file__).read_text(), wrong
+    for wrong in ("bean", "winds across", "flux surface", "straightened out", "halves of the Fourier angle"):
+        assert wrong not in brand and wrong not in source, wrong
