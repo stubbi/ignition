@@ -130,7 +130,11 @@ def main() -> None:
                         "ORDER BY created"):
             api(f"/api/submissions/{row['id']}?payload=true", f"/api/submissions/{row['id']}", static_sub)
             if BOARDS[row["board"]].multi:
-                api(f"/api/submissions/{row['id']}/set")
+                st_ = api(f"/api/submissions/{row['id']}/set").get("stored")
+                if st_:  # the full set, loaded by the page only on request, from this site rather than GitHub
+                    dst = out / "files" / st_["path"]
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy(Path(a.records) / st_["path"], dst)
             sids.append(row["id"])
             handles.add(row["handle"])
         for h in sorted(handles):

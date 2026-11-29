@@ -365,9 +365,10 @@ table.lb tr.top td{background:color-mix(in srgb,var(--he) 12%,transparent)}
 .cmpo{margin:0 0 12px}
 .side2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .seg.sm button{min-height:32px;font-size:13px}
-.chk1{display:inline-flex;gap:8px;align-items:center;font-size:14px;margin:6px 0 8px;min-height:32px;cursor:pointer}.chk1 input{width:20px;height:20px;margin:0;accent-color:var(--ink)}
+.chk1{display:inline-flex;gap:8px;align-items:center;font-size:14px;margin:6px 0 8px;min-height:32px;cursor:pointer}.chk1 input{width:24px;height:24px;margin:0;accent-color:var(--ink)}
 .coefs{display:flex;flex-wrap:wrap;gap:18px}
-.coef{margin:0}.coef figcaption{font-size:12px;color:var(--muted);margin-bottom:4px}
+.coef{margin:0;max-width:100%;overflow-x:auto}.coef svg{max-width:none}.coef figcaption{font-size:12px;color:var(--muted);margin-bottom:4px}
+.xterms{margin:10px 0 2px}.xterms dl{margin:8px 0 0}
 .cmpcoef{margin:14px 0}
 .checks{list-style:none;margin:0 0 10px;padding:0}
 .ck{display:grid;grid-template-columns:9em minmax(0,1fr) 140px;gap:6px 14px;align-items:center;padding:10px 0;border-top:1px solid var(--faint)}
@@ -825,7 +826,7 @@ async function pRecords(){
   <div class="grid3" style="margin-bottom:30px">${lbs.map(recordCard).join("")}</div>
   <div class="scroll"><table class="num sortable"><thead><tr><th>Date</th><th>Board</th><th>Solver</th><th>Submission</th><th class="r">New value</th><th class="r">Gain</th><th>Compare</th></tr></thead><tbody>
   ${all.map(r => { const prev = all.filter(x => x.board.id === r.board.id && x.created < r.created).reduce((p, x) => !p || x.created > p.created ? x : p, null);
-    return `<tr><td class="nw" data-v="${r.created}">${day(r.created)}</td><td><a href="${L("/board/" + r.board.id)}" data-link>${esc(r.board.title)}</a></td><td>${who(r.handle, r.source)}</td><td>${subLink(r.id)}</td><td class="r">${fmt(r.value, 6)}</td><td class="r pos">${r.prev_record ? "+" + fmt(r.credit, 6) : "baseline"}</td><td class="nw">${prev ? `<a href="${L(`/compare/?a=${enc(r.id)}&b=${enc(prev.id)}`)}" data-link aria-label="Compare ${esc(r.id)} with the record before it, ${esc(prev.id)}">with the one before</a>` : "–"}</td></tr>`; }).join("")}</tbody></table></div>`;
+    return `<tr><td class="nw" data-v="${r.created}">${day(r.created)}</td><td><a href="${L("/board/" + r.board.id)}" data-link>${esc(r.board.title)}</a></td><td>${who(r.handle, r.source)}</td><td class="subcell"><a href="${L("/s/" + r.id)}" data-link>${esc(r.headline || r.id)}</a><span class="desc mono">${esc(r.id)}</span></td><td class="r">${fmt(r.value, 6)}</td><td class="r pos">${r.prev_record ? "+" + fmt(r.credit, 6) : "baseline"}</td><td class="nw">${prev ? `<a href="${L(`/compare/?a=${enc(r.id)}&b=${enc(prev.id)}`)}" data-link aria-label="Compare ${esc(r.id)} with the record before it, ${esc(prev.id)}">with the one before</a>` : "–"}</td></tr>`; }).join("")}</tbody></table></div>`;
 }
 async function pSolvers(){
   const rows = await api("/api/solvers"); document.title = "Solvers · Ignition";
@@ -844,7 +845,7 @@ async function pSolver(h){
     : `Name given to the desk, which does not check names. It becomes a verified GitHub account with its first merged pull request.`;
   $("#app").innerHTML = `<div class="crumbs"><a href="${L("/solvers")}" data-link>Solvers</a> / ${esc(nameOf(h))}</div>
   <div class="who" style="gap:16px;margin-top:12px">${avatar(h, 64)}<div><h1 class="page" style="margin:0">${esc(nameOf(h))}</h1><p class="desc prov" style="margin:4px 0 0">${about}</p></div></div>
-  <div class="kpis num"><div><b>${p.records}</b><span>frontier records</span></div><div><b>${acc.length}</b><span>verified submissions</span></div><div><b>${p.submissions.length - acc.length}</b><span>rejected or pending</span></div><div><b>${Object.keys(p.boards).length}</b><span>boards</span></div></div>
+  <div class="kpis num"><div><b>${p.records}</b><span>frontier records</span></div><div><b>${acc.filter(rowChecked).length}</b><span>accepted and checked here</span></div>${acc.some(x => !rowChecked(x)) ? `<div><b>${acc.filter(x => !rowChecked(x)).length}</b><span>scored on Hugging Face, not checked here yet</span></div>` : ""}<div><b>${p.submissions.length - acc.length}</b><span>rejected or pending</span></div><div><b>${Object.keys(p.boards).length}</b><span>boards</span></div></div>
   <div class="cols" style="margin-top:30px"><div>
     <div class="panel"><h3>Submissions</h3><div class="scroll"><table class="num"><thead><tr><th>When</th><th>Submission</th><th>Board</th><th>Agent and model</th><th class="r">Score</th><th>Verdict</th></tr></thead><tbody>
     ${p.submissions.slice(0, 100).map(s => `<tr><td class="nw">${day(s.created)}</td><td class="subcell"><a href="${L("/s/" + s.id)}" data-link>${esc(s.headline || s.id)}</a><span class="desc mono">${esc(s.id)}</span></td><td>${esc(s.board)}</td><td>${s.agent || s.model ? agentChip(s.agent, s.model, 18) : "–"}</td><td class="r">${fmt(s.score)}</td><td>${s.state ? statePill(s.state) : pill(s.status)}${s.record ? ' <span class="pill rec">Record</span>' : ""}</td></tr>`).join("")}</tbody></table></div></div>
@@ -890,22 +891,24 @@ const OBJ = {max_elongation: {label: "max elongation", better: "lower"},
   minimum_normalized_magnetic_gradient_scale_length: {label: "L∇B, magnetic gradient length", better: "higher"}};
 const signed = (v, d = 5) => v == null || !Number.isFinite(v) ? "–" : (v >= 0 ? "+" : "−") + fmt(Math.abs(v), d);
 const evState = s => (EX(s).evidence || {}).state || (s.source === "hf" ? "imported" : "verified");
-const statePill = st => ({verified: pill("accepted"), imported: `<span class="pill imported">Imported</span>`, infeasible: `<span class="pill rejected">Not feasible</span>`,
-  "reran-matched": `<span class="pill accepted">Re-run, matched</span>`, "reran-differed": `<span class="pill rejected">Re-run, differs</span>`, "reran-failed": `<span class="pill fault">Re-run failed</span>`})[st] || pill(st);
+const EVPILL = {imported: `<span class="pill imported">Scored by HF</span>`, infeasible: `<span class="pill rejected">Not feasible</span>`,
+  "reran-matched": `<span class="pill accepted">Checked here</span>`, "reran-differs": `<span class="pill rejected">Re-run differs</span>`, "reran-failed": `<span class="pill fault">Re-run failed</span>`,
+  "reran-unstable": `<span class="pill fault">Re-run unstable</span>`, "reran-partial": `<span class="pill imported">Re-run in progress</span>`};
+const statePill = st => st === "verified" ? pill("accepted") : EVPILL[st] || pill(st);
+const checkedHere = st => st === "verified" || st === "reran-matched" || st === "reran-differs";
+const rowChecked = x => x.source !== "hf" || checkedHere(x.state);
 const notFeasible = (s, b) => !b.multi && s.status === "accepted" && s.feasibility != null && s.feasibility > b.tolerance;
 function verdictPills(s, b){
   const st = evState(s), inf = notFeasible(s, b);
-  const main = s.status !== "accepted" ? pill(s.status) : inf ? `<span class="pill rejected">Not feasible</span>`
-    : st === "imported" ? `<span class="pill imported">Imported</span>` : st === "reran-matched" ? `<span class="pill accepted">Re-run, matched</span>`
-    : st === "reran-differed" ? `<span class="pill rejected">Re-run, differs</span>` : st === "reran-failed" ? `<span class="pill fault">Re-run failed</span>` : pill(s.status);
+  const main = s.status !== "accepted" ? pill(s.status) : inf ? EVPILL.infeasible : statePill(st);
   return main + (s.record ? '<span class="pill rec">Record</span>' : "") + (s.robust && !inf ? '<span class="pill robust">Robust</span>' : "");
 }
 function pillNotes(s, b){
   const st = evState(s), n = [];
-  if (s.status === "accepted" && st === "imported") n.push("<b>Imported</b>: scored by the Hugging Face leaderboard, not re-run here yet.");
+  if (s.status === "accepted" && st === "imported" && !notFeasible(s, b)) n.push("<b>Scored by HF</b>: scored on the Hugging Face leaderboard, not checked here yet.");
   if (notFeasible(s, b)) n.push(`<b>Not feasible</b>: it breaks a constraint by more than the ${b.tolerance} allowed, so it scores 0.`);
-  if (s.record) n.push(b.multi ? `<b>Record</b>: it added ${b.record_min_gain ? `at least ${b.record_min_gain} of` : ""} new area to the community front.` : `<b>Record</b>: it beat the best result on the track${b.record_min_gain ? ` by at least ${b.record_min_gain}` : ""} when it landed.`);
-  if (s.robust && !notFeasible(s, b)) n.push(`<b>Robust</b>: it would still pass with a tolerance of ${b.robust_margin ?? 0.008}.`);
+  if (s.record) n.push(b.multi ? `<b>Record</b>: it added new area to the community front when it landed.` : `<b>Record</b>: its official score beat every entry before it on the track.`);
+  if (s.robust && !notFeasible(s, b)) n.push(b.multi ? `<b>Robust</b>: every boundary in the set that counts would still count with a tolerance of ${b.robust_margin ?? 0.008}.` : `<b>Robust</b>: it would still pass with a tolerance of ${b.robust_margin ?? 0.008}.`);
   return n.length ? `<p class="desc pillnote">${n.join(" ")}</p>` : "";
 }
 const objMetric = b => (b.objective || {}).metric || b.objective_metric;
@@ -916,7 +919,7 @@ function kpiTiles(s, b){
     t.push([fmt(s.score, 6), "own hypervolume of the set"]);
     t.push([s.credit > 0 ? "+" + fmt(s.credit, 6) : "0", "new area it added to the community front"]);
     t.push([c.n_feasible != null ? `${c.n_feasible.toLocaleString("en")} of ${n.toLocaleString("en")}` : n.toLocaleString("en"), c.n_feasible != null ? `boundaries within the ${b.tolerance} tolerance` : "boundaries"]);
-    t.push([c.points_on_front_now != null ? c.points_on_front_now.toLocaleString("en") : "–", "of its points on the community front today"]);
+    t.push([c.points_on_front_then != null ? `${c.points_on_front_then.toLocaleString("en")} → ${(c.points_on_front_now ?? 0).toLocaleString("en")}` : "–", "of its points on the community front when it landed → today"]);
   } else {
     const feas = !notFeasible(s, b), before = c.record_before, today = c.record_today;
     t.push([o && s.objective != null ? fmt(s.objective, 5) : fmt(s.score, 6), o && s.objective != null ? `${o.label} (${o.better} is better); score ${fmt(s.score, 5)}` : "score"]);
@@ -929,10 +932,12 @@ function kpiTiles(s, b){
 }
 function reverifySlot(s){
   const rv = s.reverify; if (!rv) return "";
-  const bits = [rv.finished ? "re-run " + when(rv.finished) : "", rv.run_url ? `<a href="${esc(rv.run_url)}" rel="noopener">the run</a>` : "", rv.attestation_url ? `<a href="${esc(rv.attestation_url)}" rel="noopener">its attestation</a>` : ""].filter(Boolean);
+  const run = (rv.runs || [])[0] || rv.run_url, att = (rv.attestations || [])[0] || rv.attestation_url;
+  const bits = [rv.total ? `${(rv.done || 0).toLocaleString("en")} of ${rv.total.toLocaleString("en")} boundaries re-run` : "", run ? `<a href="${esc(run)}" rel="noopener">the run</a>` : "", att ? `<a href="${esc(att)}" rel="noopener">its attestation</a>` : ""].filter(Boolean);
   return bits.length ? `<p class="desc">${bits.join(", ")}.</p>` : "";
 }
-const cardHTML = s => `<section class="xcard" aria-labelledby="xinshort"><h2 id="xinshort">In short</h2>${(EX(s).summary || []).map(t => `<p>${esc(t)}</p>`).join("")}${reverifySlot(s)}</section>`;
+const termsHTML = s => { const t = EX(s).terms || []; return t.length ? `<details class="xterms"><summary>What the words mean</summary><dl class="kv">${t.map(x => `<dt>${esc(x.term)}</dt><dd>${esc(x.meaning)}</dd>`).join("")}</dl></details>` : ""; };
+const cardHTML = s => `<section class="xcard" aria-labelledby="xinshort"><h2 id="xinshort">In short</h2>${(EX(s).summary || []).map(t => `<p>${esc(t)}</p>`).join("")}${reverifySlot(s)}${termsHTML(s)}</section>`;
 
 /* Two boundaries on one scale, so their sizes compare honestly. */
 function pairScale(bs, w, hmax){
@@ -968,7 +973,9 @@ function coeffSVG(a, o){
       ${Array.from({length: 2*N + 1}, (_, j) => `<text x="${lab + j*cw + cw/2}" y="13" text-anchor="middle" font-size="11" fill="var(--muted)">${j - N}</text>`).join("")}
       ${Array.from({length: M}, (_, m) => `<text x="${lab - 6}" y="${20 + m*cw + cw/2 + 4}" text-anchor="end" font-size="11" fill="var(--muted)">${m}</text>`).join("")}
       ${cells.filter(c => c.key === key).map(c => `<rect x="${lab + (c.n + N)*cw + 1}" y="${20 + c.m*cw + 1}" width="${cw - 2}" height="${cw - 2}" rx="2" fill="${c.d > 0 ? "var(--dalpha)" : c.d < 0 ? "var(--hbeta)" : "var(--faint)"}" fill-opacity="${c.d ? (0.15 + 0.85*Math.abs(c.d)/mx).toFixed(2) : 1}"><title>m ${c.m}, n ${c.n}: ${c.d ? signed(c.d, 6) : "no change"}</title></rect>`).join("")}</svg></figure>`; };
-  return `<p class="desc">${all.length} of ${cells.length} coefficients differ. The largest change is ${big.key === "r_cos" ? "R cos" : "Z sin"} at m ${big.m}, n ${big.n}: ${signed(big.d, 6)}. Red is larger in this entry, blue smaller; rows are m, columns n.</p><div class="coefs">${grid("r_cos")}${grid("z_sin")}</div>`;
+  const top = cells.filter(c => c.d).sort((p, q) => Math.abs(q.d) - Math.abs(p.d)).slice(0, 40);
+  const vals = `<details><summary>The ${top.length < all.length ? `${top.length} largest of ${all.length}` : all.length} changes as a table</summary><div class="scroll"><table class="num"><thead><tr><th>Series</th><th class="r">m</th><th class="r">n</th><th class="r">This entry</th><th class="r">Compared</th><th class="r">Change</th></tr></thead><tbody>${top.map(c => `<tr><td>${c.key === "r_cos" ? "R cos" : "Z sin"}</td><td class="r">${c.m}</td><td class="r">${c.n}</td><td class="r">${full(get(a, c.key, c.m, c.n))}</td><td class="r">${full(get(o, c.key, c.m, c.n))}</td><td class="r">${signed(c.d, 6)}</td></tr>`).join("")}</tbody></table></div></details>`;
+  return `<p class="desc">${all.length} of ${cells.length} coefficients differ. The largest change is ${big.key === "r_cos" ? "R cos" : "Z sin"} at m ${big.m}, n ${big.n}: ${signed(big.d, 6)}. Red is larger in this entry, blue smaller; rows are m, columns n.</p><div class="coefs">${grid("r_cos")}${grid("z_sin")}</div>${vals}`;
 }
 function metricRows(a, o, b){
   const ra = (Array.isArray(a.results) && a.results[0]) || null, ro = (Array.isArray(o.results) && o.results[0]) || null;
@@ -1049,15 +1056,9 @@ function checksPanel(s, b){
 }
 
 /* ---------- S3: every boundary in the set ---------- */
-function frontAt(hist, s){
-  const F = (hist && hist.fronts) || []; if (!F.length) return null;
-  let i = -1; F.forEach((f, k) => { if (f.t <= s.created) i = k; });
-  if (s.record && i >= 0 && F[i].submission === s.id) i -= 1;
-  return i >= 0 ? F[i] : {points: [], hypervolume: 0, t: 0};
-}
 function setChart(el, set, fronts, sel, opts){
   const W = Math.max(300, el.clientWidth || 600), H = Math.round(Math.min(460, Math.max(260, W*0.56))), L0 = 46, R0 = W - 12, T = 12, B = H - 40;
-  const P = set.points, xs = P.map(p => p[1]).filter(Number.isFinite), ys = P.map(p => p[2]).filter(Number.isFinite);
+  const P = set.points, ext = [...P, ...(opts.extent || [])], xs = ext.map(p => p[1]).filter(Number.isFinite), ys = ext.map(p => p[2]).filter(Number.isFinite);
   const fx = fronts.flatMap(f => f.pts.map(p => p[0])), fy = fronts.flatMap(f => f.pts.map(p => p[1]));
   const x0 = Math.max(0, Math.floor(Math.min(...xs, ...fx) - .5)), x1 = Math.min(30, Math.ceil(Math.max(...xs, ...fx, x0 + 1) + .5));
   const y1 = Math.ceil(Math.max(...ys, ...fy, 1)/5)*5;
@@ -1066,7 +1067,7 @@ function setChart(el, set, fronts, sel, opts){
   const xt = []; for (let v = Math.ceil(x0); v <= x1; v += Math.max(1, Math.round((x1 - x0)/6))) xt.push(v);
   const yt = []; for (let v = 0; v <= y1; v += y1 > 20 ? 10 : 5) yt.push(v);
   const tol = set.tolerance;
-  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" aria-hidden="true">
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(opts.label || "Boundaries by aspect ratio and L∇B")}">
     ${yt.map(v => `<line x1="${L0}" x2="${R0}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--faint)"/><text x="${L0-8}" y="${Y(v)+4}" text-anchor="end" font-size="12" fill="var(--muted)">${v}</text>`).join("")}
     ${xt.map(v => `<text x="${X(v)}" y="${B+17}" text-anchor="middle" font-size="12" fill="var(--muted)">${v}</text>`).join("")}
     ${fronts.map(f => `<path d="${stair(f.pts)}" fill="none" stroke="${f.col}" stroke-width="1.8" ${f.dash ? 'stroke-dasharray="6 4"' : ""}/>`).join("")}
@@ -1079,42 +1080,52 @@ function setChart(el, set, fronts, sel, opts){
 async function setSection(s, b){
   if (!b.multi) return null;
   const html = `<section class="panel setx" aria-labelledby="seth"><h3 id="seth">Every boundary in the set</h3>
-    <p class="desc">Each dot is one boundary: filled within tolerance, hollow not. A ring marks a point that is on the community front today. Choose a dot, a table row, or focus the chart and use the arrow keys; the shape above follows.</p>
+    <p class="desc">Each dot is one boundary: filled if it counts (within the tolerance), hollow if not. A dark ring marks a point on the community front today. Choose a dot or a table row, or focus the chart and use the arrow keys; the shape above follows.</p>
     <div id="setfr"></div><div id="setchart" class="setchart" tabindex="0" role="group" aria-label="Boundaries of this set by aspect ratio and L∇B; use the left and right arrow keys to move between them" aria-describedby="setlive"></div>
     <p id="setlive" class="setsel" aria-live="polite"></p><div id="settab"></div></section>`;
   const init = async (onPick) => {
     let set; try { set = await api(`/api/submissions/${s.id}/set`); } catch (e) { $("#setchart").innerHTML = `<p class="desc">The per-boundary list is not available: ${esc(e.message)}</p>`; return; }
-    const [today, hist] = await Promise.all([api(`/api/board/${b.id}/front`).catch(() => null), api(`/api/board/${b.id}/front-history`).catch(() => null)]);
-    const then = frontAt(hist, s), fronts = [];
-    const fToday = {pts: today ? today.points.map(p => [p[1], -p[0]]) : [], col: "var(--ink)", dash: false, label: "Front today"};
-    const fThen = then ? {pts: then.points, col: "var(--hbeta)", dash: true, label: s.record ? "Front just before it landed" : "Front when it was sent"} : null;
-    let show = fThen ? "both" : "today";
-    const P = set.points, order = P.map((p, i) => i).filter(i => Number.isFinite(P[i][1]) && Number.isFinite(P[i][2])).sort((i, j) => P[i][1] - P[j][1]);
-    let sel = order.find(i => P[i][4]) ?? order[0], sort = [1, 1], page = 0;
-    const el = $("#setchart"), n = P.length;
-    $("#setfr").innerHTML = fThen ? `<div class="seg sm" role="group" aria-label="Which community front to draw"><button type="button" data-fr="both" class="on" aria-pressed="true">Then and today</button><button type="button" data-fr="then" aria-pressed="false">${esc(fThen.label)}</button><button type="button" data-fr="today" aria-pressed="false">Front today</button></div><p class="desc legend"><span class="lg dash"></span>${esc(fThen.label)} <span class="lg"></span>Front today</p>` : `<p class="desc legend"><span class="lg"></span>Community front today. The front at the time is not available here.</p>`;
-    const draw = () => { const fr = show === "both" ? [fThen, fToday] : show === "then" ? [fThen] : [fToday]; return setChart(el, set, fr.filter(Boolean), sel, {small: n > 400}); };
+    const before = set.front_before || [], label = s.record ? "Front just before it landed" : "Front when it was sent";
+    const fToday = {pts: set.front_now || [], col: "var(--ink)", dash: false, label: "Front today"};
+    const fThen = {pts: before, col: "var(--hbeta)", dash: true, label};
+    let show = "both";
+    const P = set.points, stored = (s.payload || []).length, order = P.map((p, i) => i).filter(i => Number.isFinite(P[i][1]) && Number.isFinite(P[i][2])).sort((i, j) => P[i][1] - P[j][1]);
+    // Start on a boundary whose coefficients are already here, so nothing large loads without a click.
+    let sel = order.find(i => P[i][4] && P[i][5] != null && P[i][5] < stored) ?? order.find(i => P[i][5] != null && P[i][5] < stored) ?? null, sort = [1, 1], page = 0;
+    const el = $("#setchart"), n = P.length, then = P.filter(p => p[6]).length;
+    $("#setfr").innerHTML = `<div class="seg sm" role="group" aria-label="Which community front to draw"><button type="button" data-fr="both" class="on" aria-pressed="true">Then and today</button><button type="button" data-fr="then" aria-pressed="false">${esc(label)}</button><button type="button" data-fr="today" aria-pressed="false">Front today</button></div>
+      <p class="desc legend"><span class="lg dash"></span>${esc(label)}${before.length ? "" : " (empty: this was the first set)"} <span class="lg"></span>Front today</p>
+      <p class="desc">${then ? `${then.toLocaleString("en")} of its points joined the front when it landed; ` : "None of its points joined the front when it landed; "}${P.filter(p => p[4]).length.toLocaleString("en")} are on it today.</p>`;
+    const chartLabel = `${n.toLocaleString("en")} boundaries of this set by aspect ratio and L∇B, with the community front ${before.length ? "before it landed and " : ""}today.`;
+    const draw = () => { const fr = show === "both" ? [fThen, fToday] : show === "then" ? [fThen] : [fToday]; return setChart(el, set, fr, sel, {small: n > 400, label: chartLabel}); };
     let geo = draw();
-    const describe = i => { const p = P[i], ok = p[3] != null && p[3] <= set.tolerance; return `Boundary ${p[0] + 1} of ${n.toLocaleString("en")}: aspect ratio ${fmt(p[1], 4)}, L∇B ${fmt(p[2], 4)}, largest violation ${fmt(p[3], 3)} (${ok ? "within tolerance" : "not feasible"})${p[4] ? ", on the community front today" : ""}.`; };
+    const describe = i => { const p = P[i], ok = p[3] != null && p[3] <= set.tolerance; return `Boundary ${p[0] + 1} of ${n.toLocaleString("en")}: aspect ratio ${fmt(p[1], 4)}, L∇B ${fmt(p[2], 4)}, largest violation ${fmt(p[3], 3)} (${ok ? "counts" : "not feasible"})${p[6] ? ", joined the front when the set landed" : ""}${p[4] ? ", on the front today" : ""}.`; };
+    // Rebuilding the table replaces its buttons; put focus back on the same control so keyboard users keep their place.
+    const keep = () => { const f = document.activeElement; if (!f || !f.closest || !f.closest("#settab")) return null;
+      return f.dataset.sort != null ? `[data-sort="${f.dataset.sort}"]` : f.dataset.page != null ? `[data-page="${f.dataset.page}"]` : f.dataset.pick != null ? `[data-pick="${f.dataset.pick}"]` : null; };
+    const restore = q => { if (!q) return; const t = $("#settab").querySelector(q); (t && !t.disabled ? t : $("#settab").querySelector("[data-page]:not([disabled])") || $("#settab").querySelector("[data-pick]"))?.focus(); };
     const pick = i => { sel = i; geo = draw(); $("#setlive").textContent = describe(i); table(); onPick(P[i][5], P[i][0], describe(i)); };
     const table = () => {
-      const k = sort[0], dir = sort[1], rows = [...order].sort((i, j) => dir*((P[i][k] ?? Infinity) - (P[j][k] ?? Infinity))), per = 25, pages = Math.ceil(rows.length/per);
+      const q = keep(), k = sort[0], dir = sort[1], rows = [...order].sort((i, j) => dir*((P[i][k] ?? Infinity) - (P[j][k] ?? Infinity))), per = 25, pages = Math.ceil(rows.length/per);
       page = Math.min(page, pages - 1);
       const th = (c, l) => `<th class="${c ? "r" : ""}" aria-sort="${sort[0] === c ? (sort[1] > 0 ? "ascending" : "descending") : "none"}"><button type="button" class="thb" data-sort="${c}">${l}</button></th>`;
-      $("#settab").innerHTML = `<div class="scroll"><table class="num setrows"><thead><tr>${th(0, "#")}${th(1, "Aspect ratio")}${th(2, "L∇B")}${th(3, "Largest violation")}${th(4, "On the front today")}</tr></thead><tbody>
-        ${rows.slice(page*per, page*per + per).map(i => { const p = P[i]; return `<tr class="${i === sel ? "on" : ""}"><td><button type="button" class="linkb" data-pick="${i}" aria-label="Show boundary ${p[0] + 1}">${p[0] + 1}</button></td><td class="r">${fmt(p[1], 4)}</td><td class="r">${fmt(p[2], 4)}</td><td class="r ${p[3] > set.tolerance ? "bad" : ""}">${fmt(p[3], 3)}</td><td>${p[4] ? "yes" : ""}</td></tr>`; }).join("")}</tbody></table></div>
+      $("#settab").innerHTML = `<div class="scroll"><table class="num setrows"><thead><tr>${th(0, "#")}${th(1, "Aspect ratio")}${th(2, "L∇B")}${th(3, "Largest violation")}${th(6, "Joined the front")}${th(4, "On the front today")}</tr></thead><tbody>
+        ${rows.slice(page*per, page*per + per).map(i => { const p = P[i]; return `<tr class="${i === sel ? "on" : ""}"><td><button type="button" class="linkb" data-pick="${i}" aria-label="Show boundary ${p[0] + 1}">${p[0] + 1}</button></td><td class="r">${fmt(p[1], 4)}</td><td class="r">${fmt(p[2], 4)}</td><td class="r ${p[3] > set.tolerance ? "bad" : ""}">${fmt(p[3], 3)}</td><td>${p[6] ? "yes" : ""}</td><td>${p[4] ? "yes" : ""}</td></tr>`; }).join("")}</tbody></table></div>
         <div class="pager"><button type="button" class="btn ghost sm" data-page="-1" ${page ? "" : "disabled"}>Previous</button><span class="desc num">Rows ${(page*per + 1).toLocaleString("en")}–${Math.min(rows.length, page*per + per).toLocaleString("en")} of ${rows.length.toLocaleString("en")}</span><button type="button" class="btn ghost sm" data-page="1" ${page < pages - 1 ? "" : "disabled"}>Next</button></div>`;
-      $("#settab").querySelectorAll("[data-sort]").forEach(x => x.onclick = () => { const c = +x.dataset.sort; sort = [c, sort[0] === c ? -sort[1] : (c === 2 || c === 4 ? -1 : 1)]; page = 0; table(); });
+      $("#settab").querySelectorAll("[data-sort]").forEach(x => x.onclick = () => { const c = +x.dataset.sort; sort = [c, sort[0] === c ? -sort[1] : (c === 2 || c === 4 || c === 6 ? -1 : 1)]; page = 0; table(); });
       $("#settab").querySelectorAll("[data-pick]").forEach(x => x.onclick = () => pick(+x.dataset.pick));
       $("#settab").querySelectorAll("[data-page]").forEach(x => x.onclick = () => { page += +x.dataset.page; table(); });
+      restore(q);
     };
     $("#setfr").querySelectorAll("[data-fr]").forEach(x => x.onclick = () => { show = x.dataset.fr; $("#setfr").querySelectorAll("[data-fr]").forEach(y => { y.classList.toggle("on", y === x); y.setAttribute("aria-pressed", y === x); }); geo = draw(); });
     el.addEventListener("click", e => { const r = el.querySelector("svg").getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top; let best = null, bd = 16*16;
       for (const i of order) { const dx = geo.X(P[i][1]) - mx, dy = geo.Y(P[i][2]) - my, d = dx*dx + dy*dy; if (d < bd) { bd = d; best = i; } } if (best != null) pick(best); });
-    el.addEventListener("keydown", e => { const k = order.indexOf(sel), m = {ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1}[e.key];
+    el.addEventListener("keydown", e => { const k = sel == null ? -1 : order.indexOf(sel), m = {ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1}[e.key];
       if (m) { e.preventDefault(); pick(order[Math.max(0, Math.min(order.length - 1, k + m))]); } else if (e.key === "Home") { e.preventDefault(); pick(order[0]); } else if (e.key === "End") { e.preventDefault(); pick(order.at(-1)); } });
     addEventListener("resize", () => { if (document.body.contains(el)) geo = draw(); });
-    $("#setlive").textContent = describe(sel); table(); onPick(P[sel][5], P[sel][0], describe(sel));
+    table();
+    if (sel != null) { $("#setlive").textContent = describe(sel); onPick(P[sel][5], P[sel][0], describe(sel)); }
+    else $("#setlive").textContent = "Choose a boundary to draw its shape.";
   };
   return {html, init};
 }
@@ -1149,7 +1160,8 @@ async function methodPanel(s){
   let diff = "";
   if (s.parent) {
     const p = await api(`/api/submissions/${s.parent}`).catch(() => null), pm = p && EX(p).method;
-    if (pm && pm.sections && pm.sections.length) {
+    if (p && p.source === "hf") diff = `<p class="desc">The parent was imported from Hugging Face and has no method note to compare with.</p>`;
+    else if (pm && pm.structured) {
       const titles = [...new Set([...ordered.map(x => x.title), ...pm.sections.filter(x => x.text && x.title !== "Notes").map(x => x.title)])];
       const get = (list, t) => ((list || []).find(x => x.title.toLowerCase() === t.toLowerCase()) || {}).text || "";
       const changed = titles.filter(t => get(pm.sections, t) !== get(ordered, t));
@@ -1167,8 +1179,9 @@ function storyPanel(s, trace){
   const t = EX(s).trace;
   if (!trace && !t) return "";
   const imp = t ? t.improvements || [] : [];
-  return `<div class="panel" id="story"><h3>How it was found</h3>${t ? `<p>${esc(t.sentence)}</p>` : ""}<div id="tracechart"></div>
-    ${imp.length > 1 ? `<details><summary>Best ${esc(t.metric || "value")} so far, at each step it improved</summary><div class="scroll"><table class="num"><thead><tr><th>Step</th><th class="r">${esc(t.metric || "value")}</th><th>Note</th></tr></thead><tbody>${imp.map(x => `<tr><td>${esc(x.step)}</td><td class="r">${fmt(x.value, 6)}</td><td>${esc(x.note || "")}</td></tr>`).join("")}</tbody></table></div></details>` : ""}
+  const check = EX(s).trace_check;
+  return `<div class="panel" id="story"><h3>How it was found</h3><p class="desc">From the submitter's own log, which Ignition does not check. Only the submitted design was verified.</p>${t ? `<p>${esc(t.sentence)}</p>` : ""}${check ? `<p class="bad">${esc(check)}</p>` : ""}<div id="tracechart"></div>
+    ${imp.length > 1 ? `<details><summary>Best ${esc(t.metric || "value")} among feasible runs at the verifier's fidelity, at each step it improved</summary><div class="scroll"><table class="num"><thead><tr><th>Step</th><th class="r">${esc(t.metric || "value")}</th><th>Note</th></tr></thead><tbody>${imp.map(x => `<tr><td>${esc(x.step)}</td><td class="r">${fmt(x.value, 6)}</td><td>${esc(x.note || "")}</td></tr>`).join("")}</tbody></table></div></details>` : ""}
     ${trace ? `<details><summary>The trace file, ${(trace.trim().split("\n").length - 1).toLocaleString("en")} rows</summary><pre>${esc(trace.slice(0, 60000))}</pre></details>` : ""}</div>`;
 }
 function citePanel(s){
@@ -1214,8 +1227,8 @@ async function pSubmission(id){
     ${codes.length ? `<div class="panel"><h3>Strategy code</h3><p class="desc">The code that produced this submission, so others can rerun and improve the method.</p>${codes.map((c, i) => `<h4 class="mono fname">${esc(c.name)}</h4><pre id="codeblk${i}" class="code">${esc(c.text)}</pre><p class="codeact">${copyBtn("codeblk" + i)}${c.path ? ` <a href="${esc(fileHref(c.path))}" rel="noopener">Open in the records repository</a>` : ""}</p>`).join("")}</div>` : ""}
   </div><aside>
     <div class="panel"><h3>Where it came from</h3>${historyHTML(s, repo)}</div>
-    <div class="panel"><h3>Verification receipt</h3>${rc.payload_sha256 ? `<dl class="kv"><dt>Input</dt><dd class="hash">${esc(rc.payload_sha256)}</dd><dt>Output</dt><dd class="hash">${esc(rc.results_sha256)}</dd><dt>Verifier</dt><dd class="mono">${esc(Object.entries(rc.verifier || {}).map(([k, v]) => k + " " + v).join(", "))}</dd><dt>Host</dt><dd class="mono">${esc(rc.host)}</dd><dt>Verified</dt><dd>${rc.verified_at ? when(rc.verified_at) : "–"}</dd><dt>Run time</dt><dd>${s.verify_s ? Math.round(s.verify_s) + " s" : "–"}</dd><dt>Second run</dt><dd>${sr ? `${esc(sr.why)}: ${sr.match ? '<span class="ok">bit-identical</span>' : '<span class="bad">mismatch</span>'}` : "not sampled (records always are)"}</dd></dl>` : `<p class="desc">${s.source === "hf" ? "Scored by the Hugging Face leaderboard with constellaration 0.2.6. No receipt from the verifier here yet." : "No receipt yet."}</p>`}
-      ${s.reverify || s.source === "hf" ? `<dl class="kv"><dt>Re-run here</dt><dd>${s.reverify ? esc({matched: "matched", differed: "differs", failed: "failed", pending: "waiting"}[s.reverify.state] || s.reverify.state || "–") : "not yet"}</dd></dl>${reverifySlot(s)}` : ""}
+    <div class="panel"><h3>Verification receipt</h3>${rc.payload_sha256 ? `<dl class="kv"><dt>Input</dt><dd class="hash">${esc(rc.payload_sha256)}</dd><dt>Output</dt><dd class="hash">${esc(rc.results_sha256)}</dd><dt>Verifier</dt><dd class="mono">${esc(Object.entries(rc.verifier || {}).map(([k, v]) => k + " " + v).join(", "))}</dd><dt>Host</dt><dd class="mono">${esc(rc.host)}</dd><dt>Verified</dt><dd>${rc.verified_at ? when(rc.verified_at) : "–"}</dd><dt>Run time</dt><dd>${s.verify_s ? Math.round(s.verify_s) + " s" : "–"}</dd><dt>Second run</dt><dd>${sr ? `${esc(sr.why)}: ${sr.match ? '<span class="ok">bit-identical</span>' : '<span class="bad">mismatch</span>'}` : "not sampled (records always are)"}</dd></dl>` : `<p class="desc">${s.source === "hf" ? "Scored on the Hugging Face leaderboard, which kept no receipt. Ignition's own receipt appears here once the re-run checks it." : "No receipt yet."}</p>`}
+      ${s.reverify || s.source === "hf" ? `<dl class="kv"><dt>Re-run here</dt><dd>${s.reverify ? esc({matched: "matched", differs: "differs", failed: "failed", unstable: "unstable (two runs disagreed)", unfinished: "in progress", partial: "in progress"}[s.reverify.status] || "not yet") : "not yet"}</dd></dl>${reverifySlot(s)}` : ""}
       <p class="desc" style="margin-top:10px">Re-run this verdict on your machine, in a clone of the code repository:</p><div class="join wrapc"><code id="repro">python -m harness.cs reproduce ${esc(id)}</code>${copyBtn("repro")}</div></div>
     <div class="panel"><h3>Lineage</h3><dl class="kv"><dt>Built on</dt><dd>${s.parent ? subLink(s.parent) : s.source === "hf" ? "not recorded (Hugging Face entries carry no parent)" : "a frontier seed or scratch"}</dd><dt>Built on it</dt><dd>${(s.children || []).length ? s.children.map(c => subLink(c)).join(", ") : "nobody yet"}</dd></dl><p class="desc" style="margin-top:8px">Build on it:</p><div class="join wrapc"><code id="buildon">python -m harness.cs get ${esc(id)}</code>${copyBtn("buildon")}</div></div>
     ${citePanel(s)}
@@ -1232,17 +1245,22 @@ async function pSubmission(id){
     phi.oninput = redraw;
     torus($("#torus"), first);
     if (setx) {
+      // The full set can be megabytes, so it loads from this site only when someone asks for a boundary not on the page.
       let full = null, loading = null;
-      const fullSet = () => loading || (loading = (async () => { const r = await fetch(s.payload_url || `/api/submissions/${id}/payload`); if (!r.ok) throw new Error(String(r.status)); full = await r.json(); return full; })());
-      const of = (s.n_boundaries || payload.length).toLocaleString("en");
+      const subPath = (recf.find(f => f.name === "submission.json") || {}).path;
+      const fullSet = () => loading || (loading = (async () => { const r = await fetch(subPath ? "/files/" + subPath : `/api/submissions/${id}/payload`); if (!r.ok) throw new Error(`the server answered ${r.status}`); full = await r.json(); return full; })());
+      const of = (s.n_boundaries || payload.length).toLocaleString("en"), mb = subBytes ? ` (${(subBytes/1048576).toFixed(1)} MB)` : "";
+      const showBd = (bd, idx, label) => { cur = bd; g = plasmaSVG(bd, {w: 520, h: 380, id: "ssweep", legend: false});
+        $("#shapesvg").innerHTML = g.svg; $("#shapeh").textContent = `Shape, boundary ${idx + 1} of ${of}`; $("#shapeh").dataset.n = idx + 1; $("#shapenote").textContent = label; redraw(); torus($("#torus"), bd); };
       setx.init(async (pidx, idx, label) => {
         if (pidx == null) { $("#shapenote").textContent = `${label} Its coefficients were not kept: the import stored only the boundaries that were on the community front at the time, so the shape above is still boundary ${$("#shapeh").dataset.n || 1}.`; return; }
-        let bd = payload[pidx];
-        if (!bd) { $("#shapenote").textContent = `Loading the full set${subBytes ? ` (${(subBytes/1048576).toFixed(1)} MB)` : ""} to draw boundary ${idx + 1}…`;
-          try { bd = (await fullSet())[pidx]; } catch (e) { $("#shapenote").textContent = `Boundary ${idx + 1} could not be loaded (${e.message}). The table still lists its numbers.`; return; } }
-        if (!bd) return;
-        cur = bd; g = plasmaSVG(bd, {w: 520, h: 380, id: "ssweep", legend: false});
-        $("#shapesvg").innerHTML = g.svg; $("#shapeh").textContent = `Shape, boundary ${idx + 1} of ${of}`; $("#shapeh").dataset.n = idx + 1; $("#shapenote").textContent = label; redraw(); torus($("#torus"), bd);
+        if (payload[pidx]) return showBd(payload[pidx], idx, label);
+        if (full) return full[pidx] ? showBd(full[pidx], idx, label) : undefined;
+        const note = $("#shapenote");
+        note.innerHTML = `${esc(label)} <button type="button" class="btn ghost sm" id="loadset">Load the stored set${esc(mb)} to draw it</button>`;
+        $("#loadset").onclick = async () => { note.textContent = `Loading the stored set${mb}…`;
+          try { const bd = (await fullSet())[pidx]; if (bd) showBd(bd, idx, label); else note.textContent = `Boundary ${idx + 1} is not in the stored set.`; }
+          catch (e) { note.textContent = `The stored set could not be loaded (${e.message}). The table still lists every boundary's numbers.`; } };
       });
     }
   }
@@ -1261,11 +1279,19 @@ async function pCompare(){
   if (a.board !== o.board) { $("#app").innerHTML = head + `<div class="cards2">${card(a, "ca")}${card(o, "cb")}</div><p class="bad">They are on different tracks (${esc(a.board)} and ${esc(o.board)}), so their numbers do not compare.</p>`; wire(); return; }
   const fa = (a.payload || [])[0], fo = (o.payload || [])[0];
   if (b.multi) {
-    const [sa, so, today] = await Promise.all([api(`/api/submissions/${A}/set`), api(`/api/submissions/${B}/set`), api(`/api/board/${b.id}/front`).catch(() => null)]);
-    $("#app").innerHTML = head + `<div class="cards2">${card(a, "ca")}${card(o, "cb")}</div><section class="panel"><h3>Both sets against the front today</h3><p class="desc legend"><span class="dot ca"></span>${esc(A)} (${sa.points.length.toLocaleString("en")} boundaries) <span class="dot cb"></span>${esc(B)} (${so.points.length.toLocaleString("en")}) <span class="lg"></span>Front today</p><div id="pairchart" class="setchart"></div></section>`;
-    const el = $("#pairchart"), merged = {tolerance: sa.tolerance, points: sa.points.map(p => [...p.slice(0, 4), false])};
-    const g = setChart(el, merged, [{pts: today ? today.points.map(p => [p[1], -p[0]]) : [], col: "var(--ink)"}], null, {small: true});
-    el.querySelector("svg").insertAdjacentHTML("beforeend", so.points.map(p => `<rect x="${(g.X(p[1]) - 2.6).toFixed(1)}" y="${(g.Y(p[2]) - 2.6).toFixed(1)}" width="5.2" height="5.2" fill="var(--hbeta)" fill-opacity=".8"/>`).join(""));
+    const [sa, so] = await Promise.all([api(`/api/submissions/${A}/set`), api(`/api/submissions/${B}/set`)]);
+    const tol = sa.tolerance, ok = st => st.points.filter(p => p[3] != null && p[3] <= tol), num0 = v => v.toLocaleString("en");
+    const stat = (x, st) => { const k = ok(st), c = EX(x).context || {};
+      return [num0(st.points.length), num0(k.length), fmt(x.score, 6), x.credit > 0 ? "+" + fmt(x.credit, 6) : "0",
+        num0(c.points_on_front_then ?? 0) + " → " + num0(c.points_on_front_now ?? 0),
+        k.length ? fmt(Math.min(...k.map(p => p[1])), 4) : "–", k.length ? fmt(Math.max(...k.map(p => p[2])), 4) : "–"]; };
+    const ra = stat(a, sa), rb = stat(o, so), lab = ["Boundaries", "That count (within the tolerance)", "Own hypervolume", "New area when it landed", "Points on the front: when it landed → today", "Lowest aspect ratio that counts", "Longest L∇B that counts"];
+    $("#app").innerHTML = head + `<div class="cards2">${card(a, "ca")}${card(o, "cb")}</div><section class="panel"><h3>Both sets against the front today</h3><p class="desc legend"><span class="dot ca"></span>${esc(A)} (${num0(sa.points.length)} boundaries) <span class="dot cb"></span>${esc(B)} (${num0(so.points.length)}) <span class="lg"></span>Front today</p><div id="pairchart" class="setchart"></div>
+      <div class="scroll"><table class="num cmpt"><thead><tr><th>Quantity</th><th class="r">${esc(A)}</th><th class="r">${esc(B)}</th></tr></thead><tbody>${lab.map((l, i) => `<tr><td>${l}</td><td class="r">${ra[i]}</td><td class="r">${rb[i]}</td></tr>`).join("")}</tbody></table></div></section>`;
+    const el = $("#pairchart"), merged = {tolerance: tol, points: sa.points.map(p => [...p.slice(0, 4), false])};
+    const g = setChart(el, merged, [{pts: sa.front_now || [], col: "var(--ink)"}], null, {small: true, extent: so.points,
+      label: `${A}: ${num0(sa.points.length)} boundaries as dots, ${B}: ${num0(so.points.length)} as squares, by aspect ratio and L∇B, with the community front today. The table below gives the same comparison in numbers.`});
+    el.querySelector("svg").insertAdjacentHTML("beforeend", so.points.filter(p => Number.isFinite(p[1]) && Number.isFinite(p[2])).map(p => `<rect x="${(g.X(p[1]) - 2.6).toFixed(1)}" y="${(g.Y(p[2]) - 2.6).toFixed(1)}" width="5.2" height="5.2" fill="var(--hbeta)" fill-opacity="${p[3] != null && p[3] <= tol ? .8 : 0}" stroke="var(--hbeta)" stroke-width="1"/>`).join(""));
     fixLinks($("#app")); wire(); return;
   }
   let f = 0, fade = 1, mode = "overlay", diffOnly = true;
@@ -1333,7 +1359,7 @@ async function pArtifacts(){
   $("#app").innerHTML = `<div class="crumbs">Artifacts</div><h1 class="page">Artifacts</h1><p class="sub">Everything the program builds on and produces. Every design carries its content hash, verifier versions, compute and lineage, and lives as a commit in the records repository.</p>
   <section><h2>Datasets, codes, papers and proofs</h2><div class="scroll"><table><thead><tr><th>Kind</th><th>Title</th><th>By</th><th>Note</th></tr></thead><tbody>${a.registry.map(r => `<tr><td>${esc(r.kind)}</td><td><a href="${esc(r.url)}" rel="noopener">${esc(r.title)}</a></td><td>${esc(r.by)}</td><td class="desc">${esc(r.note)}</td></tr>`).join("")}</tbody></table></div></section>
   <section><h2>Verified designs</h2><p class="sub">Records from the full history and every design submitted here, newest first.</p><div class="scroll"><table class="num"><thead><tr><th>When</th><th>Design</th><th>Board</th><th>By</th><th class="r">Score</th><th>Second run</th><th>Content hash</th><th>Built on</th></tr></thead><tbody>
-  ${a.designs.map(d => `<tr><td class="nw">${day(d.created)}</td><td>${subLink(d.id)}${d.record ? ' <span class="pill rec">Record</span>' : ""}</td><td>${esc(d.board)}</td><td>${who(d.by)}</td><td class="r">${fmt(d.score)}</td><td>${d.second_run ? (d.second_run.match ? '<span class="ok">identical</span>' : '<span class="bad">mismatch</span>') : "–"}</td><td class="hash">${esc((d.content_hash || "").slice(0, 16))}</td><td>${d.parent ? subLink(d.parent) : "–"}</td></tr>`).join("")}</tbody></table></div></section>`;
+  ${a.designs.map(d => `<tr><td class="nw">${day(d.created)}</td><td class="subcell"><a href="${L("/s/" + d.id)}" data-link>${esc(d.headline || d.id)}</a><span class="desc mono">${esc(d.id)}</span>${d.record ? ' <span class="pill rec">Record</span>' : ""}</td><td>${esc(d.board)}</td><td>${who(d.by)}</td><td class="r">${fmt(d.score)}</td><td>${d.second_run ? (d.second_run.match ? '<span class="ok">identical</span>' : '<span class="bad">mismatch</span>') : "–"}</td><td class="hash">${esc((d.content_hash || "").slice(0, 16))}</td><td>${d.parent ? subLink(d.parent) : "–"}</td></tr>`).join("")}</tbody></table></div></section>`;
 }
 async function pLean(){
   const cat = (await api("/api/catalog")).filter(c => c.verification !== "simulated"); document.title = "Lean desk · Ignition";
