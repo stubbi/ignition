@@ -391,3 +391,16 @@ def test_navigation_links_the_whole_collection():
     assert ps[0]["prev"] is None and ps[-1]["next"] is None
     for a, b in zip(ps, ps[1:]):
         assert a["next"] == b["id"] and b["prev"] == a["id"]
+
+
+def test_the_version_rule_is_dated_and_names_every_text_edited_in_place():
+    from pathlib import Path
+
+    rule = problems.all_public()["version_rule"]
+    assert "29 November 2026" in rule and "742b05e" in rule
+    for e in problems.HISTORY:
+        if e["key"].endswith("-edited"):
+            assert f"{e['problem']} {e['version']}" in rule, e["problem"]
+    html = (Path(__file__).parents[1] / "web/index.html").read_text()
+    assert "released text is never edited" not in html and "d.version_rule" in html
+    assert "of those problem accepts" not in html and "1 ? \"problem accepts\"" not in html

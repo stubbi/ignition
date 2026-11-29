@@ -9,7 +9,8 @@ has only a `draft` date) and the state of its checker (CHECKER_STATES). Whether 
 unsolved for parts.
 
 Statements are versioned. A change of meaning is an amendment with a new version and a dated entry
-in `amendments`; the text of a released version is never edited in place. Superseded texts are kept in
+in `amendments`. Since the lock (LOCKED_SINCE), the text of a released version is never edited in place; version_rule()
+names the texts edited before it. Superseded texts are kept in
 statement_history.json and every released text is hashed in statements.lock.json. The numbers in the live
 statement are rendered from arena/boards.py, and tests/test_problems.py checks those against the
 pinned constellaration source, so the statement, the checker and the reference code cannot drift.
@@ -793,7 +794,7 @@ def all_public() -> dict:
                        "drafts": sum(bool(p.get("draft")) and not p["statement_released"] for p in ps),
                        "not_stated": sum(not p["version"] and not p.get("draft") for p in ps),
                        "live": sum(p["status"] == "live" for p in ps)},
-            "opening_rule": OPENING_RULE,
+            "opening_rule": OPENING_RULE, "version_rule": version_rule(),
             "checker_states": [{"id": k, "label": t} for k, t in CHECKER_STATES.items()],
             "kinds": [{"id": k, "label": t, "text": x} for k, (t, x) in KINDS.items()],
             "problems": ps,
@@ -812,6 +813,19 @@ def plant_links() -> dict:
 # are kept word for word in statement_history.json, as published at the commit each entry names.
 STATEMENT_LOCK = Path(__file__).with_name("statements.lock.json")
 HISTORY: list[dict] = json.loads(Path(__file__).with_name("statement_history.json").read_text())
+
+
+LOCKED_SINCE = {"date": "29 November 2026", "commit": "742b05e"}
+
+
+def version_rule() -> str:
+    """The versioning rule with the date it took effect, and the released texts edited in place before then."""
+    edited = [f"{e['problem']} {e['version']}" for e in HISTORY if e["key"].endswith("-edited")]
+    count = {1: "one", 2: "two", 3: "three", 4: "four", 5: "five"}.get(len(edited), str(len(edited)))
+    return (f"A change of meaning gets a new version number and a dated note. Since commit {LOCKED_SINCE['commit']} "
+            f"on {LOCKED_SINCE['date']}, every released text is locked: a test fails if it changes. Up to and including "
+            f"that commit, {count} released texts were edited in place without a new number: "
+            f"{', '.join(edited[:-1])} and {edited[-1]}. Each problem's page lists both forms.")
 
 
 def _parts(p: dict) -> list[dict]:

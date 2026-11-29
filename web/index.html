@@ -1874,7 +1874,7 @@ function stageLegend(d){
 }
 function countLine(c){
   const w = n => WORDS[n] || n, cap = x => String(x)[0].toUpperCase() + String(x).slice(1);
-  return `${cap(w(c.released))} statements are released, and ${w(c.live)} of those ${c.live === 1 ? "problem accepts" : "problems accept"} submissions today. ${cap(w(c.drafts))} are drafts open for review${c.not_stated ? `, and ${w(c.not_stated)} ${c.not_stated === 1 ? "is" : "are"} not stated yet` : ""}.`;
+  return `${cap(w(c.released))} problems have a released statement, and ${w(c.live)} of them ${c.live === 1 ? "accepts" : "accept"} submissions today. ${cap(w(c.drafts))} ${c.drafts === 1 ? "has a draft" : "have a draft"} open for review${c.not_stated ? `, and ${w(c.not_stated)} ${c.not_stated === 1 ? "has" : "have"} no statement yet` : ""}.`;
 }
 function openStatements(d){
   const ps = d.problems.filter(p => !p.statement_released);
@@ -1892,7 +1892,7 @@ async function pProblems(){
   <div class="pidx-head"><h1 class="page">The Ignition Problems</h1>
     <p class="lede">${nw} computational problems stand between today's experiments and a fusion power plant. Each is to be checked by a pinned program or a Lean proof${unstated.length ? `, except ${unstated.join(" and ")}, which ${unstated.length === 1 ? "has" : "have"} no statement yet because no trusted checker exists` : ""}. ${countLine(d.counts)}</p>
     <p>${esc(d.scope)}</p>
-    <p class="desc">Collection published ${esc(d.released)}. A change of meaning gets a new version number and a dated note; released text is never edited.</p></div>
+    <p class="desc">Collection published ${esc(d.released)}. ${esc(d.version_rule)}</p></div>
   <section class="pstatus" aria-labelledby="pst-h"><h2 id="pst-h">Which problems accept submissions</h2>
     <p class="sub">${esc(d.opening_rule)} Every problem moves through these ${WORDS[d.stages.length]} steps.</p>${stageLegend(d)}</section>
   <section aria-labelledby="pl-h"><h2 id="pl-h">The problems</h2>

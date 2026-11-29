@@ -222,7 +222,8 @@ def meta(path: str, b: str, store, repo, site: str):
         desc = ("The Ignition Problems: twelve computational problems between today's experiments and a fusion power "
                 "plant, each with an exact statement, a checker and a rule for what counts.")
         return (f"The Ignition Problems · {site}", desc,
-                f"<h1>The Ignition Problems</h1><p>{esc(desc)}</p><p>{esc(allp['scope'])}</p><ol>{rows}</ol><h2>Status</h2>"
+                f"<h1>The Ignition Problems</h1><p>{esc(desc)}</p><p>{esc(allp['scope'])}</p>"
+                f"<p>{esc(allp['version_rule'])}</p><ol>{rows}</ol><h2>Status</h2>"
                 f"<p>{esc(allp['opening_rule'])}</p><dl>{stages}</dl>",
                 [{"@context": "https://schema.org", "@type": "ItemList", "name": "The Ignition Problems",
                   "itemListElement": [{"@type": "ListItem", "position": i + 1, "name": p["title"],
