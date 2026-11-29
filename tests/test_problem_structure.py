@@ -441,6 +441,38 @@ def test_the_version_rule_is_dated_and_names_every_text_edited_in_place():
 
 
 # Every commit a draft names was read from the upstream repository at that tag on 2026-11-29 (git ls-remote).
+def _sentences(html: str) -> set[str]:
+    text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html))
+    return {s.strip() for s in re.split(r"(?<=[.;:?])\s+", text) if len(s.split()) > 8}
+
+
+def test_each_sentence_has_one_home():
+    """A sentence of more than 8 words is said on one route only: the index holds the definitions, a problem's page
+    holds what is about that problem."""
+    d = problems.all_public()
+    routes = {"/problems": " ".join([d["scope"], d["opening_rule"], *(x["text"] for x in d["stages"]),
+                                     *(x["text"] for x in d["terms"]), *(x["text"] for x in d["kinds"])])}
+    for p in d["problems"]:
+        routes[f"/problems/{p['id']}"] = " ".join(str(x) for x in [
+            p["why"], p["statement"], p["resolution"], p["checker"], p["derived"], p["evidence"], p["why_not"],
+            p["to_open"], p["you_can"], *(m["text"] for m in p["amendments"]), *(t["text"] for t in p["draft_tracks"]),
+            *(x["known"] for x in p["parts"]), (p["withdrawn"] or {}).get("text")] if x)
+    seen: dict[str, str] = {}
+    for route, text in routes.items():
+        for s in _sentences(text):
+            assert seen.setdefault(s, route) == route, f"said on {seen[s]} and {route}: {s}"
+    from pathlib import Path
+
+    html = (Path(__file__).parents[1] / "web/index.html").read_text()
+    page = html[html.index("function statusCard("):html.index("async function pLeaderboards(")]
+    for field in ("status_text", "kind_text", "terms.find", "p.checker_label"):
+        assert field not in page, f"a problem's page links to the definition on /problems instead of {field}"
+    for term in d["terms"]:
+        assert term["text"] not in d["opening_rule"] + " ".join(x["text"] for x in d["stages"])
+    assert not re.search(r"exact version|fresh run", d["opening_rule"] + " ".join(x["text"] for x in d["stages"])), \
+        "pinned is defined once, in the terms"
+
+
 _UPSTREAM = {"8a8ee83": "google-deepmind/torax tag v2.0.0", "c0ae5b2": "ukaea/PROCESS tag v3.4.2",
              "1a200f4": "UKAEA-IBM-STFC-Fusion-FMs/tokamark tag OS_v2.0",
              "1e7c489": "UKAEA-IBM-STFC-Fusion-FMs/tokamark_baseline tag OS_v2.0"}
@@ -476,7 +508,7 @@ _CHECKER_WORDS = ("checker", "code", "evaluator", "SIMPLE", "GX", "TORAX", "Open
 
 def test_fixed_and_pinned_each_have_one_meaning():
     d = problems.all_public()
-    assert [t["id"] for t in d["terms"]] == ["fixed", "pinned"] and all(t["text"] for t in d["terms"])
+    assert [t["id"] for t in d["terms"]] == ["fixed", "pinned", "version"] and all(t["text"] for t in d["terms"])
     for p in d["problems"]:
         text = " ".join(re.sub(r"<[^>]+>", "", str(p[k] or "")) for k in
                         ("statement", "checker", "why_not", "to_open", "you_can", "evidence", "status_text"))

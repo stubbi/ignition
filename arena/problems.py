@@ -51,23 +51,21 @@ AREAS = [
 # How far a problem is from accepting submissions, in order. The ids are the API's `status` values.
 STAGES = [
     ("draft", "Statement in progress",
-     "The exact question is still being written; where a draft exists, it is published for review. Nothing is "
-     "scored."),
+     "The exact question is still being written. A draft has a date and is open for review. Nothing is scored."),
     ("released", "Statement released",
-     "The exact question is fixed and has a version number, 1.0 or later; drafts have only a date. The program or "
-     "proof checker that will judge answers is chosen or being built, and is not pinned yet. Nothing is scored."),
+     "The exact question is fixed and has a version number, 1.0 or later. The checker is chosen or being built. "
+     "Nothing is scored."),
     ("live", "Accepting submissions",
-     "The statement is released and the checker is pinned: Ignition runs it at an exact version, and a fresh run "
-     "gave the recorded scores of known results. Every submission is checked, and a record counts once an "
-     "independent re-run confirms it."),
+     "The statement is released and the checker is pinned. Every submission is checked."),
 ]
 # One word for each idea, used the same way on every problem.
 TERMS = [
     ("fixed", "A part of the question is fixed when the statement or its draft states it exactly. It changes only "
               "with a new draft or a new version."),
-    ("pinned", "A checker is pinned when Ignition runs it at an exact version with fixed settings, and a fresh run "
-               "gave the recorded results of known cases. Naming a code and its version chooses the checker; it "
-               "does not pin it."),
+    ("pinned", "A checker is chosen when its code and version are named. It is pinned when Ignition runs it at that "
+               "version with fixed settings and a fresh run gave the recorded results of known cases."),
+    ("version", "A change of meaning gets a new version and a change note. Every released version stays readable at "
+                "its own address, and a test fails if its text changes."),
 ]
 STAGE_LABEL = {k: t for k, t, _ in STAGES}
 CHECKER_STATES = {
@@ -76,13 +74,11 @@ CHECKER_STATES = {
     "building": "Checker being built",
     "pinned": "Checker pinned",
 }
-OPENING_RULE = ("A problem accepts submissions when its statement is released with a version number and its checker "
-                "is pinned: it runs at an exact version, and a fresh run gave the recorded scores of known results. "
-                "No scores are kept before that, so no result can be invalidated by a later fix to the checker.")
+OPENING_RULE = ("A problem accepts submissions when its statement is released and its checker is pinned. No scores are "
+                "kept before that, so a later fix to the checker cannot invalidate a result.")
 KINDS = {
-    "record": ("Record problem", "There is no final answer. The best confirmed result is the record, and a "
-                                 "submission counts when a re-run confirms that it beats it. A problem with several "
-                                 "tracks keeps one record per track."),
+    "record": ("Record problem", "There is no final answer. The best result is the record, and a problem with "
+                                 "several tracks keeps one record per track."),
     "decisive": ("Decisive problem", "It ends with a proof. Each part is settled once, by a construction or an "
                                      "impossibility proof certified in Lean."),
 }

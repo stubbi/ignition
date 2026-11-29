@@ -255,7 +255,7 @@ def meta(path: str, b: str, store, repo, site: str):
         if not p:
             return None
         desc = _clip(f"{p['id']}. {p['title']}: {p['question']} {p['why']}")
-        status = f"<h2>Status: {esc(p['status_label'])}</h2><p>{esc(p['status_text'])}</p>"
+        status = f"<h2>Status: <a href='/problems#stage-{p['status']}'>{esc(p['status_label'])}</a></h2>"
         if p["evidence"]:
             links = "".join(f"<li><a href='{esc(u)}'>{esc(t)}</a></li>" for t, u in p["evidence_links"])
             status += f"<h3>What the checker has shown</h3><p>{esc(p['evidence'])}</p><ul>{links}</ul>"
@@ -280,11 +280,11 @@ def meta(path: str, b: str, store, repo, site: str):
                        ((p["prev"], "prev", "Previous"), (p["next"], "next", "Next")) if q)
         ssr = (f"<nav aria-label='All problems'><ol>{rail}</ol></nav>"
                f"<h1>{p['id']}. {esc(p['title'])}</h1><p>{esc(p['question'])}</p>"
-               f"<p>{esc(p['kind_label'])}. {esc(p['area_title'])}. {esc(p['statement_label'])}. "
-               f"{esc(p['checker_label'])}.</p>"
+               f"<p><a href='/problems#kind-{p['kind']}'>{esc(p['kind_label'])}</a>. {esc(p['area_title'])}. "
+               f"{esc(p['statement_label'])}.</p>"
                f"<h2>Why it matters</h2><p>{esc(p['why'])}</p>"
                f"<h2>Statement</h2>{p['statement']}<h2>What counts</h2>{p['resolution']}<h2>Checker</h2>{p['checker']}"
-               f"<p>{esc(p['kind_text'])}</p>{status}"
+               f"{status}"
                + (f"<h2>{'Tracks' if p['tracks'] else 'Parts'}</h2><ul>{subs}</ul>" if subs else "")
                + "".join(f"<h2 id=\"draft-{esc(d['label'].lower())}\">Draft track {esc(d['label'])}: {esc(d['name'])}</h2><p>Not part of version "
                          f"{esc(p['version'])}.</p>{d['text']}" for d in p["draft_tracks"])

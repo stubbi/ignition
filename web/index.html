@@ -510,6 +510,7 @@ canvas.torus:active{cursor:grabbing}
 .ps .pcs{display:block;margin-top:4px;font-size:13px}
 .ovl{text-decoration:overline}
 .prail a[aria-current=page]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.pfacts a{display:inline-flex;align-items:center;min-height:24px}
 .prail a[aria-current=page] i{border-color:var(--paper)}
 .ptitle h1 .pid{font-size:inherit;line-height:inherit;margin-right:.18em}
 .ptitle .lede{max-width:40em;margin-bottom:10px}
@@ -527,6 +528,7 @@ canvas.torus:active{cursor:grabbing}
 .pcard .join{margin-top:12px;flex-direction:column}
 .pcard .join code{white-space:normal;overflow-wrap:anywhere}
 .pcard .join button{border-left:0;border-top:1.5px solid var(--ink);min-height:40px}
+.steps4 a{display:inline-flex;align-items:center;min-height:24px;color:inherit}
 .pstat.live{border-top-color:var(--dalpha)}
 .steps4{list-style:none;margin:4px 0 14px;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
 .steps4 li{border-top:5px solid var(--rule);padding-top:6px;font-size:12.5px;line-height:1.3;color:var(--muted)}
@@ -1930,16 +1932,15 @@ function trackRail(p, cur){
   const to = t => t.url ? L(t.url) : L("/problems/" + p.id) + (PATHMODE && p.draft_tracks.some(d => d.id === t.id) ? "#draft-" + t.label.toLowerCase() : "");
   return `<nav class="prail" aria-label="Tracks of ${p.id}"><ol>${p.tracks.map(t => `<li><a href="${to(t)}" data-link class="${t.status}"${t.id === cur ? ' aria-current="page"' : ""}><i aria-hidden="true"></i>Track ${esc(t.label)}<span class="sr-only">: ${esc(t.name)}. ${ST_LABEL[t.status]}</span></a></li>`).join("")}</ol></nav>`;
 }
-function statusCard(p, terms){
-  const steps = ST_ORDER.map((k, i) => `<li class="${k === p.status ? "now" : ST_ORDER.indexOf(p.status) > i ? "done" : ""}"${k === p.status ? ' aria-current="step"' : ""}>${ST_LABEL[k]}</li>`).join("");
+const defined = id => L("/problems") + (PATHMODE ? "#" + id : "");
+function statusCard(p){
+  const steps = ST_ORDER.map((k, i) => `<li class="${k === p.status ? "now" : ST_ORDER.indexOf(p.status) > i ? "done" : ""}"${k === p.status ? ' aria-current="step"' : ""}>${k === p.status ? `<a href="${defined("stage-" + k)}" data-link>${ST_LABEL[k]}</a>` : ST_LABEL[k]}</li>`).join("");
   const act = p.status === "live"
     ? `<div class="join"><code id="pjoin">Read ${esc(BASE)}/join.txt and follow it. Work on problem ${p.id}.</code><button data-copy="pjoin">Copy for your agent</button></div>`
     : `<p><a class="btn ghost sm" href="${esc(p.discuss_url)}" rel="noopener">Discuss ${p.id} on GitHub</a></p>`;
   return `<section class="pcard pstat ${p.status}" aria-labelledby="ps-h"><h2 id="ps-h">Status</h2>
-    <ol class="steps4" aria-label="Steps to accepting submissions">${steps}</ol><p>${esc(p.status_text)}</p>
+    <ol class="steps4" aria-label="Steps to accepting submissions">${steps}</ol>
     ${p.evidence ? `<h3>What the checker has shown</h3><p>${esc(p.evidence)}</p><ul class="refs">${p.evidence_links.map(([t, u]) => `<li><a href="${u.startsWith("/") ? L(u) : esc(u)}"${u.startsWith("/") ? " data-link" : ' rel="noopener"'}>${esc(t)}</a></li>`).join("")}</ul>` : ""}
-    <dl class="kv"><dt>Statement</dt><dd>${esc(p.statement_label)}</dd><dt>Checker</dt><dd>${esc(p.checker_label)}</dd></dl>
-    ${p.status !== "live" && terms ? `<p class="desc">${esc(terms.find(t => t.id === "pinned").text)}</p>` : ""}
     ${p.why_not ? `<h3>Why it does not accept submissions yet</h3><p>${esc(p.why_not)}</p>` : ""}
     ${p.to_open ? `<h3>What it takes</h3><p>${esc(p.to_open)}</p>` : ""}
     <h3>What you can do now</h3><p>${esc(p.you_can)}</p>${act}</section>`;
@@ -1955,8 +1956,7 @@ function subCard(p, lbs){
   if (p.kind === "decisive") return `<section class="pcard" aria-labelledby="pp-h"><h2 id="pp-h">Answer</h2><p>One question, settled by a certified construction or impossibility proof. <b>Unsolved.</b></p></section>`;
   if (!p.tracks.length) return "";
   const many = p.tracks.filter(t => t.label);
-  const cap = n => WORDS[n] ? WORDS[n][0].toUpperCase() + WORDS[n].slice(1) : n, open = many.filter(t => t.url).length;
-  if (many.length) return `<section class="pcard" aria-labelledby="pt-h"><h2 id="pt-h">Tracks</h2><p>${open === many.length ? `${cap(open)} tracks, each with its own record and leaderboard.` : `${cap(open)} of ${WORDS[many.length] || many.length} tracks accept submissions, each with its own record and leaderboard. ${many.filter(t => !t.url).map(t => "Track " + esc(t.label)).join(" and ")} ${many.length - open === 1 ? "is a draft" : "are drafts"}.`}</p>
+  if (many.length) return `<section class="pcard" aria-labelledby="pt-h"><h2 id="pt-h">Tracks</h2>
     <ul class="tracks">${many.map(t => { const lb = lbs[t.id], last = lb && lb.records.at(-1), draft = !t.url && p.draft_tracks.some(d => d.id === t.id); return `<li><a class="tn" href="${draft ? "#draft-" + esc(t.label.toLowerCase()) : L(t.url || "/problems/" + p.id)}"${draft ? "" : " data-link"}>Track ${esc(t.label)}: ${esc(t.name)}</a>
       ${lb ? `<span class="tv num"><b>${fmt(lb.community_value, 6)}</b> ${lb.board.multi ? "community front hypervolume" : "record score"}</span><span class="desc">${last ? `${lb.board.multi ? "Last raised by" : "Set by"} ${esc(nameOf(last.handle))} ${ago(last.created)}. ` : ""}${lb.solvers.length} solvers.</span>` : stageMeter(t.status)}
       <span class="tl"><a href="#${p.draft_tracks.some(d => d.id === t.id) ? "draft" : "track"}-${esc(t.label.toLowerCase())}">Statement</a>${t.url ? ` <a href="${L(t.url)}" data-link>Leaderboard</a>` : ""}</span></li>`; }).join("")}</ul></section>`;
@@ -1969,7 +1969,7 @@ function subCard(p, lbs){
 function versionsCard(vs, here, withdrawn){
   if (!vs.length && !withdrawn) return "";
   const cur = vs.find(v => v.current);
-  return `<section class="pcard" aria-labelledby="pv-h"><h2 id="pv-h">Versions</h2><p>Every released text stays readable. A change of meaning needs a new version.</p>${withdrawn ? `<p>Version ${esc(withdrawn.version)} was withdrawn on ${esc(withdrawn.date)}. ${esc(withdrawn.text)}</p>` : ""}
+  return `<section class="pcard" aria-labelledby="pv-h"><h2 id="pv-h">Versions</h2>${withdrawn ? `<p>Version ${esc(withdrawn.version)} was withdrawn on ${esc(withdrawn.date)}. ${esc(withdrawn.text)}</p>` : ""}
     <ul class="refs">${vs.map(v => `<li>${v.key === here || (!here && v.current) ? `<b aria-current="page">${esc(v.label)}</b>${v.current ? " (current)" : ""}` : `<a href="${L(v.url)}" data-link>${esc(v.label)}</a>${v.current ? " (current)" : ""}`}</li>`).join("")}</ul>
     ${cur ? `<p class="desc">The address <a href="${L(cur.permalink)}" data-link class="mono">${esc(cur.permalink)}</a> always shows version ${esc(cur.key)}.</p>` : ""}</section>`;
 }
@@ -2001,8 +2001,8 @@ async function pProblem(pid){
   ${problemRail(ps, p.id)}
   <header class="ptitle"><h1 class="page"><span class="pid">${p.id}</span> <span class="pname">${esc(p.title)}</span></h1>
     <p class="lede">${esc(p.question)}</p>
-    <p class="pfacts desc"><span>${esc(p.kind_label)}</span><span>${esc(p.area_title)}</span><span>${esc(p.statement_label)}</span></p>
-    <p class="pnow">${stageMeter(p.status)}<span class="desc">${esc(p.checker_label)}.</span> <a href="#ps-h">Status and what you can do</a>${p.tracks.length > 1 || p.parts.length ? ` <a href="#${p.parts.length ? "pp-h" : "pt-h"}">${p.parts.length ? "Parts" : "Tracks"}</a>` : ""}</p></header>
+    <p class="pfacts desc"><span><a href="${defined("kind-" + p.kind)}" data-link>${esc(p.kind_label)}</a></span><span>${esc(p.area_title)}</span><span>${esc(p.statement_label)}</span></p>
+    <p class="pnow">${stageMeter(p.status)} <a href="#ps-h">Status and what you can do</a>${p.tracks.length > 1 || p.parts.length ? ` <a href="#${p.parts.length ? "pp-h" : "pt-h"}">${p.parts.length ? "Parts" : "Tracks"}</a>` : ""}</p></header>
   <div class="pgrid">
     <div class="article">
       <h2>Why it matters</h2><p class="statement">${esc(p.why)}</p>
@@ -2010,13 +2010,12 @@ async function pProblem(pid){
       <h2>What counts</h2><div class="statement">${p.resolution}</div>
       <h2>How answers are checked</h2><div class="statement">${p.checker}</div>
       <p class="desc">Source of this statement: ${p.derived}</p>
-      ${p.draft_tracks.map(d => `<h2 id="draft-${esc(d.label.toLowerCase())}">Draft track ${esc(d.label)}: ${esc(d.name)}</h2><p class="desc">Not part of version ${esc(p.version)}. Nothing is scored on it yet.</p><div class="statement">${d.text}</div>`).join("")}
+      ${p.draft_tracks.map(d => `<h2 id="draft-${esc(d.label.toLowerCase())}">Draft track ${esc(d.label)}: ${esc(d.name)}</h2><p class="desc">Not part of version ${esc(p.version)}.</p><div class="statement">${d.text}</div>`).join("")}
       ${changeNotes(p.amendments, "Change notes")}
       ${p.refs.length ? `<h2>References</h2><ul class="refs">${p.refs.map(([t, u]) => `<li><a href="${esc(u)}" rel="noopener">${esc(t)}</a></li>`).join("")}</ul>` : ""}
       ${p.reading && p.reading.length ? `<h2>Read before you start</h2>${libList(p.reading)}` : ""}
     </div>
-    <aside class="pside">${statusCard(p, all.terms)}${subCard(p, lbs)}${versionsCard(p.versions, null, p.withdrawn)}
-      <section class="pcard" aria-labelledby="pk-h"><h2 id="pk-h">${esc(p.kind_label)}</h2><p>${esc(p.kind_text)}</p></section></aside></div>
+    <aside class="pside">${statusCard(p)}${subCard(p, lbs)}${versionsCard(p.versions, null, p.withdrawn)}</aside></div>
   <nav class="pnext" aria-label="Previous and next problem">${prev ? `<a href="${L("/problems/" + prev.id)}" data-link><span class="desc">Previous</span>${prev.id}. ${esc(prev.title)}</a>` : "<span></span>"}${next ? `<a class="nx" href="${L("/problems/" + next.id)}" data-link><span class="desc">Next</span>${next.id}. ${esc(next.title)}</a>` : "<span></span>"}</nav>`;
   const rail = $(".prail ol"), cur = rail?.querySelector("[aria-current]");
   const centre = () => { if (!cur) return; const r = rail.getBoundingClientRect(), c = cur.getBoundingClientRect(); rail.scrollLeft += c.left + c.width / 2 - (r.left + rail.clientWidth / 2); };
