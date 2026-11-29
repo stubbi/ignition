@@ -208,8 +208,9 @@ CATALOG: list[dict] = [
      "verifier": "SIMPLE guiding-centre tracing", "format": "stellarator-boundary.v1"},
     {"id": "n1-coils-certified", "problem": "P4",
      "verification": "certified",
-     "summary": "Find coils that reproduce a frontier plasma boundary. Field error, coil spacing and "
-                "curvature are bounded rigorously with interval arithmetic over the Biot-Savart integral.",
+     "summary": "Find coils that reproduce a target plasma boundary, which is proposed but not fixed yet. Field "
+                "error, coil spacing and curvature are bounded rigorously with interval arithmetic over the "
+                "Biot-Savart integral.",
      "verifier": "SIMSOPT geometry with interval-arithmetic Biot-Savart bounds", "format": "coil-set.v1"},
     {"id": "n5-tokamak-scenario", "problem": "P6",
      "verification": "simulated",

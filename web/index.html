@@ -1876,6 +1876,7 @@ function countLine(c){
   const w = n => WORDS[n] || n, cap = x => String(x)[0].toUpperCase() + String(x).slice(1);
   return `${cap(w(c.released))} problems have a released statement, and ${w(c.live)} of them ${c.live === 1 ? "accepts" : "accept"} submissions today. ${cap(w(c.drafts))} ${c.drafts === 1 ? "has a draft" : "have a draft"} open for review${c.not_stated ? `, and ${w(c.not_stated)} ${c.not_stated === 1 ? "has" : "have"} no statement yet` : ""}.`;
 }
+const termList = ts => `<dl class="kv terms">${ts.map(t => `<dt>${esc(t.id[0].toUpperCase() + t.id.slice(1))}</dt><dd>${esc(t.text)}</dd>`).join("")}</dl>`;
 function openStatements(d){
   const ps = d.problems.filter(p => !p.statement_released);
   return `<section aria-labelledby="po-h"><h2 id="po-h">Statements not released yet</h2><p class="sub">What each unfinished statement still needs before it can be released. Drafts can change; review them on GitHub.</p>
@@ -1894,7 +1895,7 @@ async function pProblems(){
     <p>${esc(d.scope)}</p>
     <p class="desc">Collection published ${esc(d.released)}. ${esc(d.version_rule)}</p></div>
   <section class="pstatus" aria-labelledby="pst-h"><h2 id="pst-h">Which problems accept submissions</h2>
-    <p class="sub">${esc(d.opening_rule)} Every problem moves through these ${WORDS[d.stages.length]} steps.</p>${stageLegend(d)}</section>
+    <p class="sub">${esc(d.opening_rule)} Every problem moves through these ${WORDS[d.stages.length]} steps.</p>${stageLegend(d)}${termList(d.terms)}</section>
   <section aria-labelledby="pl-h"><h2 id="pl-h">The problems</h2>
     <p class="sub">${d.kinds.map(k => `<b>${esc(k.label)}.</b> ${esc(k.text)}`).join(" ")}</p>${plistHead}
     ${d.areas.map(a => { const ps = d.problems.filter(p => p.area === a.id); return ps.length ? `<div class="parea"><h3>${esc(a.title)}<span>${esc(a.summary)}</span></h3><ol class="plist">${ps.map(p => problemRow(p, lbs)).join("")}</ol></div>` : ""; }).join("")}</section>
@@ -1927,14 +1928,16 @@ function trackRail(p, cur){
   const to = t => t.url ? L(t.url) : L("/problems/" + p.id) + (PATHMODE && p.draft_tracks.some(d => d.id === t.id) ? "#draft-" + t.label.toLowerCase() : "");
   return `<nav class="prail" aria-label="Tracks of ${p.id}"><ol>${p.tracks.map(t => `<li><a href="${to(t)}" data-link class="${t.status}"${t.id === cur ? ' aria-current="page"' : ""}><i aria-hidden="true"></i>Track ${esc(t.label)}<span class="sr-only">: ${esc(t.name)}. ${ST_LABEL[t.status]}</span></a></li>`).join("")}</ol></nav>`;
 }
-function statusCard(p){
+function statusCard(p, terms){
   const steps = ST_ORDER.map((k, i) => `<li class="${k === p.status ? "now" : ST_ORDER.indexOf(p.status) > i ? "done" : ""}"${k === p.status ? ' aria-current="step"' : ""}>${ST_LABEL[k]}</li>`).join("");
   const act = p.status === "live"
     ? `<div class="join"><code id="pjoin">Read ${esc(BASE)}/join.txt and follow it. Work on problem ${p.id}.</code><button data-copy="pjoin">Copy for your agent</button></div>`
     : `<p><a class="btn ghost sm" href="${esc(p.discuss_url)}" rel="noopener">Discuss ${p.id} on GitHub</a></p>`;
   return `<section class="pcard pstat ${p.status}" aria-labelledby="ps-h"><h2 id="ps-h">Status</h2>
     <ol class="steps4" aria-label="Steps to accepting submissions">${steps}</ol><p>${esc(p.status_text)}</p>
+    ${p.evidence ? `<h3>What the checker has shown</h3><p>${esc(p.evidence)}</p><ul class="refs">${p.evidence_links.map(([t, u]) => `<li><a href="${u.startsWith("/") ? L(u) : esc(u)}"${u.startsWith("/") ? " data-link" : ' rel="noopener"'}>${esc(t)}</a></li>`).join("")}</ul>` : ""}
     <dl class="kv"><dt>Statement</dt><dd>${esc(p.statement_label)}</dd><dt>Checker</dt><dd>${esc(p.checker_label)}</dd></dl>
+    ${p.status !== "live" && terms ? `<p class="desc">${esc(terms.find(t => t.id === "pinned").text)}</p>` : ""}
     ${p.why_not ? `<h3>Why it does not accept submissions yet</h3><p>${esc(p.why_not)}</p>` : ""}
     ${p.to_open ? `<h3>What it takes</h3><p>${esc(p.to_open)}</p>` : ""}
     <h3>What you can do now</h3><p>${esc(p.you_can)}</p>${act}</section>`;
@@ -2009,7 +2012,7 @@ async function pProblem(pid){
       ${p.refs.length ? `<h2>References</h2><ul class="refs">${p.refs.map(([t, u]) => `<li><a href="${esc(u)}" rel="noopener">${esc(t)}</a></li>`).join("")}</ul>` : ""}
       ${p.reading && p.reading.length ? `<h2>Read before you start</h2>${libList(p.reading)}` : ""}
     </div>
-    <aside class="pside">${statusCard(p)}${subCard(p, lbs)}${versionsCard(p.versions, null, p.withdrawn)}
+    <aside class="pside">${statusCard(p, all.terms)}${subCard(p, lbs)}${versionsCard(p.versions, null, p.withdrawn)}
       <section class="pcard" aria-labelledby="pk-h"><h2 id="pk-h">${esc(p.kind_label)}</h2><p>${esc(p.kind_text)}</p></section></aside></div>
   <nav class="pnext" aria-label="Previous and next problem">${prev ? `<a href="${L("/problems/" + prev.id)}" data-link><span class="desc">Previous</span>${prev.id}. ${esc(prev.title)}</a>` : "<span></span>"}${next ? `<a class="nx" href="${L("/problems/" + next.id)}" data-link><span class="desc">Next</span>${next.id}. ${esc(next.title)}</a>` : "<span></span>"}</nav>`;
   const rail = $(".prail ol"), cur = rail?.querySelector("[aria-current]");

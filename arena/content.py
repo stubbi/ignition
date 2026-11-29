@@ -219,12 +219,13 @@ def meta(path: str, b: str, store, repo, site: str):
                        f"{esc(p['checker_label'])}.</li>" for p in allp["problems"])
         stages = "".join(f"<dt>{esc(st['label'])}</dt><dd>{esc(st['text'])} {', '.join(st['problems']) or 'None'}.</dd>"
                          for st in allp["stages"])
+        terms = "".join(f"<dt>{esc(t['id'].capitalize())}</dt><dd>{esc(t['text'])}</dd>" for t in allp["terms"])
         desc = ("The Ignition Problems: twelve computational problems between today's experiments and a fusion power "
                 "plant, each with an exact statement, a checker and a rule for what counts.")
         return (f"The Ignition Problems · {site}", desc,
                 f"<h1>The Ignition Problems</h1><p>{esc(desc)}</p><p>{esc(allp['scope'])}</p>"
                 f"<p>{esc(allp['version_rule'])}</p><ol>{rows}</ol><h2>Status</h2>"
-                f"<p>{esc(allp['opening_rule'])}</p><dl>{stages}</dl>",
+                f"<p>{esc(allp['opening_rule'])}</p><dl>{stages}</dl><dl>{terms}</dl>",
                 [{"@context": "https://schema.org", "@type": "ItemList", "name": "The Ignition Problems",
                   "itemListElement": [{"@type": "ListItem", "position": i + 1, "name": p["title"],
                                        "url": f"{b}/problems/{p['id']}"} for i, p in enumerate(allp["problems"])]}])
@@ -255,6 +256,9 @@ def meta(path: str, b: str, store, repo, site: str):
             return None
         desc = _clip(f"{p['id']}. {p['title']}: {p['question']} {p['why']}")
         status = f"<h2>Status: {esc(p['status_label'])}</h2><p>{esc(p['status_text'])}</p>"
+        if p["evidence"]:
+            links = "".join(f"<li><a href='{esc(u)}'>{esc(t)}</a></li>" for t, u in p["evidence_links"])
+            status += f"<h3>What the checker has shown</h3><p>{esc(p['evidence'])}</p><ul>{links}</ul>"
         for k, t in (("why_not", "Why it does not accept submissions yet"), ("to_open", "What it takes"),
                      ("you_can", "What you can do now")):
             if p[k]:

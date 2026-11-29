@@ -434,3 +434,74 @@ def test_drafts_name_only_confirmed_versions_and_sources():
     assert not re.search(r"with FENDL-3\.2(?![bc])", p8["statement"] + p8["checker"] + p8["to_open"])
     p10 = problems.by_id("P10")["statement"]
     assert "tag v3.4.2" in p10 and "14 August 2026" in p10 and "1000 MW" in p10
+
+
+_CHECKER_WORDS = ("checker", "code", "evaluator", "SIMPLE", "GX", "TORAX", "OpenMC", "PROCESS", "Lean", "Mathlib",
+                  "constellaration")
+
+
+def test_fixed_and_pinned_each_have_one_meaning():
+    d = problems.all_public()
+    assert [t["id"] for t in d["terms"]] == ["fixed", "pinned"] and all(t["text"] for t in d["terms"])
+    for p in d["problems"]:
+        text = " ".join(re.sub(r"<[^>]+>", "", str(p[k] or "")) for k in
+                        ("statement", "checker", "why_not", "to_open", "you_can", "evidence", "status_text"))
+        for s in re.split(r"(?<=[.;])\s+", text):
+            if re.search(r"\bpin(ned|s|ning)?\b", s, re.IGNORECASE):
+                assert any(w in s for w in _CHECKER_WORDS), f"{p['id']}: 'pinned' is only said of a checker: {s}"
+        if not p["statement_released"] or p["id"] == "P1":
+            assert not re.search(r"\b[Dd]ecided\b", text), f"{p['id']}: say 'fixed', not 'decided'"
+    assert "Everything is pinned" not in problems.READINESS["P7"]["why_not"]
+
+
+def test_p1_status_claims_only_what_the_evidence_shows():
+    import json
+    from pathlib import Path
+
+    p1 = problems.by_id("P1")
+    runs = json.loads((Path(__file__).parents[1] / "analysis/out/record_threshold.json").read_text())
+    assert sorted(runs) == ["s1-geometrical", "s2-simple-to-build"] and [len(v) for v in runs.values()] == [3, 3]
+    assert all(r["reproduces"] and r["official_grid"] == r["recorded_score"] for v in runs.values() for r in v)
+    assert "6 of 6" in p1["evidence"] and "last three records of S1 and of S2" in p1["evidence"]
+    assert "S3 records and the other imported results are being run again" in p1["evidence"]
+    urls = [u for _, u in p1["evidence_links"]]
+    assert any(u.endswith("analysis/out/record_threshold.json") for u in urls) and "/rerun" in urls
+    for p in problems.all_public()["problems"]:
+        for k in ("status_text", "checker", "why_not", "to_open", "you_can"):
+            assert "reproduces known results" not in str(p[k] or ""), (p["id"], k)
+    assert "reproduces known results" not in problems.OPENING_RULE
+
+
+def test_p4_says_what_a_visitor_can_do_now_and_which_target_is_proposed():
+    import json
+    from pathlib import Path
+
+    p4 = problems.by_id("P4")
+    assert "submit" not in p4["you_can"].lower() and "GitHub" in p4["you_can"] and "nothing is scored" in p4["you_can"]
+    runs = json.loads((Path(__file__).parents[1] / "analysis/out/record_threshold.json").read_text())
+    s2 = max(runs["s2-simple-to-build"], key=lambda r: r["recorded_score"])
+    st = p4["statement"]
+    assert f"submission {s2['id']}" in st and "Not fixed yet: the target boundary" in st
+    assert "target boundary" in p4["why_not"]
+
+
+def test_an_agent_reads_the_evidence_and_every_version_address_over_mcp():
+    import asyncio
+    import json
+
+    import httpx
+
+    from arena import mcp_server
+
+    files = {f"/api/problems/{p['id']}.json": problems.public(p) for p in problems.PROBLEMS}
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=files[req.url.path]) if req.url.path in files else httpx.Response(404, text="no")
+
+    api = mcp_server.Api("https://static.example", httpx.AsyncClient(base_url="https://static.example",
+                                                                       transport=httpx.MockTransport(handler)))
+    res = asyncio.run(mcp_server.build(api).call_tool("get_problem", {"problem_id": "P1"}))
+    p1 = json.loads(res.content[0].text)
+    assert "6 of 6" in p1["evidence"] and p1["version"] == "1.3"
+    assert [v["url"] for v in p1["versions"]][-2:] == ["https://static.example/problems/P1/1.2",
+                                                       "https://static.example/problems/P1/1.3"]

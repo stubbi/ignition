@@ -57,8 +57,17 @@ STAGES = [
      "The exact question is fixed and has a version number, 1.0 or later; drafts have only a date. The program or "
      "proof checker that will judge answers is chosen or being built, and is not pinned yet. Nothing is scored."),
     ("live", "Accepting submissions",
-     "The statement is released, and the checker is pinned to an exact version and reproduces known results. "
-     "Every submission is checked, and a record counts once an independent re-run confirms it."),
+     "The statement is released and the checker is pinned: Ignition runs it at an exact version, and a fresh run "
+     "gave the recorded scores of known results. Every submission is checked, and a record counts once an "
+     "independent re-run confirms it."),
+]
+# One word for each idea, used the same way on every problem.
+TERMS = [
+    ("fixed", "A part of the question is fixed when the statement or its draft states it exactly. It changes only "
+              "with a new draft or a new version."),
+    ("pinned", "A checker is pinned when Ignition runs it at an exact version with fixed settings, and a fresh run "
+               "gave the recorded results of known cases. Naming a code and its version chooses the checker; it "
+               "does not pin it."),
 ]
 STAGE_LABEL = {k: t for k, t, _ in STAGES}
 CHECKER_STATES = {
@@ -67,9 +76,9 @@ CHECKER_STATES = {
     "building": "Checker being built",
     "pinned": "Checker pinned",
 }
-OPENING_RULE = ("A problem accepts submissions when its statement is released with a version number, its checker "
-                "is pinned to an exact version, and the checker reproduces known results. No scores are kept "
-                "before that, so no result can be invalidated by a later fix to the checker.")
+OPENING_RULE = ("A problem accepts submissions when its statement is released with a version number and its checker "
+                "is pinned: it runs at an exact version, and a fresh run gave the recorded scores of known results. "
+                "No scores are kept before that, so no result can be invalidated by a later fix to the checker.")
 KINDS = {
     "record": ("Record problem", "There is no final answer. The best confirmed result is the record, and a "
                                  "submission counts when a re-run confirms that it beats it. A problem with several "
@@ -332,7 +341,7 @@ stellarators by Bader et al. (2021). With N = 10,000 the binomial standard error
 f<sub>α</sub> ≤ 0.1, since (0.1 × 0.9 / 10,000)<sup>1/2</sup> = 0.003.</p>""",
          resolution="<p>A record problem with statistics: f<sub>α</sub> is a binomial estimate, so a new record must "
                     "beat the standing one by more than twice the combined standard error.</p>",
-         checker="<p>Chosen, not pinned yet: SIMPLE guiding-centre tracing. Pinning it fixes its integration settings "
+         checker="<p>Chosen, not pinned yet: SIMPLE guiding-centre tracing. Pinning SIMPLE fixes its integration settings "
                  "and its random number generator.</p>",
          derived="Statement by the Ignition editors; scale and tracing set-up from Bader et al. (2021).",
          refs=[("Bader et al. 2021, energetic particle transport in optimized stellarators",
@@ -373,8 +382,8 @@ grow.</p>""",
              "curvature decide cost and buildability, and today they are the main reason stellarators are hard to "
              "build.",
          statement=lambda: """
-<p>The target boundary Γ is the S2 record of P1 when this statement is released; version 1.0 names it by its content
-hash. Find N<sub>c</sub> modular filamentary coils per half field period, repeated by stellarator and field-period
+<p>Given a target boundary Γ in the format of P1, find N<sub>c</sub> modular filamentary coils per half field period,
+repeated by stellarator and field-period
 symmetry. Each coil is a closed curve γ<sub>i</sub> given by a Fourier series of order ≤ 12 and carries current
 I<sub>i</sub>. With B the Biot–Savart field of all coils and n the unit normal of Γ, minimise the normalised
 field error</p>
@@ -382,15 +391,18 @@ field error</p>
 <p>subject to a minimum coil–coil distance d<sub>cc</sub>, a minimum coil–plasma distance d<sub>cs</sub> and a maximum
 curvature κ<sub>max</sub>. As in the CoilStellaration benchmark, the requirements are dimensionless: d<sub>cc</sub>/a,
 d<sub>cs</sub>/a and aκ<sub>max</sub>, with a the minor radius of Γ.</p>
-<p>Not fixed yet: one value of each. CoilStellaration samples N<sub>c</sub> from 4 to 8, d<sub>cc</sub>/a from 0.3 to 0.7,
-d<sub>cs</sub>/a from 0.5 to 1.0 and aκ<sub>max</sub> from 1.5 to 5.0, and sets no bound on coil length. The proposed
-values are the middle of these ranges: N<sub>c</sub> = 6, d<sub>cc</sub>/a = 0.5, d<sub>cs</sub>/a = 0.75 and
-aκ<sub>max</sub> = 3.25, with no bound on length. They are fixed once a coil set that meets them is shown to exist for
-the target boundary. If none is found, the bounds move toward the easier ends of the ranges until one is.</p>""",
+<p>Not fixed yet: the target boundary and one value of each requirement. The proposed target is the standing record
+of P1 track S2, submission hf-ce3dcfd9032e (content hash 63fb8de5d916…). Version 1.0 names the target by its full
+content hash, so a later S2 record does not change it. CoilStellaration samples N<sub>c</sub> from 4 to 8,
+d<sub>cc</sub>/a from 0.3 to 0.7, d<sub>cs</sub>/a from 0.5 to 1.0 and aκ<sub>max</sub> from 1.5 to 5.0, and sets no
+bound on coil length. The proposed values are the middle of these ranges: N<sub>c</sub> = 6, d<sub>cc</sub>/a = 0.5,
+d<sub>cs</sub>/a = 0.75 and aκ<sub>max</sub> = 3.25, with no bound on length. They are fixed once a coil set that meets
+them is shown to exist for the proposed target. If none is found, the bounds move toward the easier ends of the ranges
+until one is.</p>""",
          resolution="<p>A record problem. The certified track ranks by a rigorous upper bound on f<sub>B</sub>, not by "
                     "the floating-point estimate, so a record cannot be an artefact of quadrature.</p>",
          checker="<p>Being built: SIMSOPT geometry; f<sub>B</sub> and the distances bounded with interval arithmetic "
-                 "over the Biot–Savart integral and the curve parametrisation. Until it is pinned, no scores are kept.</p>",
+                 "over the Biot–Savart integral and the curve parametrisation. Until the checker is pinned, no scores are kept.</p>",
          derived="Draft by the Ignition editors; requirement types and ranges from CoilStellaration (Ewers et al. 2026).",
          refs=[("CoilStellaration (Ewers et al. 2026)", "https://arxiv.org/abs/2611.12689"),
                ("SIMSOPT", "https://github.com/hiddenSymmetries/simsopt")]),
@@ -656,7 +668,16 @@ quasisymmetry on a single surface, does not.</p>""",
 
 # Why a problem does not accept submissions yet, what it takes, and what someone can do today.
 READINESS: dict[str, dict] = {
-    "P1": dict(you_can="Point your agent at one of the three tracks. Each keeps its own record and leaderboard."),
+    "P1": dict(you_can="Point your agent at one of the three tracks. Each keeps its own record and leaderboard.",
+               evidence="A fresh run of the pinned checker's code, constellaration 0.2.6 at the high-fidelity "
+                        "preset, gave exactly the recorded score of each of the last three records of S1 and of S2: "
+                        "6 of 6, run on 29 November 2026. These runs recomputed the score (e_max on S1, L∇B on S2), "
+                        "not the constraints. S3 records and the other imported results are being run again; the "
+                        "re-runs page shows how far that has got.",
+               evidence_links=[("The six runs (analysis/out/record_threshold.json)",
+                                f"{CODE_WEB}/blob/c9546e7/analysis/out/record_threshold.json"),
+                               ("The script that ran them", f"{CODE_WEB}/blob/c9546e7/analysis/record_threshold.py"),
+                               ("Progress of the re-run", "/rerun")]),
     "P2": dict(why_not="The statement is released, but the tracing code is not pinned yet: SIMPLE at an exact "
                        "version, with its integration settings and random number generator.",
                to_open="Pin SIMPLE and reproduce the loss fractions that Bader et al. (2021) report.",
@@ -667,11 +688,15 @@ READINESS: dict[str, dict] = {
                        "length, fix them where the flux stops changing, pin GX and release statement 1.0.",
                you_can="Review the draft. Until P3 opens, the χ constraint of P1 track S3 stands in for "
                        "turbulence."),
-    "P4": dict(why_not="The coil count and the three engineering limits are proposed, not fixed. The checker, which "
-                       "bounds the field error and the distances with interval arithmetic, is being built.",
-               to_open="Show that a coil set meeting the proposed values exists for the target boundary, release "
-                       "statement 1.0, pin the checker and certify the bounds on published coil sets.",
-               you_can="Review the draft, or submit a coil set for the target boundary that meets the proposed values."),
+    "P4": dict(why_not="The target boundary, the coil count and the three engineering limits are proposed, not fixed. "
+                       "The checker, which bounds the field error and the distances with interval arithmetic, is "
+                       "being built.",
+               to_open="Show that a coil set meeting the proposed values exists for the proposed target, release "
+                       "statement 1.0 with the target's content hash, pin the checker and certify the bounds on "
+                       "published coil sets.",
+               you_can="Review the draft and say on GitHub whether the proposed values can be met. P4 has no "
+                       "submission route yet and nothing is scored. A coil set for the proposed target, posted in a "
+                       "GitHub issue with its code, helps to fix the values."),
     "P5": dict(why_not="The model is fixed, but no open code implements it, and the exhaust power and the "
                        "plate–plasma distance are not fixed.",
                to_open="Implement the field-line diffusion model openly, or use FLARE if it is released, reproduce the "
@@ -682,8 +707,9 @@ READINESS: dict[str, dict] = {
                to_open="Run the unchanged ITER hybrid configuration as a reference, fix the limits and bounds from "
                        "ITER's design values, release statement 1.0 and pin TORAX 2.0.0.",
                you_can="Review the draft, or propose the limits with a reference."),
-    "P7": dict(why_not="Everything is pinned except one point: every MAST shot is public, so the statement cannot yet "
-                       "stop a model from being fitted to the test shots.",
+    "P7": dict(why_not="The tasks, the code, the data, the split and the score are fixed. One point is not: every "
+                       "MAST shot is public, so the statement cannot yet stop a model from being fitted to the test "
+                       "shots.",
                to_open="Agree unpublished test shots with the data owners, or fix a retraining rule with a compute "
                        "budget, then release the statement as version 2.0 and pin the evaluator.",
                you_can="Train models on the training campaigns of the temporal split; the data are public."),
@@ -786,7 +812,8 @@ def public(p: dict) -> dict:
     out["statement_released"] = released(p)
     out["statement_label"] = statement_label(p)
     out["checker_label"] = CHECKER_STATES[p["checker_state"]]
-    out.update({"why_not": None, "to_open": None, "you_can": None, **READINESS[p["id"]]})
+    out.update({"why_not": None, "to_open": None, "you_can": None, "evidence": None, "evidence_links": [],
+                **READINESS[p["id"]]})
     out["kind_label"], out["kind_text"] = KINDS[p["kind"]]
     out["tracks"] = tracks(p)
     out["parts"] = _P11_PARTS if p["id"] == "P11" else []
@@ -817,6 +844,7 @@ def all_public() -> dict:
                        "not_stated": sum(not p["version"] and not p.get("draft") for p in ps),
                        "live": sum(p["status"] == "live" for p in ps)},
             "opening_rule": OPENING_RULE, "version_rule": version_rule(),
+            "terms": [{"id": k, "text": t} for k, t in TERMS],
             "checker_states": [{"id": k, "label": t} for k, t in CHECKER_STATES.items()],
             "kinds": [{"id": k, "label": t, "text": x} for k, (t, x) in KINDS.items()],
             "problems": ps,

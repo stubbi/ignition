@@ -123,8 +123,10 @@ def build(api: Api) -> MCPServer:
         return {"id": p["id"], "title": p["title"], "question": p["question"], "status": p["status"],
                 "status_label": p.get("status_label"), "accepting_submissions": p["status"] == "live",
                 "why_not_accepting": p.get("why_not"), "what_it_takes": p.get("to_open"),
-                "what_you_can_do": p.get("you_can"),
-                "kind": p["kind"], "version": p["version"], "why": p["why"], "statement": _text(p["statement"]),
+                "what_you_can_do": p.get("you_can"), "evidence": p.get("evidence"),
+                "kind": p["kind"], "version": p["version"],
+                "versions": [{"key": v["key"], "label": v["label"], "url": f"{api.base}{v['permalink']}"}
+                             for v in p.get("versions", [])], "why": p["why"], "statement": _text(p["statement"]),
                 "what_counts": _text(p["resolution"]), "checker": _text(p["checker"]),
                 "tracks": [{"id": t["id"], "label": t["label"], "name": t["name"], "status": t["status"]}
                            for t in p.get("tracks", [])],
