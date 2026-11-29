@@ -54,7 +54,8 @@ jobs:
       - if: steps.rev.outputs.changed == 'true'
         name: Build the static site
         # The token resolves each proved account's current login from its GitHub id (read-only, public data).
-        env: {GITHUB_TOKEN: "${{ github.token }}"}
+        # security.txt is published only when the repository variable SECURITY_CONTACT names a working contact.
+        env: {GITHUB_TOKEN: "${{ github.token }}", ARENA_SECURITY_CONTACT: "${{ vars.SECURITY_CONTACT }}"}
         run: |
           python -I scripts/build_static.py --records records --out _site --base "$SITE" \
             --records-web "https://github.com/$RECORDS" --code-web "https://github.com/${{ github.repository }}" \

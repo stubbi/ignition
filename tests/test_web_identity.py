@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import urllib.request
 from functools import partial
 from http.server import BaseHTTPRequestHandler, SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -130,6 +131,13 @@ def pull_request(repo, tmp, sid, handle, n, author_id, method="", old=False, sca
         repo._commit(msg, "Ignition verifier", "verifier@ignition.cafe", 1795917200.0, 1795917200.0)
 
 
+# A page a stranger would like to see served from the site's own domain: it sets a title, loads from elsewhere,
+# links to a page that does not exist and runs a script.
+HOSTILE = ('<!doctype html><title>pwned</title><h1 id="pwned">not the site</h1>'
+           '<img src="https://evil.example/x.png"><a href="/no/such/page">dead</a>'
+           '<script>document.title = "pwned"; fetch("https://evil.example/beacon")</script>\n')
+
+
 def records(tmp: Path) -> Path:
     repo = RecordsRepo(tmp / "records")
     b = BOARDS["s2-simple-to-build"]
@@ -138,11 +146,13 @@ def records(tmp: Path) -> Path:
                            "reason": "Imported (scored there with constellaration 0.2.6). Re-verify with "
                                      "scripts/reproduce.py.", "versions": {"constellaration": "0.2.6 (HF Space)"},
                            "payload": [_boundary(0.001, 1)], "payload_hash": "hf:x", "n_boundaries": 1}, b, [])
+    # This entry carries a web page as its "code", as the records could before code/ took source and text only.
     repo.write_submission({"id": "S-dddddddddddd", "handle": "alice", "source": "arena", "agent": "codex",
                            "model": "m-desk", "created": 1795000000.0, "finished": 1795000000.0,
                            "status": "accepted", "score": 0.0, "visibility": "public",
                            "reason": "infeasible: 'mirror ratio' normalized violation 0.3 > tolerance 0.01",
-                           "payload": [_boundary(0.002, 2)], "payload_hash": "d:x", "n_boundaries": 1}, b, [])
+                           "payload": [_boundary(0.002, 2)], "payload_hash": "d:x", "n_boundaries": 1}, b,
+                          [{"kind": "code", "name": "index.html", "content": HOSTILE}])
     pull_request(repo, tmp, "S-cccccccccccc", "carol", 2, 6161, old=True, scale=0.0025)
     pull_request(repo, tmp, "S-aaaaaaaaaaaa", "alice", 7, 4242, method=METHOD, message=SPOOF)
     pull_request(repo, tmp, "S-bbbbbbbbbbbb", "bob", 8, 5151, scale=0.0035)
@@ -240,6 +250,23 @@ def test_record_files_come_from_this_site(site):
     assert not (out / rel / "trace.tsv").exists() and not (out / rel / "code" / "damp.py").exists()
     t = text(dom(url + "/s/S-aaaaaaaaaaaa/"))
     assert "print('damp')" in t and "Raw trace, 2 lines" in t
+
+
+def test_a_submitted_web_page_is_published_and_shown_as_text(site):
+    """A file a submitter named index.html is in the records. The build must finish (the fixture built the site
+    with it), publish it only under a name the host serves as text/plain, and no browser may run it."""
+    out, url = site
+    copies = sorted(p.relative_to(out).as_posix() for p in (out / "files").rglob("index.html*"))
+    assert copies == ["files/submissions/s2-simple-to-build/2026/11/S-dddddddddddd/code/index.html.txt"], copies
+    with urllib.request.urlopen(f"{url}/{copies[0]}") as r:  # the test server types files by extension, as the host does
+        assert r.headers.get_content_type() == "text/plain"
+        assert r.read().decode() == HOSTILE
+    raw, asked = visit(f"{url}/{copies[0]}")
+    assert '<h1 id="pwned">' not in raw and '&lt;h1 id="pwned"&gt;' in raw, "the markup is text, not elements"
+    assert "<title>pwned</title>" not in raw and not any("evil.example" in u for u in asked)
+    page, asked = visit(url + "/s/S-dddddddddddd/")
+    assert '<h1 id="pwned">' not in page and "not the site" in text(page), "the submission page shows it as text too"
+    assert "<title>pwned</title>" not in page and not any("evil.example" in u for u in asked)
 
 
 def test_imports_and_infeasible_results_are_not_called_verified(site):
