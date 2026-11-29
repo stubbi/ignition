@@ -9,7 +9,7 @@
 #   land     sign the verifier's output and land one new commit with exactly the approved files and their
 #            verdicts, by the verified author; the pull request's own commits never reach main, so it is closed,
 #            and its branch is deleted when it is a submit/ branch of this repository
-#   report   say so on the pull request when verification failed or the run was cancelled
+#   report   end the status comment of a run that posted no verdict: it failed, was cancelled, or stopped after landing
 name: Verify submissions
 on:
   pull_request_target:
@@ -180,7 +180,8 @@ jobs:
             --receipts "$RUNNER_TEMP/receipts" --author "$AUTHOR" --author-id "$AUTHOR_ID" --approved "$RUNNER_TEMP/approved.json") \
             > "$RUNNER_TEMP/landed.json" 2> "$RUNNER_TEMP/land.err"; then cat "$RUNNER_TEMP/land.err"; exit 1; fi
           cat "$RUNNER_TEMP/landed.json"
-          git push origin HEAD:main
+          git push origin HEAD:main || { echo "not landing: the push to main failed; re-run the failed jobs" \
+            > "$RUNNER_TEMP/land.err"; exit 1; }
       - name: Post the verdict
         env:
           GH_TOKEN: ${{ github.token }}
@@ -214,20 +215,23 @@ jobs:
   report:
     needs: [gate, started, verify, land]
     # always(): a job whose condition has no status function is cancelled with the run, and the status comment would
-    # keep saying "Verifying.". Inside this job cancelled() describes the job, not the run, so the stage comes from
-    # the results of the jobs it needs.
+    # keep saying "Verifying.". Inside this job cancelled() describes the job, not the run, so the script decides from
+    # the results of the jobs it needs, and checks main first: land pushes before it posts the verdict.
     if: >-
-      always() && needs.gate.result == 'success' && needs.gate.outputs.matrix != '[]'
-      && (needs.verify.result == 'failure' || needs.verify.result == 'cancelled' || needs.land.result == 'cancelled')
+      always() && (needs.gate.result == 'cancelled'
+      || needs.gate.result == 'success' && needs.gate.outputs.matrix != '[]' && needs.land.result != 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions: {pull-requests: write, actions: read, checks: read}
+    permissions: {contents: read, pull-requests: write, actions: read, checks: read}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: {repository: "${{ vars.CODE_REPO || 'stubbi/ignition' }}", ref: "${{ needs.gate.outputs.ref }}", path: ignition, persist-credentials: false}
+        with: {repository: "${{ vars.CODE_REPO || 'stubbi/ignition' }}", ref: "${{ needs.gate.outputs.ref || 'main' }}", path: ignition, persist-credentials: false}
       - env:
           GH_TOKEN: ${{ github.token }}
-          STAGE: ${{ needs.verify.result == 'failure' && 'failed' || 'cancelled' }}
+          JOBS: ${{ needs.gate.outputs.matrix }}
+          VERIFY: ${{ needs.verify.result }}
+          LAND: ${{ needs.land.result }}
         run: |
-          (cd "$CODE" && python3 -I scripts/pinned.py arena.github_verify comment --repo "$GITHUB_REPOSITORY" --pr "$PR" --stage "$STAGE" \
-            --run-url "$RUN_URL" --run-id "$GITHUB_RUN_ID")
+          jq -n --argjson jobs "${JOBS:-[]}" '{jobs: $jobs, submissions: []}' > "$RUNNER_TEMP/gate.json"
+          (cd "$CODE" && python3 -I scripts/pinned.py arena.github_verify comment --repo "$GITHUB_REPOSITORY" --pr "$PR" --stage report \
+            --verify-result "$VERIFY" --land-result "$LAND" --gate "$RUNNER_TEMP/gate.json" --run-url "$RUN_URL" --run-id "$GITHUB_RUN_ID")

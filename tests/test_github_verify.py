@@ -793,7 +793,7 @@ PR3_ANNOTATIONS = {141227239196: [{"message": "The run was canceled by @stubbi."
                                   {"message": "The operation was canceled."}]}
 
 
-def _fake_gh(monkeypatch, comments, jobs=PR3_JOBS, annotations=PR3_ANNOTATIONS):
+def _fake_gh(monkeypatch, comments, jobs=PR3_JOBS, annotations=PR3_ANNOTATIONS, commits=()):
     calls = []
 
     def gh(*args):
@@ -806,6 +806,8 @@ def _fake_gh(monkeypatch, comments, jobs=PR3_JOBS, annotations=PR3_ANNOTATIONS):
             return json.dumps(jobs)
         if args[0].endswith("/annotations"):
             return json.dumps(annotations.get(int(args[0].split("/")[-2]), []))
+        if "/commits?" in args[0]:
+            return json.dumps([c for c in commits if f"path={c['dir']}" in args[0]])
         raise AssertionError(args)
 
     monkeypatch.setattr(gv, "_gh", gh)
@@ -813,44 +815,114 @@ def _fake_gh(monkeypatch, comments, jobs=PR3_JOBS, annotations=PR3_ANNOTATIONS):
 
 
 def _patches(calls):
-    return [(a[2], a[4].removeprefix("body=")) for a in calls if a[:2] == ("-X", "PATCH")]
+    return [(a[2], a[4].removeprefix("body=")) for a in calls if a[:2] == ("-X", "PATCH") and "/comments/" in a[2]]
+
+
+def _posts(calls):
+    return [a[4].removeprefix("body=") for a in calls if a[:2] == ("-X", "POST")]
+
+
+DIR = "submissions/s2-simple-to-build/2026/11/S-d4bb65522d70"
+GATE = {"jobs": [{"dir": DIR, "board": "s2-simple-to-build", "id": "S-d4bb65522d70", "boundaries": 1, "part": 0,
+                  "parts": 1}]}
+
+
+def _report(monkeypatch, verify, land, comments=None, **fake):
+    started = gv.comment_body("started", GATE, run_url=RUN, ref="742b05e5b24b")
+    calls = _fake_gh(monkeypatch, [{"id": 7250648831, "body": started}] if comments is None else comments, **fake)
+    gv.comment("o/records", 3, "report", run_url=RUN, run_id="46224758167", gate_doc=GATE, verify=verify, land=land)
+    return calls
 
 
 def test_a_cancelled_run_leaves_the_status_comment_in_a_final_state(monkeypatch):
-    started = gv.comment_body("started", {"jobs": [{"boundaries": 1}]}, run_url=RUN, ref="742b05e5b24b")
-    calls = _fake_gh(monkeypatch, [{"id": 7250648831, "body": started}])
-    gv.comment("o/records", 3, "cancelled", run_url=RUN, run_id="46224758167")
+    calls = _report(monkeypatch, "cancelled", "cancelled")
     (where, body), = _patches(calls)
     assert where.endswith("/issues/comments/7250648831") and body.startswith(gv.MARKERS["cancelled"])
     assert body.startswith(gv.STATUS), "a later run finds and updates it like any status comment"
     assert "**Cancelled.**" in body and "nothing was recorded" in body and "The run was cancelled by stubbi." in body
     assert "@stubbi" not in body, "the comment does not notify whoever cancelled the run"
     assert "push a commit" in body and "close and reopen" in body and "git commit --allow-empty" in body
-    assert RUN in body and not [a for a in calls if a[:2] == ("-X", "POST")]
+    assert f"[See the run]({RUN})" in body and "Follow the run" not in body
+    assert not _posts(calls)
 
 
-@pytest.mark.parametrize("message,reason", [
-    ("Canceling since a higher priority waiting request for 'verify-3' exists", "A newer run for this pull request"),
+@pytest.mark.parametrize("message,reason,push", [
+    ("Canceling since a higher priority waiting request for 'verify-3' exists", "A newer run for this pull request",
+     False),
     ("The job running on runner GitHub Actions 2 has exceeded the maximum execution time of 120 minutes.",
-     "longer than its time limit"),
-    ("Something GitHub has not said before.", None),
+     "longer than its time limit", False),
+    ("Something GitHub has not said before.", None, True),
 ])
-def test_the_cancelled_comment_says_why_when_github_does(monkeypatch, message, reason):
-    started = gv.comment_body("started", {"jobs": []}, run_url=RUN)
-    calls = _fake_gh(monkeypatch, [{"id": 1, "body": started}], annotations={141227239196: [{"message": message}]})
-    gv.comment("o/records", 3, "cancelled", run_url=RUN, run_id="46224758167")
+def test_the_cancelled_comment_says_why_and_what_to_do(monkeypatch, message, reason, push):
+    calls = _report(monkeypatch, "cancelled", "skipped", annotations={141227239196: [{"message": message}]})
     (_, body), = _patches(calls)
     assert (reason in body) if reason else ("cancelled by" not in body and "replaced" not in body), body
-    assert "**Cancelled.**" in body
+    assert "**Cancelled.**" in body and ("push a commit" in body) == push, body
+    if reason and "newer" in reason:
+        assert "The newer run posts the verdict" in body
+    if reason and "limit" in reason:
+        assert "would most likely stop the same way" in body
+
+
+LANDED = [{"dir": DIR, "sha": "42a3e71e641ca26446f8b11dd2a7d3ed50019ec7",
+           "commit": {"message": "s2-simple-to-build: accepted 0.33\n\nPull-Request: #3\nVerified-Author: stubbi"}}]
+
+
+@pytest.mark.parametrize("verify,land", [("success", "cancelled"), ("success", "failure")])
+def test_a_run_that_stopped_after_landing_says_it_landed_and_closes_the_pull_request(monkeypatch, verify, land):
+    """The push to main comes before the verdict comment: a run cancelled or failing in between has landed."""
+    calls = _report(monkeypatch, verify, land, commits=LANDED)
+    (_, status), = _patches(calls)
+    (body,) = _posts(calls)
+    assert status.startswith(gv.MARKERS["finished"])
+    assert body.startswith(gv.MARKERS["done"]) and "nothing was recorded" not in body and "push" not in body
+    assert "42a3e71e641c" in body and "https://ignition.cafe/s/S-d4bb65522d70" in body
+    assert ("-X", "PATCH", "repos/o/records/pulls/3", "-f", "state=closed") in calls
+
+
+def test_a_commit_of_another_pull_request_is_not_this_landing(monkeypatch):
+    other = [{**LANDED[0], "commit": {"message": "x\n\nPull-Request: #33"}}]
+    calls = _report(monkeypatch, "success", "cancelled", commits=other)
+    (_, body), = _patches(calls)
+    assert body.startswith(gv.MARKERS["cancelled"]) and not [a for a in calls if len(a) > 2 and a[2].endswith("/pulls/3")]
+
+
+def test_a_landing_that_failed_before_the_push_says_so(monkeypatch):
+    calls = _report(monkeypatch, "success", "failure")
+    (_, status), = _patches(calls)
+    (body,) = _posts(calls)
+    assert status.startswith(gv.MARKERS["finished"]) and body.startswith(gv.MARKERS["failed"])
+    assert "landing them on main failed before anything was written" in body and "EXPLOIT" not in body
+    assert "push a commit" in body and f"[See the run]({RUN})" in body
+
+
+def test_a_verifier_failure_is_reported_once(monkeypatch):
+    calls = _report(monkeypatch, "failure", "skipped")
+    (body,) = _posts(calls)
+    assert body.startswith(gv.MARKERS["failed"]) and "The verifier did not finish" in body
+    assert not [a for a in calls if "/commits?" in a[0]], "nothing can have landed when land did not run"
 
 
 @pytest.mark.parametrize("last", [
     lambda: gv.comment_body("queued", {"submissions": [], "jobs": []}, run_url=RUN.replace("46224758167", "46224799999")),
     lambda: f"{gv.MARKERS['finished']}\n**Finished.** The result is in the next comment.",
 ])
-def test_a_cancelled_run_leaves_a_newer_status_alone(monkeypatch, last):
-    """A newer run has queued itself, or this run already posted its verdict: the status comment is theirs."""
-    calls = _fake_gh(monkeypatch, [{"id": 1, "body": gv.comment_body("started", {"jobs": []}, run_url=RUN)},
-                                   {"id": 2, "body": last()}])
-    gv.comment("o/records", 3, "cancelled", run_url=RUN, run_id="46224758167")
+def test_a_stopped_run_leaves_a_newer_status_alone(monkeypatch, last):
+    """A newer run has queued itself, or this run already posted its result: the status comment is theirs."""
+    started = gv.comment_body("started", GATE, run_url=RUN)
+    calls = _report(monkeypatch, "cancelled", "cancelled", comments=[{"id": 1, "body": started}, {"id": 2, "body": last()}])
     assert _patches(calls) == [] and not [a for a in calls if a[0] == "-X"]
+
+
+def test_gate_refuses_library_entries_and_submissions_in_one_pull_request(tmp_path):
+    """Land never takes library entries, so such a pull request would verify and then stop without a verdict."""
+    repo, base, head, _ = make_pr_dirs(tmp_path, [("s2-simple-to-build", "S-0000000000e9", BOUNDARY)])
+    sh(repo.path, "git", "checkout", "-q", "pr")
+    (repo.path / "library" / "paper").mkdir(parents=True)
+    (repo.path / "library" / "paper" / "x.json").write_text("{}")
+    sh(repo.path, "git", "add", "-A")
+    sh(repo.path, "git", "-c", "user.name=alice", "-c", "user.email=a@x", "commit", "-q", "-m", "library")
+    head = repo.git("rev-parse", "HEAD").strip()
+    res = gv.gate(str(repo.path), base, head, "alice")
+    assert not res["ok"] and res["jobs"] == []
+    assert any("separate pull requests" in e for e in res["errors"]), res["errors"]

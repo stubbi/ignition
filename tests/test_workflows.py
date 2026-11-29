@@ -169,27 +169,36 @@ def _scenario(gate="success", matrix='[{"id": "S-1"}]', library="[]", started="s
 
 @pytest.mark.parametrize("needs,cancelled,stage", [
     (_scenario(verify="cancelled", land="cancelled"), True, "cancelled"),  # records pull request #3
-    (_scenario(land="cancelled"), True, "cancelled"),  # cancelled while landing, before the verdict
+    (_scenario(land="cancelled"), True, "cancelled"),  # cancelled while landing: report checks main first
     (_scenario(started="cancelled", verify="cancelled", land="cancelled"), True, "cancelled"),
     (_scenario(verify="failure", land="skipped"), False, "failed"),
+    (_scenario(land="failure"), False, "failed"),  # attest, pip or the verdict comment failed: report checks main
+    (_scenario(land="skipped"), False, "failed"),  # verified, but land did not start
+    (_scenario(gate="cancelled", matrix="", started="skipped", verify="skipped", land="skipped"), True, "cancelled"),
     (_scenario(), False, None),  # landed: the verdict is posted
-    (_scenario(land="failure"), False, None),  # land explains its own failure
-    (_scenario(), True, None),  # cancelled after it landed
+    (_scenario(), True, None),  # cancelled after the verdict was posted
     (_scenario(gate="failure", started="skipped", verify="skipped", land="skipped"), False, None),  # refused
     (_scenario(matrix="[]", started="skipped", verify="skipped", land="skipped"), False, None),  # nothing to verify
-    (_scenario(gate="cancelled", started="cancelled", verify="cancelled", land="cancelled"), True, None),
 ])
 def test_the_report_job_ends_every_run_with_a_final_status(needs, cancelled, stage):
     import yaml
+
+    from arena import github_verify as gv
 
     job = yaml.safe_load((ROOT / "records-workflows" / "verify.yml").read_text())["jobs"]["report"]
     assert set(job["needs"]) == set(needs)
     runs = _job_runs(job, needs, cancelled)
     assert runs == (stage is not None), (needs, cancelled)
     if runs:
-        step = next(s for s in job["steps"] if "--stage" in (s.get("run") or ""))
-        expr = step["env"]["STAGE"].removeprefix("${{").removesuffix("}}")
-        assert _expression(expr, {"needs": needs, "status": {}}) == stage
+        step = next(s for s in job["steps"] if "--stage report" in (s.get("run") or ""))
+        got = {k: _expression(step["env"][k].removeprefix("${{").removesuffix("}}"), {"needs": needs, "status": {}})
+               for k in ("VERIFY", "LAND")}
+        assert gv.final_stage(got["VERIFY"], got["LAND"])[0] == stage
+
+
+def test_a_push_that_fails_says_why_on_the_pull_request():
+    _, merge = _land_step("Land the approved files")
+    assert "git push origin HEAD:main ||" in merge["run"] and "not landing:" in merge["run"].split("git push")[1]
 
 
 def _land_step(name_part: str) -> tuple[int, dict]:
