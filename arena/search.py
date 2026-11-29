@@ -144,6 +144,9 @@ def _fts_query(q: str) -> str:
     return " OR ".join(f'"{w}"*' for w in words[:12])
 
 
+TEXT_MAX = 8000  # characters of each document that are indexed and exported
+
+
 class Index:
     def __init__(self, docs: list[dict], model=None):
         self.docs = docs
@@ -152,8 +155,9 @@ class Index:
         self._lock = threading.Lock()
         self.db = sqlite3.connect(":memory:", check_same_thread=False)
         self.db.execute("CREATE VIRTUAL TABLE fts USING fts5(label, text, tokenize='porter unicode61')")
+        # The same text the static export carries, so both rank identically.
         self.db.executemany("INSERT INTO fts(rowid, label, text) VALUES (?,?,?)",
-                            [(i, d["label"], d["text"]) for i, d in enumerate(docs)])
+                            [(i, d["label"], d["text"][:TEXT_MAX]) for i, d in enumerate(docs)])
         self.rows: list[int] = [i for i, d in enumerate(docs) if d.get("semantic", True)]
         self.vecs = None
         if model is not None and self.rows:
@@ -260,7 +264,7 @@ class Index:
     def export(self, out: Path) -> dict:
         """Files for the static site: the documents, and the vectors as little-endian float16 rows."""
         out.mkdir(parents=True, exist_ok=True)
-        docs = [{k: d.get(k) for k in ("id", "kind", "label", "path", "date", "status", "keys")} | {"text": d["text"][:4000]}
+        docs = [{k: d.get(k) for k in ("id", "kind", "label", "path", "date", "status", "keys")} | {"text": d["text"][:TEXT_MAX]}
                 for d in self.docs]
         (out / "search-docs.json").write_text(json.dumps(docs, separators=(",", ":")))
         meta = {"model": MODEL if self.semantic else None, "dim": 0, "rows": self.rows if self.semantic else [],

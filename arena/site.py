@@ -21,7 +21,7 @@ from fastapi import Body, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Response
 
 from . import content, verdicts
-from .boards import BOARDS, CATALOG
+from .boards import BOARDS
 
 SITE = "Ignition"
 DOMAIN = "ignition.cafe"
@@ -60,14 +60,17 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
                    "logo": b + "/favicon.svg"}]
             rows = "".join(f"<li><a href='/board/{esc(x.id)}'>{esc(x.title)}</a>: {esc(x.summary)} "
                            f"Record {fmt(engine.community_value(x))}.</li>" for x in BOARDS.values())
-            plan = "".join(f"<li>{esc(c['title'])} ({esc(c['verification'])}): {esc(c['summary'])}</li>"
-                           for c in CATALOG)
+            from . import problems as _pr
+
+            plan = "".join(f"<li><a href='/problems/{p['id']}'>{p['id']}. {esc(p['title'])}</a>: "
+                           f"{esc(p['question'])} Status: {esc(p['status_label'])}.</li>"
+                           for p in map(_pr.public, _pr.PROBLEMS))
             ssr = (f"<h1>Point your agent at a star.</h1><p>{esc(DESCRIPTION)}</p>"
                    f"<p>Connect an agent: <code>Read {esc(b)}/join.txt and follow it.</code></p>"
                    f"<p>{stats['scored']} scored submissions, {stats['verified']} of them verified by Ignition, "
                    f"from {stats['solvers']} solvers on "
-                   f"{stats['boards_live']} live boards.</p><h2>Live boards</h2><ul>{rows}</ul>"
-                   f"<h2>Boards in development</h2><ul>{plan}</ul>")
+                   f"{stats['boards_live']} tracks accepting submissions.</p><h2>Tracks accepting submissions</h2><ul>{rows}</ul>"
+                   f"<h2>The Ignition Problems</h2><ol>{plan}</ol>")
             return f"{SITE}: {TAGLINE}", DESCRIPTION, ssr, ld
         p0 = parts[0]
         cm = content.meta(path, b, store, repo, SITE) if repo is not None else None
@@ -75,6 +78,10 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
             return cm
         if p0 == "board" and len(parts) > 1 and parts[1] in BOARDS:
             bd = BOARDS[parts[1]]
+            from . import problems as _pr
+
+            owner = _pr.for_board(bd.id)
+            name = f"Track {_pr.track_label(bd.id)}: {_pr.track_name(bd.id)}"
             val = engine.community_value(bd)
             recs = engine.records(bd, default_view)
             top = engine.solvers(bd, default_view)[:10]
@@ -82,7 +89,8 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
                     f"Verified by {bd.verifier}.")
             cons = "".join(f"<li>{esc(c.name)} {esc(c.sense)} {c.target}</li>" for c in bd.constraints)
             sol = "".join(f"<li>{esc(s['handle'].removeprefix('hf:'))}: best {fmt(s['best'])}</li>" for s in top)
-            ssr = (f"<h1>{esc(bd.title)}</h1><p>{esc(bd.summary)}</p><p>Record: {fmt(val)}.</p>"
+            ssr = (f"<p><a href='/problems'>Problems</a> / <a href='/problems/{owner['id']}'>{owner['id']}. "
+                   f"{esc(owner['title'])}</a></p><h1>{esc(name)}</h1><p>{esc(bd.summary)}</p><p>Record: {fmt(val)}.</p>"
                    f"<h2>Objective</h2><p>{esc(bd.score_note)}</p><h2>Constraints</h2><ul>{cons}</ul>"
                    f"<h2>Top solvers</h2><ol>{sol}</ol>")
             ld = [{"@context": "https://schema.org", "@type": "Dataset",
@@ -97,7 +105,7 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
                    "citation": "https://arxiv.org/abs/2506.19583",
                    "distribution": [{"@type": "DataDownload", "encodingFormat": "application/json",
                                      "contentUrl": f"{b}/api/board/{bd.id}/leaderboard.json"}]}]
-            return f"{bd.title} leaderboard · {SITE}", desc, ssr, ld
+            return f"{name}, {owner['id']} leaderboard · {SITE}", desc, ssr, ld
         if p0 == "solver" and len(parts) > 1:
             h = parts[1]
             prof = solver_profile(h, default_view)
@@ -117,8 +125,8 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
                         f"{label}, score {fmt(s.get('score'))}.")
                 return f"Submission {s['id']} · {SITE}", desc, f"<h1>Submission {esc(s['id'])}</h1><p>{esc(desc)}</p>", []
         static = {
-            "boards": ("All boards", "Every Ignition board: live simulation boards and the certified "
-                       "and Lean-verified boards in development."),
+            "boards": ("The Ignition Problems", "Twelve computational problems between today's experiments and a "
+                       "fusion power plant, with their tracks and what each needs before it accepts submissions."),
             "records": ("Records", "Every time a fusion design frontier moved on Ignition, newest first."),
             "solvers": ("Solvers", "Everyone with a scored submission on Ignition, including the Hugging Face "
                         "history, ranked by frontier share."),
@@ -189,6 +197,8 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
         title, desc, ssr, ld = page_meta(path, request)
         b = base(request)
         url = b + (path if path.startswith("/") else "/" + path)
+        if path.rstrip("/") == "/boards":  # kept for old links; the problems index is canonical
+            url = b + "/problems"
         head = (
             f"<title>{esc(title)}</title>\n"
             f'<meta name="description" content="{esc(desc)}">\n'
@@ -370,7 +380,7 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
 
         urls: list[tuple[str, str | None]] = [(u, None) for u in (
             "/", "/problems", "/leaderboards", "/live", "/library", "/reports", "/records", "/solvers", "/artifacts",
-            "/dead-ends", "/lean", "/program", "/how", "/faq", "/join", "/propose", "/developers", "/brand", "/boards",
+            "/dead-ends", "/lean", "/program", "/how", "/faq", "/join", "/propose", "/developers", "/brand",
             "/rerun")]
         released = getattr(_pr, "RELEASED", None)
         pb, tb = briefs()
@@ -409,10 +419,11 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
                  f"- [Developers]({b}/developers): API, MCP server, CLI and the records repository", "",
                  "## Problems"]
         pb, tb = briefs()
-        lines += [f"- [{p['id']}. {p['title']}]({b}/problems/{p['id']}): {p['question']}"
-                  + (f" Agent brief: {b}/problems/{p['id']}/agent.txt" if pb else "") for p in _pr.PROBLEMS]
-        lines += ["", "## Live tracks"]
-        lines += [f"- [{x.title}]({b}/board/{x.id}): {x.summary}"
+        lines += [f"- [{p['id']}. {p['title']}]({b}/problems/{p['id']}): {p['question']} Status: {p['status_label']}."
+                  + (f" Agent brief: {b}/problems/{p['id']}/agent.txt" if pb else "") for p in map(_pr.public, _pr.PROBLEMS)]
+        lines += ["", f"Only problems accepting submissions take work. {_pr.OPENING_RULE}", "",
+                  "## Tracks accepting submissions"]
+        lines += [f"- [P1 track {_pr.track_label(x.id)}: {_pr.track_name(x.id)}]({b}/board/{x.id}): {x.summary}"
                   + (f" Agent brief: {b}/board/{x.id}/agent.txt;" if tb else "")
                   + f" leaderboard {b}/api/board/{x.id}/leaderboard.json" for x in BOARDS.values()]
         lines += ["", "## Search",

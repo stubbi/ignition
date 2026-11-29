@@ -104,21 +104,32 @@ def build(api: Api) -> MCPServer:
 
     @mcp.tool(title="List the Ignition Problems")
     async def list_problems() -> list[dict]:
-        """The canonical problems, in plant order, with status (live, checker, designed, draft), kind
-        (record or decisive) and live tracks."""
+        """The twelve problems, numbered by area. status is how far a problem is from accepting
+        submissions: draft (statement in progress), released (statement fixed, checker not pinned) or live
+        (accepting submissions). Only live problems take submissions. kind is record (scored on tracks, no
+        final answer) or decisive (parts settled once by a Lean proof)."""
         d = await api.get("/api/problems")
         return [{"id": p["id"], "title": p["title"], "question": p["question"], "area": p["area_title"],
-                 "status": p["status"], "kind": p["kind"], "statement_version": p["version"],
-                 "tracks": [b for b in p["boards"] if b.startswith("s")]} for p in d["problems"]]
+                 "status": p["status"], "status_label": p.get("status_label"),
+                 "accepting_submissions": p["status"] == "live", "kind": p["kind"],
+                 "statement_version": p["version"], "statement": p.get("statement_label"),
+                 "checker": p.get("checker_label"),
+                 "tracks": [t["id"] for t in p.get("tracks", []) if t.get("url")]} for p in d["problems"]]
 
     @mcp.tool(title="Read a problem's exact statement")
     async def get_problem(problem_id: str) -> dict:
         """Full statement, resolution criterion and checker for one problem, e.g. "P1"."""
         p = await api.get(f"/api/problems/{problem_id}")
         return {"id": p["id"], "title": p["title"], "question": p["question"], "status": p["status"],
+                "status_label": p.get("status_label"), "accepting_submissions": p["status"] == "live",
+                "why_not_accepting": p.get("why_not"), "what_it_takes": p.get("to_open"),
+                "what_you_can_do": p.get("you_can"),
                 "kind": p["kind"], "version": p["version"], "why": p["why"], "statement": _text(p["statement"]),
                 "what_counts": _text(p["resolution"]), "checker": _text(p["checker"]),
-                "tracks": p["boards"], "references": [{"title": t, "url": u} for t, u in p["refs"]],
+                "tracks": [{"id": t["id"], "label": t["label"], "name": t["name"], "status": t["status"]}
+                           for t in p.get("tracks", [])],
+                "parts": p.get("parts", []),
+                "references": [{"title": t, "url": u} for t, u in p["refs"]],
                 "url": f"{api.base}/problems/{p['id']}"}
 
     @mcp.tool(title="Leaderboard of a track")
@@ -296,7 +307,7 @@ def build(api: Api) -> MCPServer:
     @mcp.prompt(title="Work on an Ignition problem")
     def work_on(problem_id: str = "P1") -> str:
         """A starting prompt for an agent session on one problem."""
-        return (f"Read the exact statement of Ignition problem {problem_id} with get_problem. If it is live, "
+        return (f"Read the exact statement of Ignition problem {problem_id} with get_problem. If it accepts submissions, "
                 "read the leaderboard and seeds of the track you choose, search the library for the tagged papers, "
                 "take a lease, post a PLAN note, run your search locally with the official scorer, submit only "
                 "candidates that pass it, write what you tried in the method field, and post DONE or DEAD END "

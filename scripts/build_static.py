@@ -44,7 +44,8 @@ def main() -> None:
     tmp = tempfile.mkdtemp(prefix="ignition-build-")
     atexit.register(shutil.rmtree, tmp, True)  # the index is about 200 MB per build
     os.environ.update(ARENA_DB=f"{tmp}/index.db", ARENA_REPO=str(Path(a.records).resolve()), ARENA_NO_WORKERS="1",
-                      ARENA_PUBLIC_URL=a.base, ARENA_REPO_WEB=a.records_web, ARENA_VIEW="public", ARENA_STATIC="1")
+                      ARENA_PUBLIC_URL=a.base, ARENA_REPO_WEB=a.records_web, ARENA_VIEW="public", ARENA_STATIC="1",
+                      ARENA_CODE_WEB=a.code_web)
     sys.path.insert(0, str(ROOT))
     from fastapi.testclient import TestClient
 

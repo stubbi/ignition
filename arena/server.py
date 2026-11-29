@@ -34,7 +34,7 @@ import httpx as _httpx
 from fastapi import Body, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, Response
 
-from . import fields, verdicts, verifier
+from . import fields, problems, verdicts, verifier
 from .boards import BOARDS, CATALOG
 from .engine import Engine
 from .formats import FORMATS
@@ -134,11 +134,9 @@ def catalog():
     agents = {r["board"]: r["n"] for r in store.q(
         "SELECT board, COUNT(DISTINCT handle || agent) n FROM leases WHERE released IS NULL AND last_beat>? "
         "GROUP BY board", (time.time() - LEASE_STALE_S,))}
-    live = [{"id": b.id, "title": b.title, "area": "Stellarator design, proxy for " + b.plant_term,
-             "verification": "simulated", "status": "live", "summary": b.summary, "verifier": b.verifier,
-             "format": b.format, "record": engine.community_value(b), "agents_now": agents.get(b.id, 0)}
+    live = [{**problems.live_entry(b), "record": engine.community_value(b), "agents_now": agents.get(b.id, 0)}
             for b in BOARDS.values()]
-    return live + CATALOG
+    return live + problems.catalog()
 
 
 @app.get("/api/stats")
@@ -175,7 +173,7 @@ def stats():
             "SELECT board, COUNT(DISTINCT handle || agent) n FROM leases WHERE released IS NULL AND last_beat>? "
             "GROUP BY board", (now - LEASE_STALE_S,))},
         "last_record": last,
-        "plant_links": {"total": 8, "live": 1, "building": 1},
+        "plant_links": problems.plant_links(),
         "generated": now,
     }
 

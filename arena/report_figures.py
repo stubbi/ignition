@@ -17,6 +17,7 @@ from calendar import monthrange
 from datetime import datetime, timezone
 from pathlib import Path
 
+from . import engine
 from .boards import BOARDS
 from .pareto import front, hypervolume
 
@@ -35,9 +36,9 @@ def month_period(month: str) -> tuple[str, str]:
 
 
 def record_step(board: str) -> float:
-    """The smallest gain over the standing record that sets a new one (stated per track), or any gain."""
-    b = BOARDS[board]
-    return float(getattr(b, "record_min_gain", None) or b.spec().get("record_min_gain") or 0.0)
+    """The record rule has no minimum step (engine.single_record, engine.multi_record); published report data
+    keeps the field."""
+    return 0.0
 
 
 def _points_from_records(repo, board: str) -> dict[str, list[tuple[float, float]]]:
@@ -59,9 +60,8 @@ def _points_from_records(repo, board: str) -> dict[str, list[tuple[float, float]
 
 
 def record_series(store, board: str, repo=None) -> list[dict]:
-    """Each moment the standing record rose by at least the track's record step: time, value, who, which
-    submission. On a multi-objective track the value is the hypervolume of the community front."""
-    step = record_step(board)
+    """Each moment the standing record rose, by the engine's record rule: time, value, who, which submission.
+    On a multi-objective track the value is the hypervolume of the community front."""
     subs = store.q(f"SELECT id, handle, created, score FROM submissions WHERE board=? AND status='accepted' AND {PUBLIC} "
                    "ORDER BY created, id", (board,))
     out: list[dict] = []
@@ -69,7 +69,11 @@ def record_series(store, board: str, repo=None) -> list[dict]:
 
     def consider(s: dict, v: float, nd: int) -> None:
         nonlocal standing
-        if standing is None or (v - standing > 1e-12 and v - standing >= step - 1e-12):
+        if BOARDS[board].multi:
+            record = standing is None or engine.multi_record(v - standing)[0]
+        else:
+            record = standing is None or engine.single_record(v, standing)[0]
+        if record:
             standing = v
             out.append({"t": s["created"], "value": round(v, nd), "handle": s["handle"], "id": s["id"]})
 
