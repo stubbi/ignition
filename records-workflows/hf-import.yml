@@ -1,6 +1,5 @@
 # Adds new submissions from the Hugging Face ConStellaration leaderboard once a day, as commits by their
-# authors. Entries already in the records are skipped. The re-run workflow then verifies them with our verifier, and
-# record-notes.yml writes a note on each new record.
+# authors. Entries already in the records are skipped. The re-run workflow then verifies them with our verifier.
 name: Import from Hugging Face
 on:
   schedule:
@@ -14,7 +13,7 @@ jobs:
   import:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    permissions: {contents: write, actions: write}
+    permissions: {contents: write}
     concurrency: {group: records-main, cancel-in-progress: false, queue: max}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -27,7 +26,6 @@ jobs:
         with: {python-version: "3.10", cache: pip, cache-dependency-path: ignition/requirements-site.txt}
       - run: python -I -m pip install -r "$CODE/requirements-site.txt" huggingface_hub==2.5.0
       - name: Import new submissions
-        id: import
         run: |
           cd "$RECORDS"
           git pull --ff-only origin main
@@ -36,8 +34,3 @@ jobs:
           n=$(git rev-list --count "$before"..HEAD)
           if [ "$n" != "0" ]; then git push origin HEAD:main; fi
           echo "Imported $n new submissions from Hugging Face." >> "$GITHUB_STEP_SUMMARY"
-          { echo "before=$before"; echo "count=$n"; } >> "$GITHUB_OUTPUT"
-      - name: Ask for a note on each new record
-        if: steps.import.outputs.count != '0'
-        env: {GH_TOKEN: "${{ github.token }}", SINCE: "${{ steps.import.outputs.before }}"}
-        run: gh workflow run record-notes.yml --repo "$GITHUB_REPOSITORY" --ref main -f since="$SINCE" || echo "could not ask for notes"

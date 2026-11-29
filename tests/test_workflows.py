@@ -86,16 +86,23 @@ def test_every_action_is_pinned_to_a_commit():
                     assert re.fullmatch(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}", st["uses"]), (wf.name, job, st["uses"])
 
 
-def test_only_the_notes_workflow_reads_the_model_key_and_no_pull_request_runs_it():
+def _on(doc):
+    return doc.get("on", doc.get(True))
+
+
+def test_only_the_notes_workflow_reads_the_model_key_and_only_on_main():
     notes = ROOT / "records-workflows" / "record-notes.yml"
     for wf in ALL_WORKFLOWS + sorted((ROOT / ".github" / "workflows").glob("*.yml")):
         assert wf == notes or "ANTHROPIC_API_KEY" not in wf.read_text(), wf.name
     doc = yaml.safe_load(notes.read_text())
-    on = doc.get("on", doc.get(True))
-    assert set(on) == {"push", "workflow_dispatch"} and on["push"]["branches"] == ["main"]
+    on = _on(doc)
+    assert set(on) == {"workflow_run", "schedule", "workflow_dispatch"}, "no push, no pull request"
+    assert on["workflow_run"]["workflows"] == ["Verify submissions", "Import from Hugging Face"]
     assert doc["permissions"] == {}
     (job,) = doc["jobs"].values()
+    assert "github.ref == 'refs/heads/main'" in job["if"], "a dispatch on another branch never gets the key"
     assert job["permissions"] == {"contents": "write"} and job["concurrency"]["group"] == "records-main"
+    assert job["environment"] == "record-notes"
     assert job["env"] == {"HAS_KEY": "${{ secrets.ANTHROPIC_API_KEY != '' }}"}, "only whether a key exists"
     readers = [st for st in job["steps"] if "ANTHROPIC_API_KEY" in json.dumps(st.get("env") or {})]
     assert len(readers) == 1 and readers[0]["env"]["ANTHROPIC_API_KEY"] == "${{ secrets.ANTHROPIC_API_KEY }}"
@@ -103,14 +110,17 @@ def test_only_the_notes_workflow_reads_the_model_key_and_no_pull_request_runs_it
         run = st.get("run") or ""
         assert "secrets." not in run and "$ANTHROPIC_API_KEY" not in run and "${ANTHROPIC_API_KEY" not in run, st
         assert "${{ inputs." not in run, "inputs reach the shell as variables, never as code"
-    push = next(st for st in job["steps"] if "git -C \"$RECORDS\" push" in (st.get("run") or ""))
-    assert "env" not in push, "the push runs without the key"
+        assert "cache" not in (st.get("with") or {}), "no cache shared with pull request jobs where the key is"
+        if str(st.get("uses", "")).startswith("actions/checkout@") and (st.get("with") or {}).get("path") == "records":
+            assert st["with"].get("ref") == "main", "the records, and with them the pin, come from main"
+    push = next(st for st in job["steps"] if "push origin HEAD:main" in (st.get("run") or ""))
+    assert "env" not in push and push["if"].startswith("always()"), "notes and ledger are pushed even after a failure"
 
 
-def test_landings_ask_for_a_note_on_each_new_record():
-    for name, job in (("verify.yml", "land"), ("hf-import.yml", "import")):
-        doc = yaml.safe_load((ROOT / "records-workflows" / name).read_text())
-        j = doc["jobs"][job]
-        assert j["permissions"].get("actions") == "write", name
-        asks = [st for st in j["steps"] if "gh workflow run record-notes.yml" in (st.get("run") or "")]
-        assert len(asks) == 1 and "SINCE" in asks[0]["env"], name
+def test_no_job_near_pull_requests_can_start_or_cancel_workflows():
+    for wf in ALL_WORKFLOWS:
+        doc = yaml.safe_load(wf.read_text())
+        for name, job in doc["jobs"].items():
+            assert "actions" not in (job.get("permissions") or {}) or job["permissions"]["actions"] != "write", \
+                (wf.name, name)
+        assert "gh workflow run" not in wf.read_text(), wf.name

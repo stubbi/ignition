@@ -1,23 +1,22 @@
-# Writes a short note on each new record. A model drafts it from the record's fact sheet, the pinned checker
-# compares every number, date and name in the draft with the records, and a note that passes is committed to
-# notes/<track>/<id>.md by "Ignition notes", one commit per note. A draft refused twice is not published.
-# Runs on a push to main that adds submissions, when the landing workflows ask (their pushes use the workflow token,
-# and GitHub starts no push workflow for those), and by hand for one submission.
-# The key is read in one step only, from the record-notes environment. Pull requests never run this workflow, and
-# nothing from a pull request runs in it: the submitter's METHOD.md reaches the model as data.
-# Cost: at most two model calls per record (the draft and one retry), 400 output tokens each, and a daily cap.
+# Writes the short note on each new record. arena/record_notes.py computes the claims the records support; a model
+# chooses which to tell and in what order, as JSON; the pinned checker refuses any word that is not a cited claim's
+# phrase; a note that passes is committed to notes/<track>/<id>.md by "Ignition notes". Every model call is counted
+# in notes/ledger/<date>.jsonl before it is made, and the daily cap reads that count.
+# Runs on main only: after a landing or an import finishes, once a day for records that were refused, capped or
+# failed and for notes whose facts changed, and by hand for one submission. The key lives in the record-notes
+# environment, whose deployment branches are limited to main; the job reads it in one step. Nothing from a pull
+# request runs here, the code is the pin on main, and no cache is restored.
 name: Record notes
 on:
-  push:
-    branches: [main]
-    paths: ["submissions/**"]
+  workflow_run:
+    workflows: ["Verify submissions", "Import from Hugging Face"]
+    types: [completed]
+  schedule:
+    - cron: "47 6 * * *"
   workflow_dispatch:
     inputs:
       id:
-        description: "One submission, for example hf-ce3dcfd9032e"
-        required: false
-      since:
-        description: "Or every new record added after this commit"
+        description: "One submission, for example hf-ce3dcfd9032e (empty: every record that needs a note)"
         required: false
 permissions: {}
 env:
@@ -25,6 +24,7 @@ env:
   CODE: ${{ github.workspace }}/ignition
 jobs:
   note:
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions: {contents: write}
@@ -38,7 +38,7 @@ jobs:
         run: echo "No ANTHROPIC_API_KEY secret in the record-notes environment, so no notes were written." >> "$GITHUB_STEP_SUMMARY"
       - if: env.HAS_KEY == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: {fetch-depth: 0, path: records}
+        with: {ref: main, fetch-depth: 0, path: records}
       - if: env.HAS_KEY == 'true'
         id: pin
         run: echo "ref=$(jq -r .ref "$RECORDS/verifier.lock.json")" >> "$GITHUB_OUTPUT"
@@ -47,31 +47,27 @@ jobs:
         with: {repository: "${{ vars.CODE_REPO || 'stubbi/ignition' }}", ref: "${{ steps.pin.outputs.ref }}", path: ignition, persist-credentials: false}
       - if: env.HAS_KEY == 'true'
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with: {python-version: "3.10", cache: pip, cache-dependency-path: ignition/requirements-site.txt}
+        with: {python-version: "3.10"}
       - if: env.HAS_KEY == 'true'
         run: python -I -m pip install -r "$CODE/requirements-site.txt"
-      - name: Draft, check and commit the notes
+      - name: Ask for, check and commit the notes
         if: env.HAS_KEY == 'true'
-        id: notes
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           ID: ${{ inputs.id }}
-          SINCE: ${{ inputs.since || github.event.before }}
           IGN_NOTES_MODEL: ${{ vars.NOTES_MODEL || 'claude-sonnet-5-5' }}
           IGN_NOTES_DAILY_CAP: ${{ vars.NOTES_DAILY_CAP || '20' }}
         run: |
-          cd "$RECORDS"
-          git pull --ff-only origin main
-          before=$(git rev-parse HEAD)
-          if [ -n "$ID" ]; then args=(--id "$ID"); elif [ -n "$SINCE" ]; then args=(--since "$SINCE"); else
-            echo "Nothing to do: give a submission id or a commit." >> "$GITHUB_STEP_SUMMARY"; exit 0; fi
+          if [ -n "$ID" ]; then args=(--id "$ID"); else args=(--pending); fi
           (cd "$CODE" && python -I scripts/pinned.py arena.record_notes write --repo "$RECORDS" "${args[@]}" \
             --summary "$GITHUB_STEP_SUMMARY")
-          echo "count=$(git rev-list --count "$before"..HEAD)" >> "$GITHUB_OUTPUT"
-      - name: Push the notes
-        if: steps.notes.outputs.count != '' && steps.notes.outputs.count != '0'
-        run: git -C "$RECORDS" push origin HEAD:main
+      - name: Push the notes and the ledger
+        id: push
+        if: always() && env.HAS_KEY == 'true'
+        run: |
+          cd "$RECORDS"
+          if [ -n "$(git log --oneline origin/main..HEAD)" ]; then git push origin HEAD:main && echo "pushed=true" >> "$GITHUB_OUTPUT"; fi
       - name: Ask the site to rebuild
-        if: steps.notes.outputs.count != '' && steps.notes.outputs.count != '0' && vars.SITE_DISPATCH_ENABLED == 'true'
+        if: always() && steps.push.outputs.pushed == 'true' && vars.SITE_DISPATCH_ENABLED == 'true'
         env: {GH_TOKEN: "${{ secrets.SITE_DISPATCH_TOKEN }}"}
         run: gh api "repos/${{ vars.CODE_REPO || 'stubbi/ignition' }}/dispatches" -f event_type=records-updated || true
