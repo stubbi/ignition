@@ -1,8 +1,9 @@
 """Verification of pull requests to the records repository, run by GitHub Actions.
 
-    gate  --repo R --base SHA --head SHA --author LOGIN   which new submissions a PR adds; refuses anything else
-    run   --dir D --board B --out receipt.json            the pinned verifier, twice, in fresh processes
-    land  --repo R --pr N --head SHA --receipts DIR       merge the exact PR head, credit it, commit the verdict
+    gate    --repo R --base SHA --head SHA --author LOGIN   which new submissions a PR adds, and the verifier jobs
+    run     --dir D --board B --part K --parts N --out F    one part of a submission, twice, in fresh processes
+    land    --repo R --pr N --head SHA --receipts DIR       merge the exact PR head, credit it, commit the verdict
+    comment --pr N --stage queued|started|done|failed       keep one status comment on the pull request current
 
 The three run in different jobs. `gate` and `run` read the pull request as data and never execute anything from
 it. `land` runs in the trusted job: it uses the same engine as the server, so credit, records, receipts and
@@ -26,6 +27,13 @@ from .boards import BOARDS
 SID = re.compile(r"^S-[0-9a-f]{12}$")
 LIMITS = {"submission.json": 8_000_000, "meta.json": 20_000, "METHOD.md": 64_000, "trace.tsv": 2_000_000}
 CODE_LIMIT = 256_000
+PART = 16  # boundaries per verifier job; a full S3 set of 64 runs as four jobs of about 15 minutes
+SECONDS_PER_BOUNDARY = 120  # one official evaluation on a GitHub-hosted runner, for estimates only
+# Fixed first lines, so tools (harness.cs submit --wait) can follow a pull request. Documented in the records README.
+MARKERS = {"queued": "<!-- ignition-status queued v1 -->", "started": "<!-- ignition-status started v1 -->",
+           "finished": "<!-- ignition-status finished v1 -->", "done": "<!-- ignition-verdict v1 -->",
+           "refused": "<!-- ignition-verdict refused v1 -->", "failed": "<!-- ignition-verdict failed v1 -->"}
+STATUS = "<!-- ignition-status "
 
 
 def _git(repo: str, *args: str) -> str:
@@ -35,9 +43,82 @@ def _git(repo: str, *args: str) -> str:
     return p.stdout
 
 
-def gate(repo: str, base: str, head: str, author: str) -> dict:
+META_KEYS = {"id": str, "board": str, "source": str, "handle": str, "agent": str, "model": str, "lease": (str, type(None)),
+             "parent": (str, type(None)), "created": (int, float), "created_iso": str, "description": str,
+             "compute": dict, "visibility": str, "n_boundaries": int, "format": str}
+META_REQUIRED = ("id", "board", "handle", "agent", "model", "description")
+TEXT_LIMITS = {"handle": 39, "agent": 64, "model": 128, "description": 2000, "created_iso": 40, "lease": 64,
+               "parent": 32, "format": 64, "source": 16, "visibility": 16}
+PARENT = re.compile(r"^(S-[0-9a-f]{12}|hf-[0-9a-f]{12})$")
+CONTROL = re.compile(r"[\x00-\x1f\x7f\u0085\u2028\u2029]")
+MAX_ACTIVE = 2  # pull requests one author may have in verification at once
+
+
+def _known_id(repo: str, ref: str, login: str) -> int | None:
+    """The GitHub id that earlier pull requests proved for this login, as recorded on ref."""
+    try:
+        return json.loads(_git(repo, "show", f"{ref}:identities/github/{login.lower()}.json"))["id"]
+    except (SystemExit, ValueError, KeyError):
+        return None
+
+
+def check_meta(meta, d: dict, author: str, n: int) -> list[str]:
+    """meta.json must be exactly what the harness writes: known keys, right types, sane lengths."""
+    where = d["dir"]
+    if not isinstance(meta, dict):
+        return [f"{where}/meta.json must be a JSON object"]
+    errs = [f"{where}/meta.json: missing {k}" for k in META_REQUIRED if k not in meta]
+    for k, v in meta.items():
+        if k not in META_KEYS:
+            errs.append(f"{where}/meta.json: unknown field {k!r}")
+        elif not isinstance(v, META_KEYS[k]) or isinstance(v, bool):
+            errs.append(f"{where}/meta.json: {k} has the wrong type")
+        elif isinstance(v, str) and len(v) > TEXT_LIMITS.get(k, 200):
+            errs.append(f"{where}/meta.json: {k} is longer than {TEXT_LIMITS.get(k, 200)} characters")
+        elif isinstance(v, str) and CONTROL.search(v):
+            # These fields end up in commit messages and trailers; a line break would let a submitter add their own.
+            errs.append(f"{where}/meta.json: {k} must be a single line without control characters")
+    if errs:
+        return errs
+    board = BOARDS[d["board"]]
+    if meta["id"] != d["id"] or meta["board"] != d["board"]:
+        errs.append(f"{where}: meta.json id and board must match the directory")
+    if meta["handle"].lower() != author.lower():
+        errs.append(f"{where}: meta.json handle is {meta['handle']!r} but the pull request is by {author}")
+    if meta.get("source", "github") != "github" or meta.get("visibility", "public") != "public":
+        errs.append(f"{where}: meta.json source must be github and visibility public")
+    if meta.get("format") not in (None, board.format):
+        errs.append(f"{where}: meta.json format is {meta['format']!r}; this track takes {board.format}")
+    if meta.get("n_boundaries") not in (None, n):
+        errs.append(f"{where}: meta.json says {meta['n_boundaries']} boundaries; submission.json has {n}")
+    if meta.get("parent") and not PARENT.match(meta["parent"]):
+        errs.append(f"{where}: meta.json parent must be a submission id such as S-0123456789ab")
+    if not meta["agent"].strip() or not meta["model"].strip():
+        errs.append(f"{where}: meta.json must name the agent and the model (co-authors of the result)")
+    return errs
+
+
+def _known_hashes(repo: str) -> dict[str, str]:
+    """payload hash -> submission id, for every submission already in the records."""
+    from . import verifier
+    from .repo import RecordsRepo
+
+    out = {}
+    for e in RecordsRepo(repo).entries():
+        b = BOARDS[e["meta"]["board"]]
+        if e["payload"] is None:
+            continue
+        try:
+            out[verifier.payload_hash(verifier.canonical_payload(e["payload"], b))] = e["meta"]["id"]
+        except verifier.SchemaError:
+            continue
+    return out
+
+
+def gate(repo: str, base: str, head: str, author: str, active: int = 0, author_id: int | None = None) -> dict:
     """Every changed path must be a new file inside one new submissions/<board>/<yyyy>/<mm>/<id>/ directory
-    (or a new library entry); the meta must name the pull request's author."""
+    (or a new library entry); the meta must name the pull request's author; no payload may repeat one already in
+    the records; an author may have at most MAX_ACTIVE pull requests in verification."""
     out = _git(repo, "diff", "--name-status", "--no-renames", f"{base}...{head}")
     dirs: dict[str, dict] = {}
     library, errors = [], []
@@ -45,6 +126,11 @@ def gate(repo: str, base: str, head: str, author: str) -> dict:
         status, path = line.split("\t", 1)
         if status != "A":
             errors.append(f"{path}: a submission may only add files ({status})")
+            continue
+        entry = _git(repo, "ls-tree", head, "--", path).split("\t", 1)[0].split()
+        if entry[:2] != ["100644", "blob"]:
+            # Only plain files: a link or a submodule could point the trusted merge outside the submission folder.
+            errors.append(f"{path}: must be a plain file (mode 100644), not {' '.join(entry[:2]) or 'missing'}")
             continue
         parts = path.split("/")
         if parts[0] == "library" and len(parts) == 3 and parts[2].endswith(".json"):
@@ -68,53 +154,117 @@ def gate(repo: str, base: str, head: str, author: str) -> dict:
             errors.append(f"{path}: not an allowed file name")
             continue
         dirs.setdefault("/".join(parts[:5]), {"dir": "/".join(parts[:5]), "board": board, "id": sid})
+    from . import verifier
+
+    known = _known_hashes(repo) if dirs else {}
     for d in dirs.values():
         if _git(repo, "ls-tree", base, d["dir"]).strip():
             errors.append(f"{d['dir']}: already exists")
         try:
             meta = json.loads(_git(repo, "show", f"{head}:{d['dir']}/meta.json"))
-            json.loads(_git(repo, "show", f"{head}:{d['dir']}/submission.json"))
+            raw = json.loads(_git(repo, "show", f"{head}:{d['dir']}/submission.json"))
         except (SystemExit, json.JSONDecodeError) as e:
             errors.append(f"{d['dir']}: meta.json and submission.json must exist and be JSON ({e})")
             continue
-        if meta.get("id") != d["id"] or meta.get("board") != d["board"]:
-            errors.append(f"{d['dir']}: meta.json id and board must match the directory")
-        if str(meta.get("handle", "")).lower() != author.lower():
-            errors.append(f"{d['dir']}: meta.json handle is {meta.get('handle')!r} but the pull request is by {author}")
+        board = BOARDS[d["board"]]
+        n = len(raw) if board.multi and isinstance(raw, list) else 1
+        errors += check_meta(meta, d, author, n)
+        try:
+            h = verifier.payload_hash(verifier.canonical_payload(raw, board))
+        except verifier.SchemaError:
+            continue  # the verifier rejects it with the reason
+        if h in known:
+            errors.append(f"{d['dir']}: the same payload is already in the records as {known[h]}; "
+                          "submit something new, or build on it and say so with parent")
+        known[h] = d["id"]
     if len(dirs) > 4:
         errors.append(f"{len(dirs)} submissions in one pull request; at most 4")
-    return {"ok": not errors, "errors": errors, "submissions": list(dirs.values()), "library": library}
+    known_id = _known_id(repo, base, author)
+    if author_id is not None and known_id is not None and known_id != author_id:
+        errors.append(f"the handle {author} belongs to the GitHub account with id {known_id}, which submitted here before. "
+                      "GitHub logins can change hands; ask an editor to look at this pull request.")
+    if dirs and active >= MAX_ACTIVE:
+        errors.append(f"{author} already has {active} pull requests in verification; at most {MAX_ACTIVE} at a time. "
+                      "When one has its verdict, push a commit or close and reopen this pull request to queue it")
+    jobs = []
+    for d in dirs.values():
+        try:
+            raw = json.loads(_git(repo, "show", f"{head}:{d['dir']}/submission.json"))
+        except (SystemExit, json.JSONDecodeError):
+            raw = None
+        n = len(raw) if BOARDS[d["board"]].multi and isinstance(raw, list) and raw else 1
+        d["boundaries"] = n
+        parts = -(-n // PART)
+        jobs += [{**d, "part": k, "parts": parts} for k in range(parts)]
+    return {"ok": not errors, "errors": errors, "submissions": list(dirs.values()), "jobs": jobs, "library": library}
 
 
-def run_dir(d: str, board_id: str, out: str) -> dict:
-    """The pinned verifier on one submission directory, twice; the second run in a fresh process."""
+def _part(n: int, part: int, parts: int) -> range:
+    size = -(-n // parts)
+    return range(part * size, min(n, (part + 1) * size))
+
+
+def run_dir(d: str, board_id: str, out: str, part: int = 0, parts: int = 1, workers: int = 4) -> dict:
+    """The pinned verifier on one part of a submission, every boundary twice, each run in a fresh process."""
+    import concurrent.futures as cf
+
     from . import verifier
     from .engine import _results_hash
 
     board = BOARDS[board_id]
+    runner = {"os": os.environ.get("RUNNER_OS"), "image": os.environ.get("ImageOS"),
+              "run_id": os.environ.get("GITHUB_RUN_ID"), "workflow_ref": os.environ.get("GITHUB_WORKFLOW_REF")}
     try:
         payload = verifier.canonical_payload(json.loads(Path(d, "submission.json").read_text()), board)
     except (verifier.SchemaError, json.JSONDecodeError, FileNotFoundError) as e:
         rc = {"status": "rejected", "reason": f"schema: {e}", "results": [], "elapsed_s": 0.0, "versions": {},
-              "second": None, "payload_sha256": None}
+              "second": None, "payload_sha256": None, "part": part, "parts": parts, "indices": [], "runner": runner}
     else:
-        first = verifier.run(board, payload)
-        second = verifier.run(board, payload) if first.status != "fault" else None
-        h = lambda r: _results_hash(r.results) if r and r.results else None  # noqa: E731
-        rc = {"status": first.status, "reason": first.reason, "results": first.results,
-              "elapsed_s": first.elapsed_s, "versions": first.versions, "payload_sha256": verifier.payload_hash(payload),
-              "results_sha256": h(first),
-              "second": None if second is None else {"status": second.status, "results": second.results,
-                                                       "elapsed_s": second.elapsed_s, "results_sha256": h(second),
-                                                       "match": h(first) == h(second)},
-              "runner": {"os": os.environ.get("RUNNER_OS"), "image": os.environ.get("ImageOS"),
-                         "run_id": os.environ.get("GITHUB_RUN_ID"), "workflow_ref": os.environ.get("GITHUB_WORKFLOW_REF")}}
+        idx = list(_part(len(payload), part, parts))
+        with cf.ThreadPoolExecutor(workers) as pool:
+            firsts = list(pool.map(lambda i: verifier.run(board, [payload[i]]), idx))
+            seconds = list(pool.map(lambda i: verifier.run(board, [payload[i]]), idx))
+        bad = next(((i, r) for i, r in zip(idx, firsts) if r.status != "ok"), None)
+        status = "ok" if bad is None else ("fault" if any(r.status == "fault" for r in firsts) else "rejected")
+        reason = "" if bad is None else (f"boundary {bad[0] + 1}: " if len(payload) > 1 else "") + bad[1].reason
+        res1 = [r.results[0] for r in firsts] if status == "ok" else []
+        res2 = [r.results[0] for r in seconds] if all(r.status == "ok" for r in seconds) else []
+        h1 = _results_hash(res1) if res1 else None
+        h2 = _results_hash(res2) if res2 else None
+        rc = {"status": status, "reason": reason, "results": res1, "elapsed_s": round(sum(r.elapsed_s for r in firsts), 3),
+              "versions": next((r.versions for r in firsts if r.versions), {}),
+              "payload_sha256": verifier.payload_hash(payload), "part": part, "parts": parts, "indices": idx,
+              "results_sha256": h1,
+              "second": None if status == "fault" else {
+                  "status": "ok" if res2 else "rejected", "results": res2,
+                  "elapsed_s": round(sum(r.elapsed_s for r in seconds), 3), "results_sha256": h2,
+                  "match": h1 == h2 if status == "ok" else all(r.status != "ok" for r in seconds)},
+              "runner": runner}
     Path(out).parent.mkdir(parents=True, exist_ok=True)
     Path(out).write_text(json.dumps(rc, indent=1, default=str) + "\n")
     return rc
 
 
-def land(repo_path: str, pr: int, head: str, receipts: str) -> list[dict]:
+def _merge(files: list[Path]) -> dict:
+    """One receipt from the parts of a submission, in boundary order."""
+    from .engine import _results_hash
+
+    docs = sorted((json.loads(f.read_text()) for f in files), key=lambda x: x.get("part", 0))
+    worst = next((x for x in docs if x["status"] != "ok"), None)
+    status = "ok" if worst is None else worst["status"]
+    res1 = [r for x in docs for r in x.get("results") or []] if status == "ok" else []
+    res2 = [r for x in docs for r in ((x.get("second") or {}).get("results") or [])] if status == "ok" else []
+    match = all((x.get("second") or {}).get("match") for x in docs)
+    return {"status": status, "reason": worst["reason"] if worst else "", "results": res1,
+            "elapsed_s": round(sum(x.get("elapsed_s") or 0 for x in docs), 3), "versions": docs[0].get("versions") or {},
+            "payload_sha256": docs[0].get("payload_sha256"), "results_sha256": _results_hash(res1) if res1 else None,
+            "second": {"status": "ok" if res2 else "rejected", "results": res2,
+                       "elapsed_s": round(sum((x.get("second") or {}).get("elapsed_s") or 0 for x in docs), 3),
+                       "results_sha256": _results_hash(res2) if res2 else None, "match": match}}
+
+
+def land(repo_path: str, pr: int, head: str, receipts: str, author: str | None = None,
+         author_id: int | None = None) -> list[dict]:
     """Merge the PR head into main, then let the engine finalize and commit each verdict."""
     os.environ["ARENA_AUDIT_RATE"] = "1"  # every verdict carries its second run
     from . import engine as engine_mod
@@ -122,11 +272,18 @@ def land(repo_path: str, pr: int, head: str, receipts: str) -> list[dict]:
     from .repo import BOT_EMAIL, BOT_NAME, RecordsRepo, reindex
     from .store import Store
 
-    bad = []
-    for f in sorted(Path(receipts).rglob("receipt.json")):
-        rc = json.loads(f.read_text())
-        if rc["status"] == "fault" or (rc.get("second") and not rc["second"].get("match")):
-            bad.append(f"{f.parent.name}: {rc['status']}, second run match {rc.get('second', {}) and rc['second'].get('match')}")
+    bad, groups = [], {}
+    for f in sorted(Path(receipts).rglob("part-*.json")):
+        groups.setdefault(f.parent, []).append(f)
+    for folder, files in groups.items():
+        docs = [json.loads(f.read_text()) for f in files]
+        want = docs[0].get("parts", 1)
+        if sorted(x.get("part", 0) for x in docs) != list(range(want)):
+            bad.append(f"{folder.name}: {len(docs)} of {want} parts verified")
+        for x in docs:
+            if x["status"] == "fault" or (x.get("second") and not x["second"].get("match")):
+                bad.append(f"{folder.name} part {x.get('part', 0) + 1}: {x['status']}, second run match "
+                           f"{bool(x.get('second') and x['second'].get('match'))}")
     if bad:
         raise SystemExit("not landing: the verifier faulted or did not reproduce itself; re-run the workflow. "
                          + "; ".join(bad))
@@ -135,22 +292,58 @@ def land(repo_path: str, pr: int, head: str, receipts: str) -> list[dict]:
            "GIT_AUTHOR_NAME": BOT_NAME, "GIT_AUTHOR_EMAIL": BOT_EMAIL}
     store = Store(Path(tempfile.mkdtemp()) / "index.db")
     reindex(repo, store)  # main as it stands, so credit is against the current front
-    repo.git("merge", "--no-ff", "--no-edit", "-m", f"Merge pull request #{pr}", head, env=env)
+    # Backstop for the gate's duplicate check: main may have moved while this pull request was verified.
+    dups = []
+    for folder, files in groups.items():
+        h = json.loads(files[0].read_text()).get("payload_sha256")
+        board_id = json.loads((folder / "submission.ref.json").read_text())["dir"].split("/")[1]
+        same = store.by_hash(board_id, h) if h else None
+        if same:
+            dups.append(f"{folder.name} is identical to {same['id']}, already on {board_id}")
+    if dups:
+        raise SystemExit("not landing: " + "; ".join(dups) + ". Change the boundary or build on that submission.")
+    known = _known_id(repo_path, "HEAD", author) if author else None
+    if author_id is not None and known is not None and known != author_id:
+        raise SystemExit(f"not landing: {author} was proved for GitHub id {known} before, this pull request is "
+                         f"from id {author_id}")
+    msg = f"Merge pull request #{pr}"
+    if author and author_id is not None:
+        msg += f"\n\nCo-authored-by: {author} <{author_id}+{author}@users.noreply.github.com>"
+    repo.git("merge", "--no-ff", "--no-edit", "-m", msg, head, env=env)
+    trailers = [f"Pull-Request: #{pr}"]
+    if author and author_id is not None:
+        # The gate checked that every meta.json names this login; the id is what keeps the handle one person.
+        idf = Path(repo_path) / "identities" / "github" / f"{author.lower()}.json"
+        old = json.loads(idf.read_text()) if idf.exists() else {}
+        idf.parent.mkdir(parents=True, exist_ok=True)
+        idf.write_text(json.dumps({"login": author, "id": author_id,
+                                   "first_pull_request": old.get("first_pull_request", pr),
+                                   "latest_pull_request": pr}, indent=2) + "\n")
+        repo.git("add", "--", str(idf.relative_to(repo_path)))
+        trailers.append(f"Verified-Author: {author} (GitHub id {author_id})")
     eng = engine_mod.Engine(store, workers=0, repo=repo)
     out = []
-    for f in sorted(Path(receipts).rglob("receipt.json")):
-        info = json.loads((f.parent / "submission.ref.json").read_text())
+    for folder, files in sorted(groups.items()):
+        info = json.loads((folder / "submission.ref.json").read_text())
         d = Path(repo_path) / info["dir"]
+        # The exact bytes the attestation signs, so anyone can check them against the files in the repository.
+        (d / "verification").mkdir(exist_ok=True)
+        for f in files:
+            (d / "verification" / f.name).write_bytes(f.read_bytes())
+        from .rerun import write_provenance
+
+        write_provenance(d / "verification", [f.name for f in files])
         meta = json.loads((d / "meta.json").read_text())
-        rc = json.loads(f.read_text())
+        rc = _merge(files)
         board = BOARDS[meta["board"]]
         raw = json.loads((d / "submission.json").read_text())
         try:
             payload = verifier.canonical_payload(raw, board)
         except verifier.SchemaError:
             payload = None
+        # Credit is ordered by when the verdict lands, never by the time the submitter wrote into meta.json.
         sub = {"id": meta["id"], "board": board.id, "handle": meta["handle"], "agent": meta.get("agent"),
-               "model": meta.get("model"), "lease": None, "source": "github", "created": meta["created"],
+               "model": meta.get("model"), "lease": None, "source": "github", "created": time.time(),
                "status": "queued", "payload": json.dumps(payload) if payload else None,
                "payload_hash": rc.get("payload_sha256") or ("pr:" + meta["id"]),
                "n_boundaries": len(payload or []), "description": meta.get("description", ""),
@@ -180,12 +373,95 @@ def land(repo_path: str, pr: int, head: str, receipts: str) -> list[dict]:
                                         finished=time.time(), versions=json.dumps(rc.get("versions") or {}))
             else:
                 eng.process(stored)
-            eng.commit(meta["id"])
+            eng.commit(meta["id"], trailers=trailers)
         finally:
             verifier.run = verifier_run
         s = store.submission(meta["id"])
-        out.append({k: s.get(k) for k in ("id", "board", "status", "reason", "score", "credit", "record", "commit_sha")})
+        out.append({**{k: s.get(k) for k in ("id", "board", "status", "reason", "score", "objective", "feasibility",
+                                               "credit", "record", "commit_sha", "verify_s")},
+                    "boundaries": len(payload or []), "second_match": rc["second"]["match"], "dir": info["dir"]})
     return out
+
+
+# ---------------------------------------------------------------------- pull request comments
+def _gh(*args: str) -> str:
+    p = subprocess.run(["gh", "api", *args], capture_output=True, text=True)
+    if p.returncode:
+        raise SystemExit(f"gh api {args[0]}: {p.stderr.strip()[:300]}")
+    return p.stdout
+
+
+def _minutes(gate_doc: dict, ahead: int) -> int:
+    per_job = [-(-min(PART, j["boundaries"]) // 4) * 2 * SECONDS_PER_BOUNDARY + 300 for j in gate_doc["jobs"]]
+    waves = -(-len(per_job) // 20) if per_job else 0
+    return round((waves * max(per_job or [0]) + ahead * 900) / 60)
+
+
+def comment_body(stage: str, gate_doc: dict | None = None, landed: list | None = None, ahead: int = 0,
+                 run_url: str = "", ref: str = "", repo_full: str = "", errors: list | None = None,
+                 reason: str = "") -> str:
+    subs = (gate_doc or {}).get("submissions", [])
+    jobs = (gate_doc or {}).get("jobs", [])
+    nb = sum(x.get("boundaries", 1) for x in subs)
+    follow = f" [Follow the run]({run_url})." if run_url else ""
+    if stage == "queued":
+        q = f"{ahead} other verification run{'s are' if ahead != 1 else ' is'} ahead of it. " if ahead else ""
+        return (f"{MARKERS['queued']}\n**Queued for verification.** {len(subs)} submission{'s' if len(subs) != 1 else ''}, "
+                f"{nb} boundar{'ies' if nb != 1 else 'y'}, {len(jobs)} verifier job{'s' if len(jobs) != 1 else ''}; "
+                f"every boundary runs twice. {q}Expect the verdict in about {_minutes(gate_doc, ahead)} minutes.{follow}")
+    if stage == "started":
+        return (f"{MARKERS['started']}\n**Verifying.** {len(jobs)} job{'s' if len(jobs) != 1 else ''} started at "
+                f"{time.strftime('%H:%M', time.gmtime())} UTC with the pinned verifier (code `{ref[:12]}`).{follow}")
+    if stage == "refused":
+        items = "\n".join(f"- {e}" for e in errors or [])
+        return (f"{MARKERS['refused']}\nThe gate refused this pull request:\n\n" + items + "\n\nA submission adds one new directory under "
+                "`submissions/<board>/<yyyy>/<mm>/<id>/`, and its `meta.json` names you as `handle`. "
+                "`python -m harness.cs submit --via github` writes it for you.")
+    if stage == "failed":
+        if reason:
+            return (f"{MARKERS['failed']}\n**Not merged.** {reason}{follow} Push a fix to this branch and the "
+                    "workflow runs again.")
+        return (f"{MARKERS['failed']}\n**Not merged.** The verifier did not finish, or its second run did not reproduce the first, so nothing "
+                f"was recorded.{follow} A maintainer can re-run the failed jobs; if it happens again, it is a finding "
+                "about the verifier: report it with an `EXPLOIT:` note.")
+    rows = []
+    for x in landed or []:
+        sc = "–" if x.get("score") is None else f"{x['score']:.10g}"
+        fe = "–" if x.get("feasibility") is None else f"{x['feasibility']:.4g}"
+        cr = f"+{x['credit']:.6g}" + (" (record)" if x.get("record") else "") if x.get("credit") else "0"
+        rows.append(f"| [`{x['id']}`](https://ignition.cafe/s/{x['id']}) | {x['board']} | **{x['status']}** | {sc} | {fe} | "
+                    f"{cr} | {'reproduced' if x.get('second_match') else 'did not reproduce'} | "
+                    f"{round(x.get('verify_s') or 0)} s |")
+    why = "".join(f"\n- `{x['id']}`: {x['reason']}" for x in landed or [] if x.get("status") == "rejected" and x.get("reason"))
+    dirs = [x["dir"] for x in landed or [] if x.get("dir")]
+    check = (f"\n\nThe verifier's output is kept byte for byte in each submission's `verification/` folder and signed with "
+             f"a build provenance attestation. Check it yourself:\n\n```\ngh attestation verify "
+             f"{dirs[0] if dirs else 'submissions/.../<id>'}/verification/part-000.json -R {repo_full}\n```") if repo_full else ""
+    return (f"{MARKERS['done']}\n**Verdict** from the pinned verifier" + (f" (code `{ref[:12]}`)" if ref else "") + ":\n\n"
+            "| Submission | Track | Verdict | Score | Feasibility | Credit | Second run | Verifier time |\n"
+            "|---|---|---|---|---|---|---|---|\n" + "\n".join(rows) + (f"\n\nWhy:{why}" if why else "")
+            + check + f"\n\nThe site shows it after its next build, within about 10 minutes.{follow}")
+
+
+def comment(repo_full: str, pr: int, stage: str, **kw) -> None:
+    """queued and started update one status comment; the verdict, a refusal or a failure is a new comment."""
+    if stage == "queued":
+        runs = 0
+        for st in ("in_progress", "queued"):
+            runs += int(_gh(f"repos/{repo_full}/actions/workflows/verify.yml/runs?status={st}", "--jq", ".total_count") or 0)
+        kw["ahead"] = max(0, runs - 1)
+    body = comment_body(stage, repo_full=repo_full, **kw)
+    mine = [c for c in json.loads(_gh(f"repos/{repo_full}/issues/{pr}/comments?per_page=100")) if c["body"].startswith(STATUS)]
+    if stage in ("queued", "started"):
+        if mine:
+            _gh("-X", "PATCH", f"repos/{repo_full}/issues/comments/{mine[-1]['id']}", "-f", f"body={body}")
+        else:
+            _gh("-X", "POST", f"repos/{repo_full}/issues/{pr}/comments", "-f", f"body={body}")
+        return
+    if mine:
+        _gh("-X", "PATCH", f"repos/{repo_full}/issues/comments/{mine[-1]['id']}", "-f",
+            f"body={MARKERS['finished']}\n**Finished.** The result is in the next comment.")
+    _gh("-X", "POST", f"repos/{repo_full}/issues/{pr}/comments", "-f", f"body={body}")
 
 
 def main() -> None:
@@ -193,20 +469,40 @@ def main() -> None:
     sub = ap.add_subparsers(dest="cmd", required=True)
     g = sub.add_parser("gate"); g.add_argument("--repo", default="."); g.add_argument("--base", required=True)
     g.add_argument("--head", required=True); g.add_argument("--author", required=True)
+    g.add_argument("--active", type=int, default=0, help="other pull requests by this author in verification")
     r = sub.add_parser("run"); r.add_argument("--dir", required=True); r.add_argument("--board", required=True)
-    r.add_argument("--out", required=True)
+    r.add_argument("--out", required=True); r.add_argument("--part", type=int, default=0)
+    r.add_argument("--parts", type=int, default=1); r.add_argument("--workers", type=int, default=4)
+    c = sub.add_parser("comment"); c.add_argument("--repo", required=True); c.add_argument("--pr", type=int, required=True)
+    c.add_argument("--stage", required=True, choices=["queued", "started", "done", "refused", "failed"])
+    c.add_argument("--gate"); c.add_argument("--landed"); c.add_argument("--run-url", default="")
+    c.add_argument("--ref", default="")
+    c.add_argument("--reason-file", help="for --stage failed: the land step's error output")
     la = sub.add_parser("land"); la.add_argument("--repo", default="."); la.add_argument("--pr", type=int, required=True)
     la.add_argument("--head", required=True); la.add_argument("--receipts", required=True)
+    for x in (g, la):
+        x.add_argument("--author-id", type=int, default=None, help="the pull request author's numeric GitHub id")
+    la.add_argument("--author", default=None, help="the pull request author's login")
     a = ap.parse_args()
     if a.cmd == "gate":
-        res = gate(a.repo, a.base, a.head, a.author)
+        res = gate(a.repo, a.base, a.head, a.author, a.active, a.author_id)
         print(json.dumps(res))
         sys.exit(0 if res["ok"] else 1)
     elif a.cmd == "run":
-        rc = run_dir(a.dir, a.board, a.out)
+        rc = run_dir(a.dir, a.board, a.out, a.part, a.parts, a.workers)
         print(json.dumps({k: rc.get(k) for k in ("status", "reason", "results_sha256")}))
+    elif a.cmd == "comment":
+        g = json.loads(Path(a.gate).read_text()) if a.gate and Path(a.gate).exists() else None
+        landed = json.loads(Path(a.landed).read_text()) if a.landed and Path(a.landed).exists() else None
+        reason = ""
+        if a.reason_file and Path(a.reason_file).exists():
+            lines = [ln for ln in Path(a.reason_file).read_text().splitlines() if "not landing" in ln]
+            reason = (lines[-1].split("not landing:", 1)[-1].strip().rstrip(".") + ".") if lines else ""
+            reason = reason[:1].upper() + reason[1:]
+        comment(a.repo, a.pr, a.stage, gate_doc=g, landed=landed, run_url=a.run_url, ref=a.ref,
+                errors=(g or {}).get("errors"), reason=reason)
     else:
-        print(json.dumps(land(a.repo, a.pr, a.head, a.receipts)))
+        print(json.dumps(land(a.repo, a.pr, a.head, a.receipts, a.author, a.author_id)))
 
 
 if __name__ == "__main__":

@@ -1,0 +1,220 @@
+"""Re-running the imported history: outcomes, resuming without repeating work, and the replay using our numbers."""
+
+import json
+import os
+import random
+import time
+
+os.environ.setdefault("ARENA_FAKE_EVAL", "1")
+
+from arena import rerun, verifier  # noqa: E402
+from arena.boards import BOARDS  # noqa: E402
+from arena.repo import RecordsRepo, replay  # noqa: E402
+
+
+def _boundary(seed: int, scale: float = 0.004) -> dict:
+    rnd = random.Random(seed)
+    rc = [[0.0] * 9 for _ in range(5)]
+    zs = [[0.0] * 9 for _ in range(5)]
+    rc[0][4], rc[1][4], zs[1][4] = 1.0, 0.15, 0.15
+    for m in range(1, 5):
+        for n in range(9):
+            if (m, n) != (1, 4):
+                rc[m][n] = scale * rnd.uniform(-1, 1)
+                zs[m][n] = scale * rnd.uniform(-1, 1)
+    return verifier.canonical_boundary({"r_cos": rc, "z_sin": zs, "n_field_periods": 3,
+                                        "is_stellarator_symmetric": True}, BOARDS["s2-simple-to-build"])
+
+
+def _hf(repo: RecordsRepo, sid: str, board: str, payload: list[dict], created: float, tamper: float = 0.0) -> None:
+    """An imported entry whose published numbers are what the (fake) verifier gives, optionally tampered."""
+    b = BOARDS[board]
+    res = verifier.run(b, payload).results
+    sub = {"id": sid, "handle": "hf:someone", "agent": "", "model": "", "lease": None, "source": "hf",
+           "created": created, "finished": created, "status": "accepted", "reason": "imported",
+           "description": "", "visibility": "public", "versions": {}, "results": None, "receipt": None,
+           "payload": payload, "payload_hash": "hf:" + sid, "n_boundaries": len(payload), "robust": False}
+    objectives = None
+    if b.multi:
+        objectives = [[r["point"][0] + tamper, r["point"][1], r["feasibility"], i] for i, r in enumerate(res)]
+    else:
+        r = res[0]
+        sub.update(score=r["score"] + tamper, objective=r["objective"], feasibility=r["feasibility"])
+    repo.write_submission(sub, b, [], objectives=objectives)
+
+
+def _repo(tmp) -> RecordsRepo:
+    repo = RecordsRepo(tmp / "records")
+    t = 1751000000.0
+    _hf(repo, "hf-s2a", "s2-simple-to-build", [_boundary(1)], t)
+    _hf(repo, "hf-s2b", "s2-simple-to-build", [_boundary(2, 0.002)], t + 10)
+    _hf(repo, "hf-s3a", "s3-mhd-stable", [_boundary(s, 0.003) for s in range(10, 17)], t + 20)
+    return repo
+
+
+def _cycle(repo: RecordsRepo, tmp, budget_s: float = 3600) -> dict:
+    doc = rerun.plan(str(repo.path), shards=4, budget=6)
+    out = tmp / f"out-{time.time_ns()}"
+    for k in range(len(doc["shards"])):
+        rerun.run(str(repo.path), doc, k, str(out), workers=2, budget_s=budget_s)
+    return {"plan": doc, "land": rerun.land(str(repo.path), str(out)) if out.exists() else None}
+
+
+def test_resume_finishes_everything_once(tmp_path):
+    repo = _repo(tmp_path)
+    first = _cycle(repo, tmp_path, budget_s=0)  # time budget already spent: nothing is started
+    assert first["plan"]["remaining"] == 9 and (first["land"] is None or first["land"]["files"] == 0)
+    seen = 0
+    for _ in range(10):
+        c = _cycle(repo, tmp_path)
+        seen += c["plan"]["planned"]
+        if c["plan"]["remaining"] == 0:
+            break
+    assert seen == 9, "every stored boundary is planned exactly once across runs"
+    assert rerun.plan(str(repo.path))["remaining"] == 0
+    head = repo.git("rev-parse", "HEAD").strip()
+    assert rerun.land(str(repo.path), str(tmp_path / "nothing"))["files"] == 0
+    assert repo.git("rev-parse", "HEAD").strip() == head
+    st = rerun.status(str(repo.path))
+    assert st["s2-simple-to-build"]["match"] == 2 and st["s3-mhd-stable"]["match"] == 7
+    assert st["s3-mhd-stable"]["exact"] == 7
+
+
+def test_records_and_front_run_twice(tmp_path):
+    repo = _repo(tmp_path)
+    doc = rerun.plan(str(repo.path), shards=10, budget=1000)
+    units = [u for s in doc["shards"] for u in s]
+    assert all(u["twice"] for u in units if u["board"] != "s3-mhd-stable")
+    assert units[0]["board"] != "s3-mhd-stable", "records come before the S3 backfill"
+
+
+def test_landing_the_same_file_twice_changes_nothing(tmp_path):
+    repo = _repo(tmp_path)
+    doc = rerun.plan(str(repo.path), shards=1, budget=2)
+    out = tmp_path / "out"
+    rerun.run(str(repo.path), doc, 0, str(out), workers=1)
+    assert rerun.land(str(repo.path), str(out))["files"] == 1
+    head = repo.git("rev-parse", "HEAD").strip()
+    assert rerun.land(str(repo.path), str(out))["files"] == 0
+    assert repo.git("rev-parse", "HEAD").strip() == head
+
+
+def test_a_published_score_that_differs_is_reported_and_replaced(tmp_path):
+    repo = RecordsRepo(tmp_path / "records")
+    _hf(repo, "hf-s2x", "s2-simple-to-build", [_boundary(3)], 1751000000.0, tamper=0.25)
+    _cycle(repo, tmp_path)
+    e = next(x for x in repo.entries() if x["meta"]["id"] == "hf-s2x")
+    assert e["rerun"]["differs"] == 1 and abs(e["rerun"]["max_diff"] - 0.25) < 1e-9
+    assert e["rerun"]["issues"][0]["outcome"] == "differs"
+    replay([e])
+    assert abs(e["derived"]["score"] - (float(e["receipt"]["score"]) - 0.25)) < 1e-12
+
+
+def test_a_stale_file_is_refused(tmp_path):
+    repo = _repo(tmp_path)
+    doc = rerun.plan(str(repo.path), shards=1, budget=2)
+    out = tmp_path / "out"
+    rerun.run(str(repo.path), doc, 0, str(out), workers=1)
+    f = next(p for p in sorted(out.glob("*.json")) if not p.name.startswith("provenance"))
+    d = json.loads(f.read_text())
+    d["results"][0]["boundary_sha256"] = "0" * 64
+    f.write_text(json.dumps(d))
+    res = rerun.land(str(repo.path), str(out))
+    assert res["files"] == 0 and res["refused"]
+
+
+def test_classify_outcomes():
+    e = {"meta": {"board": "s3-mhd-stable", "source": "hf"}, "objectives": [[-8.5, 10.0, 0.0, 0]], "receipt": {}}
+    ok = {"status": "ok", "result": {"point": [-8.5, 10.0], "feasibility": 0.0}}
+    assert rerun.classify(e, 0, ok)["outcome"] == "match"
+    off = {"status": "ok", "result": {"point": [-8.4, 10.0], "feasibility": 0.0}}
+    assert rerun.classify(e, 0, off)["outcome"] == "differs"
+    assert rerun.classify(e, 0, {"status": "rejected", "reason": "VMEC++ did not converge"})["outcome"] == "fails"
+    shaky = {**ok, "second": {"match": False}}
+    assert rerun.classify(e, 0, shaky)["outcome"] == "unstable"
+
+
+def test_daily_import_adds_only_new_entries(tmp_path):
+    from arena.repo import import_hf
+
+    root = tmp_path / "hf" / "results"
+    root.mkdir(parents=True)
+    hf_type = BOARDS["s2-simple-to-build"].hf_problem_type
+
+    def row(n: int, day: int) -> None:
+        b = _boundary(100 + n)
+        (root / f"{n}_results.json").write_text(json.dumps({
+            "user": f"user{n}", "problem_type": hf_type, "submission_filename": f"sub{n}.json",
+            "submission_time": f"2026-01-{day:02d}T10:00:00", "boundary_json": json.dumps(b),
+            "score": 0.1 * n, "objective": 5.0 + n, "feasibility": 0.0}))
+
+    row(1, 1)
+    row(2, 2)
+    repo = RecordsRepo(tmp_path / "records")
+    assert import_hf(repo, str(tmp_path / "hf"))["imported"] == 2
+    head = repo.git("rev-parse", "HEAD").strip()
+    assert import_hf(repo, str(tmp_path / "hf"))["imported"] == 0
+    assert repo.git("rev-parse", "HEAD").strip() == head, "a second import of the same snapshot changes nothing"
+    row(3, 3)
+    assert import_hf(repo, str(tmp_path / "hf"))["imported"] == 1
+    assert rerun.plan(str(repo.path))["remaining"] == 3, "new imports flow into the re-run"
+
+
+def test_audit_reruns_records_and_reports_a_changed_number(tmp_path):
+    repo = _repo(tmp_path)
+    doc = rerun.plan(str(repo.path), shards=10, budget=1000, audit=True)
+    units = [u for s in doc["shards"] for u in s]
+    assert units and all(u["twice"] for u in units)
+    assert "s3-mhd-stable" in {u["board"] for u in units}
+    out = tmp_path / "audit-out"
+    for k in range(len(doc["shards"])):
+        rerun.run(str(repo.path), doc, k, str(out), workers=2)
+    assert rerun.land(str(repo.path), str(out), audit_ref="abcdef1234567890")["files"] > 0
+    folder = repo.path / "audits" / "abcdef123456"
+    rep = rerun.audit_report(str(repo.path), str(folder))
+    assert rep["ok"] and rep["match"] == rep["checked"] > 0
+    f = next(p for p in sorted(folder.glob("*.json")) if not p.name.startswith("provenance"))
+    d = json.loads(f.read_text())
+    r = d["results"][0]["result"]
+    if r.get("point"):
+        r["point"][0] += 0.5
+    else:
+        r["objective"] += 0.5
+    f.write_text(json.dumps(d))
+    rep = rerun.audit_report(str(repo.path), str(folder))
+    assert not rep["ok"] and rep["differs"][0]["diff"] >= 0.5
+
+
+def test_a_boundary_that_keeps_crashing_is_unfinished_not_failing(tmp_path):
+    repo = _repo(tmp_path)
+    e = next(x for x in repo.entries() if x["meta"]["id"] == "hf-s2a")
+    (e["dir"] / "rerun").mkdir()
+    for k in range(rerun.MAX_FAULTS):
+        (e["dir"] / "rerun" / f"{k}.json").write_text(json.dumps({
+            "kind": rerun.KIND, "submission": "hf-s2a", "finished": k, "results": [],
+            "faults": [{"index": 0, "reason": "timeout after 1200s"}]}))
+        assert (rerun.summary(e)["done"] == 1) == (k == rerun.MAX_FAULTS - 1)
+    s = rerun.summary(e)
+    assert s["unfinished"] == 1 and s["fails"] == 0
+    assert rerun.plan(str(repo.path))["remaining"] == 8, "it is not planned again"
+
+
+def test_rerun_files_have_provenance_and_a_reverify_field(tmp_path, monkeypatch):
+    import hashlib
+
+    monkeypatch.setenv("IGN_RUN_URL", "https://github.com/o/r/actions/runs/1")
+    monkeypatch.setenv("IGN_ATTESTATION", "https://github.com/o/r/attestations/2")
+    repo = _repo(tmp_path)
+    while rerun.plan(str(repo.path))["remaining"]:
+        _cycle(repo, tmp_path)
+    e = next(x for x in repo.entries() if x["meta"]["id"] == "hf-s3a")
+    prov = rerun.read_provenance(e["dir"] / "rerun")
+    assert prov and all(x["attestation_url"].endswith("/2") for x in prov)
+    signed = {n: h for x in prov for n, h in x["files"].items()}
+    for n, h in signed.items():
+        assert hashlib.sha256((e["dir"] / "rerun" / n).read_bytes()).hexdigest() == h
+    f = rerun.reverify_field(e["rerun"], e["rel"], "https://github.com/o/records", prov)
+    assert f["status"] == "matched" and f["done"] == f["total"] == 7 and f["delta"] == 0.0
+    assert f["runs"] == ["https://github.com/o/r/actions/runs/1"] and f["receipt"][0].startswith(e["rel"] + "/rerun/")
+    pending = rerun.reverify_field(rerun.summary({**e, "dir": tmp_path / "nowhere"}, {}), e["rel"], None, [])
+    assert pending["status"] == "pending"

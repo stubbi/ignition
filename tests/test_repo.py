@@ -50,3 +50,41 @@ def test_engine_commits_and_reindex_matches(tmp_path):
     e2 = Engine(fresh, 1)
     for bd in BOARDS.values():
         assert abs(eng.community_value(bd) - e2.community_value(bd)) < 1e-12
+
+
+def test_reindex_skips_and_reports_a_record_it_cannot_read(tmp_path, capsys):
+    """A link, a folder where a file belongs or broken JSON in one record leaves the rest of the site intact."""
+    import json
+
+    rp = repomod.RecordsRepo(tmp_path / "records")
+    good = {"id": "S-00000000000a", "board": "s2-simple-to-build", "handle": "alice", "created": 1.0}
+    bad = []
+    for n, how in enumerate(("link", "folder", "code-folder", "json", "type")):
+        sid = f"S-00000000010{n}"
+        d = rp.path / "submissions" / "s2-simple-to-build" / "2026" / "11" / sid
+        d.mkdir(parents=True)
+        meta = d / "meta.json"
+        if how == "folder":
+            meta.mkdir()
+        else:
+            meta.write_text(json.dumps({**good, "id": sid}) if how != "json" else "{not json")
+        if how == "link":
+            (d / "trace.tsv").symlink_to("/etc/hostname")
+        if how == "code-folder":
+            (d / "code" / "sub").mkdir(parents=True)
+        if how == "type":
+            (d / "receipt.json").write_text(json.dumps({"status": "accepted", "score": "high"}))
+        bad.append(str(d.relative_to(rp.path)))
+    d = rp.path / "submissions" / "s2-simple-to-build" / "2026" / "11" / good["id"]
+    d.mkdir(parents=True)
+    (d / "meta.json").write_text(json.dumps(good))
+    (d / "receipt.json").write_text(json.dumps({"status": "accepted", "score": 0.5}))
+    (d / "trace.tsv").write_text("step\tscore\n")
+    store = Store(tmp_path / "index.db")
+    out = repomod.reindex(rp, store)
+    assert out["entries"] == 1 and store.submission(good["id"])["score"] == 0.5
+    assert sorted(x["dir"] for x in out["skipped"]) == sorted(bad)
+    reasons = {x["dir"].rsplit("/", 1)[1]: x["reason"] for x in out["skipped"]}
+    assert "symbolic link" in reasons["S-000000000100"] and "not a plain file" in reasons["S-000000000100"]
+    err = capsys.readouterr().err
+    assert all(f"skipped {b}" in err for b in bad), err

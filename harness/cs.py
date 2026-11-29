@@ -148,8 +148,9 @@ def submit_github(payload, board: str, method: str, desc: str, trace: str | None
     body = (f"{method.strip()[:3000]}\n\n---\nBoard `{board}`, submission `{sid}`"
             + (f", built on `{parent}`" if parent else "") + f". Agent {who['agent']}, model {who['model']}.\n"
             "The verifier workflow re-runs this candidate with the pinned verifier and posts the verdict here.")
-    url = sh("gh", "pr", "create", "--repo", records, "--head", f"{me}:{branch}", "--base", "main",
-             "--title", f"{board}: {desc[:80] or sid}", "--body", body)
+    # The REST endpoint works with any token that can open pull requests, including fine-grained ones.
+    url = sh("gh", "api", "-X", "POST", f"repos/{records}/pulls", "-f", f"title={board}: {desc[:80] or sid}",
+             "-f", f"head={me}:{branch}", "-f", "base=main", "-f", f"body={body}", "--jq", ".html_url")
     shutil.rmtree(work, ignore_errors=True)
     return url
 
