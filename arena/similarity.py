@@ -107,11 +107,12 @@ def distance(a: dict, b: dict, sa: np.ndarray | None = None, sb: np.ndarray | No
     return best
 
 
-# A design closer than this to one already in the records is the same design: it cannot set a record, and on S3 its
-# points add nothing to the community front. In units of the minor radius. Every record in the history is at least
-# 1.19e-3 from every earlier design; representation changes (round-off modes, angle conventions, rotation, mirror
-# image, scale) come out below 1e-13. Measurements: analysis/near_copies.py.
-NEAR = 1e-4
+# A design closer than this to one already in the records is the same design: it cannot set a record. In units of
+# the minor radius. Rewriting a boundary (round-off modes, angle conventions, rotation, mirror image, scale) moves it
+# by less than 1e-13, and re-serialised copies in the history by at most 4.9e-7. The smallest real design step in
+# the history is 1.5e-5 (S3 refinements); every S1 and S2 record is at least 1.19e-3 from every earlier design.
+# Measurements: analysis/near_copies.py.
+NEAR = 1e-6
 
 
 def _features(sec: np.ndarray) -> tuple[np.ndarray, float, float]:

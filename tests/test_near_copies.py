@@ -171,6 +171,18 @@ def test_a_near_copy_is_scored_but_cannot_take_the_record(tmp_path, scored):
     assert store.standing(S2.id)["id"] == first["id"]
 
 
+def test_a_step_as_small_as_any_in_the_history_is_a_different_design(tmp_path, scored):
+    store = Store(tmp_path / "t.db")
+    eng = engine_mod.Engine(store, workers=1)
+    original = design(12)
+    eng.process(store.submission(submit(store, scored, original, 0.5)))
+    step = nudged(original, 4e-6)
+    assert 1e-5 < similarity.distance(original, step) < 1e-4, "the size of the smallest refinement seen on S3"
+    sid = submit(store, scored, step, 0.5 + 1e-7, handle="bob")
+    eng.process(store.submission(sid))
+    assert store.submission(sid)["record"] == 1
+
+
 def test_a_different_shape_with_a_tiny_gain_is_still_a_record(tmp_path, scored):
     store = Store(tmp_path / "t.db")
     eng = engine_mod.Engine(store, workers=1)
