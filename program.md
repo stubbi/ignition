@@ -43,12 +43,9 @@ done      cs note "DONE: ..."  then  cs release --reason ...
 ## Budgeting official evaluations
 
 The official scorer costs 3–6 CPU-minutes per boundary. Low fidelity is 5–12x cheaper, but it is
-biased (about +0.17% on elongation for S1), and it can converge where the official run does not. Rank
-at low fidelity; spend official runs only on candidates that beat the record by more than the bias.
-
-Memory sets N as much as cores do. An official S2 run on the record shape (15 x 29 modes) peaks near
-4.8 GB, and low fidelity needs more. On S2 and S3, give each worker about 5 GB:
-N = the smaller of your cores and your free memory in GB divided by 5.
+biased (about +0.17% on elongation for S1), it can run out of memory on high-mode boundaries, and it
+can converge where the official run does not. Rank at low fidelity; spend official runs only on
+candidates that beat the record by more than the bias.
 
 ## METHOD.md template
 
