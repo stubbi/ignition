@@ -489,25 +489,22 @@ def _seed(request: Request, b, sid: str, index: int | None = None) -> dict | Non
     if not x or not x.get("payload") or _hidden(x):
         return None
     i = index or 0
+    if i >= len(x["payload"]):
+        return None
     return {"submission": sid, **({"index": i} if b.multi else {}), "handle": x["handle"], "score": x.get("score"),
             "boundary": x["payload"][i], "payload_url": f"{_base(request)}/api/submissions/{sid}/payload"}
 
 
 def _region_seeds(request: Request, b, r: dict) -> list[dict]:
+    """The region's own seeds: designs of its family (S1, S2) or the front points next to its gap (S3)."""
     if r.get("seeds"):
-        out = [_seed(request, b, i) for i in dict.fromkeys(r["seeds"])]
-        return [x for x in out if x]
-    if r.get("kind") != "gap":
-        return []
-    sample = reg.seeds(store, engine, b, 20)
-    mid = sum(r["aspect_ratio"]) / 2
-    sample.sort(key=lambda p: abs(p["aspect_ratio"] - mid))
-    seen, out = set(), []
-    for p in sample:
-        if (p["submission"], p.get("index")) not in seen:
-            seen.add((p["submission"], p.get("index")))
-            out.append({**p, "payload_url": f"{_base(request)}/api/submissions/{p['submission']}/payload"})
-    return out[:3]
+        return [x for x in (_seed(request, b, i) for i in dict.fromkeys(r["seeds"])) if x]
+    out = []
+    for p in r.get("points") or []:
+        x = _seed(request, b, p["submission"], p["index"])
+        if x:
+            out.append({**x, "L_gradB": p["L_gradB"], "aspect_ratio": p["aspect_ratio"]})
+    return out
 
 
 def _region_notes(board: str, region: str | None, since: int = 0, limit: int = 20) -> list[dict]:

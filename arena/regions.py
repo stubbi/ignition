@@ -91,13 +91,21 @@ def seeds(store, engine, board: Board, k: int) -> list[dict]:
 def _regions(store, engine, board: Board) -> list[dict]:
     if board.multi:
         out = []
-        for lo, hi, need, area in pareto.gaps([(p["x"], p["y"]) for p in store.front_points(board.id)], top=GAPS):
+        pts = store.front_points(board.id, with_boundary=True)
+        front = set(pareto.front([(p["x"], p["y"]) for p in pts]))
+        on, seen = [], set()
+        for p in sorted(pts, key=lambda p: (p["y"], p["submission"], p["idx"])):
+            if (p["x"], p["y"]) in front and (p["x"], p["y"]) not in seen:
+                seen.add((p["x"], p["y"]))
+                on.append(p)
+        for lo, hi, need, area in pareto.gaps([(p["x"], p["y"]) for p in pts], top=GAPS):
             label = (f"front gap at aspect ratio {lo:.2f} to {hi:.2f}: a feasible point there with L_gradB above "
                      f"{need:.2f} adds up to {area:.4f} of area" if need is not None else
                      f"front gap at aspect ratio {lo:.2f} to {hi:.2f}: any feasible point there adds area")
             out.append({"id": f"gap-{lo:.2f}-{hi:.2f}", "kind": "gap", "label": label,
-                        "aspect_ratio": [lo, hi], "L_gradB_needed": need, "max_area": area, "seeds": []})
-        pts = store.front_points(board.id, with_boundary=True)
+                        "aspect_ratio": [lo, hi], "L_gradB_needed": need, "max_area": area, "seeds": [],
+                        "points": []})
+        _gap_seeds(out, on)
         by_nfp = Counter(_nfp(p["boundary"]) for p in pts if p.get("boundary"))
         total = sum(by_nfp.values()) or 1
         for n in NFPS:
@@ -127,6 +135,22 @@ def _regions(store, engine, board: Board) -> list[dict]:
                         "label": f"{_periods(n)}: no feasible design yet (no seed: start from scratch or adapt the "
                                  "record to this field-period count)"})
     return out
+
+
+def _gap_seeds(gaps: list[dict], on: list[dict], k: int = 3) -> None:
+    """Give each gap region the front points nearest to it, k each, no point to two regions: adjacent gaps share
+    an end point. Gaps take turns, one point per round, so a large gap cannot take the neighbours of a small one."""
+    used: set[tuple[str, int]] = set()
+    for _ in range(k):
+        for g in gaps:
+            lo, hi = g["aspect_ratio"]
+            free = [p for p in on if (p["submission"], p["idx"]) not in used]
+            if not free:
+                return
+            p = min(free, key=lambda p: (0.0 if lo <= p["y"] <= hi else min(abs(p["y"] - lo), abs(p["y"] - hi)), p["y"]))
+            used.add((p["submission"], p["idx"]))
+            g["points"].append({"submission": p["submission"], "index": p["idx"], "L_gradB": -p["x"],
+                                "aspect_ratio": p["y"]})
 
 
 def live_leases(store, board: str | None = None, region: str | None = None) -> list[dict]:

@@ -147,6 +147,29 @@ def test_dead_ends_count_once_per_handle(tmp_path):
     assert row["dead_ends"] == 1
 
 
+def test_adjacent_s3_gaps_hand_out_different_seeds(desk):
+    """Gaps share their end points; each region still gets designs of its own."""
+    srv, c, _, _ = desk
+    s3 = "s3-mhd-stable"
+    ys = [5.90, 5.93, 5.96, 5.99, 6.20, 6.53, 6.57, 7.0, 7.5, 8.0, 9.0]
+    pts = [(-8.0 - 0.4 * i, y) for i, y in enumerate(ys)]  # a front: L_gradB falls as the aspect ratio falls
+    srv.store.insert_submission(id="S-front", board=s3, handle="merged", source="github", created=time.time(),
+                                status="accepted", score=1.0, payload=json.dumps([_b(3, 0.001 * i) for i in range(len(pts))]),
+                                payload_hash="front", n_boundaries=len(pts), visibility="public", commit_sha="abc")
+    srv.store.add_front_points(s3, "S-front", [(i, x, y, _b(3, 0.001 * i)) for i, (x, y) in enumerate(pts)])
+    gaps = [r for r in srv.reg.regions(srv.store, srv.engine, BOARDS[s3]) if r["kind"] == "gap"]
+    assert len(gaps) >= 4
+    handed = {}
+    for g in gaps:
+        r = c.get("/api/desk/next", params={"handle": f"g{len(handed)}", "agent": "t", "model": "m", "board": s3,
+                                            "region": g["id"], "exact": "true"})
+        assert r.status_code == 200, r.text
+        handed[g["id"]] = {(s["submission"], s["index"]) for s in r.json()["seeds"]}
+        assert handed[g["id"]], g["id"]
+    every = [x for v in handed.values() for x in v]
+    assert len(every) == len(set(every)), f"two gap regions handed out the same design: {handed}"
+
+
 def test_lead_rotation(tmp_path):
     st, eng = _store(tmp_path)
     first, _, _ = _claim(st, eng, "lead1", region="nfp2-ann")
