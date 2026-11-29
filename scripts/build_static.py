@@ -40,7 +40,6 @@ def main() -> None:
     ap.add_argument("--code-sha", default="")
     ap.add_argument("--records-sha", default="")
     ap.add_argument("--live-github", default="", help="owner/repo whose submission pull requests /live lists")
-    ap.add_argument("--live-digest", default="", help="arena.live digest of that state, kept in build.json")
     a = ap.parse_args()
 
     tmp = tempfile.mkdtemp(prefix="ignition-build-")
@@ -66,6 +65,14 @@ def main() -> None:
     n_pages = n_api = 0
 
     with TestClient(app) as c:
+        # /live is read first: the build time every page shows is the time of its read of GitHub.
+        lv = c.get("/api/live").json()
+        built = int(lv["generated"])
+        flag = (f"<script>window.IGN_STATIC=true;window.IGN_BUILT={built};"
+                f"window.IGN_REPO_WEB={json.dumps(a.records_web)};</script>")
+        (out / "api").mkdir(parents=True, exist_ok=True)
+        (out / "api" / "live.json").write_text(json.dumps(lv, separators=(",", ":")))
+
         def get(path: str):
             r = c.get(path)
             if r.status_code != 200:
@@ -145,7 +152,6 @@ def main() -> None:
             handles.add(row["handle"])
         for h in sorted(handles):
             api(f"/api/solver/{quote(h, safe=SAFE)}")
-        api("/api/live")
         data = api("/api/data")
         for f in data["files"] + data["traces"] + [{"path": data["card"]}]:
             dst = out / f["path"].lstrip("/")
@@ -228,7 +234,7 @@ def main() -> None:
     if missing:
         raise SystemExit("links with no file behind them:\n" + "\n".join(f"  {p}  (from {src})" for p, src in missing))
     # The scheduled rebuild compares these with the live copy and skips the deploy when neither moved.
-    (out / "build.json").write_text(json.dumps({"code": a.code_sha, "records": a.records_sha, "live": a.live_digest,
+    (out / "build.json").write_text(json.dumps({"code": a.code_sha, "records": a.records_sha, "live": lv["digest"],
                                                 "built": built}))
     size = sum(f.stat().st_size for f in out.rglob("*") if f.is_file())
     print(json.dumps({"pages": n_pages, "api_files": n_api, "bytes": size, "built": built}))

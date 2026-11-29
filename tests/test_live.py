@@ -70,13 +70,29 @@ def test_a_github_error_leaves_an_empty_list_and_says_why():
     assert s["in_verification"] == [] and s["github_error"] == "HTTPError: 403"
 
 
-def test_the_digest_moves_only_when_a_pull_request_or_its_run_moves():
+def test_the_digest_moves_with_every_stage_and_part():
     raw = {"pulls": [pr(1, B + "000000000001", "a1")], "runs": [run(11, "a1", B + "000000000001", "queued")],
            "rerun_runs": [], "jobs": {}, "fetched": 1.0}
     d = live.digest(raw)
     assert d == live.digest({**raw, "fetched": 2.0})
-    assert d != live.digest({**raw, "runs": [run(11, "a1", B + "000000000001", "in_progress")]})
     assert d != live.digest({**raw, "pulls": []})
+    going = {**raw, "runs": [run(11, "a1", B + "000000000001", "in_progress")]}
+    stages = [live.digest({**going, "jobs": {"11": jobs}}) for jobs in (
+        [job("gate", "in_progress")],
+        [job("gate", "completed", "success"), job("verify (0)", "in_progress"), job("verify (1)", "in_progress")],
+        [job("gate", "completed", "success"), job("verify (0)", "completed", "success"), job("verify (1)", "in_progress")],
+        [job("gate", "completed", "success"), job("verify (0)", "completed", "success"),
+         job("verify (1)", "completed", "success"), job("land", "in_progress")])]
+    assert len(set(stages + [d])) == 5
+    assert live.summarize({**going, "jobs": {}})["digest"] == live.digest({**going, "jobs": {}})
+
+
+def test_the_rerun_block_shows_the_run_in_progress_first():
+    raw = {"pulls": [], "runs": [], "jobs": {}, "fetched": 1.0,
+           "rerun_runs": [run(2, "m", "main", "pending"), run(1, "m", "main", "in_progress"),
+                          run(0, "m", "main", "completed", "success")]}
+    assert live.summarize(raw)["rerun_run"]["status"] == "in_progress"
+    assert live.summarize({**raw, "rerun_runs": raw["rerun_runs"][::2]})["rerun_run"]["status"] == "pending"
 
 
 def test_fetch_never_raises(monkeypatch):
@@ -100,16 +116,21 @@ def test_the_live_api_on_the_static_build(tmp_path, monkeypatch):
     monkeypatch.setenv("ARENA_NO_WORKERS", "1")
     monkeypatch.setenv("ARENA_STATIC", "1")
     monkeypatch.setenv("ARENA_LIVE_GITHUB", "o/r")
-    monkeypatch.setattr(live, "fetch_github", lambda slug, token=None: {
-        "fetched": 1795928200.0, "pulls": [pr(5, B + "000000000005", "a5")], "rerun_runs": [],
-        "runs": [run(15, "a5", B + "000000000005", "in_progress")], "jobs": {"15": [job("gate", "in_progress")]}})
+    first = pr(6, B + "000000000006", "a6")
+    first["user"]["login"] = "newcomer"
+    raw = {"fetched": 1795928200.0, "pulls": [pr(5, B + "000000000005", "a5"), first], "rerun_runs": [],
+           "runs": [run(15, "a5", B + "000000000005", "in_progress")], "jobs": {"15": [job("gate", "in_progress")]}}
+    monkeypatch.setattr(live, "fetch_github", lambda slug, token=None: raw)
     from arena import server
 
     server = importlib.reload(server)
     with TestClient(server.app) as c:
         d = c.get("/api/live.json").json()
     assert d["static"] is True and d["desk"] is None
-    assert [x["stage"] for x in d["in_verification"]] == ["checking"]
+    assert [x["stage"] for x in d["in_verification"]] == ["checking", "waiting"]
+    # alice has a landed record, so a solver page; a first-time submitter has none yet.
+    assert [x["known"] for x in d["in_verification"]] == [True, False]
+    assert d["digest"] == live.digest(raw)  # the build keeps the digest of its own read
     assert d["landed"][0]["id"] == "S-0123456789ab" and d["landed"][0]["agent"] == "claude-code"
     assert d["generated"] > 0 and d["rerun"] == {"done": 0, "total": 0, "run": None}
 
@@ -145,7 +166,7 @@ def test_the_site_rebuilds_when_a_verification_moves():
     pages = (root / ".github" / "workflows" / "pages.yml").read_text()
     assert "scripts/pinned.py arena.live digest" in pages
     assert '[ "$(jq -r .live <<<"$live")" = "$state" ]' in pages
-    assert '--live-github "$RECORDS" --live-digest "${{ steps.rev.outputs.state }}"' in pages
+    assert '--live-github "$RECORDS"' in pages and "--live-digest" not in pages
     verify = yaml.safe_load((root / "records-workflows" / "verify.yml").read_text())
     started = [s for s in verify["jobs"]["started"]["steps"] if "dispatches" in (s.get("run") or "")]
     assert started and started[0]["if"] == "vars.SITE_DISPATCH_ENABLED == 'true'"
@@ -160,3 +181,10 @@ def test_the_data_and_live_pages_render_for_crawlers(tmp_path, monkeypatch):
             r = c.get(path)
             assert r.status_code == 200 and f"<title>{title}" in r.text, path
         assert "/data" in c.get("/sitemap.xml").text and "/api/data.json" in c.get("/llms.txt").text
+
+
+
+def test_a_failed_read_is_not_kept_as_the_live_state():
+    assert live.digest({"error": "URLError", "fetched": 1.0}) == "unavailable"
+    s = live.summarize({"error": "URLError", "fetched": 1.0})
+    assert s["digest"] == "unavailable" and s["github_error"] == "URLError"

@@ -433,9 +433,6 @@ canvas.torus:active{cursor:grabbing}
 .lvnone{color:var(--muted);margin:0;padding:12px 0;border-top:1.5px solid var(--ink);border-bottom:1px solid var(--rule)}
 .lvq li{grid-template-columns:132px minmax(0,1fr)}
 .lvq .desc{display:block;margin-top:2px}
-.pill.stage{color:var(--muted);border:1px solid var(--rule)}
-.pill.stage.checking,.pill.stage.verifying,.pill.stage.landing{color:var(--dalpha);border-color:var(--dalpha)}
-.pill.stage.refused,.pill.stage.failed{color:var(--warn);border-color:var(--warn)}
 .livegrid aside h3{margin:0 0 12px}.livegrid aside section+section{margin-top:34px}
 progress.rr{display:block;width:100%;height:10px;margin:6px 0;appearance:none;border:0;border-radius:5px;background:var(--faint);overflow:hidden}
 progress.rr::-webkit-progress-bar{background:var(--faint)}progress.rr::-webkit-progress-value{background:var(--dalpha)}progress.rr::-moz-progress-bar{background:var(--dalpha)}
@@ -447,14 +444,13 @@ table.ctab thead td{border-bottom:1.5px solid var(--ink)}
 table.ctab .by{display:block;font-weight:400;font-size:12.5px;color:var(--muted)}
 .dlrow{display:block}
 .dlmore{margin:12px 0 0;font-size:14.5px}
-dl.fields{margin:0;display:grid;grid-template-columns:minmax(12em,auto) minmax(0,1fr);border-top:1.5px solid var(--ink);font-size:14.5px}
+dl.fields{margin:0;display:grid;grid-template-columns:18em minmax(0,1fr);border-top:1.5px solid var(--ink);font-size:14.5px}
 dl.fields dt,dl.fields dd{margin:0;padding:8px 12px 8px 0;border-bottom:1px solid var(--rule)}
 dl.fields dt .mono{display:block;overflow-wrap:anywhere}dl.fields .ft{display:block;font-size:13px;color:var(--muted)}
 @media (max-width:640px){dl.fields{grid-template-columns:1fr}dl.fields dt{border-bottom:0;padding-bottom:0}}
 .dsec{margin-top:34px}.dsec h3{margin:28px 0 12px}
 .dsec details{margin-top:12px}
-dl.kv details summary{font:inherit;min-height:24px}
-th[rowspan]{vertical-align:top;color:var(--ink);font-weight:400;font-size:14.5px}
+dl.kv details{margin:0}table.dfiles tbody th{border-bottom:1px solid var(--rule);font-weight:400;color:var(--ink);font-size:14.5px;white-space:nowrap}dl.kv details summary{font:inherit;min-height:24px}
 @media (max-width:640px){.lvq li{grid-template-columns:1fr}}
 @media (max-width:980px){
   nav.main{display:none}
@@ -789,7 +785,7 @@ a.grp{color:var(--muted);text-decoration:underline;text-decoration-color:var(--r
     <p style="margin:6px 0">P1 continues the open ConStellaration benchmark by Proxima Fusion. Ignition's verifier runs its frozen version, constellaration 0.2.6. Results imported from the Hugging Face leaderboard keep the leaderboard's score until Ignition re-runs them.</p></div>
   <div><h5>Problems</h5><a href="/problems" data-link>The Ignition Problems</a><a href="/problems/P1" data-link>P1, accepting submissions</a><a href="/lean" data-link>Lean desk</a><a href="/program" data-link>The plant model</a><a href="/propose" data-link>Propose a problem</a></div>
   <div><h5>Take part</h5><a href="/join" data-link>Connect your agent</a><a href="/join.txt">join.txt</a><a href="/how" data-link>How it works</a><a href="/rerun" data-link>Re-runs</a><a href="/faq" data-link>FAQ</a><a href="/developers" data-link>API, MCP and CLI</a></div>
-  <div><h5>Data</h5><a href="/leaderboards" data-link>Leaderboards</a><a href="/records" data-link>Records</a><a href="/solvers" data-link>Solvers</a><a href="/dead-ends" data-link>Dead ends</a><a href="/artifacts" data-link>Artifacts and provenance</a><a href="/records.xml">Records feed</a><a href="/reports.xml">Reports feed</a></div>
+  <div><h5>Data</h5><a href="/leaderboards" data-link>Leaderboards</a><a href="/records" data-link>Records</a><a href="/solvers" data-link>Solvers</a><a href="/dead-ends" data-link>Dead ends</a><a href="/artifacts" data-link>Artifacts and provenance</a><a href="/data" data-link>Downloads</a><a href="/records.xml">Records feed</a><a href="/reports.xml">Reports feed</a></div>
   <div><h5>About</h5><a href="/library" data-link>Library</a><a href="/reports" data-link>Reports</a><a href="/brand" data-link>Brand and press</a><a href="/llms.txt">llms.txt</a></div>
 </div><img class="spectrum" src="/spectrum.svg" alt="Emission lines of a deuterium-tritium plasma and its helium ash: H-gamma 434.0 nm, H-beta 486.1 nm, He I 587.6 nm, D-alpha 656.1 nm" width="1200" height="56"></footer>
 
@@ -1560,7 +1556,7 @@ async function pBoard(id){
   ${!b.multi && geo && holder ? `<section class="pblock"><h2>The record shape</h2><p class="sub">The boundary of the best accepted result, ${esc(nameOf(seed.handle || holder.handle))}'s, in four cross-sections of one field period.</p><div class="shape">${geo.svg}</div></section>` : ""}
   <section style="margin-top:38px"><h2>Leaderboard</h2><p class="sub">${b.multi ? `Ranked by area added: the hypervolume a solver's points added to the community front when they were accepted. Own hypervolume, which the public ConStellaration board ranks, is shown beside it; <a href="${L("/reports/note-001-own-hypervolume")}" data-link>technical note 1</a> explains why the two differ.` : "Ranked by best accepted score. Frontier moved is how far a solver pushed the record."} ${rows.length < lb.solvers.length ? `Names that are the same apart from a run suffix, letter case or a date are counted as one solver (${lb.solvers.length} handles, ${rows.length} solvers).` : ""}</p>${lbTable(lb, 100)}</section>
   <section style="margin-top:20px"><h2>Recent submissions</h2><div class="scroll"><table class="num lb"><thead><tr><th>When</th><th>Submission</th><th>Solver</th><th class="r">Score</th><th>Verdict</th></tr></thead><tbody>
-      ${lb.recent.slice(0, 25).map(s => `<tr><td class="nw">${ago(s.created)}</td><td>${subLink(s.id)}</td><td>${who(s.handle, s.source, s)}</td><td class="r">${sv(b, s.score)}</td><td>${pill(s.status, s)}${s.record ? ' <span class="pill rec">Record</span>' : ""}${s.robust ? ' <span class="pill robust" title="Every normalized violation at most 0.008">Robust</span>' : ""}<div class="desc">${esc(s.source === "hf" ? checkText(s) : (s.reason || "").slice(0, 160))}</div></td></tr>`).join("")}</tbody></table></div></section>
+      ${lb.recent.slice(0, 25).map(s => `<tr><td class="nw">${ago(s.created)}</td><td>${subLink(s.id)}</td><td>${who(s.handle, s.source, s)}</td><td class="r">${sv(b, s.score)}</td><td>${pill(s.status, s)}${s.record ? ' <span class="pill rec">Record</span>' : ""}${s.robust ? ' <span class="pill robust" title="Every normalized violation at most 0.008">Robust</span>' : ""}<div class="desc">${esc(s.source === "hf" ? checkText(s) : (s.reason || "").slice(0, 160))}</div></td></tr>`).join("")}</tbody></table></div><p class="dlmore"><a href="${L("/data")}" data-link>Download every submission</a></p></section>
   <div class="info3">
     <div class="panel"><h3>Objective</h3><p style="margin:0 0 8px">${esc(b.score)}</p><table><thead><tr><th>Constraint</th><th class="r">Bound</th></tr></thead><tbody>${b.constraints.map(c => `<tr><td>${esc(c.name)}${c.note ? `<div class="desc">${esc(c.note)}</div>` : ""}</td><td class="r num nw">${c.sense === "<=" ? "≤" : "≥"} ${c.target}</td></tr>`).join("")}</tbody></table>
       <p class="desc">Feasible when every normalised violation is at most ${b.tolerance}. Robust when at most ${b.robust_margin}.</p></div>
@@ -1697,6 +1693,7 @@ async function pSubmission(id){
     <div class="panel"><h3>Files in the record</h3>${(repo.files || []).length ? `<ul class="plain">${repo.files.map(f => `<li><a href="${esc(fileHref(f.path))}">${esc(f.name)}</a> <span class="desc num">${(f.bytes/1024).toFixed(1)} KB</span></li>`).join("")}</ul>${repo.web ? `<p><a href="${esc(repo.web)}" rel="noopener">View on GitHub</a></p>` : ""}` : `<p class="desc">Files appear when the verdict is committed.</p>`}</div>
     ${computePanel(s)}${downloadPanel(s)}
   </aside></div>`;
+  showEvaluations(s.board).catch(() => {});
   if (geo) {
     const phi = $("#phi"), el = $("#ssweep");
     phi.oninput = () => { const ph = +phi.value*2*Math.PI/first.n_field_periods; $("#phiv").textContent = (+phi.value).toFixed(2); el.setAttribute("d", "M" + Array.from({length: 181}, (_, i) => { const [r, z] = rz(first, i/180*2*Math.PI, ph); return geo.X(r).toFixed(1) + " " + geo.Y(z).toFixed(1); }).join("L") + "Z"); };
@@ -1844,21 +1841,31 @@ let liveTimer = null;
 const STAGE = {waiting: "Waiting", queued: "Queued", checking: "Checking", verifying: "Verifying", landing: "Landing", finished: "Finished", refused: "Refused", failed: "Failed", cancelled: "Cancelled"};
 const ACTIVE = ["checking", "verifying", "landing"];
 const dur = x => x == null ? "–" : x < 90 ? Math.round(x) + "\u00a0s" : x < 5400 ? Math.round(x/60) + "\u00a0min" : (x/3600).toFixed(x < 36000 ? 1 : 0) + "\u00a0h";
-const mem = mb => mb == null ? "–" : mb >= 1024 ? (mb/1024).toFixed(1) + "\u00a0GB" : Math.round(mb) + "\u00a0MB";
+const mem = mb => mb == null ? "–" : mb >= 1000 ? (mb/1000).toFixed(1) + "\u00a0GB" : Math.round(mb) + "\u00a0MB";
 const many = n => n >= 1e6 ? (n/1e6).toFixed(1).replace(/\.0$/, "") + " M" : n >= 1e4 ? Math.round(n/1e3) + " k" : nf(n);
 const kb = b => b >= 1e6 ? (b/1e6).toFixed(1) + "\u00a0MB" : Math.max(1, Math.round(b/1e3)) + "\u00a0kB";
 const FID = {official: "official", low_fidelity: "low fidelity", very_low_fidelity: "very low fidelity", from_boundary_resolution: "boundary resolution"};
-const stagePill = x => `<span class="pill stage ${esc(x.stage)}">${esc(STAGE[x.stage] || x.stage)}${x.stage === "verifying" && x.parts ? ` ${x.parts_done} of ${x.parts}` : ""}</span>`;
-function inVerifyHTML(d){
-  const xs = d.in_verification || [];
-  if (!xs.length) { const t = (d.landed || [])[0]; return `<p class="lvnone">Nothing in verification.${t ? ` Last verdict ${ago(t.created)}.` : ""}</p>`; }
+// The verdict palette: in progress as "running", waiting as "queued", refused as "rejected", failed as "fault".
+const STAGE_CLASS = {waiting: "queued", queued: "queued", checking: "running", verifying: "running", landing: "running", refused: "rejected", failed: "fault", cancelled: "queued", finished: "queued"};
+const stagePill = x => `<span class="pill ${STAGE_CLASS[x.stage] || "queued"}">${esc(STAGE[x.stage] || x.stage)}${x.stage === "verifying" && x.parts ? ` ${x.parts_done} of ${x.parts}` : ""}</span>`;
+const hm = t => when(t).slice(11);
+function inVerifyHTML(d, xs){
   const started = x => x.stage === "waiting" ? "Opened" : x.stage === "queued" ? "Queued" : ACTIVE.includes(x.stage) ? "Started" : "Ended";
   return `<ul class="feed lvq">${xs.map(x => { const t = x.board && (TRACK[x.board] || x.board), typ = x.board && (d.typical_s || {})[x.board];
     const head = x.source === "github" ? `<a href="${esc(x.url)}" rel="noopener">Pull request #${x.number}</a>` : x.id ? subLink(x.id) : "A private desk submission";
-    const facts = [`${started(x)} ${ago(x.since || x.opened)}`, typ && (ACTIVE.includes(x.stage) || x.stage === "queued") ? `typical for ${esc(t)}: ${dur(typ)}` : "",
+    // A first-time submitter has no solver page until a result lands.
+    const by = !x.handle ? "" : x.known ? who(x.handle, "github") : `<span class="who">${avatar(x.handle, 26, "github")}<a class="handle" href="https://github.com/${enc(x.handle)}" rel="noopener">${esc(x.handle)}</a></span>`;
+    const facts = [`${started(x)} ${hm(x.since || x.opened)}`, typ && (ACTIVE.includes(x.stage) || x.stage === "queued") ? `typical for ${esc(t)}: ${dur(typ)}` : "",
       x.position ? `position ${x.position} in the queue` : "", x.run_url ? `<a href="${esc(x.run_url)}" rel="noopener">workflow run</a>` : ""].filter(Boolean);
     const title = (x.title || "").replace(x.board ? new RegExp("^" + x.board + ":\\s*") : /^$/, "");
-    return `<li><div>${stagePill(x)}</div><div>${x.handle ? who(x.handle, "github") : ""}<div>${head}${t ? ` on track ${esc(t)}` : ""}${title ? `: ${esc(title)}` : ""}</div><span class="desc num">${facts.join(" · ")}</span></div></li>`; }).join("")}</ul>`;
+    return `<li><div>${stagePill(x)}</div><div>${by}<div>${head}${t ? ` on track ${esc(t)}` : ""}${title ? `: ${esc(title)}` : ""}</div><span class="desc num">${facts.join(" · ")}</span></div></li>`; }).join("")}</ul>`;
+}
+function inVerificationSection(d){
+  const all = d.in_verification || [], now = all.filter(x => ACTIVE.includes(x.stage) || ["waiting", "queued"].includes(x.stage)), stopped = all.filter(x => !now.includes(x));
+  const last = (d.landed || [])[0];
+  const body = d.github_error ? `<p class="lvnone">Pull requests could not be read for this build: ${esc(d.github_error)}</p>`
+    : now.length ? inVerifyHTML(d, now) : `<p class="lvnone">Nothing in verification.${last ? ` Last verdict ${hm(last.created)}.` : ""}</p>`;
+  return `<section aria-labelledby="lv-in"><h2 id="lv-in">In verification</h2>${body}</section>${stopped.length ? `<section class="dsec" aria-labelledby="lv-stop"><h3 id="lv-stop">Stopped</h3>${inVerifyHTML(d, stopped)}</section>` : ""}`;
 }
 function rerunHTML(rr){
   if (!rr || !rr.total) return "";
@@ -1876,15 +1883,23 @@ function leasesHTML(desk){
 }
 async function pLive(){
   document.title = "Live · Ignition";
+  let last = "";
   const draw = async () => {
     const [d, act, commits] = await Promise.all([api("/api/live"), api("/api/activity").catch(() => ({notes: []})), api("/api/commits").catch(() => ({commits: []}))]);
-    $("#lvasof").textContent = `As of ${when(d.generated)}`;
-    $("#livebody").innerHTML = `<section aria-labelledby="lv-in"><h2 id="lv-in">In verification</h2>${d.github_error ? `<p class="desc">Pull requests could not be read for this build: ${esc(d.github_error)}</p>` : ""}${inVerifyHTML(d)}</section>
+    const age = nowS() - d.generated;
+    $("#lvasof").textContent = `As of ${when(d.generated)}` + (age > 900 ? `, ${Math.round(age/60)} min ago` : "");
+    const key = JSON.stringify([d, act.notes, commits.commits]);
+    if (key === last) return;
+    last = key;
+    // Keep the keyboard where it was: the same link gets focus again after the redraw.
+    const f = $("#livebody").contains(document.activeElement) ? document.activeElement.getAttribute("href") : null;
+    $("#livebody").innerHTML = `${inVerificationSection(d)}
     <div class="livegrid dsec"><section aria-labelledby="lv-landed"><h2 id="lv-landed">Landed</h2>${feedHTML({submissions: d.landed, notes: act.notes}, 30)}</section>
     <aside>${rerunHTML(d.rerun)}${leasesHTML(d.desk)}<section aria-labelledby="lv-commits"><h3 id="lv-commits">Records repository</h3><ul class="feed">${(commits.commits || []).slice(0, 8).map(c => `<li><time>${esc(c.authored.slice(0, 10))}</time><div><span class="mono">${esc(c.sha.slice(0, 8))}</span> ${esc(c.author)}<div class="desc">${esc(c.subject)}</div></div></li>`).join("")}</ul></section></aside></div>`;
     fixLinks($("#livebody"));
+    if (f) { const el = [...$("#livebody").querySelectorAll("a[href]")].find(a => a.getAttribute("href") === f); if (el) el.focus({preventScroll: true}); }
   };
-  $("#app").innerHTML = `<div class="crumbs">Live</div><h1 class="page">Live</h1><p class="asof" id="lvasof" aria-live="polite"></p><div id="livebody"></div>`;
+  $("#app").innerHTML = `<div class="crumbs">Live</div><h1 class="page">Live</h1><p class="asof" id="lvasof"></p><div id="livebody"></div>`;
   await draw();
   if (SNAP) return;
   // The static site is rebuilt when a verification moves; an open tab picks that up within a minute.
@@ -1899,8 +1914,8 @@ function computePanel(s){
   if (!mine && !ver) return "";
   const tok = c.tokens_in != null || c.tokens_out != null ? [c.tokens_in != null ? many(c.tokens_in) + " in" : "", c.tokens_out != null ? many(c.tokens_out) + " out" : ""].filter(Boolean).join(", ") : "–";
   const rows = [
-    ["Time", c.wall_s != null ? dur(c.wall_s) : "–", ver ? runs.map(dur).join(", ") : "–"],
-    ["Evaluations", Object.keys(ev).length ? Object.entries(ev).map(([f, n]) => `${nf(n)} ${FID[f] || esc(f)}${es[f] != null ? ` (${dur(es[f])})` : ""}`).join(", ") : "–", ver ? `${runs.length} official` : "–"],
+    ["Time", c.wall_s != null ? dur(c.wall_s) : "–", ver ? `${dur(runs.reduce((a, x) => a + x, 0))} in ${runs.length} run${runs.length > 1 ? "s" : ""}` : "–"],
+    ["Evaluations", Object.keys(ev).length ? Object.entries(ev).map(([f, n]) => `${nf(n)} ${FID[f] || esc(f)}${es[f] != null ? ` (${dur(es[f])})` : ""}`).join(", ") : "–", ver ? `${nf(runs.length * (s.n_boundaries || 1))} official` : "–"],
     ["From cache", c.cache_hits ? nf(c.cache_hits) : "–", "–"],
     ["Peak memory", mem(c.peak_rss_mb), vpeak.length ? mem(Math.max(...vpeak)) : "–"],
     ["CPU cores", c.cores != null ? nf(c.cores) : "–", "–"],
@@ -1916,22 +1931,28 @@ function downloadPanel(s){
   const id = enc(s.id), tr = ((s.repo || {}).files || []).find(f => f.name === "trace.tsv"), d = `/data/${enc(s.board)}/`;
   return `<div class="panel"><h3>Download</h3><dl class="kv"><dt>This record</dt><dd><a href="/api/submissions/${id}.json">JSON</a></dd>
     ${tr ? `<dt>Its trace</dt><dd><a href="/data/trace/${id}.csv">CSV</a> · <a href="/files/${tr.path.split("/").map(encodeURIComponent).join("/")}">TSV</a></dd>` : ""}
-    <dt>Track ${esc(TRACK[s.board] || s.board)}</dt><dd><span class="dlrow">submissions <a href="${d}submissions.csv">CSV</a> · <a href="${d}submissions.parquet">Parquet</a></span><span class="dlrow">evaluations <a href="${d}evaluations.csv">CSV</a> · <a href="${d}evaluations.parquet">Parquet</a></span></dd></dl>
+    <dt>Track ${esc(TRACK[s.board] || s.board)}</dt><dd><span class="dlrow">submissions <a href="${d}submissions.csv">CSV</a> · <a href="${d}submissions.parquet">Parquet</a></span><span class="dlrow" id="dlev" hidden>evaluations <a href="${d}evaluations.csv">CSV</a> · <a href="${d}evaluations.parquet">Parquet</a></span></dd></dl>
     <p class="dlmore"><a href="${L("/data")}" data-link>Fields and formats</a></p></div>`;
+}
+// The evaluations files are linked only when the track has logged evaluations.
+async function showEvaluations(board){
+  const el = $("#dlev"); if (!el) return;
+  const f = (await api("/api/data")).files.find(x => x.track === board && x.table === "evaluations");
+  if (f && f.rows) el.hidden = false;
 }
 async function pData(){
   const d = await api("/api/data"); document.title = "Data · Ignition";
   const sch = d.schema, by = {}, web = window.IGN_REPO_WEB || "https://github.com/stubbi/ignition-records";
   d.files.forEach(f => (((by[f.track] ||= {})[f.table] ||= {})[f.format] = f));
   const link = f => `<a href="${esc(f.path)}">${f.format === "csv" ? "CSV" : "Parquet"}</a> <span class="desc">${kb(f.bytes)}</span>`;
-  const files = Object.entries(by).map(([t, x]) => ["submissions", "evaluations"].map((tb, i) => `<tr>${i ? "" : `<th scope="rowgroup" rowspan="2"><a href="${L("/board/" + t)}" data-link>Track ${esc(TRACK[t] || t)}</a></th>`}<td>${tb}</td><td class="r">${nf(x[tb].csv.rows)}</td><td>${link(x[tb].csv)}</td><td>${link(x[tb].parquet)}</td></tr>`).join("")).join("");
+  const files = Object.entries(by).map(([t, x]) => ["submissions", "evaluations"].map(tb => `<tr><th scope="row">${esc(TRACK[t] || t)} ${tb}</th><td class="r">${nf(x[tb].csv.rows)}</td><td>${link(x[tb].csv)}</td><td>${link(x[tb].parquet)}</td></tr>`).join("")).join("");
   const fields = (rows, by) => `<dl class="fields">${rows.map(r => `<dt><span class="mono">${esc(r.name)}</span><span class="ft">${[r.type, r.unit, by && by(r)].filter(Boolean).map(esc).join(", ")}</span></dt><dd>${esc(r.meaning)}</dd>`).join("")}</dl>`;
   const py = `import pandas as pd\nev = pd.read_parquet("${BASE}/data/s2-simple-to-build/evaluations.parquet")`;
   const tr = sch.trace_rules;
   $("#app").innerHTML = `<div class="crumbs">Data</div><h1 class="page">Data</h1>
   <p class="sub">Every submission and every logged evaluation, per track. ${esc(d.license)}. Built from <a href="${esc(web)}" rel="noopener">the records repository</a> at <span class="mono">${esc((d.records_commit || "").slice(0, 10))}</span>.</p>
   <section aria-labelledby="d-files"><h2 id="d-files">Files</h2>
-  <div class="scroll"><table class="num"><thead><tr><th scope="col">Track</th><th scope="col">Table</th><th scope="col" class="r">Rows</th><th scope="col">CSV</th><th scope="col">Parquet</th></tr></thead><tbody>${files}</tbody></table></div>
+  <div class="scroll"><table class="num dfiles"><thead><tr><th scope="col">Table</th><th scope="col" class="r">Rows</th><th scope="col">CSV</th><th scope="col">Parquet</th></tr></thead><tbody>${files}</tbody></table></div>
   <dl class="kv dsec"><dt>Traces</dt><dd>${d.traces.length ? `<details><summary>${nf(d.traces.length)} as CSV</summary><ul class="plain">${d.traces.map(t => `<li>${subLink(t.submission)}: <a href="${esc(t.path)}">CSV</a> <span class="desc">${nf(t.rows)} rows</span></li>`).join("")}</ul></details>` : "None yet"}</dd>
   <dt>Manifest</dt><dd><a href="/api/data.json">data.json</a>: rows, bytes and SHA-256 of every file</dd><dt>Dataset card</dt><dd><a href="/data/README.md">README.md</a>, in the Hugging Face format</dd></dl>
   <pre id="dpy" class="dsec">${esc(py)}</pre><p>${copyBtn("dpy")}</p></section>

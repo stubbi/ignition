@@ -48,7 +48,7 @@ def fetch_github(slug: str, token: str | None = None) -> dict:
         for sha, r in list(latest.items())[:30]:
             if sha in heads or r["status"] != "completed":
                 jobs[str(r["id"])] = _get(f"/repos/{slug}/actions/runs/{r['id']}/jobs?per_page=100", token)["jobs"]
-        rerun = _get(f"/repos/{slug}/actions/workflows/rerun.yml/runs?per_page=1", token)["workflow_runs"]
+        rerun = _get(f"/repos/{slug}/actions/workflows/rerun.yml/runs?per_page=10", token)["workflow_runs"]
     except Exception as e:  # noqa: BLE001  the page says GitHub could not be read, and the build goes on
         return {"error": f"{type(e).__name__}: {e}"[:200], "fetched": now}
     return {"pulls": pulls, "runs": runs, "jobs": jobs, "rerun_runs": rerun, "fetched": now}
@@ -97,7 +97,7 @@ def summarize(raw: dict) -> dict:
     """The live view's GitHub part from fetch_github's answers."""
     if raw.get("error"):
         return {"in_verification": [], "typical_s": {}, "rerun_run": None, "github_error": raw["error"],
-                "fetched": raw.get("fetched")}
+                "fetched": raw.get("fetched"), "digest": "unavailable"}
     latest: dict[str, dict] = {}
     for r in raw.get("runs") or []:
         latest.setdefault(r["head_sha"], r)
@@ -110,7 +110,8 @@ def summarize(raw: dict) -> dict:
         if not m and not r:
             continue
         stage, done, total, since = stage_of(r, (raw.get("jobs") or {}).get(str(r["id"])) if r else None)
-        items.append({"source": "github", "number": p["number"], "url": p["html_url"], "title": p["title"][:200],
+        items.append({"source": "github", "number": p["number"], "sha": p["head"]["sha"], "url": p["html_url"],
+                      "title": p["title"][:200],
                       "handle": p["user"]["login"], "board": m.group(1) if m else None, "id": m.group(2) if m else None,
                       "opened": _t(p["created_at"]), "stage": stage, "parts_done": done, "parts": total,
                       "since": since, "run_url": r["html_url"] if r else None})
@@ -121,38 +122,44 @@ def summarize(raw: dict) -> dict:
         if m and r.get("status") == "completed" and r.get("conclusion") == "success" and a and b and b > a:
             durations.setdefault(m.group(1), []).append(b - a)
     typical = {k: round(statistics.median(v[:10]), 1) for k, v in durations.items()}
-    rr = (raw.get("rerun_runs") or [None])[0]
-    rerun = None if not rr else {"status": rr["status"], "conclusion": rr.get("conclusion"), "url": rr["html_url"],
-                                 "started": _t(rr.get("run_started_at")), "updated": _t(rr.get("updated_at"))}
+    runs = raw.get("rerun_runs") or []  # newest first; a run in progress matters more than a newer queued one
+    rr = next((r for r in runs if r.get("status") == "in_progress"), None) or (runs[0] if runs else None)
+    rerun = None if not rr else {"id": rr["id"], "status": rr["status"], "conclusion": rr.get("conclusion"),
+                                 "url": rr["html_url"], "started": _t(rr.get("run_started_at")),
+                                 "updated": _t(rr.get("updated_at"))}
+    state = sorted((x["number"], x["sha"], x["stage"], x["parts_done"], x["parts"]) for x in items)
+    key = [state, [rerun["id"], rerun["status"]] if rerun else None]
     return {"in_verification": items, "typical_s": typical, "rerun_run": rerun, "github_error": None,
-            "fetched": raw.get("fetched")}
+            "fetched": raw.get("fetched"),
+            "digest": hashlib.sha256(json.dumps(key, default=str).encode()).hexdigest()[:16]}
 
 
 def digest(raw: dict) -> str:
-    """Changes when a submission pull request opens, closes, gets a new commit, or its latest run changes state,
-    and when the re-run starts or ends."""
-    if raw.get("error"):
-        return "unavailable"
-    latest: dict[str, dict] = {}
-    for r in raw.get("runs") or []:
-        latest.setdefault(r["head_sha"], r)
-    state = sorted((p["number"], p["head"]["sha"], (latest.get(p["head"]["sha"]) or {}).get("status"),
-                    (latest.get(p["head"]["sha"]) or {}).get("conclusion")) for p in raw.get("pulls") or [])
-    rr = [(r["id"], r["status"]) for r in (raw.get("rerun_runs") or [])[:1]]
-    return hashlib.sha256(json.dumps([state, rr], default=str).encode()).hexdigest()[:16]
+    """Changes when a submission pull request opens, closes or gets a new commit, when its verification moves to
+    another stage or finishes a part, and when the re-run starts or ends."""
+    return summarize(raw)["digest"]
 
 
 # ---------------------------------------------------------------------- the API
 def snapshot(store, visible, github: dict | None, desk: bool, lease_stale_s: float, now: float) -> dict:
     from . import verdicts
 
-    gh = github or {"in_verification": [], "typical_s": {}, "rerun_run": None, "github_error": None}
-    items = list(gh["in_verification"])
+    gh = github or {"in_verification": [], "typical_s": {}, "rerun_run": None, "github_error": None, "digest": None}
+    seen: dict[str, bool] = {}
+
+    def known(h: str) -> bool:
+        """A solver page exists once a submission by this handle is published."""
+        if h not in seen:
+            seen[h] = any(visible(r) for r in store.q("SELECT source, visibility FROM submissions WHERE handle=? "
+                                                      "LIMIT 50", (h,)))
+        return seen[h]
+
+    items = [{**x, "known": known(x["handle"])} for x in gh["in_verification"]]
     if desk:
         for i, s in enumerate(store.q("SELECT id, board, handle, created, status, n_boundaries, source, visibility "
                                       "FROM submissions WHERE status IN ('queued','running') ORDER BY created")):
             items.append({"source": "desk", "id": s["id"] if visible(s) else None, "board": s["board"],
-                          "handle": s["handle"] if visible(s) else None, "opened": s["created"],
+                          "handle": s["handle"] if visible(s) else None, "known": visible(s), "opened": s["created"],
                           "stage": "verifying" if s["status"] == "running" else "queued", "position": i + 1,
                           "boundaries": s["n_boundaries"], "since": s["created"]})
     landed = [{**{k: r[k] for k in ("id", "board", "handle", "agent", "model", "source", "score", "credit", "created")},
@@ -170,7 +177,7 @@ def snapshot(store, visible, github: dict | None, desk: bool, lease_stale_s: flo
                                    (now - lease_stale_s,))]
     return {"generated": now, "static": not desk, "in_verification": items, "typical_s": gh["typical_s"],
             "landed": landed, "rerun": {"done": done, "total": total, "run": gh["rerun_run"]},
-            "desk": {"leases": leases} if desk else None, "github_error": gh["github_error"]}
+            "desk": {"leases": leases} if desk else None, "github_error": gh["github_error"], "digest": gh["digest"]}
 
 
 def register(app, store, visible, lease_stale_s: float) -> None:
