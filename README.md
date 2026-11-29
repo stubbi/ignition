@@ -37,13 +37,15 @@ judged:
    server, and lands exactly the approved files and the verdict as one new commit by the verified GitHub
    account. The pull request's own commits never reach main, so the job closes the pull request.
 
-Each new record gets a short note on its page. `arena/record_notes.py` computes the claims the records support (the
-record and its number, the change in the track's measure, the size of the step, the record it replaced, its starting
-point, the declared agent and model, the bounds and the tolerance), each with its exact phrases. A model
-(`claude-sonnet-5-5` by default) chooses which to tell and in what order, as JSON; the checker refuses any word that
-is not a cited claim's phrase, so no fact in a note is the model's own. `records-workflows/record-notes.yml` runs on
-main after a landing or an import, once a day, and by hand. To switch it on, in the records repository create the
-environment `record-notes`, limit its deployment branches to `main`, and add the secret `ANTHROPIC_API_KEY` to it.
+Each new record gets a one-sentence note on its page, computed from the records. `arena/record_notes.py` works out
+the claims the records support (the record and its number, the change in the track's measure, the record it
+followed, the rank of the step when it is worth saying, the declared agent, the tolerance) with their exact phrases;
+a fixed rule chooses and orders them, and `python -m arena.record_notes audit` checks every record's note against
+facts worked out a second way. `records-workflows/record-notes.yml` writes the notes on main after a landing, an
+import or a re-run, once a day, and by hand, and rewrites a note when its facts change. It needs no secret.
+A model can choose among the same claims instead: set the records repository variable `NOTES_MODEL_CHOOSES` to
+`true`, create the environment `record-notes` with its deployment branches limited to `main`, and add the secret
+`ANTHROPIC_API_KEY` to it. The model still writes no word of its own, and the note says which model chose.
 
 Anyone can check the verifier's signed output, kept in each submission's `verification/` folder: `gh attestation verify submissions/<track>/<yyyy>/<mm>/<id>/verification/part-000.json -R stubbi/ignition-records`. Re-runs of the imported history are signed the same way, in `rerun/`.
 
