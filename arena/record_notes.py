@@ -199,7 +199,7 @@ def fact_sheet(es: list[dict], sid: str) -> dict | None:
     sheet["submitted"] = {
         "description": None if desc.startswith("Hugging Face submission ") else desc or None,
         "method": _method(e),
-        "trace_columns": lines[0].split("\t")[:20] if lines else None,
+        "trace_columns": [c[:40] for c in lines[0].split("\t")[:20]] if lines else None,
         "code_files": sorted(p.name for p in code.iterdir())[:5] if code.is_dir() else None,
         "compute": m.get("compute") or None}
     return sheet
@@ -331,10 +331,6 @@ def _match(written: str, percent: bool, sheet: dict) -> tuple[str, str] | None:
     return None
 
 
-def _spans(pattern: re.Pattern, text: str) -> list[tuple[int, int]]:
-    return [m.span() for m in pattern.finditer(text)]
-
-
 def _inside(i: int, spans: list[tuple[int, int]]) -> bool:
     return any(a <= i < b for a, b in spans)
 
@@ -369,7 +365,7 @@ def check(text: str, sheet: dict, seen: dict[str, str] | None = None) -> dict:
         if other and other != sheet["record"]["id"] and len(_key(sen).split()) > 8:
             errors.append(f"'{sen}' repeats the note on {other}: say what is particular to this record")
     flagged: set[str] = set()
-    for rid, rx, msg in _LINT:
+    for _, rx, msg in _LINT:
         hits = list(dict.fromkeys(mt.group(0).strip() for mt in rx.finditer(text)))
         if hits:
             errors.append(", ".join(f"'{h}'" for h in hits) + f" {msg}")
@@ -428,11 +424,14 @@ def check(text: str, sheet: dict, seen: dict[str, str] | None = None) -> dict:
                 else:
                     inserts.append((pos + len(written), f"<!--=facts.{hit[0]}:{hit[1]}-->"))
                 continue
-            lead = re.match(r"(\d+(?:\.\d+)?)-([A-Za-z].*)", part)
-            if lead:  # 3-period
+            lead = re.fullmatch(r"(\d+(?:\.\d+)?)(?:-[A-Za-z].*|st|nd|rd|th)", part)
+            if lead:  # 3-period, 16th
                 numbers += 1
-                if _match(lead.group(1), False, sheet) is None:
-                    errors.append(f"{lead.group(1)} is not a number from the fact sheet")
+                hit = _match(lead.group(1), False, sheet)
+                if hit is None:
+                    errors.append(f"{part} is not a number from the fact sheet")
+                else:
+                    inserts.append((pos + len(lead.group(1)), f"<!--=facts.{hit[0]}:{hit[1]}-->"))
                 continue
             low = part.lower()
             for w in low.split("-"):

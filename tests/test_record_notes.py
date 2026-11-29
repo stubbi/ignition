@@ -165,6 +165,14 @@ def test_number_words_and_dates_from_the_sheet_pass(world):
     assert rn.check(text, s)["errors"] == []
 
 
+def test_digits_joined_to_words_are_numbers_too(world):
+    s = _sheet(world, "S-0000000000b1")
+    r = rn.check(GOOD.replace("raised the S2 record", "set the 3rd S2 record, a 3-period design,"), s)
+    assert r["errors"] == [] and "3<!--=facts.record.field_periods:d-->-period" in r["annotated"]
+    assert "3<!--=facts.record.field_periods:d-->rd" in r["annotated"]
+    assert any("7th" in e for e in rn.check(GOOD.replace("raised the S2 record", "set the 7th S2 record"), s)["errors"])
+
+
 def test_a_note_without_numbers_has_nothing_to_annotate(world):
     s = _sheet(world, "hf-000000000002")
     text = ("TennysonM raised the S2 record on 27 June 2026 with a three-period boundary from the Hugging Face "
