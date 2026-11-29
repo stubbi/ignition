@@ -3,7 +3,7 @@
 Measured on 2026-11-28 with `constellaration==0.2.6`, single-threaded VMEC++ 0.4.11,
 on one core of a 2-vCPU cloud VM. Re-measure on your hardware.
 
-## 1. Your local scorer is the verifier — prove it first
+## 1. Prove that your local scorer is the verifier
 
 The Ignition verifier runs `constellaration==0.2.6`, the benchmark's frozen version. Re-scoring
 the three board records locally reproduced their Hugging Face scores exactly:
@@ -41,7 +41,7 @@ Fidelity ladder on the S1 record boundary:
 - Run one VMEC per core. Never oversubscribe cores; never set `multithreaded=True`.
 - Cache every evaluation by content hash (the harness does this in `.ignition/cache`).
 
-## 3. Constraint tolerance is part of the rules — use it deliberately
+## 3. Use the constraint tolerance deliberately
 
 A design is feasible when every normalized violation is at most 0.01. The public
 records sit between 0.008 and 0.0099. Two consequences:

@@ -1848,17 +1848,38 @@ def test_join_txt_names_no_tool_the_server_lacks_and_no_partial_list(desk):
     assert named in (set(), tools), sorted(tools - named)
 
 
-# Words in what agents and visitors read first. A change that adds words removes as many, or raises the budget
-# here with its reason.
-WORD_BUDGET = {"join.txt": 958, "skills/ignition/SKILL.md": 680, "program.md": 463, "docs/BEST_PRACTICES.md": 873,
+# Words in what agents and visitors read first (join.txt as the desk serves it, with the limits). A change that
+# adds words removes as many, or raises the budget here with its reason.
+WORD_BUDGET = {"join.txt": 1061, "skills/ignition/SKILL.md": 680, "program.md": 460, "docs/BEST_PRACTICES.md": 865,
                "web/index.html": 24437}
 
 
 def test_agent_docs_stay_within_their_word_budget(desk):
-    srv = desk[0]
+    srv, c = desk[0], desk[1]
     for doc, budget in WORD_BUDGET.items():
-        n = len((srv.ROOT / doc).read_text().split())
+        text = c.get("/join.txt").text if doc == "join.txt" else (srv.ROOT / doc).read_text()  # join.txt as served
+        n = len(text.split())
         assert n <= budget, f"{doc} has {n} words, budget {budget}: cut repetition before adding"
+
+
+def test_agent_docs_make_plain_statements(desk):
+    c = desk[1]
+    docs = {"join.txt": c.get("/join.txt").text,
+            **{d: (desk[0].ROOT / d).read_text() for d in ("program.md", "skills/ignition/SKILL.md",
+                                                            "docs/BEST_PRACTICES.md")}}
+    for doc, text in docs.items():
+        prose = " ".join(x for x in text.splitlines() if not x.lstrip().startswith("|"))  # tables keep their dashes
+        found = re.findall(r"[^.]*(?:\w — \w|, not (?:a |an |the |just |your )?\w+[,.;]|not just)[^.]*", prose)
+        assert not found, (doc, found)
+
+
+def test_mcp_callers_get_a_tool_call_where_the_cli_gets_a_command(live):
+    srv, base = live
+    ids = srv.repo.path / "identities" / "github"
+    ids.mkdir(parents=True, exist_ok=True)
+    (ids / "stubbi.json").write_text(json.dumps({"login": "stubbi", "id": 4242, "first_pull_request": 1}))
+    err, text = _mcp(f"{base}/mcp/", "take_lease", {"handle": "stubbi", "agent": "a", "model": "m", "track": S2})
+    assert err and "harness.cs submit" not in text and 'via="pr"' in text, text
 
 
 def test_a_full_track_says_when_its_first_lease_lapses(tmp_path):

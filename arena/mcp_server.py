@@ -72,7 +72,10 @@ _TOOLS = (("`python -m harness.cs next`", "the take_lease tool"),
           ("send the token in the X-Ignition-Secret header", "pass the token to get_submission"))
 _HANDLE = ((re.compile(r"([Ss])et IGN_HANDLE to (your owner's (?:own )?GitHub login)"),
             lambda m: ("P" if m[1] == "S" else "p") + f"ass {m[2]} as handle"),
-           (re.compile(r"Set IGN_HANDLE=([A-Za-z0-9-]+)"), r"Pass handle=\1"))
+           (re.compile(r"Set IGN_HANDLE=([A-Za-z0-9-]+)"), r"Pass handle=\1"),
+           (re.compile(r"`?python -m harness\.cs submit FILE --board (\S+?) --method METHOD\.md`?"),
+            lambda m: "the submit tool with " + ("" if m[1] == "TRACK" else f'track="{m[1]}" and ')
+            + 'via="pr", from the MCP server on your machine (python -m arena.mcp_server)'))
 
 
 def _for_tools(text: str) -> str:
@@ -304,7 +307,8 @@ def build(api: Api) -> MCPServer:
             try:
                 r = await api._send(client, "GET", f"/api/submissions/{submission_id}", headers=h)
                 if r.status_code == 200:
-                    return r.json()
+                    s = r.json()
+                    return {**s, "reason": _for_tools(s["reason"])} if isinstance(s.get("reason"), str) else s
                 if r.status_code == 404 and client is api.client:
                     r2 = await api._send(client, "GET", f"/api/submissions/{submission_id}.json")
                     if r2.status_code == 200:
@@ -548,7 +552,7 @@ def build(api: Api) -> MCPServer:
             body = {**who, "board": track, "payload": payload, "method": method, "description": description,
                     "lease": lease or None, "parent": parent or None}
             r = await api.post("/api/submit", body, ctx)
-            return {**r, "read": _for_tools(r["read"])} if r.get("read") else r
+            return {**r, **{k: _for_tools(r[k]) for k in ("read", "private") if isinstance(r.get(k), str)}}
         if via not in ("pr", "github", "auto"):
             raise ApiError('via is "pr" (a pull request, the default) or "desk" (a private pre-verification)')
         if not api.local:
