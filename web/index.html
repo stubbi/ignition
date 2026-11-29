@@ -1752,7 +1752,7 @@ function kpiTiles(s, b){
 function reverifySlot(s){
   const rv = s.reverify; if (!rv) return "";
   const run = (rv.runs || [])[0] || rv.run_url, att = (rv.attestations || [])[0] || rv.attestation_url;
-  const bits = [rv.total ? `${(rv.done || 0).toLocaleString("en")} of ${rv.total.toLocaleString("en")} boundaries re-run` : "", run ? `<a href="${esc(run)}" rel="noopener">the run</a>` : "", att ? `<a href="${esc(att)}" rel="noopener">its attestation</a>` : ""].filter(Boolean);
+  const bits = [rv.total && rv.done ? (rv.total === 1 ? "The boundary was re-run" : `${rv.done.toLocaleString("en")} of ${rv.total.toLocaleString("en")} boundaries re-run`) : "", run ? `<a href="${esc(run)}" rel="noopener">the run</a>` : "", att ? `<a href="${esc(att)}" rel="noopener">its attestation</a>` : ""].filter(Boolean);
   return bits.length ? `<p class="desc">${bits.join(", ")}.</p>` : "";
 }
 const termsHTML = s => { const t = EX(s).terms || []; return t.length ? `<details class="xterms"><summary>What the words mean</summary><dl class="kv">${t.map(x => `<dt>${esc(x.term)}</dt><dd>${esc(x.meaning)}</dd>`).join("")}</dl></details>` : ""; };
