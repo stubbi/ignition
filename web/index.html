@@ -367,7 +367,7 @@ table.lb tr.top td{background:color-mix(in srgb,var(--he) 12%,transparent)}
 .seg.sm button{min-height:32px;font-size:13px}
 .chk1{display:inline-flex;gap:8px;align-items:center;font-size:14px;margin:6px 0 8px;min-height:32px;cursor:pointer}.chk1 input{width:24px;height:24px;margin:0;accent-color:var(--ink)}
 .coefs{display:flex;flex-wrap:wrap;gap:18px}
-.coef{margin:0;max-width:100%;overflow-x:auto}.coef svg{max-width:none}.coef figcaption{font-size:12px;color:var(--muted);margin-bottom:4px}
+.coef{margin:0;max-width:100%;overflow-x:auto}.coef svg,.panel .coef svg{width:auto;max-width:none}.coef figcaption{font-size:12px;color:var(--muted);margin-bottom:4px}
 .xterms{margin:10px 0 2px}.xterms dl{margin:8px 0 0}
 .cmpcoef{margin:14px 0}
 .checks{list-style:none;margin:0 0 10px;padding:0}
@@ -378,6 +378,8 @@ table.lb tr.top td{background:color-mix(in srgb,var(--he) 12%,transparent)}
 .setchart svg{display:block;max-width:100%;height:auto}
 .setsel{min-height:1.6em;font-size:14px;margin:8px 0}
 .setrows tr.on td{background:var(--faint)}
+.setrows .fl2{display:none}
+@media (max-width:600px){.setrows .fl{display:none}.setrows .fl2{display:table-row}.setrows tr.has2 td{border-bottom:0;padding-bottom:2px}.setrows .fl2 td{padding-top:0;font-size:13px;color:var(--muted)}}
 .thb{all:unset;cursor:pointer;font:inherit;font-weight:700;min-height:24px}
 .thb:focus-visible,.linkb:focus-visible{outline:2px solid var(--halpha);outline-offset:2px}
 .linkb{all:unset;cursor:pointer;text-decoration:underline;min-width:24px;min-height:24px;display:inline-block}
@@ -395,6 +397,10 @@ table.lb tr.top td{background:color-mix(in srgb,var(--he) 12%,transparent)}
 .cite{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12.5px}
 .join.wrapc code{white-space:pre-wrap;overflow-wrap:anywhere}
 .subcell a{display:block}.subcell .desc{font-size:12px}
+/* On phones each record is a short block, the submission first, and the header row becomes a row of sort buttons. */
+@media (max-width:600px){.recs,.recs tbody{display:block}.recs thead tr{display:flex;flex-wrap:wrap;gap:4px 14px;border-bottom:1.5px solid var(--ink);padding:0 0 6px}.recs thead tr::before{content:"Sort by";color:var(--muted);font-size:13px;align-self:center}.recs th{border:0;padding:0}.recs th .sort{min-height:24px}.recs th[data-nosort]{display:none}
+  .recs tbody tr{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;padding:12px 0;border-bottom:1px solid var(--rule)}.recs td{display:block;padding:0;border:0;text-align:left}
+  .recs .subcell,.recs .rsolver,.recs .rcmp{grid-column:1/-1}.recs .subcell{order:-1}.recs td[data-l]::before{content:attr(data-l) " ";color:var(--muted);font-size:13px}.recs .rcmp:empty,.recs .rcmp:not(:has(a)){display:none}}
 .cards2{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin:24px 0}
 .ccard{padding:14px 18px;border:1px solid var(--rule);border-radius:var(--r-sm);background:var(--panel)}
 .ccard.ca{border-top:4px solid var(--halpha)}.ccard.cb{border-top:4px solid var(--hbeta)}
@@ -824,9 +830,9 @@ async function pRecords(){
   const all = lbs.flatMap(lb => lb.records.map(r => ({...r, board: lb.board}))).sort((a, b) => b.created - a.created); document.title = "Records · Ignition";
   $("#app").innerHTML = `<div class="crumbs"><a href="${L("/leaderboards")}" data-link>Leaderboards</a> / Records</div><h1 class="page">Records</h1>${subnav("records")}<p class="sub">Every time a frontier moved, newest first. Subscribe with the <a href="/records.xml">Atom feed</a>.</p>
   <div class="grid3" style="margin-bottom:30px">${lbs.map(recordCard).join("")}</div>
-  <div class="scroll"><table class="num sortable"><thead><tr><th>Date</th><th>Board</th><th>Solver</th><th>Submission</th><th class="r">New value</th><th class="r">Gain</th><th>Compare</th></tr></thead><tbody>
+  <div class="scroll"><table class="num sortable recs" role="table"><thead role="rowgroup"><tr role="row"><th role="columnheader">Date</th><th role="columnheader">Board</th><th role="columnheader">Solver</th><th role="columnheader">Submission</th><th role="columnheader" class="r">New value</th><th role="columnheader" class="r">Gain</th><th role="columnheader" data-nosort>Compare</th></tr></thead><tbody role="rowgroup">
   ${all.map(r => { const prev = all.filter(x => x.board.id === r.board.id && x.created < r.created).reduce((p, x) => !p || x.created > p.created ? x : p, null);
-    return `<tr><td class="nw" data-v="${r.created}">${day(r.created)}</td><td><a href="${L("/board/" + r.board.id)}" data-link>${esc(r.board.title)}</a></td><td>${who(r.handle, r.source)}</td><td class="subcell"><a href="${L("/s/" + r.id)}" data-link>${esc(r.headline || r.id)}</a><span class="desc mono">${esc(r.id)}</span></td><td class="r">${fmt(r.value, 6)}</td><td class="r pos">${r.prev_record ? "+" + fmt(r.credit, 6) : "baseline"}</td><td class="nw">${prev ? `<a href="${L(`/compare/?a=${enc(r.id)}&b=${enc(prev.id)}`)}" data-link aria-label="Compare ${esc(r.id)} with the record before it, ${esc(prev.id)}">with the one before</a>` : "–"}</td></tr>`; }).join("")}</tbody></table></div>`;
+    return `<tr role="row"><td role="cell" class="nw" data-v="${r.created}">${day(r.created)}</td><td role="cell"><a href="${L("/board/" + r.board.id)}" data-link>${esc(r.board.title)}</a></td><td role="cell" class="rsolver">${who(r.handle, r.source)}</td><td role="cell" class="subcell"><a href="${L("/s/" + r.id)}" data-link>${esc(r.headline || r.id)}</a><span class="desc mono">${esc(r.id)}</span></td><td role="cell" class="r" data-l="New value">${fmt(r.value, 6)}</td><td role="cell" class="r pos" data-l="Gain">${r.prev_record ? "+" + fmt(r.credit, 6) : "baseline"}</td><td role="cell" class="nw rcmp" data-l="Compare">${prev ? `<a href="${L(`/compare/?a=${enc(r.id)}&b=${enc(prev.id)}`)}" data-link aria-label="Compare ${esc(r.id)} with the record before it, ${esc(prev.id)}">with the one before</a>` : "–"}</td></tr>`; }).join("")}</tbody></table></div>`;
 }
 async function pSolvers(){
   const rows = await api("/api/solvers"); document.title = "Solvers · Ignition";
@@ -889,6 +895,9 @@ function historyHTML(s, repo){
 const EX = s => s.explain || {};
 const OBJ = {max_elongation: {label: "max elongation", better: "lower"},
   minimum_normalized_magnetic_gradient_scale_length: {label: "L∇B, magnetic gradient length", better: "higher"}};
+/* Two numbers with enough decimals that a difference between them shows (1.17297 and 1.17299, not 1.1730 twice). */
+const numPair = (x, y, d = 5) => { let a = fmt(x, d), b = fmt(y, d); if (a !== b || x === y) return [a, b];
+  for (let k = (a.split(".")[1] || "").length + 1; k <= 12; k++) { a = x.toFixed(k); b = y.toFixed(k); if (a !== b) break; } return [a, b]; };
 const signed = (v, d = 5) => v == null || !Number.isFinite(v) ? "–" : (v >= 0 ? "+" : "−") + fmt(Math.abs(v), d);
 const evState = s => (EX(s).evidence || {}).state || (s.source === "hf" ? "imported" : "verified");
 const EVPILL = {imported: `<span class="pill imported">Scored by HF</span>`, infeasible: `<span class="pill rejected">Not feasible</span>`,
@@ -912,21 +921,29 @@ function pillNotes(s, b){
   return n.length ? `<p class="desc pillnote">${n.join(" ")}</p>` : "";
 }
 const objMetric = b => (b.objective || {}).metric || b.objective_metric;
+/* The number formats of the summary text (num and sig in arena/explain.py), so a tile never disagrees with a sentence. */
+const numS = v => { if (v == null || Number.isNaN(v)) return "–"; if (v === 0) return "0"; const a = Math.abs(v);
+  let t = a >= 100 ? v.toFixed(2) : a >= 1e-3 ? v.toFixed(4) : v.toFixed(Math.max(2, -Math.floor(Math.log10(a)) + 1));
+  if (t.includes(".")) t = t.replace(/0+$/, "").replace(/\.$/, ""); return t.replace("-", "−"); };
+const sigS = v => v == null || Number.isNaN(v) ? "–" : String(Number(v.toPrecision(6))).replace("-", "−");
+const signedS = v => v == null || !Number.isFinite(v) ? "–" : (v >= 0 ? "+" : "−") + numS(Math.abs(v));
+const SCORED_AR = 20;  // S3 hypervolume reference point: boundaries at this aspect ratio or above add no area
 function kpiTiles(s, b){
   const c = EX(s).context || {}, o = OBJ[objMetric(b)], t = [];
   if (b.multi) {
     const n = s.n_boundaries || 0;
+    const cnt = c.n_counting ?? c.n_feasible;
     t.push([fmt(s.score, 6), "own hypervolume of the set"]);
     t.push([s.credit > 0 ? "+" + fmt(s.credit, 6) : "0", "new area it added to the community front"]);
-    t.push([c.n_feasible != null ? `${c.n_feasible.toLocaleString("en")} of ${n.toLocaleString("en")}` : n.toLocaleString("en"), c.n_feasible != null ? `boundaries within the ${b.tolerance} tolerance` : "boundaries"]);
-    t.push([c.points_on_front_then != null ? `${c.points_on_front_then.toLocaleString("en")} → ${(c.points_on_front_now ?? 0).toLocaleString("en")}` : "–", "of its points on the community front when it landed → today"]);
+    t.push([cnt != null ? `${cnt.toLocaleString("en")} of ${n.toLocaleString("en")}` : n.toLocaleString("en"), cnt != null ? `boundaries that count: aspect ratio below ${SCORED_AR}, within the ${b.tolerance} tolerance` : "boundaries"]);
+    t.push([c.points_on_front_then != null ? `${c.points_on_front_then.toLocaleString("en")} → ${(c.points_on_front_now ?? 0).toLocaleString("en")}` : "–", "new points on the community front when it landed → today" + (c.points_already_on_front ? `; ${c.points_already_on_front.toLocaleString("en")} more were copies of points already on it` : "")]);
   } else {
     const feas = !notFeasible(s, b), before = c.record_before, today = c.record_today;
-    t.push([o && s.objective != null ? fmt(s.objective, 5) : fmt(s.score, 6), o && s.objective != null ? `${o.label} (${o.better} is better); score ${fmt(s.score, 5)}` : "score"]);
-    t.push(s.record ? (s.prev_record ? ["+" + fmt(s.credit, 6), "score gained over the record before it"] : ["First", "record on the track"])
-      : before && feas ? [signed(s.score - before.value), `score against the record when it was sent (${fmt(before.value, 5)})`] : ["–", feas ? "no record before it" : "no comparison: it scores 0"]);
-    t.push([s.feasibility == null ? "–" : s.feasibility === 0 ? "0" : fmt(s.feasibility, 3), `largest normalised violation; up to ${b.tolerance} is allowed`]);
-    t.push(today ? (today.id === s.id ? ["Still", "the record today"] : [signed(s.score - today.value), `score against today's record (${fmt(today.value, 5)})`]) : ["–", "no record yet"]);
+    t.push([o && s.objective != null ? sigS(s.objective) : sigS(s.score), o && s.objective != null ? `${o.label} (${o.better} is better); score ${sigS(s.score)}` : "score"]);
+    t.push(s.record ? (s.prev_record ? ["+" + numS(s.credit), "score gained over the record before it"] : ["First", "record on the track"])
+      : before && feas ? [signedS(s.score - before.value), `score against the record when it was sent (${sigS(before.value)})`] : ["–", feas ? "no record before it" : "no comparison: it scores 0"]);
+    t.push([s.feasibility == null ? "–" : numS(s.feasibility), `largest normalised violation; up to ${b.tolerance} is allowed`]);
+    t.push(today ? (today.id === s.id ? ["Still", "the record today"] : [signedS(s.score - today.value), `score against today's record (${sigS(today.value)})`]) : ["–", "no record yet"]);
   }
   return `<div class="kpis num xk">${t.map(([v, l]) => `<div><b>${v}</b><span>${l}</span></div>`).join("")}</div>`;
 }
@@ -960,13 +977,27 @@ function overlaySVG(a, o, f, fade, {w = 520, h: hmax = 380, mode = "overlay", la
     <path d="${curve(a, f, X, Y)}" fill="var(--halpha)" fill-opacity=".06" stroke="var(--halpha)" stroke-width="2.2"/></svg>`;
 }
 const headLink = (id, t) => `<a href="${L("/s/" + id)}" data-link>${esc(t || id)}</a>`;
-function coeffSVG(a, o){
-  if (a.n_field_periods !== o.n_field_periods) return `<p class="desc">The two boundaries have ${a.n_field_periods} and ${o.n_field_periods} field periods, so their Fourier coefficients do not compare one to one.</p>`;
+/* The same surface can be written with the poloidal angle running either way (Z sin m1 n0 positive or negative)
+   and at any size. To compare shapes, both are turned to run the same way (theta to -theta maps R(m, n) to
+   R(m, -n) and Z(m, n) to -Z(m, -n) for m >= 1) and divided by their major radius R(0, 0). */
+function coeffConvention(bd){
+  const n0 = (bd.r_cos[0].length - 1)/2, flip = (bd.z_sin[1] || [])[n0] < 0, r00 = bd.r_cos[0][n0] || 1;
+  const turn = (g, sign) => g.map((row, m) => m === 0 || !flip ? row.slice() : row.map((_, j) => sign*row[2*n0 - j]));
+  const scale = g => g.map(row => row.map(v => v/r00));
+  return {flip, r00, bd: {...bd, r_cos: scale(turn(bd.r_cos, 1)), z_sin: scale(turn(bd.z_sin, -1))}};
+}
+function coeffSVG(a0, o0){
+  if (a0.n_field_periods !== o0.n_field_periods) return `<p class="desc">The two boundaries have ${a0.n_field_periods} and ${o0.n_field_periods} field periods, so their Fourier coefficients do not compare one to one.</p>`;
+  const ca = coeffConvention(a0), co = coeffConvention(o0), a = ca.bd, o = co.bd;
+  const turned = ca.flip !== co.flip, sized = Math.abs(ca.r00 - co.r00) > 1e-9*Math.max(1, Math.abs(ca.r00));
+  const why = [turned ? `the poloidal angle runs the other way in ${ca.flip ? "this entry" : "the compared entry"}` : "", sized ? `the major radii are ${numPair(ca.r00, co.r00, 4).join(" and ")}` : ""].filter(Boolean);
+  const conv = why.length ? `<p class="desc">The two are written in different conventions: ${why.join(", and ")}. The coefficients below are compared after turning both to run the same way and dividing each by its major radius (R cos at m 0, n 0), so only the shape counts.</p>`
+    : `<p class="desc">Both are written the same way, with a major radius of ${fmt(ca.r00, 4)}, so the coefficients compare as written.</p>`;
   const get = (bd, key, m, n) => { const g = bd[key], n0 = (g[0].length - 1)/2; return m < g.length && Math.abs(n) <= n0 ? g[m][n + n0] : 0; };
   const M = Math.max(a.r_cos.length, o.r_cos.length), N = Math.max((a.r_cos[0].length - 1)/2, (o.r_cos[0].length - 1)/2);
   const cells = [], all = [];
   for (const key of ["r_cos", "z_sin"]) for (let m = 0; m < M; m++) for (let n = -N; n <= N; n++) { const d = get(a, key, m, n) - get(o, key, m, n); cells.push({key, m, n, d}); if (d) all.push(Math.abs(d)); }
-  if (!all.length) return `<p class="desc">All Fourier coefficients are identical.</p>`;
+  if (!all.length) return conv + `<p class="desc">All Fourier coefficients are identical.</p>`;
   const mx = Math.max(...all), big = cells.reduce((p, q) => Math.abs(q.d) > Math.abs(p.d) ? q : p), cw = 24, lab = 30;
   const grid = key => { const w = lab + (2*N + 1)*cw, h = 20 + M*cw;
     return `<figure class="coef"><figcaption class="mono">${key === "r_cos" ? "R cos (radius)" : "Z sin (height)"}</figcaption><svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-label="Change in ${key} coefficients">
@@ -974,9 +1005,11 @@ function coeffSVG(a, o){
       ${Array.from({length: M}, (_, m) => `<text x="${lab - 6}" y="${20 + m*cw + cw/2 + 4}" text-anchor="end" font-size="11" fill="var(--muted)">${m}</text>`).join("")}
       ${cells.filter(c => c.key === key).map(c => `<rect x="${lab + (c.n + N)*cw + 1}" y="${20 + c.m*cw + 1}" width="${cw - 2}" height="${cw - 2}" rx="2" fill="${c.d > 0 ? "var(--dalpha)" : c.d < 0 ? "var(--hbeta)" : "var(--faint)"}" fill-opacity="${c.d ? (0.15 + 0.85*Math.abs(c.d)/mx).toFixed(2) : 1}"><title>m ${c.m}, n ${c.n}: ${c.d ? signed(c.d, 6) : "no change"}</title></rect>`).join("")}</svg></figure>`; };
   const top = cells.filter(c => c.d).sort((p, q) => Math.abs(q.d) - Math.abs(p.d)).slice(0, 40);
-  const vals = `<details><summary>The ${top.length < all.length ? `${top.length} largest of ${all.length}` : all.length} changes as a table</summary><div class="scroll"><table class="num"><thead><tr><th>Series</th><th class="r">m</th><th class="r">n</th><th class="r">This entry</th><th class="r">Compared</th><th class="r">Change</th></tr></thead><tbody>${top.map(c => `<tr><td>${c.key === "r_cos" ? "R cos" : "Z sin"}</td><td class="r">${c.m}</td><td class="r">${c.n}</td><td class="r">${full(get(a, c.key, c.m, c.n))}</td><td class="r">${full(get(o, c.key, c.m, c.n))}</td><td class="r">${signed(c.d, 6)}</td></tr>`).join("")}</tbody></table></div></details>`;
-  return `<p class="desc">${all.length} of ${cells.length} coefficients differ. The largest change is ${big.key === "r_cos" ? "R cos" : "Z sin"} at m ${big.m}, n ${big.n}: ${signed(big.d, 6)}. Red is larger in this entry, blue smaller; rows are m, columns n.</p><div class="coefs">${grid("r_cos")}${grid("z_sin")}</div>${vals}`;
+  const vals = `<details><summary>The ${top.length < all.length ? `${top.length} largest of ${all.length}` : all.length} changes as a table</summary><div class="scroll"><table class="num"><thead><tr><th>Series</th><th class="r">m</th><th class="r">n</th><th class="r">This entry${why.length ? ", normalised" : ""}</th><th class="r">Compared${why.length ? ", normalised" : ""}</th><th class="r">Change</th></tr></thead><tbody>${top.map(c => `<tr><td>${c.key === "r_cos" ? "R cos" : "Z sin"}</td><td class="r">${c.m}</td><td class="r">${c.n}</td><td class="r">${full(get(a, c.key, c.m, c.n))}</td><td class="r">${full(get(o, c.key, c.m, c.n))}</td><td class="r">${signed(c.d, 6)}</td></tr>`).join("")}</tbody></table></div></details>`;
+  return conv + `<p class="desc">${all.length} of ${cells.length} coefficients differ. The largest change is ${big.key === "r_cos" ? "R cos" : "Z sin"} at m ${big.m}, n ${big.n}: ${signed(big.d, 6)}. Red is larger in this entry, blue smaller; rows are m, columns n.</p><div class="coefs">${grid("r_cos")}${grid("z_sin")}</div>${vals}`;
 }
+/* On a narrow screen the maps scroll sideways; start them at n = 0, where most of the change is. */
+const centerCoefs = root => root.querySelectorAll(".coef").forEach(f => { f.scrollLeft = (f.scrollWidth - f.clientWidth)/2; });
 function metricRows(a, o, b){
   const ra = (Array.isArray(a.results) && a.results[0]) || null, ro = (Array.isArray(o.results) && o.results[0]) || null;
   const sa = EX(a).shape || {}, so = EX(o).shape || {}, rows = [];
@@ -996,8 +1029,9 @@ function metricTable(a, o, b, diffOnly, la = "This entry", lo = "Compared"){
   const rows = metricRows(a, o, b), same = (x, y) => x === y || (typeof x === "number" && typeof y === "number" && Math.abs(x - y) <= 1e-12*Math.max(1, Math.abs(x)));
   const shown = rows.filter(r => !diffOnly || !same(r[1], r[2])), missing = rows.filter(r => r[1] == null && r[2] == null).length;
   const cell = (v, d) => v == null ? "–" : Number.isInteger(v) ? String(v) : typeof v === "number" ? fmt(v, d || 5) : esc(v);
+  const cells = (x, y, d) => typeof x === "number" && typeof y === "number" && !(Number.isInteger(x) && Number.isInteger(y)) ? numPair(x, y, d || 5) : [cell(x, d), cell(y, d)];
   return `<div class="scroll"><table class="num cmpt"><thead><tr><th>Quantity</th><th class="r">${esc(la)}</th><th class="r">${esc(lo)}</th><th class="r">Change</th></tr></thead><tbody>
-    ${shown.map(([l, x, y, d]) => `<tr><td>${esc(l)}</td><td class="r">${cell(x, d)}</td><td class="r">${cell(y, d)}</td><td class="r">${typeof x === "number" && typeof y === "number" ? (Number.isInteger(x) && Number.isInteger(y) ? (x === y ? "0" : (x > y ? "+" : "−") + Math.abs(x - y)) : signed(x - y, d || 5)) : "–"}</td></tr>`).join("") || `<tr><td colspan="4" class="desc">No differences.</td></tr>`}</tbody></table></div>
+    ${shown.map(([l, x, y, d]) => { const [cx, cy] = cells(x, y, d); return `<tr><td>${esc(l)}</td><td class="r">${cx}</td><td class="r">${cy}</td><td class="r">${typeof x === "number" && typeof y === "number" ? (Number.isInteger(x) && Number.isInteger(y) ? (x === y ? "0" : (x > y ? "+" : "−") + Math.abs(x - y)) : signed(x - y, d || 5)) : "–"}</td></tr>`; }).join("") || `<tr><td colspan="4" class="desc">No differences.</td></tr>`}</tbody></table></div>
     ${missing ? `<p class="desc">Per-constraint values exist only for entries run by the verifier here; imported entries show –.</p>` : ""}`;
 }
 async function compareSection(s, b){
@@ -1032,6 +1066,7 @@ async function compareSection(s, b){
       const draw = () => { $("#cmpshape").innerHTML = overlaySVG(first, ob, f, fade, {mode, la: "This entry", lo}); $("#faderow").hidden = mode !== "overlay"; };
       const tab = () => { $("#cmptab").innerHTML = metricTable(s, o, b, diffOnly, "This entry", "Compared"); };
       draw(); tab(); fixLinks(body);
+      body.querySelector(".cmpcoef").addEventListener("toggle", e => { if (e.target.open) centerCoefs(e.target); });
       $("#cmpphi").oninput = e => { f = +e.target.value; $("#cmpphiv").textContent = f.toFixed(2); draw(); };
       $("#cmpfade").oninput = e => { fade = +e.target.value; $("#cmpfadev").textContent = Math.round(fade*100) + "%"; draw(); };
       $("#cmpdiff").onchange = e => { diffOnly = e.target.checked; tab(); };
@@ -1056,6 +1091,8 @@ function checksPanel(s, b){
 }
 
 /* ---------- S3: every boundary in the set ---------- */
+/* A boundary counts when it is inside the scored region (aspect ratio below the reference) and within the tolerance. */
+const counts = (p, set) => p.length > 8 ? !!p[8] : p[3] != null && p[3] <= set.tolerance && p[1] < ((set.scored_region || {}).aspect_ratio_below ?? SCORED_AR);
 function setChart(el, set, fronts, sel, opts){
   const W = Math.max(300, el.clientWidth || 600), H = Math.round(Math.min(460, Math.max(260, W*0.56))), L0 = 46, R0 = W - 12, T = 12, B = H - 40;
   const P = set.points, ext = [...P, ...(opts.extent || [])], xs = ext.map(p => p[1]).filter(Number.isFinite), ys = ext.map(p => p[2]).filter(Number.isFinite);
@@ -1066,12 +1103,13 @@ function setChart(el, set, fronts, sel, opts){
   const stair = pts => { const s = [...pts].sort((p, q) => p[0] - q[0]); if (!s.length) return ""; let d = `M${X(s[0][0]).toFixed(1)} ${Y(0).toFixed(1)}`; for (const [a, l] of s) d += `V${Y(l).toFixed(1)}H${X(a).toFixed(1)}`; return d + `H${X(x1).toFixed(1)}`; };
   const xt = []; for (let v = Math.ceil(x0); v <= x1; v += Math.max(1, Math.round((x1 - x0)/6))) xt.push(v);
   const yt = []; for (let v = 0; v <= y1; v += y1 > 20 ? 10 : 5) yt.push(v);
-  const tol = set.tolerance;
+  const lim = (set.scored_region || {}).aspect_ratio_below ?? SCORED_AR, xl = X(lim);
+  const region = lim < x1 ? `<rect x="${xl.toFixed(1)}" y="${T}" width="${(R0 - xl).toFixed(1)}" height="${B - T}" fill="var(--faint)"/><line x1="${xl.toFixed(1)}" x2="${xl.toFixed(1)}" y1="${T}" y2="${B}" stroke="var(--muted)" stroke-dasharray="3 4"/><text x="${(xl + 6).toFixed(1)}" y="${B - 8}" font-size="12" fill="var(--muted)">Not scored</text>` : "";
   el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(opts.label || "Boundaries by aspect ratio and L∇B")}">
-    ${yt.map(v => `<line x1="${L0}" x2="${R0}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--faint)"/><text x="${L0-8}" y="${Y(v)+4}" text-anchor="end" font-size="12" fill="var(--muted)">${v}</text>`).join("")}
+    ${region}${yt.map(v => `<line x1="${L0}" x2="${R0}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--faint)"/><text x="${L0-8}" y="${Y(v)+4}" text-anchor="end" font-size="12" fill="var(--muted)">${v}</text>`).join("")}
     ${xt.map(v => `<text x="${X(v)}" y="${B+17}" text-anchor="middle" font-size="12" fill="var(--muted)">${v}</text>`).join("")}
     ${fronts.map(f => `<path d="${stair(f.pts)}" fill="none" stroke="${f.col}" stroke-width="1.8" ${f.dash ? 'stroke-dasharray="6 4"' : ""}/>`).join("")}
-    ${P.map((p, i) => { const ok = p[3] != null && p[3] <= tol; return `<circle cx="${X(p[1]).toFixed(1)}" cy="${Y(p[2]).toFixed(1)}" r="${opts.small ? 2.4 : 3.2}" fill="${ok ? "var(--halpha)" : "none"}" stroke="var(--halpha)" stroke-width="1.2" fill-opacity="${ok ? .75 : 0}"/>${p[4] ? `<circle cx="${X(p[1]).toFixed(1)}" cy="${Y(p[2]).toFixed(1)}" r="5.6" fill="none" stroke="var(--ink)" stroke-width="1.3"/>` : ""}`; }).join("")}
+    ${P.map((p, i) => { const ok = counts(p, set); return `<circle cx="${X(p[1]).toFixed(1)}" cy="${Y(p[2]).toFixed(1)}" r="${opts.small ? 2.4 : 3.2}" fill="${ok ? "var(--halpha)" : "none"}" stroke="var(--halpha)" stroke-width="1.2" fill-opacity="${ok ? .75 : 0}"/>${p[4] ? `<circle cx="${X(p[1]).toFixed(1)}" cy="${Y(p[2]).toFixed(1)}" r="5.6" fill="none" stroke="var(--ink)" stroke-width="1.3"/>` : ""}`; }).join("")}
     ${sel != null && P[sel] ? `<circle cx="${X(P[sel][1])}" cy="${Y(P[sel][2])}" r="9" fill="none" stroke="var(--he-mark)" stroke-width="3"/>` : ""}
     <text x="${(L0+R0)/2}" y="${H-6}" text-anchor="middle" font-size="12" fill="var(--muted)">Aspect ratio (lower is more compact)</text>
     <text transform="translate(13,${(T+B)/2}) rotate(-90)" text-anchor="middle" font-size="12" fill="var(--muted)">L∇B (higher means simpler coils)</text></svg>`;
@@ -1080,7 +1118,7 @@ function setChart(el, set, fronts, sel, opts){
 async function setSection(s, b){
   if (!b.multi) return null;
   const html = `<section class="panel setx" aria-labelledby="seth"><h3 id="seth">Every boundary in the set</h3>
-    <p class="desc">Each dot is one boundary: filled if it counts (within the tolerance), hollow if not. A dark ring marks a point on the community front today. Choose a dot or a table row, or focus the chart and use the arrow keys; the shape above follows.</p>
+    <p class="desc">Each dot is one boundary. A dot is filled if the boundary counts and hollow if not. A boundary counts when its aspect ratio is below ${SCORED_AR} and its constraints hold within the ${b.tolerance} tolerance. Aspect ratio ${SCORED_AR} and above is outside the region the hypervolume is measured over; the chart shades it when the set reaches it. A dark ring marks a point on the community front today. Choose a dot or a table row, or focus the chart and use the arrow keys; the shape above follows.</p>
     <div id="setfr"></div><div id="setchart" class="setchart" tabindex="0" role="group" aria-label="Boundaries of this set by aspect ratio and L∇B; use the left and right arrow keys to move between them" aria-describedby="setlive"></div>
     <p id="setlive" class="setsel" aria-live="polite"></p><div id="settab"></div></section>`;
   const init = async (onPick) => {
@@ -1092,25 +1130,30 @@ async function setSection(s, b){
     const P = set.points, stored = (s.payload || []).length, order = P.map((p, i) => i).filter(i => Number.isFinite(P[i][1]) && Number.isFinite(P[i][2])).sort((i, j) => P[i][1] - P[j][1]);
     // Start on a boundary whose coefficients are already here, so nothing large loads without a click.
     let sel = order.find(i => P[i][4] && P[i][5] != null && P[i][5] < stored) ?? order.find(i => P[i][5] != null && P[i][5] < stored) ?? null, sort = [1, 1], page = 0;
-    const el = $("#setchart"), n = P.length, then = P.filter(p => p[6]).length;
+    const el = $("#setchart"), n = P.length, then = P.filter(p => p[6]).length, had = P.filter(p => p[7]).length, today = P.filter(p => p[4]).length;
     $("#setfr").innerHTML = `<div class="seg sm" role="group" aria-label="Which community front to draw"><button type="button" data-fr="both" class="on" aria-pressed="true">Then and today</button><button type="button" data-fr="then" aria-pressed="false">${esc(label)}</button><button type="button" data-fr="today" aria-pressed="false">Front today</button></div>
       <p class="desc legend"><span class="lg dash"></span>${esc(label)}${before.length ? "" : " (empty: this was the first set)"} <span class="lg"></span>Front today</p>
-      <p class="desc">${then ? `${then.toLocaleString("en")} of its points joined the front when it landed; ` : "None of its points joined the front when it landed; "}${P.filter(p => p[4]).length.toLocaleString("en")} are on it today.</p>`;
+      <p class="desc">${then ? `${then.toLocaleString("en")} of its points joined the front when it landed. ` : "None of its points joined the front when it landed. "}${had ? `${had.toLocaleString("en")} ${had === 1 ? "was a copy" : "were copies"} of points already on the front, so ${had === 1 ? "it" : "they"} added nothing. ` : ""}${today ? `${today.toLocaleString("en")} ${today === 1 ? "is" : "are"} on the front today.` : "None is on the front today."}</p>`;
     const chartLabel = `${n.toLocaleString("en")} boundaries of this set by aspect ratio and L∇B, with the community front ${before.length ? "before it landed and " : ""}today.`;
     const draw = () => { const fr = show === "both" ? [fThen, fToday] : show === "then" ? [fThen] : [fToday]; return setChart(el, set, fr, sel, {small: n > 400, label: chartLabel}); };
     let geo = draw();
-    const describe = i => { const p = P[i], ok = p[3] != null && p[3] <= set.tolerance; return `Boundary ${p[0] + 1} of ${n.toLocaleString("en")}: aspect ratio ${fmt(p[1], 4)}, L∇B ${fmt(p[2], 4)}, largest violation ${fmt(p[3], 3)} (${ok ? "counts" : "not feasible"})${p[6] ? ", joined the front when the set landed" : ""}${p[4] ? ", on the front today" : ""}.`; };
+    const why = p => counts(p, set) ? "counts" : p[3] == null || p[3] > set.tolerance ? "breaks a constraint, so it does not count" : "outside the scored region, so it does not count";
+    const describe = i => { const p = P[i]; return `Boundary ${p[0] + 1} of ${n.toLocaleString("en")}: aspect ratio ${fmt(p[1], 4)}, L∇B ${fmt(p[2], 4)}, largest violation ${fmt(p[3], 3)} (${why(p)})${p[6] ? ", joined the front when the set landed" : p[7] ? ", a copy of a point already on the front" : ""}${p[4] ? ", on the front today" : ""}.`; };
     // Rebuilding the table replaces its buttons; put focus back on the same control so keyboard users keep their place.
     const keep = () => { const f = document.activeElement; if (!f || !f.closest || !f.closest("#settab")) return null;
       return f.dataset.sort != null ? `[data-sort="${f.dataset.sort}"]` : f.dataset.page != null ? `[data-page="${f.dataset.page}"]` : f.dataset.pick != null ? `[data-pick="${f.dataset.pick}"]` : null; };
     const restore = q => { if (!q) return; const t = $("#settab").querySelector(q); (t && !t.disabled ? t : $("#settab").querySelector("[data-page]:not([disabled])") || $("#settab").querySelector("[data-pick]"))?.focus(); };
-    const pick = i => { sel = i; geo = draw(); $("#setlive").textContent = describe(i); table(); onPick(P[i][5], P[i][0], describe(i)); };
+    const key = i => set.shapes && P[i][5] != null ? set.shapes[P[i][5]] : null;
+    const pick = i => { sel = i; geo = draw(); $("#setlive").textContent = describe(i); table(); onPick(P[i][5], P[i][0], describe(i), key(i)); };
     const table = () => {
       const q = keep(), k = sort[0], dir = sort[1], rows = [...order].sort((i, j) => dir*((P[i][k] ?? Infinity) - (P[j][k] ?? Infinity))), per = 25, pages = Math.ceil(rows.length/per);
       page = Math.min(page, pages - 1);
-      const th = (c, l) => `<th class="${c ? "r" : ""}" aria-sort="${sort[0] === c ? (sort[1] > 0 ? "ascending" : "descending") : "none"}"><button type="button" class="thb" data-sort="${c}">${l}</button></th>`;
-      $("#settab").innerHTML = `<div class="scroll"><table class="num setrows"><thead><tr>${th(0, "#")}${th(1, "Aspect ratio")}${th(2, "L∇B")}${th(3, "Largest violation")}${th(6, "Joined the front")}${th(4, "On the front today")}</tr></thead><tbody>
-        ${rows.slice(page*per, page*per + per).map(i => { const p = P[i]; return `<tr class="${i === sel ? "on" : ""}"><td><button type="button" class="linkb" data-pick="${i}" aria-label="Show boundary ${p[0] + 1}">${p[0] + 1}</button></td><td class="r">${fmt(p[1], 4)}</td><td class="r">${fmt(p[2], 4)}</td><td class="r ${p[3] > set.tolerance ? "bad" : ""}">${fmt(p[3], 3)}</td><td>${p[6] ? "yes" : ""}</td><td>${p[4] ? "yes" : ""}</td></tr>`; }).join("")}</tbody></table></div>
+      const th = (c, l, cls = "") => `<th class="${c ? "r" : ""} ${cls}" aria-sort="${sort[0] === c ? (sort[1] > 0 ? "ascending" : "descending") : "none"}"><button type="button" class="thb" data-sort="${c}">${l}</button></th>`;
+      const lim = (set.scored_region || {}).aspect_ratio_below ?? SCORED_AR;
+      // On phones the two front columns become a second line under each row (CSS hides one form or the other).
+      $("#settab").innerHTML = `<div class="scroll"><table class="num setrows"><thead><tr>${th(0, "#")}${th(1, "Aspect ratio")}${th(2, "L∇B")}${th(3, "Largest violation")}${th(6, "Joined the front", "fl")}${th(4, "On the front today", "fl")}</tr></thead><tbody>
+        ${rows.slice(page*per, page*per + per).map(i => { const p = P[i], on = i === sel ? "on" : "", line2 = [p[6] ? "joined the front when the set landed" : p[7] ? "a copy of a point already on the front" : "", p[4] ? "on the front today" : ""].filter(Boolean).join("; ");
+          return `<tr class="${on} ${line2 ? "has2" : ""}"><td><button type="button" class="linkb" data-pick="${i}" aria-label="Show boundary ${p[0] + 1}">${p[0] + 1}</button></td><td class="r ${p[1] >= lim ? "bad" : ""}">${fmt(p[1], 4)}</td><td class="r">${fmt(p[2], 4)}</td><td class="r ${p[3] > set.tolerance ? "bad" : ""}">${fmt(p[3], 3)}</td><td class="fl">${p[6] ? "yes" : p[7] ? "copy" : ""}</td><td class="fl">${p[4] ? "yes" : ""}</td></tr>${line2 ? `<tr class="fl2 ${on}"><td colspan="4">${line2[0].toUpperCase() + line2.slice(1)}.</td></tr>` : ""}`; }).join("")}</tbody></table></div>
         <div class="pager"><button type="button" class="btn ghost sm" data-page="-1" ${page ? "" : "disabled"}>Previous</button><span class="desc num">Rows ${(page*per + 1).toLocaleString("en")}–${Math.min(rows.length, page*per + per).toLocaleString("en")} of ${rows.length.toLocaleString("en")}</span><button type="button" class="btn ghost sm" data-page="1" ${page < pages - 1 ? "" : "disabled"}>Next</button></div>`;
       $("#settab").querySelectorAll("[data-sort]").forEach(x => x.onclick = () => { const c = +x.dataset.sort; sort = [c, sort[0] === c ? -sort[1] : (c === 2 || c === 4 || c === 6 ? -1 : 1)]; page = 0; table(); });
       $("#settab").querySelectorAll("[data-pick]").forEach(x => x.onclick = () => pick(+x.dataset.pick));
@@ -1124,7 +1167,7 @@ async function setSection(s, b){
       if (m) { e.preventDefault(); pick(order[Math.max(0, Math.min(order.length - 1, k + m))]); } else if (e.key === "Home") { e.preventDefault(); pick(order[0]); } else if (e.key === "End") { e.preventDefault(); pick(order.at(-1)); } });
     addEventListener("resize", () => { if (document.body.contains(el)) geo = draw(); });
     table();
-    if (sel != null) { $("#setlive").textContent = describe(sel); onPick(P[sel][5], P[sel][0], describe(sel)); }
+    if (sel != null) { $("#setlive").textContent = describe(sel); onPick(P[sel][5], P[sel][0], describe(sel), key(sel)); }
     else $("#setlive").textContent = "Choose a boundary to draw its shape.";
   };
   return {html, init};
@@ -1191,16 +1234,17 @@ function citePanel(s){
 }
 function wireCite(){ document.querySelectorAll("[data-cite]").forEach(x => x.onclick = () => { document.querySelectorAll("[data-cite]").forEach(y => { y.classList.toggle("on", y === x); y.setAttribute("aria-pressed", y === x); }); document.querySelectorAll("[data-citev]").forEach(v => v.hidden = v.dataset.citev !== x.dataset.cite); }); }
 
+/* The static build copies a record's trace and code next to the pages, so they load from this site, never GitHub. */
+const ownText = path => STATIC ? fetch(path).then(r => { if (!r.ok) throw new Error(String(r.status)); return r.text(); }) : text(path);
 async function pSubmission(id){
   const s = await api(`/api/submissions/${id}?payload=true`), b = s.board_spec, ex = EX(s);
   document.title = `${ex.headline || "Submission " + id} · Ignition`;
   const res = Array.isArray(s.results) ? s.results : [], payload = s.payload || [], rc = s.receipt || {}, repo = s.repo || {}, sr = rc.second_run, atts = s.attachments || [];
-  // The record's own files first (the static site serves them from the records repository); a verdict the
-  // desk has not committed yet only has its attachments.
+  // The record's own files first; a verdict the desk has not committed yet only has its attachments.
   const recf = (repo.files || []), traceF = recf.find(f => f.name === "trace.tsv"), codeF = recf.filter(f => f.name.startsWith("code/"));
   const [trace, codes] = await Promise.all([
-    traceF ? text("/files/" + traceF.path).catch(() => "") : atts.find(a => a.kind === "trace") ? text(`/api/submissions/${id}/attachments/trace`).catch(() => "") : "",
-    codeF.length ? Promise.all(codeF.map(f => text("/files/" + f.path).then(t => ({name: f.name.slice(5), path: f.path, text: t})).catch(() => null))).then(x => x.filter(Boolean))
+    traceF ? ownText("/files/" + traceF.path).catch(() => "") : atts.find(a => a.kind === "trace") ? text(`/api/submissions/${id}/attachments/trace`).catch(() => "") : "",
+    codeF.length ? Promise.all(codeF.map(f => ownText("/files/" + f.path).then(t => ({name: f.name.slice(5), path: f.path, text: t})).catch(() => null))).then(x => x.filter(Boolean))
       : atts.find(a => a.kind === "code") ? text(`/api/submissions/${id}/attachments/code`).then(t => [{name: (atts.find(a => a.kind === "code").name || "code"), text: t}]).catch(() => []) : []]);
   const isMulti = b.multi, first = payload[0];
   const [cmp, setx, method] = await Promise.all([compareSection(s, b), setSection(s, b), methodPanel(s)]);
@@ -1245,22 +1289,24 @@ async function pSubmission(id){
     phi.oninput = redraw;
     torus($("#torus"), first);
     if (setx) {
-      // The full set can be megabytes, so it loads from this site only when someone asks for a boundary not on the page.
-      let full = null, loading = null;
-      const subPath = (recf.find(f => f.name === "submission.json") || {}).path;
-      const fullSet = () => loading || (loading = (async () => { const r = await fetch(subPath ? "/files/" + subPath : `/api/submissions/${id}/payload`); if (!r.ok) throw new Error(`the server answered ${r.status}`); full = await r.json(); return full; })());
-      const of = (s.n_boundaries || payload.length).toLocaleString("en"), mb = subBytes ? ` (${(subBytes/1048576).toFixed(1)} MB)` : "";
+      // A whole set can be megabytes, so a boundary that is not on the page loads alone: in the static site from a
+      // small shared file of drawing copies (key from set.shapes), from the server by its index.
+      const files = {}, got = {};
+      const boundary = (pidx, key) => got[pidx] || (got[pidx] = (async () => {
+        const url = key ? `/files/shapes/${key.slice(0, 3)}.json` : `/api/submissions/${id}/payload?index=${pidx}`;
+        const r = await (files[url] = files[url] || fetch(url).then(x => { if (!x.ok) throw new Error(`the server answered ${x.status}`); return x.json(); }));
+        return key ? r[key] : r; })().catch(e => { delete got[pidx]; throw e; }));
+      const of = (s.n_boundaries || payload.length).toLocaleString("en");
+      let want = null;
       const showBd = (bd, idx, label) => { cur = bd; g = plasmaSVG(bd, {w: 520, h: 380, id: "ssweep", legend: false});
         $("#shapesvg").innerHTML = g.svg; $("#shapeh").textContent = `Shape, boundary ${idx + 1} of ${of}`; $("#shapeh").dataset.n = idx + 1; $("#shapenote").textContent = label; redraw(); torus($("#torus"), bd); };
-      setx.init(async (pidx, idx, label) => {
+      setx.init(async (pidx, idx, label, key) => {
+        want = idx;
         if (pidx == null) { $("#shapenote").textContent = `${label} Its coefficients were not kept: the import stored only the boundaries that were on the community front at the time, so the shape above is still boundary ${$("#shapeh").dataset.n || 1}.`; return; }
         if (payload[pidx]) return showBd(payload[pidx], idx, label);
-        if (full) return full[pidx] ? showBd(full[pidx], idx, label) : undefined;
-        const note = $("#shapenote");
-        note.innerHTML = `${esc(label)} <button type="button" class="btn ghost sm" id="loadset">Load the stored set${esc(mb)} to draw it</button>`;
-        $("#loadset").onclick = async () => { note.textContent = `Loading the stored set${mb}…`;
-          try { const bd = (await fullSet())[pidx]; if (bd) showBd(bd, idx, label); else note.textContent = `Boundary ${idx + 1} is not in the stored set.`; }
-          catch (e) { note.textContent = `The stored set could not be loaded (${e.message}). The table still lists every boundary's numbers.`; } };
+        const note = $("#shapenote"); note.textContent = `${label} Loading its shape…`;
+        try { const bd = await boundary(pidx, key); if (want !== idx) return; if (bd) showBd(bd, idx, label); else note.textContent = `${label} Its shape is not in the stored set.`; }
+        catch (e) { if (want === idx) note.textContent = `${label} Its shape could not be loaded (${e.message}). The table still lists every boundary's numbers.`; }
       });
     }
   }
@@ -1280,18 +1326,21 @@ async function pCompare(){
   const fa = (a.payload || [])[0], fo = (o.payload || [])[0];
   if (b.multi) {
     const [sa, so] = await Promise.all([api(`/api/submissions/${A}/set`), api(`/api/submissions/${B}/set`)]);
-    const tol = sa.tolerance, ok = st => st.points.filter(p => p[3] != null && p[3] <= tol), num0 = v => v.toLocaleString("en");
+    const tol = sa.tolerance, ok = st => st.points.filter(p => counts(p, st)), num0 = v => v.toLocaleString("en");
     const stat = (x, st) => { const k = ok(st), c = EX(x).context || {};
-      return [num0(st.points.length), num0(k.length), fmt(x.score, 6), x.credit > 0 ? "+" + fmt(x.credit, 6) : "0",
-        num0(c.points_on_front_then ?? 0) + " → " + num0(c.points_on_front_now ?? 0),
-        k.length ? fmt(Math.min(...k.map(p => p[1])), 4) : "–", k.length ? fmt(Math.max(...k.map(p => p[2])), 4) : "–"]; };
-    const ra = stat(a, sa), rb = stat(o, so), lab = ["Boundaries", "That count (within the tolerance)", "Own hypervolume", "New area when it landed", "Points on the front: when it landed → today", "Lowest aspect ratio that counts", "Longest L∇B that counts"];
+      return [num0(st.points.length), num0(k.length), x.score, x.credit > 0 ? x.credit : 0,
+        num0(c.points_on_front_then ?? 0) + " → " + num0(c.points_on_front_now ?? 0), num0(c.points_already_on_front ?? 0),
+        k.length ? Math.min(...k.map(p => p[1])) : null, k.length ? Math.max(...k.map(p => p[2])) : null]; };
+    const lab = ["Boundaries", `That count (aspect ratio below ${SCORED_AR}, within the tolerance)`, "Own hypervolume", "New area when it landed", "New points on the front: when it landed → today", "Copies of points already on the front", "Lowest aspect ratio that counts", "Longest L∇B that counts"];
+    const pair = (x, y, i) => { if (typeof x !== "number" || typeof y !== "number") return [x ?? "–", y ?? "–"];
+      const [u, v] = numPair(x, y, 4); return i === 3 ? [x > 0 ? "+" + u : "0", y > 0 ? "+" + v : "0"] : [u, v]; };
+    const ra = stat(a, sa), rb = stat(o, so), both = lab.map((_, i) => pair(ra[i], rb[i], i));
     $("#app").innerHTML = head + `<div class="cards2">${card(a, "ca")}${card(o, "cb")}</div><section class="panel"><h3>Both sets against the front today</h3><p class="desc legend"><span class="dot ca"></span>${esc(A)} (${num0(sa.points.length)} boundaries) <span class="dot cb"></span>${esc(B)} (${num0(so.points.length)}) <span class="lg"></span>Front today</p><div id="pairchart" class="setchart"></div>
-      <div class="scroll"><table class="num cmpt"><thead><tr><th>Quantity</th><th class="r">${esc(A)}</th><th class="r">${esc(B)}</th></tr></thead><tbody>${lab.map((l, i) => `<tr><td>${l}</td><td class="r">${ra[i]}</td><td class="r">${rb[i]}</td></tr>`).join("")}</tbody></table></div></section>`;
-    const el = $("#pairchart"), merged = {tolerance: tol, points: sa.points.map(p => [...p.slice(0, 4), false])};
+      <div class="scroll"><table class="num cmpt"><thead><tr><th>Quantity</th><th class="r">${esc(A)}</th><th class="r">${esc(B)}</th></tr></thead><tbody>${lab.map((l, i) => `<tr><td>${esc(l)}</td><td class="r">${both[i][0]}</td><td class="r">${both[i][1]}</td></tr>`).join("")}</tbody></table></div></section>`;
+    const el = $("#pairchart"), merged = {tolerance: tol, scored_region: sa.scored_region, points: sa.points.map(p => [...p.slice(0, 4), false, null, false, false, counts(p, sa)])};
     const g = setChart(el, merged, [{pts: sa.front_now || [], col: "var(--ink)"}], null, {small: true, extent: so.points,
       label: `${A}: ${num0(sa.points.length)} boundaries as dots, ${B}: ${num0(so.points.length)} as squares, by aspect ratio and L∇B, with the community front today. The table below gives the same comparison in numbers.`});
-    el.querySelector("svg").insertAdjacentHTML("beforeend", so.points.filter(p => Number.isFinite(p[1]) && Number.isFinite(p[2])).map(p => `<rect x="${(g.X(p[1]) - 2.6).toFixed(1)}" y="${(g.Y(p[2]) - 2.6).toFixed(1)}" width="5.2" height="5.2" fill="var(--hbeta)" fill-opacity="${p[3] != null && p[3] <= tol ? .8 : 0}" stroke="var(--hbeta)" stroke-width="1"/>`).join(""));
+    el.querySelector("svg").insertAdjacentHTML("beforeend", so.points.filter(p => Number.isFinite(p[1]) && Number.isFinite(p[2])).map(p => `<rect x="${(g.X(p[1]) - 2.6).toFixed(1)}" y="${(g.Y(p[2]) - 2.6).toFixed(1)}" width="5.2" height="5.2" fill="var(--hbeta)" fill-opacity="${counts(p, so) ? .8 : 0}" stroke="var(--hbeta)" stroke-width="1"/>`).join(""));
     fixLinks($("#app")); wire(); return;
   }
   let f = 0, fade = 1, mode = "overlay", diffOnly = true;
@@ -1305,6 +1354,7 @@ async function pCompare(){
     : `<p class="desc">One of the two has no stored boundary to draw.</p>`}`;
   fixLinks($("#app")); wire();
   if (!(fa && fo)) return;
+  centerCoefs($("#app"));
   const draw = () => { $("#cmpshape").innerHTML = overlaySVG(fa, fo, f, fade, {mode, la: A, lo: B}); $("#faderow").hidden = mode !== "overlay"; };
   const tab = () => { $("#cmptab").innerHTML = metricTable(a, o, b, diffOnly, A, B); };
   draw(); tab();
