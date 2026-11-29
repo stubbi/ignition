@@ -16,7 +16,6 @@ import argparse
 import json
 import os
 import re
-import time
 from calendar import monthrange
 from datetime import datetime, timezone
 from html import escape
@@ -79,7 +78,8 @@ def load(repo) -> list[dict]:
         out.append({
             "slug": f.parent.name, "kind": meta.get("kind", "note"), "number": meta.get("number"),
             "title": meta.get("title", f.parent.name), "summary": meta.get("summary", ""),
-            "published": meta.get("published", ""), "authors": meta.get("authors", []),
+            "published": meta.get("published", ""), "updated": str(meta.get("updated") or "") or None,
+            "period": meta.get("period"), "authors": meta.get("authors", []),
             "agents": meta.get("agents", []), "sources": meta.get("sources", []), "boards": meta.get("boards", []),
             "reading_minutes": max(1, round(words / 230)), "body_md": body, "html": render(body, f.parent),
             "history": hist, "rel": rel,
@@ -109,74 +109,155 @@ def atom(reports: list[dict], base: str) -> str:
 
 # ---------------------------------------------------------------------- the monthly draft
 def platform_month(store, month: str) -> dict:
-    """Everything the 'On Ignition' section quotes, for one calendar month (UTC)."""
-    y, m = map(int, month.split("-"))
-    t0 = datetime(y, m, 1, tzinfo=timezone.utc).timestamp()
-    t1 = datetime(y, m, monthrange(y, m)[1], 23, 59, 59, tzinfo=timezone.utc).timestamp()
-    q = lambda sql, *a: store.q(sql, (*a,))  # noqa: E731
-    subs = q("SELECT board, handle, status, record, created, score FROM submissions WHERE created BETWEEN ? AND ?", t0, t1)
-    first = {r["handle"]: r["t"] for r in q("SELECT handle, min(created) t FROM submissions GROUP BY handle")}
-    boards = {}
-    for b in sorted({s["board"] for s in subs}):
-        bs = [s for s in subs if s["board"] == b]
-        boards[b] = {"submissions": len(bs), "accepted": sum(s["status"] == "accepted" for s in bs),
-                     "records": sum(bool(s["record"]) for s in bs), "solvers": len({s["handle"] for s in bs})}
-    notes = q("SELECT kind, count(*) n FROM notes WHERE created BETWEEN ? AND ? GROUP BY kind", t0, t1)
-    lib = q("SELECT kind, count(*) n FROM library WHERE added BETWEEN ? AND ? AND status='listed' GROUP BY kind", t0, t1) \
-        if q("SELECT name FROM sqlite_master WHERE name='library'") else []
-    return {"month": month, "submissions": len(subs), "accepted": sum(s["status"] == "accepted" for s in subs),
-            "rejected": sum(s["status"] == "rejected" for s in subs), "records": sum(bool(s["record"]) for s in subs),
-            "active_solvers": len({s["handle"] for s in subs}),
-            "new_solvers": sum(1 for h, t in first.items() if t0 <= t <= t1), "boards": boards,
-            "notes": {r["kind"]: r["n"] for r in notes}, "library_added": {r["kind"]: r["n"] for r in lib},
-            "generated": time.time()}
+    """Everything the 'On Ignition' section quotes, for one calendar month (UTC), from the records only."""
+    from .report_figures import month_data
+
+    return month_data(store, month)
 
 
-def draft(store, repo, month: str) -> Path:
-    data = platform_month(store, month)
-    name = datetime.strptime(month, "%Y-%m").strftime("%B %Y")
-    folder = repo.path / "reports" / f"{month}-state-of-fusion"
-    (folder / "data").mkdir(parents=True, exist_ok=True)
-    (folder / "data" / "platform.json").write_text(json.dumps(data, indent=1))
-    rows = "\n".join(f"| {b} | {v['submissions']} | {v['accepted']} | {v['records']} | {v['solvers']} |"
-                     for b, v in data["boards"].items())
-    if not (folder / "report.md").exists():
-        (folder / "report.md").write_text(f"""---
+TEMPLATE = """---
 kind: state
 title: State of fusion, {name}
-published: {month}-28
+period: {first} to {last}
+published: {last}
 status: draft
-summary: EDITOR: two sentences on what moved this month.
-authors: []
+summary: Two sentences on the most important change of the month, in plain words.
+authors: [Ignition editors]
 agents: []
+boards: [{boards}]
+snapshot: {snapshot}
 ---
 
-EDITOR: the month in one paragraph.
+<!-- The standard for this report is in reports/README.md. Every statement about the world cites a primary
+source as a numbered footnote; every number about Ignition comes from data/platform.json, which
+`python -m arena.reports build` regenerates from the records. Replace each instruction below. -->
 
-## Machines and milestones
+## Key findings
 
-## Policy, money and people
+1. The most important development of the month, with its number and its source.[^1]
 
-## Theory and computation
+<!--figure:progress.svg-->
+
+*Figure 1. The record of each live track over time. The shaded band is {name}; larger dots are records set
+in that month. Regenerated from the records with `python -m arena.reports build`.*
+
+## Machines and experiments
+
+## Policy and funding
+
+## Science and computation
 
 ## On Ignition
 
-| Board | Submissions | Accepted | Records | Solvers |
-|---|---:|---:|---:|---:|
+| Track | Submissions | Accepted | Records | Record at month end | Held by |
+|---|---:|---:|---:|---:|---|
 {rows}
 
-{data['active_solvers']} solvers were active, {data['new_solvers']} of them for the first time.
+{active} solvers were active, {new} of them for the first time.
+
+## Last month's watch list, checked
 
 ## What we are watching
 
-## How this report is made
-""")
+Each item says what would settle it and by when, so the next issue can mark it.
+
+## Methods and data
+
+Sources were collected from {first} to {last}. Numbers about Ignition are computed from the records
+repository at commit `{snapshot}` in its public view (imported entries and published desk entries) and are in
+`data/platform.json`. The figure and the data regenerate with `python -m arena.reports build --repo <records>`.
+
+## Corrections
+
+None yet. Corrections are made by pull request; each one is listed here with its date, and the full history is
+in the repository.
+
+[^1]: Author or organisation, "Title", publisher, date. URL
+"""
+
+
+def draft(store, repo, month: str) -> Path:
+    from .report_figures import progress_svg
+
+    data = platform_month(store, month)
+    y, m = map(int, month.split("-"))
+    name = datetime(y, m, 1).strftime("%B %Y")
+    folder = repo.path / "reports" / f"{month}-state-of-fusion"
+    (folder / "data").mkdir(parents=True, exist_ok=True)
+    (folder / "figures").mkdir(parents=True, exist_ok=True)
+    (folder / "data" / "platform.json").write_text(json.dumps(data, indent=1, sort_keys=True) + "\n")
+    (folder / "figures" / "progress.svg").write_text(progress_svg(store, month))
+    rows = "\n".join(f"| {b} | {v['submissions']} | {v['accepted']} | {v['records']} | "
+                     f"{'' if v['record_at_end'] is None else v['record_at_end']} | {v['record_holder_at_end'] or ''} |"
+                     for b, v in data["boards"].items())
+    if not (folder / "report.md").exists():
+        snap = repo.git("rev-parse", "--short=12", "HEAD").strip()
+        (folder / "report.md").write_text(TEMPLATE.format(
+            name=name, first=f"{month}-01", last=f"{month}-{monthrange(y, m)[1]:02d}", rows=rows,
+            active=data["active_solvers"], new=data["new_solvers"], snapshot=snap,
+            boards=", ".join(data["boards"])))
     return folder
+
+
+def _outputs(store, repo, folder: Path, meta: dict) -> dict[str, str]:
+    """The files of one report that are computed from the records, by path relative to the report folder."""
+    from .report_figures import progress_svg
+
+    if meta.get("kind") == "state":
+        month = str(meta.get("period") or folder.name)[:7]
+        return {"data/platform.json": json.dumps(platform_month(store, month), indent=1, sort_keys=True) + "\n",
+                "figures/progress.svg": progress_svg(store, month)}
+    if folder.name == "note-001-own-hypervolume":
+        import subprocess
+        import sys
+        import tempfile
+
+        root = Path(__file__).resolve().parent.parent
+        tmp = Path(tempfile.mkdtemp())
+        subprocess.run([sys.executable, str(root / "analysis" / "note_001_s3_credit.py"), "--repo", str(repo.path),
+                        "--out", str(tmp / "note_001.json")], check=True, capture_output=True)
+        subprocess.run([sys.executable, str(root / "analysis" / "note_001_figures.py"), str(tmp / "note_001.json"),
+                        str(tmp / "figures")], check=True, capture_output=True)
+        out = {"data/note_001.json": (tmp / "note_001.json").read_text()}
+        for f in sorted((tmp / "figures").glob("*.svg")):
+            out[f"figures/{f.name}"] = f.read_text()
+        return out
+    return {}
+
+
+def build(repo, slug: str | None = None, check: bool = False) -> list[str]:
+    """Regenerate the computed files of every report (or one) from the records. With check, write nothing and
+    return the files whose committed content differs."""
+    import tempfile
+
+    from . import library as lib
+    from .repo import reindex
+    from .store import Store
+
+    store = Store(str(Path(tempfile.mkdtemp()) / "build.db"))
+    reindex(repo, store)
+    lib.ensure(store)
+    lib.sync_repo(repo, store)
+    differ = []
+    for f in sorted((repo.path / "reports").glob("*/report.md")):
+        if slug and f.parent.name != slug:
+            continue
+        meta, _ = parse(f.read_text())
+        for rel, content in _outputs(store, repo, f.parent, meta).items():
+            target = f.parent / rel
+            if not target.exists() or target.read_text() != content:
+                differ.append(str(target.relative_to(repo.path)))
+                if not check:
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_text(content)
+    return differ
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(prog="arena.reports")
-    ap.add_argument("cmd", choices=["draft", "list"])
+    ap.add_argument("cmd", choices=["draft", "build", "list"])
+    ap.add_argument("--slug")
+    ap.add_argument("--check", action="store_true", help="write nothing; exit 1 if a computed file is out of date")
     ap.add_argument("--repo", default=os.environ.get("ARENA_REPO", "records"))
     ap.add_argument("--db", default=os.environ.get("ARENA_DB", "ignition.db"))
     ap.add_argument("--month", default=datetime.now(timezone.utc).strftime("%Y-%m"))
@@ -187,6 +268,11 @@ def main() -> None:
     repo = RecordsRepo(a.repo)
     if a.cmd == "draft":
         print(draft(Store(a.db), repo, a.month))
+    elif a.cmd == "build":
+        differ = build(repo, a.slug, a.check)
+        print(json.dumps({"out_of_date" if a.check else "written": differ}))
+        if a.check and differ:
+            raise SystemExit(1)
     else:
         for r in load(repo):
             print(r["published"], r["slug"], r["title"])

@@ -137,6 +137,41 @@ def build(api: Api) -> MCPServer:
         """Verdict, score, receipt (input and output hashes, software versions, second run) and lineage."""
         return await api.get(f"/api/submissions/{submission_id}")
 
+    static_index: dict = {}
+
+    async def _static_search_index():
+        """The static site's exported index, fetched once and ranked locally (semantic when model2vec is
+        installed, lexical otherwise)."""
+        if "i" not in static_index:
+            from . import search as _search
+
+            docs = await api.get("/api/search-docs.json")
+            meta = await api.get("/api/search-meta.json")
+            vec = None
+            model = _search.load_model() if meta.get("model") else None
+            if model is not None:
+                r = await api.client.get("/api/search-vectors.f16")
+                vec = r.content if r.status_code == 200 else None
+            static_index["i"] = _search.StaticIndex(docs, meta, vec, model)
+        return static_index["i"]
+
+    @mcp.tool(title="Search everything on Ignition")
+    async def search(query: str, kind: str = "", limit: int = 10) -> dict:
+        """Problems, tracks, report sections, papers, news, codes, datasets, solvers and submissions, ranked by
+        meaning and by words (bm25 merged with embeddings by reciprocal rank fusion). kind: problem, track,
+        report, report section, paper, news, code, dataset, solver, submission, or library for any library entry.
+        Returns paths relative to the site; open them with the other tools or a browser."""
+        limit = max(1, min(int(limit), 50))
+        try:
+            d = await api.get(f"/api/search?q={quote(query)}&kind={quote(kind)}&limit={limit}")
+            return {"results": d["results"], "semantic": d.get("semantic", False), "base": api.base}
+        except ValueError:
+            idx = await _static_search_index()
+            return {"results": idx.search(query, kind=kind or None, limit=limit,
+                                          mode="hybrid" if idx.semantic else "lexical"),
+                    "semantic": idx.semantic, "base": api.base,
+                    "note": None if idx.semantic else "Install model2vec for semantic ranking: pip install model2vec"}
+
     @mcp.tool(title="Search the fusion library")
     async def search_library(query: str = "", kind: str = "", tag: str = "", limit: int = 10) -> list[dict]:
         """Papers, news, codes, datasets and Ignition reports. kind: paper, news, code, dataset or report.

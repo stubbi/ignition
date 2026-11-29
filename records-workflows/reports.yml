@@ -1,0 +1,30 @@
+# Fails when a report's computed numbers or figures no longer match the records: on every pull request that
+# touches reports or submissions, on main, and weekly (re-verification can change old data).
+name: Reports match the records
+on:
+  pull_request:
+    paths: ["reports/**", "submissions/**", "verifier.lock.json"]
+  push:
+    branches: [main]
+    paths: ["reports/**", "submissions/**", "verifier.lock.json"]
+  schedule:
+    - cron: "41 4 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {fetch-depth: 0, persist-credentials: false}
+      - id: pin
+        run: echo "ref=$(jq -r .ref verifier.lock.json)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {repository: "${{ vars.CODE_REPO || 'stubbi/ignition' }}", ref: "${{ steps.pin.outputs.ref }}", path: ignition, persist-credentials: false}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: {python-version: "3.10", cache: pip, cache-dependency-path: ignition/requirements-site.txt}
+      - run: pip install -r ignition/requirements-site.txt
+      - name: Regenerate every computed file and compare
+        run: (cd ignition && python -m arena.reports build --repo "$GITHUB_WORKSPACE" --check)

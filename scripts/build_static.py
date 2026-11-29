@@ -90,6 +90,7 @@ def main() -> None:
                   "/api/commits", "/api/formats", "/api/artifacts", "/api/problems", "/api/reports", "/api/brand"):
             api(p)
         lib = api("/api/library?limit=200", "/api/library")
+        api("/api/library/new?limit=300", "/api/library/new")
         for it in lib["items"]:
             api(f"/api/library/{it['id']}")
         reports = get("/api/reports").json()["reports"]
@@ -136,18 +137,18 @@ def main() -> None:
             if stray:
                 raise SystemExit(f"{sid} links to submissions this site does not publish: {stray}")
 
-        # search index for the browser
-        index = [{"kind": "problem", "label": f"{p['id']}. {p['title']}", "path": f"/problems/{p['id']}",
-                  "text": f"{p['id']} {p['title']} {p['question']}".lower()} for p in problems.PROBLEMS]
-        index += [{"kind": "track", "label": b.title, "path": f"/board/{b.id}", "text": f"{b.id} {b.title}".lower()}
-                  for b in BOARDS.values()]
-        index += [{"kind": "solver", "label": h.removeprefix("hf:"), "path": f"/solver/{quote(h, safe=SAFE)}",
-                   "text": h.lower()} for h in sorted(handles)]
-        index += [{"kind": it["kind"], "label": it["title"],
-                   "path": it["url"] if it["kind"] == "report" else f"/library/{it['id']}",
-                   "text": f"{it['title']} {it.get('authors', '')} {it.get('tags', '')}".lower()} for it in lib["items"]]
-        index += [{"kind": "submission", "label": s, "path": f"/s/{s}", "text": s.lower()} for s in sids]
+        # Search: the full index (documents and vectors) for agents, a compact one for the browser.
+        from arena import content as _content
+        from arena import search as _search
+
+        from arena.server import repo as _repo
+
+        idx = _search.rebuild(st, _content.reports_cached(_repo))
+        meta = idx.export(out / "api")
+        index = [{"kind": d["kind"], "label": d["label"], "path": d["path"],
+                  "text": (d["label"] + " " + d["text"][:400]).lower()} for d in idx.docs]
         (out / "api" / "search-index.json").write_text(json.dumps(index, separators=(",", ":")))
+        print(json.dumps({"search_docs": len(idx.docs), "semantic": meta["model"]}))
 
         # ---- pages
         for p in ("/", "/problems", "/leaderboards", "/live", "/dead-ends", "/library", "/reports", "/records",

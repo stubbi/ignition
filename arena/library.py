@@ -23,6 +23,7 @@ import hashlib
 import json
 import os
 import re
+import sys
 import time
 import urllib.parse
 import urllib.request
@@ -36,6 +37,8 @@ FORMAT = "library-item.v1"
 KINDS = ("paper", "news", "code", "dataset", "report")
 KIND_LABEL = {"paper": "Paper", "news": "News", "code": "Code", "dataset": "Dataset", "report": "Ignition report"}
 USER_AGENT = "ignition.cafe library ingester (mailto:library@ignition.cafe)"
+# Without an Accept header some sites (the FIA's, for one) answer a script with an HTML page instead of the feed.
+ACCEPT = "application/rss+xml, application/atom+xml, application/xml;q=0.9, application/json;q=0.9, */*;q=0.8"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS library (
@@ -295,17 +298,29 @@ def _index(store: Store, it: dict) -> None:
                            it.get("source") or ""))
 
 
-def add(store: Store, item: dict, added_by: str = "ignition", repo=None, message: str | None = None) -> dict:
-    """Add or update an item. With a repo, the item is written to library/<kind>/<id>.json and committed."""
+def add(store: Store, item: dict, added_by: str = "ignition", repo=None, message: str | None = None,
+        commit: bool = True) -> dict:
+    """Add or update an item. With a repo, the item is written to library/<kind>/<id>.json and committed,
+    or only staged when commit is False (collection runs commit once, see commit_staged)."""
     ensure(store)
     it = normalise(item, added_by)
     if repo is not None:
-        it["commit_sha"] = write_repo(repo, it, message)
+        it["commit_sha"] = write_repo(repo, it, message, commit)
     _index(store, it)
     return it
 
 
-def write_repo(repo, it: dict, message: str | None = None) -> str:
+def commit_staged(repo, message: str) -> str | None:
+    """One commit for everything a collection run staged under library/; None when nothing changed."""
+    from .repo import BOT_EMAIL, BOT_NAME
+
+    with repo.lock:
+        if not repo.git("diff", "--cached", "--name-only", "--", "library").strip():
+            return None
+        return repo._commit(message, BOT_NAME, BOT_EMAIL, _now(), _now())
+
+
+def write_repo(repo, it: dict, message: str | None = None, commit: bool = True) -> str:
     from .repo import BOT_EMAIL, BOT_NAME, author_of
 
     rel = Path("library") / it["kind"] / f"{it['id']}.json"
@@ -314,7 +329,7 @@ def write_repo(repo, it: dict, message: str | None = None) -> str:
         body = {k: v for k, v in it.items() if k not in ("commit_sha",) and v not in (None, "")}
         (repo.path / rel).write_text(json.dumps(body, indent=2, ensure_ascii=False) + "\n")
         repo.git("add", str(rel))
-        if not repo.git("status", "--porcelain", str(rel)).strip():
+        if not commit or not repo.git("status", "--porcelain", str(rel)).strip():
             return repo.git("rev-parse", "HEAD").strip()
         name, email = author_of(it.get("added_by", "ignition")) if it.get("added_by") not in (None, "ignition") \
             else (BOT_NAME, BOT_EMAIL)
@@ -451,7 +466,31 @@ def csl(it: dict) -> dict:
 # ---------------------------------------------------------------------- ingestion (network, run by CronJobs)
 ARXIV_QUERY = ('(cat:physics.plasm-ph AND (abs:stellarator OR abs:tokamak OR abs:fusion OR abs:"magnetic confinement")) '
                'OR (abs:"fusion energy" AND (cat:cs.LG OR cat:cs.AI)) OR (abs:"magnetohydrostatic" AND cat:math.AP)')
-FEEDS: list[dict] = []  # {"url": ..., "source": ...}; add verified RSS/Atom feeds of agencies, labs and journals here
+# News feeds checked on 2026-11-29 (each answered with items). "match" keeps only items whose title names
+# fusion, a fusion device, plasma or tritium.
+# EUROfusion, ITER, IPP, PPPL and ANS had no reachable feed that day.
+FEEDS: list[dict] = [
+    {"url": "https://www.fusionindustryassociation.org/feed/", "source": "Fusion Industry Association"},
+    {"url": "https://news.mit.edu/topic/mitfusion-rss.xml", "source": "MIT News", "match": True},
+    {"url": "https://www.world-nuclear-news.org/rss", "source": "World Nuclear News", "match": True},
+    {"url": "https://www.iaea.org/feeds/topnews", "source": "IAEA", "match": True},
+]
+# Journals collected through OpenAlex (CC0 metadata; no abstracts are stored). "match": title must mention a
+# fusion term, for journals that also publish space and laboratory plasma physics.
+JOURNALS: list[dict] = [
+    {"issn": "0029-5515", "name": "Nuclear Fusion"},
+    {"issn": "0741-3335", "name": "Plasma Physics and Controlled Fusion"},
+    {"issn": "0920-3796", "name": "Fusion Engineering and Design"},
+    {"issn": "1536-1055", "name": "Fusion Science and Technology"},
+    {"issn": "2352-1791", "name": "Nuclear Materials and Energy"},
+    {"issn": "0164-0313", "name": "Journal of Fusion Energy"},
+    {"issn": "1070-664X", "name": "Physics of Plasmas", "match": True},
+    {"issn": "0022-3778", "name": "Journal of Plasma Physics", "match": True},
+]
+NEWS_TERMS = re.compile(r"fusion|tokamak|stellarator|\bITER\b|plasma|tritium", re.I)
+FUSION_TERMS = re.compile(r"fusion|tokamak|stellarator|confinement|divertor|tritium|burning plasma|iter\b|"
+                          r"magnetic island|flux surface|gyrokinetic|edge localized|elm\b|disruption|blanket|"
+                          r"plasma-facing|neutron", re.I)
 
 AUTO_TAGS = {"stellarator": "stellarator", "tokamak": "tokamak", "quasisymmetr": "quasisymmetry",
              "quasi-isodynamic": "stellarator", "coil": "coils", "blanket": "n3-breeding-blanket",
@@ -462,14 +501,15 @@ AUTO_TAGS = {"stellarator": "stellarator", "tokamak": "tokamak", "quasisymmetr":
 
 
 def _get(url: str, timeout: int = 60) -> bytes:
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": ACCEPT})
     with urllib.request.urlopen(req, timeout=timeout) as r:  # noqa: S310 (fixed https hosts)
         return r.read()
 
 
 def ingest_arxiv(store: Store, days: int = 7, max_results: int = 300, repo=None) -> int:
-    """arXiv API, newest first; one request per 3 s as arXiv asks. New items enter as 'proposed' so an
-    editor writes the summary before listing; the CC0 abstract's first sentence is kept as a stub."""
+    """arXiv API, newest first; one request per 3 s as arXiv asks. New items enter as 'indexed': public and
+    searchable at once, with the CC0 abstract's first sentence as a stub until a summary is written."""
+    ensure(store)
     ns = {"a": "http://www.w3.org/2005/Atom"}
     cutoff = _now() - days * 86400
     n, start = 0, 0
@@ -488,7 +528,7 @@ def ingest_arxiv(store: Store, days: int = 7, max_results: int = 300, repo=None)
                 stop = True
                 break
             aid = e.findtext("a:id", default="", namespaces=ns).rsplit("/abs/", 1)[-1].split("v")[0]
-            if store.q("SELECT 1 FROM library WHERE arxiv=?", (aid,)):
+            if store.q("SELECT 1 FROM library WHERE arxiv=?", (aid,)) or known_title(store, e.findtext("a:title", default="", namespaces=ns)):
                 continue
             title = " ".join(e.findtext("a:title", default="", namespaces=ns).split())
             abstract = " ".join(e.findtext("a:summary", default="", namespaces=ns).split())
@@ -499,7 +539,7 @@ def ingest_arxiv(store: Store, days: int = 7, max_results: int = 300, repo=None)
                         "url": f"https://arxiv.org/abs/{aid}", "arxiv": aid,
                         "summary": re.split(r"(?<=[.!?])\s", abstract, maxsplit=1)[0][:400],
                         "summary_by": "arXiv abstract (CC0), first sentence", "tags": " ".join(sorted(tags)),
-                        "status": "proposed"}, added_by="arxiv-ingester", repo=repo)
+                        "status": "indexed"}, added_by="arxiv-ingester", repo=repo, commit=False)
             n += 1
         if stop:
             break
@@ -525,22 +565,117 @@ def enrich_openalex(store: Store, limit: int = 200) -> int:
     return n
 
 
-def ingest_feeds(store: Store, repo=None) -> int:
-    n = 0
+def _date(text: str) -> str:
+    """ISO date from an RSS (RFC 822) or Atom (ISO 8601) timestamp; empty when it cannot be read."""
+    text = (text or "").strip()
+    m = re.match(r"^(\d{2})-(\d{2})-(\d{2})\b", text)  # the IAEA writes yy-mm-dd
+    if m:
+        return f"20{m[1]}-{m[2]}-{m[3]}"
+    try:
+        return datetime.fromisoformat(text.replace("Z", "+00:00")).date().isoformat()
+    except ValueError:
+        pass
+    try:
+        from email.utils import parsedate_to_datetime
+
+        return parsedate_to_datetime(text).date().isoformat()
+    except (TypeError, ValueError):
+        return ""
+
+
+def title_key(title: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "", (title or "").lower())[:120]
+
+
+def known_title(store: Store, title: str) -> bool:
+    """A preprint and its journal version share a title; keep one entry."""
+    key = title_key(title)
+    if len(key) < 20:
+        return False
+    return any(title_key(r["title"]) == key for r in store.q("SELECT title FROM library WHERE kind='paper'"))
+
+
+def ingest_feeds(store: Store, repo=None, days: int = 30) -> int:
+    """Agency, lab and press news: title, link, date and source only; the text stays with the publisher."""
+    ensure(store)
+    n, cutoff = 0, datetime.fromtimestamp(_now() - days * 86400, timezone.utc).date().isoformat()
     for feed in FEEDS:
-        root = ET.fromstring(_get(feed["url"], 30))
+        try:
+            root = ET.fromstring(_get(feed["url"], 30))
+        except Exception as e:  # noqa: BLE001 - one feed being down must not stop the others
+            print(f"feed {feed['source']}: {type(e).__name__}: {str(e)[:120]}", file=sys.stderr)
+            continue
         for it in root.iter():
             if not (it.tag.endswith("item") or it.tag.endswith("entry")):
                 continue
-            title = next((c.text for c in it if c.tag.endswith("title")), "") or ""
-            link = next((c.text or c.get("href") for c in it if c.tag.endswith("link")), "") or ""
-            date = next((c.text for c in it if c.tag.endswith(("pubDate", "updated", "published"))), "") or ""
-            if title and link and not store.q("SELECT 1 FROM library WHERE url=?", (link.strip(),)):
-                add(store, {"kind": "news", "title": title.strip(), "url": link.strip(), "published": date[:10],
-                            "source": feed["source"], "summary": "", "tags": "news", "status": "proposed"},
-                    added_by="feed-ingester", repo=repo)
-                n += 1
+            title = " ".join((next((c.text for c in it if c.tag.endswith("title")), "") or "").split())
+            link = (next((c.text or c.get("href") for c in it if c.tag.endswith("link")), "") or "").strip()
+            date = _date(next((c.text for c in it if c.tag.endswith(("pubDate", "updated", "published", "date"))), ""))
+            if not title or not link.startswith("http") or (date and date < cutoff):
+                continue
+            if feed.get("match") and not NEWS_TERMS.search(title):
+                continue
+            link = re.sub(r"^http://", "https://", link)
+            if store.q("SELECT 1 FROM library WHERE url=?", (link,)):
+                continue
+            add(store, {"kind": "news", "title": title, "url": link, "published": date, "source": feed["source"],
+                        "summary": "", "tags": "news", "status": "indexed"},
+                added_by="feed-ingester", repo=repo, commit=False)
+            n += 1
     return n
+
+
+def ingest_journals(store: Store, days: int = 10, repo=None) -> int:
+    """New articles in the fusion journals from OpenAlex: title, authors, venue, date, DOI and open-access link."""
+    ensure(store)
+    since = datetime.fromtimestamp(_now() - days * 86400, timezone.utc).date().isoformat()
+    n = 0
+    for j in JOURNALS:
+        cursor = "*"
+        while cursor:
+            url = "https://api.openalex.org/works?" + urllib.parse.urlencode({
+                "filter": f"primary_location.source.issn:{j['issn']},from_publication_date:{since},type:article",
+                "select": "id,doi,title,publication_date,authorships,open_access,cited_by_count,primary_location",
+                "per-page": 100, "cursor": cursor, "mailto": "editors@ignition.cafe"})
+            try:
+                d = json.loads(_get(url, 60))
+            except Exception as e:  # noqa: BLE001
+                print(f"OpenAlex {j['name']}: {type(e).__name__}: {str(e)[:120]}", file=sys.stderr)
+                break
+            for w in d.get("results") or []:
+                title = " ".join((w.get("title") or "").split())
+                doi = (w.get("doi") or "").removeprefix("https://doi.org/")
+                if not title or not doi or (j.get("match") and not FUSION_TERMS.search(title)):
+                    continue
+                if store.q("SELECT 1 FROM library WHERE lower(doi)=?", (doi.lower(),)) or known_title(store, title):
+                    continue
+                names = [a.get("author", {}).get("display_name") or "" for a in w.get("authorships") or []]
+                authors = "; ".join(x for x in names[:12] if x) + ("; et al." if len(names) > 12 else "")
+                low = title.lower()
+                tags = {t for k, t in AUTO_TAGS.items() if k in low} | {"journal"}
+                oa = (w.get("open_access") or {}).get("oa_url")
+                add(store, {"kind": "paper", "title": title, "authors": authors, "published": w.get("publication_date"),
+                            "source": j["name"], "url": f"https://doi.org/{doi}", "doi": doi,
+                            "code_url": None, "data_url": None, "ext_id": w.get("id"),
+                            "cited_by": int(w.get("cited_by_count") or 0), "summary": "",
+                            "summary_by": "", "tags": " ".join(sorted(tags)), "status": "indexed",
+                            "license": "open access" if oa else None},
+                    added_by="journal-ingester", repo=repo, commit=False)
+                n += 1
+            cursor = (d.get("meta") or {}).get("next_cursor")
+            time.sleep(0.2)
+    return n
+
+
+def collect(store: Store, repo, days: int = 10) -> dict:
+    """The daily collection: arXiv, journals and news, committed to the records repository as one commit."""
+    sync_repo(repo, store)
+    got = {"arxiv": ingest_arxiv(store, days, repo=repo), "journals": ingest_journals(store, days, repo=repo),
+           "news": ingest_feeds(store, repo=repo)}
+    total = sum(got.values())
+    got["commit"] = commit_staged(repo, f"Library: collect {total} new entries ({', '.join(f'{v} {k}' for k, v in got.items())})\n\n"
+                                        "Collected automatically and listed as not yet summarised.") if total else None
+    return got
 
 
 def seed(store: Store, repo=None) -> int:
@@ -570,7 +705,7 @@ def seed(store: Store, repo=None) -> int:
 
 def main() -> None:
     ap = argparse.ArgumentParser(prog="arena.library")
-    ap.add_argument("cmd", choices=["seed", "sync", "arxiv", "openalex", "feeds", "export"])
+    ap.add_argument("cmd", choices=["seed", "sync", "collect", "arxiv", "journals", "openalex", "feeds", "export"])
     ap.add_argument("--db", default=os.environ.get("ARENA_DB", "ignition.db"))
     ap.add_argument("--repo", default=os.environ.get("ARENA_REPO"))
     ap.add_argument("--days", type=int, default=7)
@@ -587,8 +722,12 @@ def main() -> None:
         print(json.dumps({"seeded": seed(store, repo)}))
     elif a.cmd == "sync":
         print(json.dumps({"indexed": sync_repo(repo, store)}))
+    elif a.cmd == "collect":
+        print(json.dumps(collect(store, repo, a.days)))
     elif a.cmd == "arxiv":
         print(json.dumps({"arxiv": ingest_arxiv(store, a.days, repo=repo)}))
+    elif a.cmd == "journals":
+        print(json.dumps({"journals": ingest_journals(store, a.days, repo=repo)}))
     elif a.cmd == "openalex":
         print(json.dumps({"openalex": enrich_openalex(store)}))
     elif a.cmd == "feeds":

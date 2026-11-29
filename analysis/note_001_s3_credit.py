@@ -1,8 +1,12 @@
 """Ignition technical note 1: on the S3 board, does ranking by own hypervolume reward progress?
 
-Reproduce:
-    python -m arena.repo reindex --repo <records repo> --db /tmp/n1.db
-    python analysis/note_001_s3_credit.py --db /tmp/n1.db --out analysis/out/note_001.json
+Reproduce (reads the records repository directly; no database):
+    python analysis/note_001_s3_credit.py --repo <records repo> --out note_001.json
+or, with the figures, `python -m arena.reports build --repo <records repo> --slug note-001-own-hypervolume`.
+
+Each submission's points are its feasible points as recorded: objectives.json for imported entries, the
+receipt's per-boundary results for entries verified here. (The rebuilt index keeps only points that are on
+the community front, so it cannot give a submission's own hypervolume.)
 
 Three measures per solver, all on the official S3 objective (minimise -L_gradB and aspect ratio,
 reference point (1, 20)):
@@ -24,8 +28,8 @@ from collections import defaultdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from arena.boards import BOARDS  # noqa: E402
 from arena.pareto import REFERENCE_POINT, front, hypervolume  # noqa: E402
-from arena.store import Store  # noqa: E402
 
 BOARD = "s3-mhd-stable"
 
@@ -40,17 +44,33 @@ def kendall_tau(a: list[str], b: list[str]) -> float:
     return s / (n * (n - 1) / 2) if n > 1 else 1.0
 
 
+def from_records(repo: Path) -> tuple[list[dict], dict]:
+    """Accepted S3 submissions in the public view, in submission order, and each one's feasible points."""
+    tol = BOARDS[BOARD].tolerance
+    subs, pts = [], {}
+    for mf in sorted((repo / "submissions" / BOARD).glob("*/*/*/meta.json")):
+        d = mf.parent
+        m = json.loads(mf.read_text())
+        rc = json.loads((d / "receipt.json").read_text()) if (d / "receipt.json").exists() else {}
+        if rc.get("status") != "accepted" or (m.get("source") == "arena" and m.get("visibility") != "public"):
+            continue
+        subs.append({"id": m["id"], "handle": m["handle"], "created": m["created"]})
+        if (d / "objectives.json").exists():
+            pts[m["id"]] = [(float(x), float(y)) for x, y, f, _ in json.loads((d / "objectives.json").read_text())
+                            if f <= tol]
+        else:
+            pts[m["id"]] = [(float(r["point"][0]), float(r["point"][1])) for r in rc.get("results") or []
+                            if r.get("feasible")]
+    subs.sort(key=lambda s: (s["created"], s["id"]))
+    return subs, pts
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--db", required=True)
+    ap.add_argument("--repo", required=True, help="the records repository")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
-    st = Store(a.db)
-    subs = st.q("SELECT id, handle, created FROM submissions WHERE board=? AND status='accepted' ORDER BY created, id",
-                (BOARD,))
-    pts = defaultdict(list)
-    for r in st.q("SELECT submission, x, y FROM front_points WHERE board=?", (BOARD,)):
-        pts[r["submission"]].append((r["x"], r["y"]))
+    subs, pts = from_records(Path(a.repo))
 
     own = defaultdict(float)
     moved = defaultdict(float)

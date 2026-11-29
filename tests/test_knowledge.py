@@ -1,0 +1,155 @@
+"""Search, library collection, report builds and structured data."""
+
+import json
+import os
+from pathlib import Path
+
+os.environ.setdefault("ARENA_FAKE_EVAL", "1")
+
+import pytest  # noqa: E402
+
+from arena import content, reports, search  # noqa: E402
+from arena import library as lib  # noqa: E402
+from arena.repo import RecordsRepo  # noqa: E402
+from arena.store import Store  # noqa: E402
+
+CASES = json.loads((Path(__file__).parent / "search_cases.json").read_text())
+REPORT = """---
+kind: state
+title: State of fusion, May 2026
+period: 2026-05-01 to 2026-05-31
+published: 2026-06-02
+updated: 2026-06-03
+status: published
+summary: A month.
+authors: [Ignition editors]
+---
+
+## Key findings
+
+1. Coils got simpler.[^a]
+
+## Corrections
+
+None yet.
+
+[^a]: Someone, "Coils", 2026. https://example.org/coils
+"""
+
+
+@pytest.fixture()
+def world(tmp_path):
+    repo = RecordsRepo(tmp_path / "records")
+    st = Store(tmp_path / "k.db")
+    lib.seed(st, repo)
+    d = repo.path / "reports" / "2026-05-state-of-fusion"
+    d.mkdir(parents=True)
+    (d / "report.md").write_text(REPORT)
+    return st, repo
+
+
+def _mrr(idx, cases, mode):
+    rr = []
+    for q, gold in cases:
+        ids = [h["id"] for h in idx.search(q, limit=10, mode=mode)]
+        rr.append(next((1 / (n + 1) for n, i in enumerate(ids) if i in gold), 0.0))
+    return sum(rr) / len(rr)
+
+
+def test_lexical_search_finds_problems_tracks_and_library(world):
+    st, repo = world
+    idx = search.Index(search.documents(st, reports.load(repo)), None)
+    known = {d["id"] for d in idx.docs}
+    cases = [(q, set(g) & known) for q, g in CASES if set(g) & known]
+    assert len(cases) >= 20
+    assert _mrr(idx, cases, "lexical") >= 0.8
+    kinds = {d["kind"] for d in idx.docs}
+    assert {"problem", "track", "report", "report section", "paper", "code", "dataset", "news"} <= kinds
+
+
+def test_semantic_ranking_when_the_model_is_available(world):
+    model = search.load_model()
+    if model is None:
+        pytest.skip("model2vec or its model is not available here")
+    st, repo = world
+    idx = search.Index(search.documents(st, reports.load(repo)), model)
+    known = {d["id"] for d in idx.docs}
+    cases = [(q, set(g) & known) for q, g in CASES if set(g) & known]
+    assert _mrr(idx, cases, "hybrid") >= 0.85
+    for q, gold in cases:  # every query has a relevant answer in the first ten
+        assert gold & {h["id"] for h in idx.search(q, limit=10)}, q
+    for h in idx.related("problem:P11", 6, prefix="library:"):
+        assert h["score"] >= search.RELATED_MIN
+
+
+def test_exported_index_ranks_the_same(world, tmp_path):
+    st, repo = world
+    idx = search.Index(search.documents(st, reports.load(repo)), None)
+    idx.export(tmp_path / "api")
+    docs = json.loads((tmp_path / "api" / "search-docs.json").read_text())
+    meta = json.loads((tmp_path / "api" / "search-meta.json").read_text())
+    back = search.StaticIndex(docs, meta, None)
+    for q, _ in CASES[:10]:
+        assert [h["id"] for h in back.search(q, mode="lexical")][:5] == [h["id"] for h in idx.search(q, mode="lexical")][:5]
+
+
+ARXIV = b"""<feed xmlns="http://www.w3.org/2005/Atom"><entry><id>http://arxiv.org/abs/2611.00001v1</id>
+<published>2099-01-01T00:00:00Z</published><title>Coil  complexity of stellarators</title>
+<summary>We study coils. More text.</summary><author><name>A. Author</name></author></entry></feed>"""
+OPENALEX = {"results": [
+    {"id": "W1", "doi": "https://doi.org/10.1/x", "title": "Coil complexity of stellarators", "publication_date": "2099-01-02",
+     "authorships": [], "cited_by_count": 0},
+    {"id": "W2", "doi": "https://doi.org/10.1/y", "title": "Divertor heat loads in a tokamak", "publication_date": "2099-01-02",
+     "authorships": [{"author": {"display_name": "B. Author"}}], "cited_by_count": 3},
+    {"id": "W3", "doi": "https://doi.org/10.1/z", "title": "Magnetic reconnection in the solar corona",
+     "publication_date": "2099-01-02", "authorships": [], "cited_by_count": 0}], "meta": {"next_cursor": None}}
+RSS = b"""<rss><channel><item><title>Fusion plant licensed</title><link>http://example.org/a</link>
+<pubDate>26-11-26  17:00</pubDate></item><item><title>Fission news</title><link>https://example.org/b</link>
+<pubDate>Wed, 25 Nov 2099 14:20:50 +0000</pubDate></item></channel></rss>"""
+
+
+def test_collection_commits_once_and_deduplicates(world, monkeypatch):
+    st, repo = world
+    monkeypatch.setattr(lib, "_now", lambda: 4070908800.0)  # 2099-01-03
+    monkeypatch.setattr(lib.time, "sleep", lambda s: None)
+    monkeypatch.setattr(lib, "JOURNALS", [{"issn": "1070-664X", "name": "Physics of Plasmas", "match": True}])
+    monkeypatch.setattr(lib, "FEEDS", [{"url": "https://feed", "source": "Agency", "match": True}])
+
+    def fake(url, timeout=60):
+        if "arxiv" in url:
+            return ARXIV if "start=0" in url else b'<feed xmlns="http://www.w3.org/2005/Atom"></feed>'
+        if "openalex" in url:
+            return json.dumps(OPENALEX).encode()
+        return RSS
+
+    monkeypatch.setattr(lib, "_get", fake)
+    before = repo.git("rev-list", "--count", "HEAD").strip()
+    got = lib.collect(st, repo, days=10)
+    assert got["arxiv"] == 1 and got["journals"] == 1 and got["news"] == 0
+    assert int(repo.git("rev-list", "--count", "HEAD").strip()) == int(before) + 1
+    rows = {r["title"]: r for r in st.q("SELECT * FROM library WHERE status='indexed'")}
+    assert set(rows) == {"Coil complexity of stellarators", "Divertor heat loads in a tokamak"}  # same title kept once
+    assert lib._date("26-11-26  17:00") == "2026-11-26"
+    assert lib._date("Wed, 25 Nov 2099 14:20:50 +0000") == "2099-11-25"
+
+
+def test_report_build_is_deterministic_and_check_finds_drift(world):
+    st, repo = world
+    written = reports.build(repo)
+    assert "reports/2026-05-state-of-fusion/data/platform.json" in written
+    assert reports.build(repo, check=True) == []
+    f = repo.path / "reports" / "2026-05-state-of-fusion" / "data" / "platform.json"
+    f.write_text(f.read_text().replace('"submissions": 0', '"submissions": 1', 1))
+    assert reports.build(repo, check=True) == ["reports/2026-05-state-of-fusion/data/platform.json"]
+
+
+def test_report_and_library_pages_carry_honest_structured_data(world):
+    st, repo = world
+    content.reports_cached.__globals__["_cache"]["t"] = 0
+    _, _, _, ld = content.meta("/reports/2026-05-state-of-fusion", "https://x", st, repo, "ignition.cafe")
+    assert ld[0]["@type"] == ["ScholarlyArticle", "Report"] and ld[0]["citation"] == ["https://example.org/coils"]
+    assert ld[0]["dateModified"] and ld[0]["breadcrumb"]["@type"] == "BreadcrumbList"
+    iid = st.q("SELECT id FROM library WHERE kind='paper' LIMIT 1")[0]["id"]
+    _, _, _, ld = content.meta(f"/library/{iid}", "https://x", st, repo, "ignition.cafe")
+    assert ld[0]["@type"] == "WebPage" and ld[0]["about"]["@type"] == "ScholarlyArticle"
+    assert ld[0]["url"] == f"https://x/library/{iid}"

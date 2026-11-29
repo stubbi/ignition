@@ -303,6 +303,17 @@ table.lb tr.top td{background:color-mix(in srgb,var(--he) 12%,transparent)}
 .info3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:26px;margin-top:34px}
 /* library and reports */
 .libbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 12px}
+.toc{border-left:2px solid var(--rule);padding:2px 0 2px 16px;margin:0 0 28px}
+.toc h2{font-size:15px;margin:0 0 6px;color:var(--muted)}
+.toc ol{margin:0;padding-left:20px;columns:2 240px;column-gap:28px}
+.toc li{margin:2px 0;break-inside:avoid}
+.libtabs{display:flex;gap:4px;border-bottom:1px solid var(--rule);margin:0 0 18px;overflow-x:auto}
+.libtabs button{flex:none;font:600 15px var(--body);background:none;border:0;border-bottom:2px solid transparent;color:var(--muted);padding:10px 12px;min-height:44px;cursor:pointer;white-space:nowrap}
+.libtabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--ink)}
+.newlist{list-style:none;margin:0;padding:0;border-top:1.5px solid var(--ink)}
+.newlist li{display:grid;grid-template-columns:96px minmax(0,1fr);gap:16px;padding:12px 0;border-bottom:1px solid var(--rule)}
+.newlist time{color:var(--muted);font-size:14px}
+@media (max-width:560px){.newlist li{grid-template-columns:1fr;gap:2px}}
 .libbar input[type=search]{flex:1;min-width:240px;font-size:16px;min-height:44px}
 .tags{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 18px}
 .tag{font:500 13px var(--body);border:1px solid var(--rule);background:var(--panel);color:var(--body-ink);border-radius:99px;padding:3px 10px;cursor:pointer;text-decoration:none}
@@ -444,10 +455,25 @@ const dlg = $("#searchdlg"), sq = $("#sq"), sres = $("#sres"); let sSel = 0, sTi
 function openSearch(){ if (typeof dlg.showModal === "function") { dlg.showModal(); sq.value = ""; sres.innerHTML = ""; sq.focus(); } }
 $("#searchbtn").onclick = openSearch;
 document.addEventListener("keydown", e => { if (e.key === "/" && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && !dlg.open) { e.preventDefault(); openSearch(); } });
+// The static site ranks in the browser: every query word should match the start of a word in the title or
+// text; title matches count three times. Agents get the same index with semantic ranking through MCP.
+const STOPW = new Set("a an and are as at be by for from how in is it of on or the to what which why with does do can".split(" "));
+function rankStatic(ix, q){
+  const words = q.toLowerCase().match(/[\p{L}\p{N}]+/gu)?.filter(w => !STOPW.has(w)) || [];
+  if (!words.length) return [];
+  const re = words.map(w => new RegExp("(^|[^\\p{L}\\p{N}])" + w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "u"));
+  const scored = [];
+  for (const it of ix) {
+    const label = it.label.toLowerCase(); let hits = 0, s = 0;
+    re.forEach(r => { const t = r.test(label), x = t || r.test(it.text); if (x) hits++; s += t ? 3 : x ? 1 : 0; });
+    if (hits) scored.push([hits === words.length ? 1 : 0, s, it]);
+  }
+  return scored.sort((a, b) => b[0] - a[0] || b[1] - a[1]).map(x => x[2]);
+}
 async function runSearch(q){
   let items = [];
   if (!q.trim()) { sres.innerHTML = ""; return; }
-  if (STATIC) { try { const ix = await api("/api/search-index"), ql = q.toLowerCase(); items = ix.filter(it => it.text.includes(ql)); } catch { items = []; } }
+  if (STATIC) { try { items = rankStatic(await api("/api/search-index"), q); } catch { items = []; } }
   else if (SNAP) { const ql = q.toLowerCase();
     (SNAP.api["/api/catalog"] || []).forEach(c => { if (c.title.toLowerCase().includes(ql) || c.id.includes(ql)) items.push({kind: "board", label: c.title, path: c.status === "live" ? "/board/" + c.id : "/boards"}); });
     (SNAP.api["/api/solvers"] || []).forEach(x => { if (x.handle.toLowerCase().includes(ql)) items.push({kind: "solver", label: nameOf(x.handle), path: "/solver/" + enc(x.handle)}); });
@@ -1033,9 +1059,22 @@ async function pLibrary(){
   const st = {q: "", kind: "", tag: LIBTAG || "", offset: 0}; LIBTAG = null;
   $("#app").innerHTML = `<div class="crumbs">Library</div><h1 class="page">Library</h1>
   <p class="sub">Papers, news, codes, datasets and Ignition's own reports, each tagged with the problems and tracks it bears on. The library is part of the records repository: one file per entry, added by pull request or through the API.</p>
+  <div class="libtabs" role="tablist" aria-label="Library views"><button role="tab" id="tsel" aria-selected="true" aria-controls="libsel">Selected</button><button role="tab" id="tnew" aria-selected="false" aria-controls="libnew" tabindex="-1">New</button></div>
+  <div id="libnew" role="tabpanel" aria-labelledby="tnew" hidden><p class="sub">Collected every day from arXiv, eight fusion journals and four news sources, and listed here at once. A summary is written for each entry that bears on a problem; until then the title links to the source.</p><div id="lnew"></div></div>
+  <div id="libsel" role="tabpanel" aria-labelledby="tsel">
   <div class="libbar"><input type="search" id="lq" placeholder="Search titles, authors and summaries" aria-label="Search the library"><select id="lk" aria-label="Kind"><option value="">Everything</option>${Object.entries(LIBKIND).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></div>
   <div class="tags" id="ltags"></div><p class="count desc" id="lc" style="margin:0 0 10px"></p><div id="lres"></div>
-  <p class="links" style="margin-top:22px"><span class="desc">Export this selection:</span><a id="xb" href="#">BibTeX</a><a id="xr" href="#">RIS</a><a id="xc" href="#">CSL JSON</a></p>`;
+  <p class="links" style="margin-top:22px"><span class="desc">Export this selection:</span><a id="xb" href="#">BibTeX</a><a id="xr" href="#">RIS</a><a id="xc" href="#">CSL JSON</a></p></div>`;
+  const tabs = [[$("#tsel"), $("#libsel")], [$("#tnew"), $("#libnew")]];
+  const show = n => { tabs.forEach(([t, p], i) => { t.setAttribute("aria-selected", String(i === n)); t.tabIndex = i === n ? 0 : -1; p.hidden = i !== n; }); if (n === 1 && !$("#lnew").dataset.done) loadNew(); };
+  if (location.hash === "#new") queueMicrotask(() => show(1));
+  tabs.forEach(([t], i) => { t.onclick = () => { show(i); history.replaceState(null, "", i ? "#new" : location.pathname + location.search); }; t.onkeydown = e => { if (e.key === "ArrowRight" || e.key === "ArrowLeft") { const j = 1 - i; show(j); tabs[j][0].focus(); } }; });
+  const loadNew = async () => {
+    const d = await api("/api/library/new").catch(() => ({items: [], total: 0}));
+    $("#lnew").dataset.done = "1";
+    $("#tnew").textContent = `New (${d.total})`;
+    $("#lnew").innerHTML = d.items.length ? `<ul class="newlist">${d.items.map(i => `<li><time class="num">${esc((i.published || "").slice(0, 10))}</time><div><a href="${esc(i.url)}" rel="noopener">${esc(i.title)}</a><div class="desc">${esc(LIBKIND[i.kind] || i.kind)}, ${esc(i.source || "")}${i.authors ? ". " + esc(i.authors.split("; ").slice(0, 3).join(", ")) + (i.authors.split("; ").length > 3 ? " and others" : "") : ""}</div></div></li>`).join("")}</ul>` : `<div class="empty">Nothing new in the last weeks.</div>`;
+  };
   const run = async () => {
     let r;
     if (CLIENT) { const all = api("/api/library?limit=200"); const d = await all, q = st.q.toLowerCase(); const items = d.items.filter(i => (!st.kind || i.kind === st.kind) && (!st.tag || (" " + i.tags + " ").includes(" " + st.tag + " ")) && (!q || (i.title + " " + (i.authors || "") + " " + (i.summary || "")).toLowerCase().includes(q))); r = {total: items.length, items, facets: d.facets}; }
@@ -1070,7 +1109,7 @@ const RKIND = {state: "State of fusion", note: "Technical note"};
 async function pReports(){
   const d = await api("/api/reports"); document.title = "Reports · Ignition";
   $("#app").innerHTML = `<div class="crumbs">Reports</div><h1 class="page">Reports</h1>
-  <p class="sub">A monthly State of fusion and numbered technical notes. Notes are built from the verified records with code you can rerun; every claim in a report links its source. Corrections are pull requests and stay visible in each report's history. Subscribe with the <a href="/reports.xml">Atom feed</a>.</p>
+  <p class="sub">A monthly State of fusion and numbered technical notes. Notes are built from the verified records with code you can rerun; every claim in a report links its source. Corrections are pull requests and stay visible in each report's history. Every report meets <a href="${esc((window.IGN_REPO_WEB || "https://github.com/stubbi/ignition-records") + "/blob/main/reports/README.md")}" rel="noopener">the same written standard</a>. Subscribe with the <a href="/reports.xml">Atom feed</a>.</p>
   <ul class="reportlist">${d.reports.map(r => `<li><div class="kind">${RKIND[r.kind] || esc(r.kind)}${r.number ? " " + esc(r.number) : ""}, ${esc(r.published)}, ${r.reading_minutes} min read</div>
     <h3><a href="${L("/reports/" + r.slug)}" data-link>${esc(r.title)}</a></h3><p class="desc" style="font-size:15px;margin:0">${esc(r.summary)}</p></li>`).join("") || `<li class="empty">No reports yet.</li>`}</ul>`;
 }
@@ -1079,11 +1118,14 @@ async function pReport(slug){
   $("#app").innerHTML = `<div class="crumbs"><a href="${L("/reports")}" data-link>Reports</a> / ${RKIND[r.kind] || esc(r.kind)}${r.number ? " " + esc(r.number) : ""}</div>
   <article class="report"><h1 class="page">${esc(r.title)}</h1>
   <p class="lede" style="font-size:18px">${esc(r.summary)}</p>
-  <div class="chips"><span class="chip">${esc(r.published)}</span><span class="chip">${r.reading_minutes} min read</span><span class="chip">By ${esc((r.authors || []).join(", ") || "the Ignition editors")}</span>${(r.agents || []).length ? `<span class="chip">With ${esc(r.agents.join(", "))}</span>` : ""}</div>
+  <div class="chips"><span class="chip">${esc(r.published)}</span>${r.updated && r.updated !== r.published ? `<a class="chip" href="#corrections">Updated ${esc(r.updated)}</a>` : ""}<span class="chip">${r.reading_minutes} min read</span><span class="chip">By ${esc((r.authors || []).join(", ") || "the Ignition editors")}</span>${(r.agents || []).length ? `<span class="chip">With ${esc(r.agents.join(", "))}</span>` : ""}</div>
+  <nav class="toc" id="rtoc" aria-label="Contents" hidden></nav>
   <div class="md">${r.html}</div>
   <h2>Cite this report</h2><pre id="rbib">${esc(r.bibtex)}</pre><p style="margin-top:8px">${copyBtn("rbib")}</p>
   <h2>History</h2>${r.history.length ? `<ul class="feed">${r.history.map(h => `<li><time>${esc(h.date.slice(0, 10))}</time><div><span class="mono">${esc(h.sha.slice(0, 8))}</span> ${esc(h.subject)}<div class="desc">${esc(h.author)}</div></div></li>`).join("")}</ul>` : `<p class="desc">No history yet.</p>`}
   <p class="desc">This report is <span class="mono">${esc(r.rel)}</span> in the records repository, with its data and figures beside it. To correct it, open a pull request against that file.</p></article>`;
+  const hs = [...document.querySelectorAll("#app .md h2[id]")];
+  if (hs.length > 3) { const t = $("#rtoc"); t.innerHTML = `<h2>Contents</h2><ol>${hs.map(h => `<li><a href="#${esc(h.id)}">${esc(h.textContent)}</a></li>`).join("")}</ol>`; t.hidden = false; }
 }
 
 /* ---------- brand ---------- */
