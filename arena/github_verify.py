@@ -999,6 +999,29 @@ def comment(repo_full: str, pr: int, stage: str, run_id: str = "", verify: str =
     _gh("-X", "POST", f"repos/{repo_full}/issues/{pr}/comments", "-f", f"body={body}")
 
 
+def tell_left_out(repo_full: str, records: str, build: dict) -> None:
+    """Say once on the pull request of each landed record the site leaves out why, from the site's build.json. The
+    build deploys without such a record (scripts/build_static.py), so this is where anyone hears of it."""
+    from .repo import RecordsRepo
+
+    rp = RecordsRepo(records)
+    for x in build.get("left_out") or []:
+        sid = str(x.get("id"))
+        found = sorted(rp.path.glob(f"submissions/*/*/*/{sid}")) if PARENT.match(sid) else []
+        rel = str(found[0].relative_to(rp.path)) if found else ""
+        pr = rel and (rp.pull_request(rp.history(rel)) or rp.merged_pull_request(rel))
+        if not pr:
+            continue
+        mark = f"<!-- ignition-left-out {sid} -->"
+        if any(c["body"].startswith(mark) for c in _comments(repo_full, pr)):
+            continue
+        why = str(x.get("why") or "no reason given").replace("`", "'")
+        _gh("-X", "POST", f"repos/{repo_full}/issues/{pr}/comments", "-f", f"body={mark}\n**Not on the site yet.** "
+            f"`{sid}` is on main with its verdict, but the site build leaves it out: `{why}`. Nothing is lost, and "
+            f"you need to do nothing. @{_owner(repo_full)}, please look at the site build; the first build after "
+            "the fix shows the record.")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(prog="arena.github_verify")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -1023,6 +1046,8 @@ def main() -> None:
     la.add_argument("--author-id", type=int, required=True, help="the pull request author's numeric GitHub id")
     la.add_argument("--author", required=True, help="the pull request author's login")
     la.add_argument("--approved", help="the gate job's approved files (its files output), which land must match")
+    lo = sub.add_parser("left-out"); lo.add_argument("--repo", required=True); lo.add_argument("--records", default=".")
+    lo.add_argument("--build", required=True, help="the live site's build.json")
     a = ap.parse_args()
     if a.cmd == "gate":
         res = gate(a.repo, a.base, a.head, a.author, a.active, a.author_id, a.pr)
@@ -1047,6 +1072,8 @@ def main() -> None:
         comment(a.repo, a.pr, a.stage, run_id=a.run_id, verify=a.verify_result, land=a.land_result, gate_doc=g,
                 landed=landed, run_url=a.run_url, ref=a.ref, errors=(g or {}).get("errors"), reason=reason,
                 next_step=step)
+    elif a.cmd == "left-out":
+        tell_left_out(a.repo, a.records, json.loads(Path(a.build).read_text() or "{}"))
     else:
         approved = json.loads(Path(a.approved).read_text()) if a.approved else None
         print(json.dumps(land(a.repo, a.pr, a.head, a.receipts, a.author, a.author_id, approved)))

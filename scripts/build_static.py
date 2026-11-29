@@ -255,19 +255,23 @@ def main() -> None:
 
 
 def too_many_left_out(left_out: dict, live_build: str | None) -> str:
-    """Why a build that left records out must not deploy: more than MAX_LEFT_OUT of them, which means the build is
-    broken, or one the live site serves (its build.json lists them), which would disappear. Empty when it may."""
-    served = set()
+    """Why a build that left records out must not deploy: more than MAX_LEFT_OUT that the live site did not already
+    leave out, which means the build is broken, or one the live site serves (its build.json lists them), which would
+    disappear. Empty when it may."""
+    served, before = set(), set()
     if live_build and Path(live_build).exists():
         try:
-            served = set(json.loads(Path(live_build).read_text() or "{}").get("served") or [])
-        except (ValueError, AttributeError):
+            live = json.loads(Path(live_build).read_text() or "{}")
+            served = set(live.get("served") or [])
+            before = {x["id"] for x in live.get("left_out") or []}
+        except (ValueError, AttributeError, KeyError, TypeError):
             pass
-    lost = sorted(set(left_out) & served)
-    if not lost and len(left_out) <= MAX_LEFT_OUT:
+    lost, new = sorted(set(left_out) & served), set(left_out) - before
+    if not lost and len(new) <= MAX_LEFT_OUT:
         return ""
     why = (f"the live site serves {', '.join(lost)}, and this build would remove it" if lost else
-           f"{len(left_out)} records were left out, more than {MAX_LEFT_OUT}, so the build is broken, not the records")
+           f"{len(new)} records were left out that the live site has not left out, more than {MAX_LEFT_OUT}, so the "
+           "build is broken, not the records")
     return f"Not deploying: {why}. The warnings above say why each one was left out."
 
 

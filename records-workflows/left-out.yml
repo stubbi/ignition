@@ -1,0 +1,31 @@
+# Says on the pull request of each landed record the live site leaves out why, once. The site deploys without such
+# a record and names it in its build.json (scripts/build_static.py in the code repository).
+name: Records the site leaves out
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+permissions: {}
+env:
+  RECORDS: ${{ github.workspace }}/records
+  CODE: ${{ github.workspace }}/ignition
+  SITE_URL: ${{ vars.SITE_URL || 'https://ignition.cafe' }}
+  MAINTAINER: ${{ vars.MAINTAINER || github.repository_owner }}
+jobs:
+  tell:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: {contents: read, pull-requests: write}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {fetch-depth: 0, persist-credentials: false, path: records}
+      - id: pin
+        run: echo "ref=$(jq -r .ref "$RECORDS/verifier.lock.json")" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {repository: "${{ vars.CODE_REPO || 'stubbi/ignition' }}", ref: "${{ steps.pin.outputs.ref }}", path: ignition, persist-credentials: false}
+      - name: Comment on the pull request of each record the site leaves out
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          curl -fsS --max-time 20 "$SITE_URL/build.json" > "$RUNNER_TEMP/build.json"
+          (cd "$CODE" && python3 -I scripts/pinned.py arena.github_verify left-out --repo "$GITHUB_REPOSITORY" \
+            --records "$RECORDS" --build "$RUNNER_TEMP/build.json")

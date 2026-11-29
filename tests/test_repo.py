@@ -236,6 +236,8 @@ def test_a_build_that_would_lose_a_served_record_or_many_records_does_not_deploy
     assert "the live site serves S-00000000000b" in bs.too_many_left_out({"S-00000000000b": "x"}, str(live))
     many = {f"S-0000000000{k:02d}": "x" for k in range(bs.MAX_LEFT_OUT + 1)}
     assert f"more than {bs.MAX_LEFT_OUT}" in bs.too_many_left_out(many, None)
+    live.write_text(json.dumps({"served": ["S-00000000000a"], "left_out": [{"id": k, "why": "x"} for k in many]}))
+    assert bs.too_many_left_out({**many, **one}, str(live)) == "", "records the live site already leaves out do not add up"
     live.write_text("{}")
     assert bs.too_many_left_out(one, str(live)) == ""
 

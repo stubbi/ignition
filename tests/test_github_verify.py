@@ -459,6 +459,23 @@ def test_gate_takes_a_parent_only_when_it_is_a_public_submission(tmp_path, paren
         assert f"parent {parent} is not a public submission in the records" in errors[0] and "leave parent out" in errors[0]
 
 
+def test_a_record_the_site_leaves_out_is_named_on_its_pull_request_once(tmp_path, monkeypatch):
+    repo, base, head, rel = make_pr(tmp_path)
+    _land_one(tmp_path, repo, head, rel, pr=7)
+    build = {"left_out": [{"id": "S-0123456789ab", "why": "it links to S-0000000000ff, which `this` site does not publish"},
+                          {"id": "hf-0123456789ab", "why": "no pull request landed it"}]}
+    calls = _fake_gh(monkeypatch, [])
+    gv.tell_left_out("o/records", str(repo.path), build)
+    (post,) = [a for a in calls if a[:2] == ("-X", "POST")]
+    body = post[4].removeprefix("body=")
+    assert post[2] == "repos/o/records/issues/7/comments", post
+    assert "`S-0123456789ab`" in body and "does not publish" in body and "``" not in body
+    assert "@o, please look at the site build" in body and "nothing is lost" in body.lower()
+    calls = _fake_gh(monkeypatch, [{"id": 1, "body": body}])
+    gv.tell_left_out("o/records", str(repo.path), build)
+    assert not _posts(calls), "once per record"
+
+
 def make_pr_dirs(tmp: Path, subs, files=None, handle="alice"):
     """A pull request adding one directory per (board, id, payload) and any extra files under the first one."""
     repo = RecordsRepo(tmp / "records")

@@ -6,7 +6,7 @@
 #   land    the only writer: sign the output files, copy them into submissions/.../rerun/, commit once
 # Runner budget. The account runs 20 jobs at once. Long jobs may hold at most 18: this backfill or the audit (one
 # group, 11), pull request verification (5 slots, verify.yml) and one reproduce run (2, reproduce.yml). The other 2
-# are for the jobs that must not wait: gate, land and report of pull requests, site builds, CI.
+# are for the short jobs: pull request gate, land and report, site builds, CI, left-out.yml.
 name: Re-run imported history
 on:
   schedule:
