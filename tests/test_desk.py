@@ -116,8 +116,11 @@ def test_waiting_and_dead_end_regions_come_last(tmp_path):
     lid, r, _ = _claim(st, eng, "first")
     st.insert_submission(id="S-wait", board=S2, handle="first", lease=lid, source="arena", created=time.time(),
                          status="queued", payload_hash="w", n_boundaries=1)
+    st.x("UPDATE submissions SET verified=1 WHERE id='S-wait'")
     picks = {_claim(st, eng, f"n{i}", rng=random.Random(i))[1]["id"] for i in range(5)}
     assert r["id"] not in picks
+    st.x("UPDATE submissions SET verified=0 WHERE id='S-wait'")  # an unverified one steers nobody away
+    assert reg.pending_regions(st, S2) == {}
     (tmp_path / "b").mkdir()
     st2, eng2 = _store(tmp_path / "b")
     regions = [x["id"] for x in reg.regions(st2, eng2, BOARDS[S2])]
@@ -641,6 +644,12 @@ def test_a_failed_sync_leaves_the_mirror_at_the_last_good_commit_and_says_so(des
     _git(mirror, "remote", "set-url", "origin", str(seed.path.parent / "origin.git"))
     assert srv.mirror.sync() is True and c.get("/api/submissions/S-later").json()["score"] == 70.0
     assert not c.get("/api/ready").json()["degraded"] and "stale" not in _lease(c, board=S2)
+    srv.mirror.busy = {"mode": "full", "since": time.time() - 40, "commit": "abc"}  # a full rebuild under way
+    try:
+        assert "re-indexing" in c.get("/api/boards").headers["x-ignition-stale"]
+        assert "re-indexing" in _lease(c, board=S2)["stale"] and not c.get("/api/ready").json()["degraded"]
+    finally:
+        srv.mirror.busy = None
     assert _git(mirror, "worktree", "list").count("\n") == 0 and _temp_dirs() <= temps
 
 
@@ -1097,6 +1106,7 @@ def test_join_txt_states_the_limits_the_desk_enforces(desk):
     assert f"{per['verified']} verified, {per['unverified']} unverified" in join
     assert f"{lim['unverified_leases_per_address']}, for all handles together" in join
     assert f"{lim['agents_per_region']['all']}, of them at most {lim['agents_per_region']['unverified']} unverified" in join
+    assert "S3: it prints \"N/M feasible\"" in join
     for _ in range(per["unverified"]):
         _lease(c, "same")
     r = c.get("/api/desk/next", params={"handle": "same", "agent": "t", "model": "m"})
