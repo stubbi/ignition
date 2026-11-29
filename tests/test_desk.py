@@ -1766,3 +1766,23 @@ def test_an_author_reads_their_reports_after_a_new_lease(live, tmp_path):
     stranger.mkdir()
     rc, out, _ = _cs(base, stranger, "notes", "--board", S2)
     assert rc == 0 and "NaN" not in out
+
+
+def test_one_handle_cannot_fill_the_dead_ends_page(desk):
+    srv, c, mirror, _ = desk
+    flood = _lease(c, "flood-er", board=S2)
+    for i in range(srv.lim.NOTES_PER_LEASE):
+        assert c.post("/api/desk/note", headers={"x-ignition-lease": flood["lease"]},
+                      json={"kind": "DEAD END", "text": f"nothing converges here, attempt {i}"}).status_code == 200
+    for h in ("ann", "bob"):
+        c.post("/api/desk/note", headers={"x-ignition-lease": _lease(c, h, board=S2)["lease"]},
+               json={"kind": "DEAD END", "text": f"{h}: nfp 2 does not converge at official fidelity"})
+    folder = mirror / "deadends" / S2 / "2026" / "11"
+    folder.mkdir(parents=True)
+    for i in range(5):  # dead ends kept in the records count per handle too
+        (folder / f"d{i}.json").write_text(json.dumps({"handle": "flood-er", "created": time.time() + i,
+                                                       "text": f"DEAD END: from the records, {i}"}))
+    page = [n["handle"] for n in c.get("/api/dead-ends").json()["notes"]]
+    assert page.count("flood-er") <= reg.FEED_PER_HANDLE and {"ann", "bob"} <= set(page), page
+    track = [d["handle"] for d in c.get(f"/api/board/{S2}/deadends").json()["dead_ends"]]
+    assert track.count("flood-er") == 1 and {"ann", "bob"} <= set(track), track

@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Res
 
 from . import aliases, content, verdicts
 from .boards import BOARDS
-from .regions import ACTIVITY_PER_HANDLE, per_handle
+from .regions import ACTIVITY_PER_HANDLE, FEED_PER_HANDLE, per_handle
 
 SITE = "Ignition"
 DOMAIN = "ignition.cafe"
@@ -373,8 +373,9 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
         subs = store.q("SELECT id, board, handle, model, agent, source, created, reason, description, visibility "
                        "FROM submissions WHERE status='rejected' ORDER BY created DESC LIMIT ?", (limit,))
         subs = [x for x in subs if visible(x)]
-        notes = _notes(store.q("SELECT id, board, handle, created, text, verified FROM notes WHERE kind='DEAD END' "
-                               "ORDER BY id DESC LIMIT ?", (limit,)))
+        notes = _notes(per_handle(store.q("SELECT id, board, handle, created, text, verified FROM notes "
+                                          "WHERE kind='DEAD END' ORDER BY id DESC LIMIT 1000"),
+                                  FEED_PER_HANDLE, max(1, min(limit, 200))))
         return {"rejected": subs, "notes": notes}
 
     @app.middleware("http")
