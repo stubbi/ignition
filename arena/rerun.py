@@ -178,12 +178,9 @@ def reverify_field(summary_doc: dict | None, rel: str, web: str | None, prov: li
     """The re-run outcome as one field on a submission: status, progress, largest difference, signed files."""
     if not summary_doc:
         return None
-    st = summary_doc["state"]
-    if st == "issues":
-        st = ("differs" if summary_doc["differs"] else "failed" if summary_doc["fails"] else
-              "unstable" if summary_doc["unstable"] else "unfinished")
-    elif st == "match":
-        st = "matched"
+    from .verdicts import summary_status
+
+    st = summary_status(summary_doc)
     files = [f"{rel}/rerun/{f}" for f in summary_doc.get("files", [])]
     return {"status": st, "done": summary_doc["done"], "total": summary_doc["total"],
             "replaced": summary_doc["replaced"], "matched": summary_doc["match"], "exact": summary_doc["exact"], "delta": summary_doc["max_diff"],

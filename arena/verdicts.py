@@ -24,9 +24,21 @@ def _obj(v):
     return v
 
 
+def summary_status(summary: dict) -> str:
+    """The re-run status a stored re-run summary stands for. Partial or pending runs have no status yet."""
+    st = summary.get("state")
+    if st == "issues":
+        return ("differs" if summary.get("differs") else "failed" if summary.get("fails") else
+                "unstable" if summary.get("unstable") else "unfinished")
+    return "matched" if st == "match" else st
+
+
 def rerun(s: dict) -> str | None:
-    """The status of Ignition's re-run of an imported result (`reverify`), or None when not re-run yet."""
+    """The status of Ignition's re-run of an imported result, or None when not re-run yet. Read from `reverify`
+    on an API document, or from the stored re-run summary on a database row, which has no `reverify`."""
     v = _obj(s.get("reverify"))
+    if v is None and isinstance(summary := _obj(s.get("rerun")), dict):
+        v = summary_status(summary)
     v = v.get("status") if isinstance(v, dict) else v
     return v if v in RERUN else None
 
