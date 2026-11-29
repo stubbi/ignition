@@ -575,7 +575,10 @@ def reindex(repo: RecordsRepo, store) -> dict:
         finally:
             fresh._db.close()
         rows, parts, gone = _differences(store, tmp / "index.db")
-        _swap_in(store, tmp / "index.db", rows, parts, gone)
+        # Into an empty index there is nothing to keep consistent: copy a few records per transaction, so no
+        # write holds the database for the seconds the whole copy takes.
+        cold = not store.q(f"SELECT 1 FROM submissions WHERE NOT {DESK_ROW} LIMIT 1")
+        _swap_in(store, tmp / "index.db", rows, parts, gone, batch=COLD_BATCH if cold else None)
         counts["rewritten"] = len(rows | parts | gone)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -583,6 +586,7 @@ def reindex(repo: RecordsRepo, store) -> dict:
 
 
 DESK_ROW = "(source = 'arena' AND commit_sha IS NULL)"  # a desk's own submission: never one from the records
+COLD_BATCH = 4  # records per transaction when filling an empty index
 INDEXED = {"submissions": "id", "front_points": "submission", "attachments": "submission"}
 
 
@@ -617,10 +621,17 @@ def _differences(store, built: Path) -> tuple[set[str], set[str], set[str]]:
     return rows, parts - gone, gone
 
 
-def _swap_in(store, built: Path, rows: set[str], parts: set[str], gone: set[str]) -> None:
-    """In one transaction that touches nothing else: the submission rows of `rows` and the front points and
-    attachments of `parts` copied from the index built at `built`; everything of `gone` deleted."""
+def _swap_in(store, built: Path, rows: set[str], parts: set[str], gone: set[str], batch: int | None = None) -> None:
+    """In one transaction that touches nothing else (with `batch`, one per that many records): the submission rows
+    of `rows` and the front points and attachments of `parts` copied from the index built at `built`; everything
+    of `gone` deleted."""
     if not rows and not parts and not gone:
+        return
+    if batch:
+        ids = sorted(rows | parts | gone)
+        for i in range(0, len(ids), batch):
+            part = set(ids[i:i + batch])
+            _swap_in(store, built, rows & part, parts & part, gone & part)
         return
     with store._held():  # ATTACH cannot run inside a transaction; the lock keeps other threads off the connection
         db = store._db

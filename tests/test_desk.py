@@ -2056,3 +2056,16 @@ def test_an_author_reads_a_report_in_the_next_heartbeat_and_a_moved_one_with_the
     con.close()
     rc, out, err = _cs(base, tmp_path, "notes", "--board", S2)
     assert "EXPLOIT: posted before reports had tokens" in [r["text"] for r in json.loads(out)["your_reports"]], out
+
+
+def test_a_first_index_copies_in_short_transactions(desk, tmp_path):
+    from arena.repo import reindex
+
+    srv, _, _, seed = desk
+    for i in range(9):
+        _publish(seed, f"S-cold{i}", 3, 51.0 + i)
+    _git(srv.repo.path, "pull", "-q", "origin", "main")
+    empty = Store(tmp_path / "cold.db")
+    reindex(srv.repo, empty)
+    assert len(empty.q("SELECT 1 FROM submissions")) == 10
+    assert empty.tx_count > 1, "an empty index got the whole copy in one transaction"
