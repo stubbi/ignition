@@ -110,6 +110,7 @@ def receipt(sub: dict, res, rescore=None, why: str = "") -> dict:
         "verifier": res.versions,
         "fidelity": "official",
         "elapsed_s": res.elapsed_s,
+        "peak_rss_mb": getattr(res, "peak_rss_mb", None),
         "host": socket.gethostname(),
         "verified_at": time.time(),
         "second_run": None,
@@ -119,7 +120,8 @@ def receipt(sub: dict, res, rescore=None, why: str = "") -> dict:
             "why": why, "status": rescore.status,
             "results_sha256": _results_hash(rescore.results) if rescore.results else None,
             "match": bool(rescore.results) and _results_hash(rescore.results) == r["results_sha256"],
-            "elapsed_s": rescore.elapsed_s, "host": socket.gethostname()}
+            "elapsed_s": rescore.elapsed_s, "peak_rss_mb": getattr(rescore, "peak_rss_mb", None),
+            "host": socket.gethostname()}
     return r
 MAX_ATTEMPTS = 2
 

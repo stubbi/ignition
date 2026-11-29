@@ -150,6 +150,14 @@ def _real_eval(board_id: str, boundaries: list[dict], fidelity: str) -> list[dic
     return out
 
 
+def _peak_rss_mb() -> float:
+    """Peak resident memory of this worker (ru_maxrss is in kB on Linux and in bytes on macOS)."""
+    import resource
+
+    r = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    return round(r / (1024 * 1024 if sys.platform == "darwin" else 1024), 1)
+
+
 def main() -> None:
     req = json.loads(sys.stdin.read())
     board_id = req["board"]
@@ -169,6 +177,7 @@ def main() -> None:
         traceback.print_exc(file=sys.stderr)
         resp = {"ok": False, "error": f"{type(e).__name__}: {e}"[:2000]}
     resp["elapsed_s"] = round(time.time() - t0, 3)
+    resp["peak_rss_mb"] = _peak_rss_mb()
     resp["versions"] = _versions()
     resp["fidelity"] = fidelity
     sys.stdout.write(json.dumps(resp) + "\n")

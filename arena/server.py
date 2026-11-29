@@ -34,7 +34,7 @@ import httpx as _httpx
 from fastapi import Body, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, Response
 
-from . import aliases, fields, problems, verdicts, verifier
+from . import agentdata, aliases, fields, problems, verdicts, verifier
 from .boards import BOARDS, CATALOG
 from .engine import Engine
 from .formats import FORMATS
@@ -409,6 +409,9 @@ def submit(body: dict = Body(...)):
     bad = fields.problems(body, description_limit=2000, multiline_description=True)
     bad += [f"{k} must be a file name of letters, digits and . _ -" for k in ("trace_name", "code_name")
             if body.get(k) is not None and not fields.FILE.fullmatch(str(body[k]))]
+    bad += agentdata.compute_problems(body.get("compute") or {})
+    if isinstance(body.get("trace"), str):
+        bad += agentdata.trace_problems(body["trace"])
     if body.get("lease") and not bad:
         lz = store.lease(str(body["lease"]))
         if not lz or lz["handle"] != handle:

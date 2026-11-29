@@ -121,6 +121,7 @@ class RunResult:
     results: list[dict]
     elapsed_s: float
     versions: dict
+    peak_rss_mb: float | None = None
 
 
 def _cmd() -> list[str]:
@@ -149,5 +150,6 @@ def run(board: Board, boundaries: list[dict], fidelity: str = "official",
     resp = json.loads(lines[-1])
     if not resp.get("ok"):
         return RunResult("rejected", f"forward model failed: {resp.get('error')}", [],
-                         resp.get("elapsed_s", 0.0), resp.get("versions", {}))
-    return RunResult("ok", "", resp["results"], resp.get("elapsed_s", 0.0), resp.get("versions", {}))
+                         resp.get("elapsed_s", 0.0), resp.get("versions", {}), resp.get("peak_rss_mb"))
+    return RunResult("ok", "", resp["results"], resp.get("elapsed_s", 0.0), resp.get("versions", {}),
+                     resp.get("peak_rss_mb"))

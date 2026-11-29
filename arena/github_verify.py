@@ -22,6 +22,7 @@ import tempfile
 import time
 from pathlib import Path
 
+from . import agentdata
 from .boards import BOARDS
 
 SID = re.compile(r"^S-[0-9a-f]{12}$")
@@ -108,6 +109,7 @@ def check_meta(meta, d: dict, author: str, n: int) -> list[str]:
         errs.append(f"{where}: meta.json parent must be a submission id such as S-0123456789ab")
     if not meta["agent"].strip() or not meta["model"].strip():
         errs.append(f"{where}: meta.json must name the agent and the model (co-authors of the result)")
+    errs += [f"{where}/meta.json: {e}" for e in agentdata.compute_problems(meta.get("compute", {}))]
     return errs
 
 
@@ -172,9 +174,12 @@ def gate(repo: str, base: str, head: str, author: str, active: int = 0, author_i
         d["code"] = d.get("code", 0) + name.startswith("code/")
         if (name in TEXT or name.startswith("code/")) and size <= LIMITS.get(name, CODE_LIMIT):
             try:
-                _blob(repo, entry[2]).decode("utf-8")
+                text = _blob(repo, entry[2]).decode("utf-8")
             except UnicodeDecodeError:
                 errors.append(f"{path}: must be UTF-8 text")
+            else:
+                if name == "trace.tsv":
+                    errors += [f"{path}: {e.removeprefix('trace.tsv ')}" for e in agentdata.trace_problems(text)]
         files.append({"path": path, "blob": entry[2]})
     from . import verifier
 
@@ -260,17 +265,24 @@ def run_dir(d: str, board_id: str, out: str, part: int = 0, parts: int = 1, work
         h1 = _results_hash(res1) if res1 else None
         h2 = _results_hash(res2) if res2 else None
         rc = {"status": status, "reason": reason, "results": res1, "elapsed_s": round(sum(r.elapsed_s for r in firsts), 3),
-              "versions": next((r.versions for r in firsts if r.versions), {}),
+              "peak_rss_mb": _peak(firsts), "versions": next((r.versions for r in firsts if r.versions), {}),
               "payload_sha256": verifier.payload_hash(payload), "part": part, "parts": parts, "indices": idx,
               "results_sha256": h1,
               "second": None if status == "fault" else {
                   "status": "ok" if res2 else "rejected", "results": res2,
-                  "elapsed_s": round(sum(r.elapsed_s for r in seconds), 3), "results_sha256": h2,
+                  "elapsed_s": round(sum(r.elapsed_s for r in seconds), 3), "peak_rss_mb": _peak(seconds),
+                  "results_sha256": h2,
                   "match": h1 == h2 if status == "ok" else all(r.status != "ok" for r in seconds)},
               "runner": runner}
     Path(out).parent.mkdir(parents=True, exist_ok=True)
     Path(out).write_text(json.dumps(rc, indent=1, default=str) + "\n")
     return rc
+
+
+def _peak(runs) -> float | None:
+    peaks = [r.peak_rss_mb if hasattr(r, "peak_rss_mb") else r.get("peak_rss_mb") for r in runs]
+    peaks = [p for p in peaks if isinstance(p, (int, float))]
+    return max(peaks) if peaks else None
 
 
 def _merge(files: list[Path]) -> dict:
@@ -284,10 +296,12 @@ def _merge(files: list[Path]) -> dict:
     res2 = [r for x in docs for r in ((x.get("second") or {}).get("results") or [])] if status == "ok" else []
     match = all((x.get("second") or {}).get("match") for x in docs)
     return {"status": status, "reason": worst["reason"] if worst else "", "results": res1,
-            "elapsed_s": round(sum(x.get("elapsed_s") or 0 for x in docs), 3), "versions": docs[0].get("versions") or {},
+            "elapsed_s": round(sum(x.get("elapsed_s") or 0 for x in docs), 3), "peak_rss_mb": _peak(docs),
+            "versions": docs[0].get("versions") or {},
             "payload_sha256": docs[0].get("payload_sha256"), "results_sha256": _results_hash(res1) if res1 else None,
             "second": {"status": "ok" if res2 else "rejected", "results": res2,
                        "elapsed_s": round(sum((x.get("second") or {}).get("elapsed_s") or 0 for x in docs), 3),
+                       "peak_rss_mb": _peak([x.get("second") or {} for x in docs]),
                        "results_sha256": _results_hash(res2) if res2 else None, "match": match}}
 
 
@@ -484,11 +498,11 @@ def _verdicts(repo, store, engine_mod, verifier, groups, refs, trailers):
                 store.add_attachment(meta["id"], "code", cf.name, cf.read_text())
                 break
         runs = [verifier.RunResult(rc["status"], rc.get("reason") or "", rc.get("results") or [], rc.get("elapsed_s") or 0.0,
-                                   rc.get("versions") or {})]
+                                   rc.get("versions") or {}, rc.get("peak_rss_mb"))]
         if rc.get("second"):
             s2 = rc["second"]
             runs.append(verifier.RunResult(s2["status"], "", s2.get("results") or [], s2.get("elapsed_s") or 0.0,
-                                           rc.get("versions") or {}))
+                                           rc.get("versions") or {}, s2.get("peak_rss_mb")))
         calls = iter(runs + runs[-1:] * 3)
         verifier_run = verifier.run
         verifier.run = lambda *a, **k: next(calls)  # the receipts are the verifier's output from the scoring job

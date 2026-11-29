@@ -165,3 +165,81 @@ def test_the_schema_page_documents_every_key_the_validator_accepts():
     assert {f["name"] for f in doc["trace"]} >= set(ad.TRACE) - set(ad.METRICS)
     assert all(f["meaning"] for f in doc["compute"] + doc["trace"] + doc["submissions"] + doc["evaluations"])
     json.dumps(doc)
+
+
+# ---------------------------------------------------------------------- where it is checked and measured
+def test_the_verifier_reports_its_peak_memory():
+    from arena import verifier
+    from arena.boards import BOARDS
+    from tests.test_github_verify import BOUNDARY
+
+    b = BOARDS["s2-simple-to-build"]
+    r = verifier.run(b, verifier.canonical_payload(BOUNDARY, b))
+    assert r.status == "ok" and r.peak_rss_mb and r.peak_rss_mb > 5
+
+
+def test_the_gate_checks_compute_and_the_trace(tmp_path):
+    from arena import github_verify as gv
+    from tests.test_github_verify import make_pr, sh
+
+    good = {"v": 1, "tool": "harness.cs", "wall_s": 60.0, "cores": 2, "evaluations": {"official": 1}}
+    repo, base, head, rel = make_pr(tmp_path / "a", meta={"compute": good})
+    assert gv.gate(str(repo.path), base, head, "alice")["ok"]
+
+    repo, base, head, rel = make_pr(tmp_path / "b", meta={"compute": {"v": 1, "walltime": 60}})
+    errs = gv.gate(str(repo.path), base, head, "alice")["errors"]
+    assert any("meta.json" in e and "unknown field 'walltime'" in e for e in errs), errs
+
+    repo, base, head, rel = make_pr(tmp_path / "c")
+    sh(repo.path, "git", "checkout", "-q", "pr")
+    (repo.path / rel / "trace.tsv").write_text("fidelity\tscore\nofficial\t0.3\nofficial\n")
+    sh(repo.path, "git", "add", "-A")
+    sh(repo.path, "git", "-c", "user.name=alice", "-c", "user.email=a@x", "commit", "-q", "-m", "trace")
+    head = repo.git("rev-parse", "HEAD").strip()
+    sh(repo.path, "git", "checkout", "-q", "main")
+    errs = gv.gate(str(repo.path), base, head, "alice")["errors"]
+    assert any(e.startswith(f"{rel}/trace.tsv: ") and "line 3 has 1 field" in e for e in errs), errs
+
+
+def test_the_desk_checks_compute_and_the_trace(tmp_path, monkeypatch):
+    import importlib
+
+    monkeypatch.setenv("ARENA_DB", str(tmp_path / "d.db"))
+    monkeypatch.setenv("ARENA_REPO", str(tmp_path / "records"))
+    monkeypatch.setenv("ARENA_NO_WORKERS", "1")
+    from fastapi.testclient import TestClient
+
+    from arena import server
+    from tests.test_github_verify import BOUNDARY
+
+    server = importlib.reload(server)
+    body = {"board": "s2-simple-to-build", "handle": "alice", "agent": "claude-code", "model": "m",
+            "payload": BOUNDARY, "description": "t"}
+    with TestClient(server.app) as c:
+        r = c.post("/api/submit", json={**body, "compute": {"v": 1, "cores": "two"}})
+        assert r.status_code == 400 and "compute.cores" in r.json()["detail"]
+        r = c.post("/api/submit", json={**body, "trace": "score\nhigh\n"})
+        assert r.status_code == 400 and "column score" in r.json()["detail"]
+        r = c.post("/api/submit", json={**body, "compute": {"v": 1, "cores": 2}, "trace": "score\n0.3\n"})
+        assert r.status_code == 200, r.text
+
+
+def test_land_keeps_the_verifiers_peak_memory_in_the_receipt(tmp_path, monkeypatch):
+    from arena import engine
+    from arena import github_verify as gv
+    from tests.test_github_verify import make_pr
+
+    monkeypatch.setattr(engine, "AUDIT_RATE", 1.0)  # what land sets before it imports the engine
+
+    repo, base, head, rel = make_pr(tmp_path)
+    work = tmp_path / "pr"
+    work.mkdir()
+    for name in ("meta.json", "submission.json", "METHOD.md"):
+        (work / name).write_text(repo.git("show", f"{head}:{rel}/{name}"))
+    rcdir = tmp_path / "receipts" / "S-0123456789ab"
+    part = gv.run_dir(str(work), "s2-simple-to-build", str(rcdir / "part-000.json"))
+    assert part["peak_rss_mb"] > 5 and part["second"]["peak_rss_mb"] > 5
+    (rcdir / "submission.ref.json").write_text(json.dumps({"dir": str(rel)}))
+    gv.land(str(repo.path), 7, head, str(tmp_path / "receipts"), "alice", 1001)
+    rc = json.loads((repo.path / rel / "receipt.json").read_text())["receipt"]
+    assert rc["peak_rss_mb"] == part["peak_rss_mb"] and rc["second_run"]["peak_rss_mb"] == part["second"]["peak_rss_mb"]
