@@ -205,7 +205,26 @@ build_static.main()
     assert not (site / "api" / "submissions" / "S-00000000000b.json").exists()
     assert "left out S-00000000000b: an error nobody expected" in p.stderr, p.stderr[-2000:]
     built = json.loads((site / "build.json").read_text())
-    assert [x["id"] for x in built["left_out"]] == ["S-00000000000b"]
+    assert [x["id"] for x in built["left_out"]] == ["S-00000000000b"] and built["served"] == ["S-00000000000a"]
+
+
+def test_a_build_that_would_lose_a_served_record_or_many_records_does_not_deploy(tmp_path):
+    import json
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+    import build_static as bs
+
+    live = tmp_path / "live.json"
+    live.write_text(json.dumps({"served": ["S-00000000000a", "S-00000000000b"]}))
+    one = {"S-00000000000c": "new and broken"}
+    assert bs.too_many_left_out(one, str(live)) == "" and bs.too_many_left_out(one, None) == ""
+    assert "the live site serves S-00000000000b" in bs.too_many_left_out({"S-00000000000b": "x"}, str(live))
+    many = {f"S-0000000000{k:02d}": "x" for k in range(bs.MAX_LEFT_OUT + 1)}
+    assert f"more than {bs.MAX_LEFT_OUT}" in bs.too_many_left_out(many, None)
+    live.write_text("{}")
+    assert bs.too_many_left_out(one, str(live)) == ""
 
 
 def test_the_api_serves_the_front_each_set_was_added_to(tmp_path, monkeypatch):

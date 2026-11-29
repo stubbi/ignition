@@ -26,6 +26,7 @@ from urllib.parse import quote, unquote
 
 ROOT = Path(__file__).resolve().parent.parent
 SAFE = "!~*'()"  # what encodeURIComponent leaves alone
+MAX_LEFT_OUT = 3  # records one build may leave out; more means the build itself is broken
 
 
 def main() -> None:
@@ -39,6 +40,7 @@ def main() -> None:
     ap.add_argument("--records-raw", default="", help="where the payload and notebook download links point; default: the records repo's raw URL")
     ap.add_argument("--code-sha", default="")
     ap.add_argument("--records-sha", default="")
+    ap.add_argument("--live-build", help="the build.json the live site serves: a record it served is never left out")
     a = ap.parse_args()
 
     tmp = tempfile.mkdtemp(prefix="ignition-build-")
@@ -234,15 +236,36 @@ def main() -> None:
     loads = third_party_content(out, a.base)
     if loads:
         raise SystemExit("pages load content from other sites:\n" + "\n".join("  " + x for x in loads[:40]))
+    stop = too_many_left_out(left_out, a.live_build)
+    if stop:
+        raise SystemExit(stop)
     missing = [(p, src) for p, src in broken_links(out, a.base)
                if not any(sid in p.split("/") for sid in left_out)]
     if missing:
         raise SystemExit("links with no file behind them:\n" + "\n".join(f"  {p}  (from {src})" for p, src in missing))
     # The scheduled rebuild compares these with the live copy and skips the deploy when neither moved.
     (out / "build.json").write_text(json.dumps({"code": a.code_sha, "records": a.records_sha, "built": built,
-                                                "left_out": [{"id": k, "why": v} for k, v in left_out.items()]}))
+                                                "left_out": [{"id": k, "why": v} for k, v in left_out.items()],
+                                                "served": [x for x in sids if x not in left_out]}))
     size = sum(f.stat().st_size for f in out.rglob("*") if f.is_file())
     print(json.dumps({"pages": n_pages, "api_files": n_api, "bytes": size, "built": built}))
+
+
+def too_many_left_out(left_out: dict, live_build: str | None) -> str:
+    """Why a build that left records out must not deploy: more than MAX_LEFT_OUT of them, which means the build is
+    broken, or one the live site serves (its build.json lists them), which would disappear. Empty when it may."""
+    served = set()
+    if live_build and Path(live_build).exists():
+        try:
+            served = set(json.loads(Path(live_build).read_text() or "{}").get("served") or [])
+        except (ValueError, AttributeError):
+            pass
+    lost = sorted(set(left_out) & served)
+    if not lost and len(left_out) <= MAX_LEFT_OUT:
+        return ""
+    why = (f"the live site serves {', '.join(lost)}, and this build would remove it" if lost else
+           f"{len(left_out)} records were left out, more than {MAX_LEFT_OUT}, so the build is broken, not the records")
+    return f"Not deploying: {why}. The warnings above say why each one was left out."
 
 
 def current_login(gid: int) -> str | None:
