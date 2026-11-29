@@ -274,6 +274,9 @@ def test_parity_asks_each_submission_to_show_the_data_it_holds(tmp_path):
                                                     sec("Verification receipt", dl=True)]}}}
     keys = {e["key"] for e in clarity.parity(pages, tmp_path)}
     assert keys == {f"{k} | held in the record, not shown | import" for k in ("results", "trace", "receipt")}
+    pages["/s/S-b/"]["structure"]["sections"][0]["heading"] = "Every boundary in the set"
+    assert "results | held in the record, not shown | pull request" not in {
+        e["key"] for e in clarity.parity(pages, tmp_path)}, "a table of results shows them, whatever its heading"
 
 
 def test_a_page_that_says_two_things_that_cannot_both_be_true_is_reported():

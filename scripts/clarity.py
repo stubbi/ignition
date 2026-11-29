@@ -840,9 +840,13 @@ def data_kinds(v: dict) -> dict[str, bool]:
 
 
 def shown(kind: str, sections: list[dict]) -> dict | None:
+    """The section that shows a kind of data. Results: any table, whatever its heading, so a renamed section
+    still counts; the others by their heading and what they hold."""
     for s in sections:
-        if s["heading"].startswith(SHOWS[kind]):
-            if kind == "results" and not s["table"] or kind == "trace" and not s["chart"]:
+        if kind == "results" and s["table"]:
+            return s
+        if kind != "results" and s["heading"].startswith(SHOWS[kind]):
+            if kind == "trace" and not s["chart"]:
                 continue
             if kind == "receipt" and not s["dl"]:
                 continue
