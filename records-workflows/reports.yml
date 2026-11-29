@@ -1,12 +1,13 @@
-# Fails when a report's computed numbers or figures no longer match the records: on every pull request that
-# touches reports or submissions, on main, and weekly (re-verification can change old data).
+# Fails when a report's computed numbers, figures or marked numbers in its text no longer match the records:
+# on every pull request that touches reports, submissions or the library, on main, and weekly (a re-run can change
+# old verdicts).
 name: Reports match the records
 on:
   pull_request:
-    paths: ["reports/**", "submissions/**", "verifier.lock.json"]
+    paths: ["reports/**", "submissions/**", "library/**", "verifier.lock.json"]
   push:
     branches: [main]
-    paths: ["reports/**", "submissions/**", "verifier.lock.json"]
+    paths: ["reports/**", "submissions/**", "library/**", "verifier.lock.json"]
   schedule:
     - cron: "41 4 * * 1"
   workflow_dispatch:

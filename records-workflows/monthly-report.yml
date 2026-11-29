@@ -30,10 +30,10 @@ jobs:
           if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then echo "draft for $month exists"; exit 0; fi
           git checkout -b "$branch"
           git config user.name "Ignition editors" && git config user.email "editors@ignition.cafe"
-          (cd ignition && python -m arena.repo reindex --repo "$GITHUB_WORKSPACE" --db /tmp/index.db)
-          (cd ignition && python -m arena.reports draft --month "$month" --repo "$GITHUB_WORKSPACE" --db /tmp/index.db)
+          (cd ignition && python -m arena.reports draft --month "$month" --repo "$GITHUB_WORKSPACE")
+          (cd ignition && python -m arena.reports build --repo "$GITHUB_WORKSPACE" --slug "$month-state-of-fusion" --check)
           git add reports && git commit -m "Reports: draft State of fusion for $month"
           git push -u origin "$branch"
           gh label create report --color 6B2FBF --description "Report drafts" 2>/dev/null || true
           gh pr create --title "State of fusion, $month (draft)" --label report \
-            --body "Platform numbers and Figure 1 are filled in from the records. The sections follow reports/README.md: every claim needs a numbered source, and the editor checks each footnote and number before merging."
+            --body "Platform numbers, Figure 1 and the On Ignition table are filled in from the records and pass \`arena.reports build --check\`. The writing agent adds the other sections here on the 2nd, against reports/README.md, and lists every footnote and number below; the editor checks each one before merging."
