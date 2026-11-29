@@ -49,9 +49,11 @@ def fetch_github(slug: str, token: str | None = None) -> dict:
             if sha in heads or r["status"] != "completed":
                 jobs[str(r["id"])] = _get(f"/repos/{slug}/actions/runs/{r['id']}/jobs?per_page=100", token)["jobs"]
         rerun = _get(f"/repos/{slug}/actions/workflows/rerun.yml/runs?per_page=10", token)["workflow_runs"]
+        going = next((r for r in rerun if r.get("status") == "in_progress"), None)
+        rerun_jobs = _get(f"/repos/{slug}/actions/runs/{going['id']}/jobs?per_page=100", token)["jobs"] if going else []
     except Exception as e:  # noqa: BLE001  the page says GitHub could not be read, and the build goes on
         return {"error": f"{type(e).__name__}: {e}"[:200], "fetched": now}
-    return {"pulls": pulls, "runs": runs, "jobs": jobs, "rerun_runs": rerun, "fetched": now}
+    return {"pulls": pulls, "runs": runs, "jobs": jobs, "rerun_runs": rerun, "rerun_jobs": rerun_jobs, "fetched": now}
 
 
 def _t(iso: str | None) -> float | None:
@@ -78,8 +80,8 @@ def stage_of(run: dict | None, jobs: list[dict] | None) -> tuple[str, int | None
         c = run.get("conclusion")
         if c == "cancelled":
             return "cancelled", None, None, _t(run.get("updated_at"))
-        if c == "success":
-            return "finished", None, None, _t(run.get("updated_at"))
+        if c == "success":  # the run closes the pull request as its last step
+            return "landing", None, None, _t(run.get("updated_at"))
         gate = by.get("gate")
         return ("refused" if gate and gate.get("conclusion") == "failure" else "failed"), None, None, \
             _t(run.get("updated_at"))
@@ -124,9 +126,12 @@ def summarize(raw: dict) -> dict:
     typical = {k: round(statistics.median(v[:10]), 1) for k, v in durations.items()}
     runs = raw.get("rerun_runs") or []  # newest first; a run in progress matters more than a newer queued one
     rr = next((r for r in runs if r.get("status") == "in_progress"), None) or (runs[0] if runs else None)
+    rj = raw.get("rerun_jobs") or [] if rr and rr.get("status") == "in_progress" else []
     rerun = None if not rr else {"id": rr["id"], "status": rr["status"], "conclusion": rr.get("conclusion"),
                                  "url": rr["html_url"], "started": _t(rr.get("run_started_at")),
-                                 "updated": _t(rr.get("updated_at"))}
+                                 "updated": _t(rr.get("updated_at")),
+                                 "jobs_done": sum(1 for j in rj if j.get("status") == "completed") if rj else None,
+                                 "jobs": len(rj) or None}
     state = sorted((x["number"], x["sha"], x["stage"], x["parts_done"], x["parts"]) for x in items)
     key = [state, [rerun["id"], rerun["status"]] if rerun else None]
     return {"in_verification": items, "typical_s": typical, "rerun_run": rerun, "github_error": None,

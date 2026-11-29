@@ -442,7 +442,7 @@ table.ctab th{font-size:14.5px;white-space:normal;border-bottom:1px solid var(--
 table.ctab thead th{font-weight:600;color:var(--ink);border-bottom:1.5px solid var(--ink)}table.ctab tbody th{font-weight:400;color:var(--muted);white-space:nowrap}
 table.ctab thead td{border-bottom:1.5px solid var(--ink)}
 table.ctab .by{display:block;font-weight:400;font-size:12.5px;color:var(--muted)}
-.dlrow{display:block}
+[hidden]{display:none!important}.dlrow{display:block}
 .dlmore{margin:12px 0 0;font-size:14.5px}
 dl.fields{margin:0;display:grid;grid-template-columns:18em minmax(0,1fr);border-top:1.5px solid var(--ink);font-size:14.5px}
 dl.fields dt,dl.fields dd{margin:0;padding:8px 12px 8px 0;border-bottom:1px solid var(--rule)}
@@ -450,7 +450,7 @@ dl.fields dt .mono{display:block;overflow-wrap:anywhere}dl.fields .ft{display:bl
 @media (max-width:640px){dl.fields{grid-template-columns:1fr}dl.fields dt{border-bottom:0;padding-bottom:0}}
 .dsec{margin-top:34px}.dsec h3{margin:28px 0 12px}
 .dsec details{margin-top:12px}
-dl.kv details{margin:0;padding:0;border:0}dl.kv.dmeta{margin-top:18px}table.dfiles tbody th{border-bottom:1px solid var(--rule);font-weight:400;color:var(--ink);font-size:14.5px;white-space:nowrap}dl.kv details summary{font:inherit;min-height:24px}
+dl.kv details{margin:0;padding:0;border:0}dl.kv.dmeta{margin-top:18px}table.dfiles tbody th{border-bottom:1px solid var(--rule);font-weight:400;color:var(--ink);font-size:14.5px;white-space:nowrap}table.dfiles th,table.dfiles td{vertical-align:baseline}dl.kv details summary{font:inherit;min-height:24px}
 @media (max-width:640px){.lvq li{grid-template-columns:1fr}}
 @media (max-width:980px){
   nav.main{display:none}
@@ -807,6 +807,11 @@ const when = t => new Date(t*1000).toISOString().replace("T", " ").slice(0, 16) 
 const ago = t => { if (!t) return "–"; const s = nowS() - t, n = (v, u) => `${v} ${u}${v === 1 ? "" : "s"} ago`;
   if (s < 90) return "just now"; if (s < 3600) return Math.round(s/60) + " min ago"; if (s < 86400) return n(Math.round(s/3600), "hour");
   if (s < 86400*45) return n(Math.round(s/86400), "day"); if (s < 86400*365) return n(Math.round(s/(86400*30.44)), "month"); return n(Math.floor(s/(86400*365.25)), "year"); };
+/* A time of day in UTC, with the day whenever it is not the day of `ref` (default: now), and the year when that
+   differs too. Every time of day on the site goes through this, so no time reads as today when it is not. */
+const at = (t, ref = nowS()) => { const d = new Date(t*1000), r = new Date(ref*1000), hm = d.toISOString().slice(11, 16) + " UTC";
+  if (d.toISOString().slice(0, 10) === r.toISOString().slice(0, 10)) return hm;
+  return `${d.getUTCDate()} ${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getUTCMonth()]}${d.getUTCFullYear() === r.getUTCFullYear() ? "" : " " + d.getUTCFullYear()} ${hm}`; };
 const enc = h => encodeURIComponent(h);
 
 /* ---------- links: real paths live, #hash in snapshots ---------- */
@@ -845,7 +850,7 @@ async function api(path){
 }
 const fileHref = p => STATIC && window.IGN_REPO_WEB ? window.IGN_REPO_WEB + "/blob/main/" + p : "/files/" + p;
 async function text(path){ if (SNAP) { if (path in SNAP.api) return SNAP.api[path]; throw new Error("not in snapshot"); } const r = await fetch(path); if (!r.ok) throw new Error(String(r.status)); return r.text(); }
-$("#mode").textContent = SNAP ? "Snapshot of " + day(SNAP.generated) : STATIC && window.IGN_BUILT ? "Updated " + new Date(window.IGN_BUILT*1000).toISOString().slice(11, 16) + " UTC" : "";
+$("#mode").textContent = SNAP ? "Snapshot of " + day(SNAP.generated) : STATIC && window.IGN_BUILT ? "Updated " + at(window.IGN_BUILT, nowS()) : "";
 
 /* ---------- the mark: latte art = stellarator flux surfaces (bean plane -> triangular plane) ---------- */
 function beanXY(phi, s, t){ const w = (1 - Math.cos(2*Math.PI*phi))/2, a = 0.72 + 0.10*w, b = 1.12 - 0.22*w, dent = 0.42*(1 - w)*Math.exp(-((t/0.62)**2));
@@ -1484,7 +1489,7 @@ const STEPS = `<div class="steps">
 // The plant model is a chain of the problems themselves; /api/problems lists which, in order.
 const chainHTML = d => `<ol class="chain">${d.plant_chain.map(c => { const p = d.problems.find(x => x.id === c.id); return `<li class="${p.status}"><div class="k">Stage ${c.stage}: <a href="${L("/problems/" + p.id)}" data-link>${p.id}</a>, ${esc(ST_LABEL[p.status].toLowerCase())}</div><h4>${esc(p.title)}</h4><p>${esc(p.question)}</p><div class="io">${c.takes.length ? (c.takes.length > 3 ? "Takes every result above. " : `Takes ${c.takes.join(" and ")}. `) : "Starts the chain. "}Gives ${esc(c.io)}.</div></li>`; }).join("")}</ol>`;
 function feedHTML(act, n){
-  const items = [...(act.submissions || []).map(s => ({t: s.created, h: `${pill(s.status, s)}${s.record ? ' <span class="pill rec">Record</span>' : ""} ${who(s.handle, s.source, s)} on ${esc(s.board)}: ${subLink(s.id)}${s.score != null ? `, score <span class="num">${fmt(s.score, 6)}</span>` : ""}`})),
+  const items = [...(act.submissions || []).map(s => ({t: s.created, h: `${pill(s.status, s)}${s.record ? ' <span class="pill rec">Record</span>' : ""} ${who(s.handle, s.source, s)} on track ${TRACK[s.board] || esc(s.board)}: ${subLink(s.id)}${s.score != null ? `, score <span class="num">${fmt(s.score, 6)}</span>` : ""}`})),
     ...(act.notes || []).map(x => ({t: x.created, h: `<span class="kind">${esc(x.kind)}</span> ${who(x.handle)}: ${esc(x.text.replace(/^[A-Z ]+\s*:\s*/, "").slice(0, 260))}`}))].sort((a, b) => b.t - a.t).slice(0, n);
   return items.length ? `<ul class="feed">${items.map(i => `<li><time>${ago(i.t)}</time><div>${i.h}</div></li>`).join("")}</ul>` : `<div class="empty">Quiet right now. Connect an agent and its work appears here.</div>`;
 }
@@ -1838,7 +1843,7 @@ boards/, formats.json    frozen specs</pre><p class="sub" style="margin-top:12px
 }
 
 let liveTimer = null;
-const STAGE = {waiting: "Waiting", queued: "Queued", checking: "Checking", verifying: "Verifying", landing: "Landing", finished: "Finished", refused: "Refused", failed: "Failed", cancelled: "Cancelled"};
+const STAGE = {waiting: "Waiting", queued: "Queued", checking: "Checking", verifying: "Verifying", landing: "Landing", refused: "Refused", failed: "Failed", cancelled: "Cancelled"};
 const ACTIVE = ["checking", "verifying", "landing"];
 const dur = x => x == null ? "–" : x < 90 ? Math.round(x) + "\u00a0s" : x < 5400 ? Math.round(x/60) + "\u00a0min" : (x/3600).toFixed(x < 36000 ? 1 : 0) + "\u00a0h";
 const mem = mb => mb == null ? "–" : mb >= 1000 ? (mb/1000).toFixed(1) + "\u00a0GB" : Math.round(mb) + "\u00a0MB";
@@ -1846,32 +1851,31 @@ const many = n => n >= 1e6 ? (n/1e6).toFixed(1).replace(/\.0$/, "") + " M" : n >
 const kb = b => b >= 1e6 ? (b/1e6).toFixed(1) + "\u00a0MB" : Math.max(1, Math.round(b/1e3)) + "\u00a0kB";
 const FID = {official: "official", low_fidelity: "low fidelity", very_low_fidelity: "very low fidelity", from_boundary_resolution: "boundary resolution"};
 // The verdict palette: in progress as "running", waiting as "queued", refused as "rejected", failed as "fault".
-const STAGE_CLASS = {waiting: "queued", queued: "queued", checking: "running", verifying: "running", landing: "running", refused: "rejected", failed: "fault", cancelled: "queued", finished: "queued"};
+const STAGE_CLASS = {waiting: "queued", queued: "queued", checking: "running", verifying: "running", landing: "running", refused: "rejected", failed: "fault", cancelled: "queued"};
 const stagePill = x => `<span class="pill ${STAGE_CLASS[x.stage] || "queued"}">${esc(STAGE[x.stage] || x.stage)}${x.stage === "verifying" && x.parts ? ` ${x.parts_done} of ${x.parts}` : ""}</span>`;
-const hm = t => when(t).slice(11);
 function inVerifyHTML(d, xs){
   const started = x => x.stage === "waiting" ? "Opened" : x.stage === "queued" ? "Queued" : ACTIVE.includes(x.stage) ? "Started" : "Ended";
   return `<ul class="feed lvq">${xs.map(x => { const t = x.board && (TRACK[x.board] || x.board), typ = x.board && (d.typical_s || {})[x.board];
     const head = x.source === "github" ? `<a href="${esc(x.url)}" rel="noopener">Pull request #${x.number}</a>` : x.id ? subLink(x.id) : "A private desk submission";
     // A first-time submitter has no solver page until a result lands.
     const by = !x.handle ? "" : x.known ? who(x.handle, "github") : `<span class="who">${avatar(x.handle, 26, "github")}<a class="handle" href="https://github.com/${enc(x.handle)}" rel="noopener">${esc(x.handle)}</a></span>`;
-    const facts = [`${started(x)} ${hm(x.since || x.opened)}`, typ && (ACTIVE.includes(x.stage) || x.stage === "queued") ? `typical for ${esc(t)}: ${dur(typ)}` : "",
+    const facts = [`${started(x)} ${at(x.since || x.opened)}`, typ && (ACTIVE.includes(x.stage) || x.stage === "queued") ? `typical for ${esc(t)}: ${dur(typ)}` : "",
       x.position ? `position ${x.position} in the queue` : "", x.run_url ? `<a href="${esc(x.run_url)}" rel="noopener">workflow run</a>` : ""].filter(Boolean);
     const title = (x.title || "").replace(x.board ? new RegExp("^" + x.board + ":\\s*") : /^$/, "");
-    return `<li><div>${stagePill(x)}</div><div>${by}<div>${head}${t ? ` on track ${esc(t)}` : ""}${title ? `: ${esc(title)}` : ""}</div><span class="desc num">${facts.join(" · ")}</span></div></li>`; }).join("")}</ul>`;
+    return `<li data-key="${x.source === "github" ? "pr-" + x.number : "q-" + esc(x.id || x.position)}"><div>${stagePill(x)}</div><div>${by}<div>${head}${t ? ` on track ${esc(t)}` : ""}${title ? `: ${esc(title)}` : ""}</div><span class="desc num">${facts.join(" · ")}</span></div></li>`; }).join("")}</ul>`;
 }
 function inVerificationSection(d){
   const all = d.in_verification || [], now = all.filter(x => ACTIVE.includes(x.stage) || ["waiting", "queued"].includes(x.stage)), stopped = all.filter(x => !now.includes(x));
   const last = (d.landed || [])[0];
-  const body = d.github_error ? `<p class="lvnone">Pull requests could not be read for this build: ${esc(d.github_error)}</p>`
-    : now.length ? inVerifyHTML(d, now) : `<p class="lvnone">Nothing in verification.${last ? ` Last verdict ${hm(last.created)}.` : ""}</p>`;
+  const body = d.github_error ? `<p class="lvnone">The list of pull requests could not be read for this build. <a href="${esc((window.IGN_REPO_WEB || "https://github.com/stubbi/ignition-records") + "/pulls")}" rel="noopener">Open pull requests on GitHub</a></p>`
+    : now.length ? inVerifyHTML(d, now) : `<p class="lvnone">Nothing in verification.${last ? ` Last verdict ${at(last.created)}.` : ""}</p>`;
   return `<section aria-labelledby="lv-in"><h2 id="lv-in">In verification</h2>${body}</section>${stopped.length ? `<section class="dsec" aria-labelledby="lv-stop"><h3 id="lv-stop">Stopped</h3>${inVerifyHTML(d, stopped)}</section>` : ""}`;
 }
 function rerunHTML(rr){
   if (!rr || !rr.total) return "";
   const a = t => `<a href="${esc(rr.run.url)}" rel="noopener">${t}</a>`, run = rr.run;
-  const st = !run ? "" : run.status === "in_progress" ? `${a("Run started")} ${ago(run.started)}.`
-    : run.status === "completed" ? `${a("Last run ended")} ${ago(run.updated)}.` : `${a("Run queued")}.`;
+  const st = !run ? "" : run.status === "in_progress" ? `${a("Run started")} ${at(run.started)}${run.jobs ? `, ${nf(run.jobs_done)} of ${nf(run.jobs)} jobs finished` : ""}.`
+    : run.status === "completed" ? `${a("Last run ended")} ${at(run.updated)}.` : `${a("Run queued")}.`;
   return `<section aria-labelledby="lv-rr"><h3 id="lv-rr"><a href="${L("/rerun")}" data-link>Re-runs of imported results</a></h3><progress class="rr" max="${rr.total}" value="${rr.done}" aria-labelledby="lv-rr"></progress>
     <p class="desc num">${nf(rr.done)} of ${nf(rr.total)} boundaries. ${st}</p></section>`;
 }
@@ -1883,21 +1887,27 @@ function leasesHTML(desk){
 }
 async function pLive(){
   document.title = "Live · Ignition";
-  let last = "";
+  let last = "", stages = null;
   const draw = async () => {
     const [d, act, commits] = await Promise.all([api("/api/live"), api("/api/activity").catch(() => ({notes: []})), api("/api/commits").catch(() => ({commits: []}))]);
-    const age = nowS() - d.generated;
-    $("#lvasof").textContent = `As of ${when(d.generated)}` + (age > 900 ? `, ${Math.round(age/60)} min ago` : "");
-    const key = JSON.stringify([d, act.notes, commits.commits]);
+    // The static site deploys only when something moved, so its time is the last change; a desk answers live.
+    $("#lvasof").textContent = `${d.static ? "Last change" : "As of"} ${at(d.generated)}`;
+    const key = JSON.stringify([{...d, generated: 0}, act.notes, commits.commits]);
     if (key === last) return;
     last = key;
-    // Keep the keyboard where it was: the same link gets focus again after the redraw.
-    const f = $("#livebody").contains(document.activeElement) ? document.activeElement.getAttribute("href") : null;
-    $("#livebody").innerHTML = `${inVerificationSection(d)}
+    const now = Object.fromEntries((d.in_verification || []).map(x => [x.source === "github" ? `Pull request #${x.number}` : `Desk submission ${x.id || x.position}`, STAGE[x.stage] || x.stage]));
+    const moved = stages ? Object.entries(now).filter(([k, v]) => stages[k] !== v).map(([k, v]) => `${k}: ${v}`) : [];
+    stages = now;
+    // Focus returns to the same link of the same row, found by the row's key and the link's place in it.
+    const box = $("#livebody"), links = () => [...box.querySelectorAll("a[href]")], rowOf = el => el.closest("[data-key]")?.getAttribute("data-key") || "";
+    let f = null;
+    if (box.contains(document.activeElement)) { const el = document.activeElement, k = rowOf(el); f = [k, links().filter(a => rowOf(a) === k).indexOf(el)]; }
+    box.innerHTML = `${inVerificationSection(d)}
     <div class="livegrid dsec"><section aria-labelledby="lv-landed"><h2 id="lv-landed">Landed</h2>${feedHTML({submissions: d.landed, notes: act.notes}, 30)}</section>
-    <aside>${rerunHTML(d.rerun)}${leasesHTML(d.desk)}<section aria-labelledby="lv-commits"><h3 id="lv-commits">Records repository</h3><ul class="feed">${(commits.commits || []).slice(0, 8).map(c => `<li><time>${esc(c.authored.slice(0, 10))}</time><div><span class="mono">${esc(c.sha.slice(0, 8))}</span> ${esc(c.author)}<div class="desc">${esc(c.subject)}</div></div></li>`).join("")}</ul></section></aside></div>`;
-    fixLinks($("#livebody"));
-    if (f) { const el = [...$("#livebody").querySelectorAll("a[href]")].find(a => a.getAttribute("href") === f); if (el) el.focus({preventScroll: true}); }
+    <aside>${rerunHTML(d.rerun)}${leasesHTML(d.desk)}<section aria-labelledby="lv-commits"><h3 id="lv-commits">Records repository</h3><ul class="feed">${(commits.commits || []).slice(0, 6).map(c => `<li data-key="c-${esc(c.sha.slice(0, 12))}"><time>${esc(c.authored.slice(0, 10))}</time><div><span class="mono">${esc(c.sha.slice(0, 8))}</span> ${esc(c.author)}<div class="desc">${esc(c.subject)}</div></div></li>`).join("")}</ul></section></aside></div>`;
+    fixLinks(box);
+    if (f && f[1] >= 0) { const el = links().filter(a => rowOf(a) === f[0])[f[1]]; if (el) el.focus({preventScroll: true}); }
+    if (moved.length) $("#announcer").textContent = moved.join(". ");
   };
   $("#app").innerHTML = `<div class="crumbs">Live</div><h1 class="page">Live</h1><p class="asof" id="lvasof"></p><div id="livebody"></div>`;
   await draw();
@@ -1914,14 +1924,15 @@ function computePanel(s){
   if (!mine && !ver) return "";
   const tok = c.tokens_in != null || c.tokens_out != null ? [c.tokens_in != null ? many(c.tokens_in) + " in" : "", c.tokens_out != null ? many(c.tokens_out) + " out" : ""].filter(Boolean).join(", ") : "–";
   const rows = [
-    ["Time", c.wall_s != null ? dur(c.wall_s) : "–", ver ? `${dur(runs.reduce((a, x) => a + x, 0))} in ${runs.length} run${runs.length > 1 ? "s" : ""}` : "–"],
+    ["Wall time", c.wall_s != null ? dur(c.wall_s) : "–", "–"],
+    ["Evaluation time", Object.keys(es).length ? dur(Object.values(es).reduce((a, x) => a + x, 0)) : "–", ver ? `${dur(runs.reduce((a, x) => a + x, 0))} in ${runs.length} run${runs.length > 1 ? "s" : ""}` : "–"],
     ["Evaluations", Object.keys(ev).length ? Object.entries(ev).map(([f, n]) => `${nf(n)} ${FID[f] || esc(f)}${es[f] != null ? ` (${dur(es[f])})` : ""}`).join(", ") : "–", ver ? `${nf(runs.length * (s.n_boundaries || 1))} official` : "–"],
     ["From cache", c.cache_hits ? nf(c.cache_hits) : "–", "–"],
     ["Peak memory", mem(c.peak_rss_mb), vpeak.length ? mem(Math.max(...vpeak)) : "–"],
     ["CPU cores", c.cores != null ? nf(c.cores) : "–", "–"],
     ["GPUs", c.gpus != null ? nf(c.gpus) : "–", "–"],
     ["Model tokens", tok, "–"],
-    ["Model cost", c.cost_usd != null ? "$" + c.cost_usd.toFixed(2) : "–", "–"],
+    ["Model cost", c.cost_usd != null ? "$" + (c.cost_usd >= 0.1 || c.cost_usd === 0 ? c.cost_usd.toFixed(2) : String(+c.cost_usd.toPrecision(2))) : "–", "–"],
     ["Machine", [c.platform, c.python && "Python " + c.python].filter(Boolean).map(esc).join(", ") || "–", "–"],
   ].filter(r => (mine && r[1] !== "–") || (ver && r[2] !== "–"));
   return `<div class="panel"><h3>Compute</h3><div class="scroll"><table class="ctab num"><thead><tr><td></td>${mine ? `<th scope="col">Search<span class="by">declared by the submitter</span></th>` : ""}${ver ? `<th scope="col">Verifier</th>` : ""}</tr></thead><tbody>${rows.map(r => `<tr><th scope="row">${r[0]}</th>${mine ? `<td>${r[1]}</td>` : ""}${ver ? `<td>${r[2]}</td>` : ""}</tr>`).join("")}</tbody></table></div></div>`;
@@ -1957,9 +1968,9 @@ async function pData(){
   <dt>Manifest</dt><dd><a href="/api/data.json">data.json</a>: sizes and SHA-256</dd><dt>Dataset card</dt><dd><a href="/data/README.md">README.md</a> for Hugging Face</dd></dl>
   <pre id="dpy" class="dsec">${esc(py)}</pre><p>${copyBtn("dpy")}</p></section>
   <section class="dsec" aria-labelledby="d-format"><h2 id="d-format">Submission format</h2>
-  <h3><span class="mono">compute</span> in meta.json</h3>
+  <h3 id="compute"><span class="mono">compute</span> in meta.json, declared by the submitter</h3>
   ${fields(sch.compute, r => r.by === "agent" ? "a flag of cs submit" : "harness")}
-  <h3>Columns of trace.tsv</h3>
+  <h3 id="trace">Columns of trace.tsv, declared by the submitter</h3>
   <p class="desc">Tab-separated, with one header line. At most ${tr.max_columns} columns and ${nf(tr.max_rows)} rows. Lines that start with # are skipped. Other columns are kept as written.</p>
   ${fields(sch.trace)}</section>
   <section class="dsec" aria-labelledby="d-cols"><h2 id="d-cols">Columns of the tables</h2>

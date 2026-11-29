@@ -410,12 +410,12 @@ def test_exports_carry_compute_traces_and_metrics(tmp_path, monkeypatch):
 
 # ---------------------------------------------------------------------- round 2
 def test_the_evaluations_table_says_its_numbers_are_the_submitters():
-    computed = {"submission", "track", "row", "submitted"}
+    computed = {"submission", "track", "row", "submitted", "matches_verdict"}
     for k, (_, meaning) in ad.EVALUATIONS.items():
-        assert "verified" not in meaning.lower() and "verifier code returned" not in meaning, k
         if k not in computed:
-            assert meaning.startswith("Declared by the submitter"), k
+            assert meaning.startswith("Declared by the submitter") and "verified" not in meaning.lower(), k
     assert ad.EVALUATIONS["submitted"][1].startswith("Ignition:")
+    assert ad.EVALUATIONS["matches_verdict"][1].startswith("Ignition:")
     assert "carries the receipt" not in ad.TRACE["payload_sha256"][2]
 
 
@@ -468,3 +468,62 @@ def test_the_worker_reports_megabytes_and_runs_without_resource(monkeypatch):
     assert eval_worker._peak_rss_mb() == 2048.0  # 2,000,000 KiB is 2048 MB of 10^6 bytes
     monkeypatch.setitem(_sys.modules, "resource", None)  # Windows has no resource module
     assert eval_worker._peak_rss_mb() is None
+
+
+# ---------------------------------------------------------------------- round 3
+def test_every_submissions_column_says_where_it_comes_from():
+    origins = ("Ignition", "Declared by the submitter", "Ignition or Hugging Face")
+    for k, (_, meaning) in ad.SUBMISSIONS.items():
+        assert meaning.startswith(origins), k
+    assert "score_source" in ad.SUBMISSIONS
+
+
+def test_imported_rows_carry_no_stand_in_hash_or_objective():
+    s3 = {"id": "hf-0123456789ab", "board": "s3-mhd-stable", "source": "hf", "handle": "hf:x", "created": 1.0e9,
+          "status": "accepted", "reason": "Imported", "score": 3.2, "objective": 0.0, "feasibility": 0.0267,
+          "payload_hash": "hf:hf-0123456789ab", "n_boundaries": 4, "results": None, "receipt": None, "compute": {}}
+    r = ad.submission_row(s3, "https://ignition.cafe", None, 0, "hf")
+    assert r["payload_sha256"] is None and r["objective"] is None and r["score_source"] == "Hugging Face"
+    s2 = {**s3, "board": "s2-simple-to-build", "objective": 13.9, "payload_hash": "a" * 64, "n_boundaries": 1}
+    r = ad.submission_row(s2, "https://ignition.cafe", None, 0, "verified")
+    assert r["payload_sha256"] == "a" * 64 and r["objective"] == 13.9 and r["score_source"] == "Ignition"
+
+
+def test_a_set_is_robust_only_when_every_boundary_is_within_the_margin(tmp_path):
+    from arena.boards import BOARDS
+    from arena.repo import RecordsRepo, reindex
+    from arena.store import Store
+
+    repo = RecordsRepo(tmp_path / "records")
+    sub = {"id": "hf-0123456789ab", "board": "s3-mhd-stable", "handle": "hf:x", "source": "hf", "created": 1.75e9,
+           "finished": 1.75e9, "status": "accepted", "reason": "Imported", "visibility": "public", "score": 3.0,
+           "objective": None, "feasibility": 0.0267, "robust": True, "payload": None, "payload_hash": "hf:x",
+           "n_boundaries": 2, "description": "t", "versions": {}, "results": None, "receipt": None}
+    repo.write_submission(sub, BOARDS["s3-mhd-stable"], [], objectives=[[-8.0, 7.0, 0.001, 0], [-9.0, 6.0, 0.0267, -1]],
+                          front=[[-8.0, 7.0]])
+    st = Store(tmp_path / "i.db")
+    reindex(repo, st)
+    assert st.submission("hf-0123456789ab")["robust"] == 0
+
+
+def test_the_submitted_row_is_compared_with_the_verdict():
+    sha = "c" * 64
+    text = f"payload_sha256\tfidelity\tscore\n{sha}\tofficial\t0.33031\n{sha}\tofficial\t0.3303107068760219\n" \
+           f"{sha}\tlow_fidelity\t0.31\n{'d' * 64}\tofficial\t0.5\n"
+    rows = ad.evaluation_rows("S-1", "s2-simple-to-build", text, sha, 0.3303107068760219)
+    assert [r["matches_verdict"] for r in rows] == [False, True, None, None]
+
+
+def test_csv_cells_cannot_run_as_formulas():
+    spec = {"description": ("text", ""), "score": ("number", "")}
+    out = ad.to_csv(spec, [{"description": "=HYPERLINK(\"x\")", "score": -0.5}, {"description": "@cmd", "score": 1.0},
+                           {"description": "-flat", "score": None}])
+    assert out.splitlines()[1:] == ["\"'=HYPERLINK(\"\"x\"\")\",-0.5", "'@cmd,1.0", "'-flat,"]
+    t = ad.trace_csv("a\tb\n-0.5\t=1+1\n+3\t@x\n")
+    assert t.splitlines()[1:] == ["-0.5,'=1+1", "+3,'@x"]
+
+
+def test_a_long_session_records_no_wall_time_instead_of_failing():
+    rows = [{"time": 1.0e9, "board": "s2-simple-to-build", "fidelity": "official", "elapsed_s": 100.0, "cached": False}]
+    c = ad.summarize(rows, "s2-simple-to-build", since=0, now=1.0e9 + 100 * 86400)
+    assert "wall_s" not in c and c["evaluations"] == {"official": 1} and ad.compute_problems(c) == []

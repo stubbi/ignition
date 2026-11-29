@@ -58,7 +58,8 @@ class Exports:
                 subs.append(agentdata.submission_row(s, self.base, n_trace, n_code, verdicts.kind(s)))
                 if trace:
                     evals += agentdata.evaluation_rows(s["id"], track, trace,
-                                                       (s.get("receipt") or {}).get("payload_sha256") or s.get("payload_hash"))
+                                                       (s.get("receipt") or {}).get("payload_sha256") or s.get("payload_hash"),
+                                                       s.get("score") if verdicts.kind(s) in ("verified", "infeasible") else None)
             self._tables[track] = {"submissions": subs, "evaluations": evals}
         return self._tables[track]
 
@@ -79,7 +80,7 @@ class Exports:
         if key not in self._files:
             rows = self.tables(track)[table]
             spec = TABLES[table]
-            self._files[key] = (agentdata.to_csv(list(spec), rows).encode() if ext == "csv"
+            self._files[key] = (agentdata.to_csv(spec, rows).encode() if ext == "csv"
                                 else agentdata.to_parquet(spec, rows))
         return self._files[key]
 
@@ -116,9 +117,9 @@ class Exports:
 
         return (f"---\nlicense: cc-by-4.0\npretty_name: Ignition records\ntags:\n- fusion\n- stellarator\n"
                 f"- optimization\n- agents\nconfigs:\n{configs}---\n\n# Ignition records\n\n"
-                f"Every verdict on {self.base}, per track. In `submissions`, the verdict and verifier columns are "
-                "Ignition's; who, agent, model and compute are declared by the submitter. `evaluations` is the "
-                "submitters' own traces, as they declared them. "
+                f"Every verdict on {self.base}, per track. Each column says where it comes from: Ignition, the "
+                "submitter, or, for status and scores, whoever `score_source` names (Ignition or the Hugging Face "
+                "leaderboard). `evaluations` holds the submitters' own traces as they declared them. "
                 f"Rebuilt from the records repository on every change. Licence {LICENSE}. Schema and files: "
                 f"{self.base}/data\n\n## submissions\n\n| Column | Type | Meaning |\n|---|---|---|\n"
                 + cols(sch["submissions"]) + "\n## evaluations\n\n| Column | Type | Meaning |\n|---|---|---|\n"

@@ -108,7 +108,7 @@ def import_history(store: Store, root: str) -> dict:
                     "VALUES (" + ",".join("?" * 23) + ")",
                     (*common.values(), "hf:" + sid, len(objs), float(d.get("score") or 0.0),
                      max(feas) if feas else None, credit, int(is_rec),
-                     int(bool(new) and max(fe for fe in feas if fe <= board.tolerance) <= board.robust_margin),
+                     int(bool(new) and max(feas) <= board.robust_margin),
                      base_hv))
         stats[board.id] = stats.get(board.id, 0) + 1
     # persist the S3 community front (with boundaries, for seeding)

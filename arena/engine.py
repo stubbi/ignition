@@ -246,7 +246,7 @@ class Engine:
         feas = [(i, r) for i, r in enumerate(res.results) if r["feasible"]]
         new_pts = [(float(r["point"][0]), float(r["point"][1])) for _, r in feas]
         own_hv = pareto.hypervolume(new_pts)
-        robust = bool(feas) and all(max(r["violations"]) <= board.robust_margin for _, r in feas)
+        robust = bool(feas) and all(max(r["violations"]) <= board.robust_margin for r in res.results)
         with self._finalize_lock:
             base = [(p["x"], p["y"]) for p in self.store.front_points(board.id)]
             base_hv = pareto.hypervolume(base)

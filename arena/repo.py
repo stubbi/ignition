@@ -567,7 +567,10 @@ def _index(repo: RecordsRepo, store, e: dict) -> None:
          json.dumps(payload) if payload is not None else None,
          rc.get("payload_sha256") or ("repo:" + m["id"]), m.get("n_boundaries"), m.get("description"),
          json.dumps(m.get("compute") or {}), score, objective, feasibility,
-         der["credit"], der["record"], int(bool(rc.get("robust"))), der["prev_record"],
+         # A set is robust only when every boundary is: older imports counted the feasible ones only.
+         der["credit"], der["record"], int(bool(rc.get("robust")) and (not b.multi or feasibility is None
+                                                                       or feasibility <= b.robust_margin)),
+         der["prev_record"],
          json.dumps(rc.get("results")) if rc.get("results") is not None else None, rc.get("verify_s"),
          json.dumps(rc.get("versions") or {}), 1, m.get("visibility", "private"), m.get("parent"),
          json.dumps(rc.get("receipt")) if rc.get("receipt") is not None else None,
@@ -638,7 +641,7 @@ def import_hf(repo: RecordsRepo, root: str) -> dict:
             objectives = [[p[0], p[1], fe, keep_set.get(i, -1)] for p, i, fe in pts]
             front = new_front
             sub.update(payload=payload or None, payload_hash="hf:" + sid, n_boundaries=len(objs),
-                       robust=bool(keep) and max(fe for _, _, fe in pts if fe <= b.tolerance) <= b.robust_margin)
+                       robust=bool(keep) and max(fe for _, _, fe in pts) <= b.robust_margin)
         if sid in existing:
             continue  # the running front above still includes it
         repo.write_submission(sub, b, [], objectives=objectives,

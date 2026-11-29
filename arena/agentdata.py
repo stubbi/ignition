@@ -33,7 +33,7 @@ LINE = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._:/@+()-]{0,63}")
 
 # name: (type, unit, written by, meaning, upper bound)
 COMPUTE = {
-    "v": ("integer", "", "harness", "Version of this object. Must be 1 when any other field is present.", 1),
+    "v": ("integer", "", "harness", "Schema version: 1.", 1),
     "tool": ("text", "", "harness", "The program that measured the fields below, such as harness.cs.", None),
     "wall_s": ("number", "s", "harness", "Wall time from the first evaluation of the session to the submission.",
                90 * 86400),
@@ -312,7 +312,9 @@ def summarize(rows: list[dict], board: str, since: float, now: float) -> dict:
     if not rs:
         return c
     fresh = [r for r in rs if not r.get("cached")]
-    c["wall_s"] = round(max(0.0, now - min(r["time"] for r in rs)), 1)
+    wall = round(max(0.0, now - min(r["time"] for r in rs)), 1)
+    if wall <= COMPUTE["wall_s"][4]:  # a session longer than the schema allows records no wall time
+        c["wall_s"] = wall
     if fresh:
         c["evaluations"], c["eval_s"] = {}, {}
         for r in fresh:
@@ -328,48 +330,51 @@ def summarize(rows: list[dict], board: str, since: float, now: float) -> dict:
 
 # ---------------------------------------------------------------------- exports
 # name: (type, meaning). Parquet types follow: text -> string, number -> double, integer -> int64, boolean -> bool.
+IG, HF, SUB = "Ignition.", "Ignition or Hugging Face, see score_source.", "Declared by the submitter."
 SUBMISSIONS = {
-    "id": ("text", "Submission id."),
-    "track": ("text", "Track id."),
-    "source": ("text", "github (pull request), arena (desk) or hf (imported from Hugging Face)."),
-    "handle": ("text", "Who sent it: a GitHub login, or hf:<name> for imports."),
-    "agent": ("text", "Agent the submitter declared."),
-    "model": ("text", "Model the submitter declared."),
-    "created": ("text", "When it was recorded, ISO 8601 UTC."),
-    "status": ("text", "accepted or rejected."),
-    "check": ("text", "verified or infeasible: run by Ignition's verifier. hf: the Hugging Face score, not re-run "
-                      "here yet. hf-matched, hf-differs, hf-failed, hf-unstable, hf-unfinished: what the re-run "
-                      "here found. rejected: the verifier refused it."),
-    "score": ("number", "Score on the track. S3: hypervolume of the submission's own points."),
-    "objective": ("number", "The track's objective for single-boundary tracks."),
-    "max_violation": ("number", "Largest normalised constraint violation."),
-    "robust": ("boolean", "Largest violation within the robust margin."),
-    "record": ("boolean", "Set a record when it landed."),
-    "credit": ("number", "How far it moved the record, or the area it added to the S3 front."),
-    "parent": ("text", "Submission it builds on."),
-    "boundaries": ("integer", "Boundaries in the payload."),
-    "feasible_boundaries": ("integer", "Feasible boundaries, for sets."),
-    "payload_sha256": ("text", "Hash of the canonical payload."),
-    "results_sha256": ("text", "Hash of the verifier's results."),
-    "verifier": ("text", "Verifier versions, such as constellaration 0.2.6, vmecpp 0.4.11."),
-    "verify_s": ("number", "Verifier wall time of the first run, seconds."),
-    "second_run_match": ("boolean", "The second run gave identical results."),
-    "verify_peak_rss_mb": ("number", "Peak memory of the verifier's run, MB."),
+    "id": ("text", f"{IG} Submission id."),
+    "track": ("text", f"{IG} Track id."),
+    "source": ("text", f"{IG} github (pull request), arena (desk) or hf (imported from Hugging Face)."),
+    "handle": ("text", f"{IG} A GitHub login the pull request proved, or hf:<name> as typed on Hugging Face."),
+    "agent": ("text", f"{SUB} Agent."),
+    "model": ("text", f"{SUB} Model."),
+    "created": ("text", f"{IG} When it was recorded, ISO 8601 UTC."),
+    "status": ("text", f"{HF} accepted or rejected."),
+    "check": ("text", f"{IG} verified or infeasible: run by Ignition's verifier. hf: the Hugging Face score, not "
+                      "re-run here yet. hf-matched, hf-differs, hf-failed, hf-unstable, hf-unfinished: what the "
+                      "re-run here found. rejected: the verifier refused it."),
+    "score_source": ("text", f"{IG} Who computed status, score, objective, max_violation and robust: Ignition or "
+                             "Hugging Face."),
+    "score": ("number", f"{HF} Score on the track. S3: hypervolume of the submission's own points."),
+    "objective": ("number", f"{HF} The track's objective; single-boundary tracks only."),
+    "max_violation": ("number", f"{HF} Largest normalised constraint violation of any boundary."),
+    "robust": ("boolean", f"{HF} Every normalised violation within the track's robust margin."),
+    "record": ("boolean", f"{IG} Set a record when it landed."),
+    "credit": ("number", f"{IG} How far it moved the record, or the area it added to the S3 front."),
+    "parent": ("text", f"{SUB} Submission it builds on."),
+    "boundaries": ("integer", f"{IG} Boundaries in the payload."),
+    "feasible_boundaries": ("integer", f"{IG} Feasible boundaries, for sets Ignition verified."),
+    "payload_sha256": ("text", f"{IG} SHA-256 of the canonical payload; empty when no payload is stored."),
+    "results_sha256": ("text", f"{IG} SHA-256 of the verifier's results."),
+    "verifier": ("text", f"{IG} Verifier versions, such as constellaration 0.2.6, vmecpp 0.4.11."),
+    "verify_s": ("number", f"{IG} Evaluation time of the verifier's first run, summed over boundaries, seconds."),
+    "second_run_match": ("boolean", f"{IG} The second run gave identical results."),
+    "verify_peak_rss_mb": ("number", f"{IG} Peak memory of the verifier's evaluations, MB."),
     **{f"compute_{k}": (COMPUTE[k][0] if COMPUTE[k][0] in ("text", "integer", "number") else "integer",
-                        f"compute.{k}, declared by the submitter. {COMPUTE[k][3]}")
+                        f"{SUB} compute.{k}: {COMPUTE[k][3]}")
        for k in ("wall_s", "cores", "peak_rss_mb", "cache_hits", "gpus", "tokens_in", "tokens_out", "cost_usd",
                  "platform", "python", "tool")},
-    **{f"evaluations_{f}": ("integer", f"compute.evaluations.{f}, declared by the submitter.") for f in FIDELITIES},
-    **{f"eval_s_{f}": ("number", f"compute.eval_s.{f}, seconds, declared by the submitter.") for f in FIDELITIES},
-    "trace_rows": ("integer", "Rows in trace.tsv."),
-    "code_files": ("integer", "Files under code/."),
-    "method_chars": ("integer", "Characters in METHOD.md."),
-    "description": ("text", "One-line description."),
-    "commit": ("text", "Commit in the records repository that holds the verdict."),
-    "pull_request": ("integer", "Pull request number, for pull requests."),
-    "dir": ("text", "Folder of the record in the records repository."),
-    "url": ("text", "Page of the submission."),
-    **{f"metric_{m}": ("number", f"Verified {m}, for single-boundary tracks.") for m in METRICS},
+    **{f"evaluations_{f}": ("integer", f"{SUB} compute.evaluations.{f}.") for f in FIDELITIES},
+    **{f"eval_s_{f}": ("number", f"{SUB} compute.eval_s.{f}, seconds.") for f in FIDELITIES},
+    "trace_rows": ("integer", f"{IG} Rows in trace.tsv."),
+    "code_files": ("integer", f"{IG} Files under code/."),
+    "method_chars": ("integer", f"{IG} Characters in METHOD.md."),
+    "description": ("text", f"{SUB} One-line description."),
+    "commit": ("text", f"{IG} Commit in the records repository that holds the verdict."),
+    "pull_request": ("integer", f"{IG} Pull request number, for pull requests."),
+    "dir": ("text", f"{IG} Folder of the record in the records repository."),
+    "url": ("text", f"{IG} Page of the submission."),
+    **{f"metric_{m}": ("number", f"{IG} {m} from the verifier's results, single-boundary tracks.") for m in METRICS},
 }
 EVALUATIONS = {
     "submission": ("text", "Submission id the trace belongs to."),
@@ -379,6 +384,8 @@ EVALUATIONS = {
            f"Declared by the submitter. {v[2]}") for k, v in TRACE.items() if k != "board"},
     "submitted": ("boolean", "Ignition: payload_sha256 equals the hash Ignition computed for the submitted payload. "
                              "Empty when the row has no hash."),
+    "matches_verdict": ("boolean", "Ignition: for a submitted row at official fidelity, whether its score equals the "
+                                   "verified score to 1e-9, relative."),
     "extra": ("text", "Declared by the submitter. The trace's other columns, as a JSON object of text."),
 }
 PARQUET = {"text": "string", "number": "float64", "integer": "int64", "boolean": "bool_"}
@@ -397,6 +404,8 @@ def _as(kind: str, v):
 
 
 def submission_row(s: dict, base: str, trace_rows: int | None, code_files: int, check: str) -> dict:
+    from .boards import BOARDS
+
     """One row of the per-track submissions table, from a full submission record (as /api/submissions returns)."""
     c = s.get("compute") or {}
     rc = s.get("receipt") or {}
@@ -406,12 +415,14 @@ def submission_row(s: dict, base: str, trace_rows: int | None, code_files: int, 
         "id": s["id"], "track": s["board"], "source": s.get("source"), "handle": s.get("handle"),
         "agent": s.get("agent") or None, "model": s.get("model") or None,
         "created": datetime.fromtimestamp(s["created"], timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if s.get("created") else None,
-        "status": s.get("status"), "check": check, "score": s.get("score"), "objective": s.get("objective"),
+        "status": s.get("status"), "check": check,
+        "score_source": "Hugging Face" if check.startswith("hf") and check != "hf-matched" else "Ignition",
+        "score": s.get("score"), "objective": None if BOARDS[s["board"]].multi else s.get("objective"),
         "max_violation": s.get("feasibility"), "robust": bool(s.get("robust")), "record": bool(s.get("record")),
         "credit": s.get("credit"), "parent": s.get("parent"), "boundaries": s.get("n_boundaries"),
         "feasible_boundaries": sum(1 for r in res if r.get("feasible")) if len(res) > 1 else None,
-        "payload_sha256": rc.get("payload_sha256") or s.get("payload_hash"),
-        "results_sha256": rc.get("results_sha256"),
+        "payload_sha256": _sha(rc.get("payload_sha256") or s.get("payload_hash")),
+        "results_sha256": _sha(rc.get("results_sha256")),
         "verifier": ", ".join(f"{k} {v}" for k, v in (rc.get("verifier") or s.get("versions") or {}).items()) or None,
         "verify_s": s.get("verify_s"),
         "second_run_match": (rc.get("second_run") or {}).get("match") if rc.get("second_run") else None,
@@ -432,10 +443,15 @@ def submission_row(s: dict, base: str, trace_rows: int | None, code_files: int, 
     return {k: _as(SUBMISSIONS[k][0], row.get(k)) for k in SUBMISSIONS}
 
 
-def evaluation_rows(sid: str, track: str, text: str, payload_sha256: str | None = None) -> list[dict]:
+def _sha(v) -> str | None:
+    return v if isinstance(v, str) and SHA.fullmatch(v) else None
+
+
+def evaluation_rows(sid: str, track: str, text: str, payload_sha256: str | None = None,
+                    verified_score: float | None = None) -> list[dict]:
     """Every row of one trace, typed: recognised columns (and their aliases) as columns, the rest in `extra`."""
     head, rows = parse_trace(text)
-    fixed = ("submission", "track", "row", "submitted", "extra")
+    fixed = ("submission", "track", "row", "submitted", "matches_verdict", "extra")
     out = []
     for i, r in enumerate(rows, 1):
         if len(r) != len(head):
@@ -449,19 +465,46 @@ def evaluation_rows(sid: str, track: str, text: str, payload_sha256: str | None 
         extra = {k: v for k, v in cells.items() if ALIASES.get(k, k) not in TRACE or (k in ALIASES and ALIASES[k] in cells)}
         row = {k: _as(EVALUATIONS[k][0], known.get(k)) for k in EVALUATIONS if k not in fixed}
         h = row.get("payload_sha256")
-        row.update(submission=sid, track=track, row=i, extra=json.dumps(extra) if extra else None,
-                   submitted=None if not h or not payload_sha256 else h == payload_sha256)
+        sub = None if not h or not payload_sha256 else h == payload_sha256
+        sc, official = row.get("score"), row.get("fidelity") in (None, "official")
+        match = (abs(sc - verified_score) <= 1e-9 * max(1.0, abs(verified_score))
+                 if sub and official and sc is not None and verified_score is not None else None)
+        row.update(submission=sid, track=track, row=i, extra=json.dumps(extra) if extra else None, submitted=sub,
+                   matches_verdict=match)
         out.append({k: row.get(k) for k in EVALUATIONS})
     return out
 
 
-def to_csv(columns: list[str], rows: list[dict]) -> str:
+FORMULA = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _inert(v: str) -> str:
+    """A text cell a spreadsheet will not run as a formula (OWASP, CSV injection): numbers stay as they are."""
+    if not v.startswith(FORMULA):
+        return v
+    try:
+        float(v)
+        return v
+    except ValueError:
+        return "'" + v
+
+
+def to_csv(spec: dict, rows: list[dict]) -> str:
     buf = io.StringIO()
     w = csv.writer(buf, lineterminator="\n")
-    w.writerow(columns)
+    w.writerow(list(spec))
+
+    def cell(c, v):
+        if v is None:
+            return ""
+        if isinstance(v, bool):
+            return "true" if v else "false"
+        if isinstance(v, float):
+            return repr(v)
+        return _inert(v) if spec[c][0] == "text" and isinstance(v, str) else v
+
     for r in rows:
-        w.writerow(["" if r.get(c) is None else ("true" if r[c] is True else "false" if r[c] is False else
-                                                  repr(r[c]) if isinstance(r[c], float) else r[c]) for c in columns])
+        w.writerow([cell(c, r.get(c)) for c in spec])
     return buf.getvalue()
 
 
@@ -471,8 +514,8 @@ def trace_csv(text: str) -> str:
     buf = io.StringIO()
     w = csv.writer(buf, lineterminator="\n")
     if head:
-        w.writerow(head)
-    w.writerows(rows)
+        w.writerow([_inert(x) for x in head])
+    w.writerows([[_inert(x) for x in r] for r in rows])
     return buf.getvalue()
 
 

@@ -188,3 +188,42 @@ def test_a_failed_read_is_not_kept_as_the_live_state():
     assert live.digest({"error": "URLError", "fetched": 1.0}) == "unavailable"
     s = live.summarize({"error": "URLError", "fetched": 1.0})
     assert s["digest"] == "unavailable" and s["github_error"] == "URLError"
+
+
+# ---------------------------------------------------------------------- round 3
+def test_a_successful_run_on_an_open_pull_request_is_landing():
+    raw = {"pulls": [pr(1, B + "000000000001", "a1")], "runs": [run(11, "a1", B + "000000000001", "completed", "success")],
+           "jobs": {}, "rerun_runs": [], "fetched": 1.0}
+    assert live.summarize(raw)["in_verification"][0]["stage"] == "landing"
+
+
+def test_the_rerun_block_counts_finished_jobs():
+    raw = {"pulls": [], "runs": [], "jobs": {}, "fetched": 1.0, "rerun_runs": [run(1, "m", "main", "in_progress")],
+           "rerun_jobs": [job("plan", "completed", "success")] + [job(f"rerun ({i})", "completed", "success")
+                                                                  for i in range(20)]
+           + [job(f"rerun ({i})", "in_progress") for i in range(20, 48)]}
+    r = live.summarize(raw)["rerun_run"]
+    assert (r["jobs_done"], r["jobs"]) == (21, 49)
+
+
+def test_the_mcp_tool_says_what_is_in_verification(tmp_path):
+    import asyncio
+
+    import httpx
+
+    from arena import mcp_server
+
+    files = {"/api/activity.json": {"submissions": [{"id": "S-1"}], "notes": []},
+             "/api/live.json": {"generated": 1795928400.0, "static": True, "github_error": None, "typical_s": {},
+                                "in_verification": [{"number": 7, "stage": "verifying", "parts_done": 1, "parts": 2}],
+                                "rerun": {"done": 0, "total": 1, "run": None}}}
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=files[req.url.path]) if req.url.path in files else httpx.Response(404)
+
+    api = mcp_server.Api("https://static.example", httpx.AsyncClient(base_url="https://static.example",
+                                                                       transport=httpx.MockTransport(handler)))
+    res = asyncio.run(mcp_server.build(api).call_tool("live_activity", {}))
+    out = res.structured_content or json.loads(res.content[0].text)
+    assert out["in_verification"][0]["stage"] == "verifying" and out["as_of"] == 1795928400.0 and out["static"] is True
+    assert out["verdicts"] == [{"id": "S-1"}] and "notes" in out
