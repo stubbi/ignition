@@ -442,12 +442,15 @@ progress.rr::-webkit-progress-bar{background:var(--faint)}progress.rr::-webkit-p
 table.ctab{width:100%;font-size:14.5px;border-collapse:collapse}
 table.ctab th,table.ctab td{text-align:left;padding:6px 12px 6px 0;vertical-align:top;border-bottom:1px solid var(--rule)}
 table.ctab th{font-size:14.5px;white-space:normal;border-bottom:1px solid var(--rule);padding:6px 12px 6px 0}
-table.ctab thead th{font-weight:600;color:var(--ink);border-bottom:1.5px solid var(--ink)}table.ctab tbody th{font-weight:400;color:var(--muted)}
+table.ctab thead th{font-weight:600;color:var(--ink);border-bottom:1.5px solid var(--ink)}table.ctab tbody th{font-weight:400;color:var(--muted);white-space:nowrap}
 table.ctab thead td{border-bottom:1.5px solid var(--ink)}
 table.ctab .by{display:block;font-weight:400;font-size:12.5px;color:var(--muted)}
 .dlrow{display:block}
 .dlmore{margin:12px 0 0;font-size:14.5px}
-table.dtab td:first-child{white-space:nowrap}
+dl.fields{margin:0;display:grid;grid-template-columns:minmax(12em,auto) minmax(0,1fr);border-top:1.5px solid var(--ink);font-size:14.5px}
+dl.fields dt,dl.fields dd{margin:0;padding:8px 12px 8px 0;border-bottom:1px solid var(--rule)}
+dl.fields dt .mono{display:block;overflow-wrap:anywhere}dl.fields .ft{display:block;font-size:13px;color:var(--muted)}
+@media (max-width:640px){dl.fields{grid-template-columns:1fr}dl.fields dt{border-bottom:0;padding-bottom:0}}
 .dsec{margin-top:34px}.dsec h3{margin:28px 0 12px}
 .dsec details{margin-top:12px}
 dl.kv details summary{font:inherit;min-height:24px}
@@ -1840,10 +1843,10 @@ boards/, formats.json    frozen specs</pre><p class="sub" style="margin-top:12px
 let liveTimer = null;
 const STAGE = {waiting: "Waiting", queued: "Queued", checking: "Checking", verifying: "Verifying", landing: "Landing", finished: "Finished", refused: "Refused", failed: "Failed", cancelled: "Cancelled"};
 const ACTIVE = ["checking", "verifying", "landing"];
-const dur = x => x == null ? "–" : x < 90 ? Math.round(x) + " s" : x < 5400 ? Math.round(x/60) + " min" : (x/3600).toFixed(x < 36000 ? 1 : 0) + " h";
-const mem = mb => mb == null ? "–" : mb >= 1024 ? (mb/1024).toFixed(1) + " GB" : Math.round(mb) + " MB";
+const dur = x => x == null ? "–" : x < 90 ? Math.round(x) + "\u00a0s" : x < 5400 ? Math.round(x/60) + "\u00a0min" : (x/3600).toFixed(x < 36000 ? 1 : 0) + "\u00a0h";
+const mem = mb => mb == null ? "–" : mb >= 1024 ? (mb/1024).toFixed(1) + "\u00a0GB" : Math.round(mb) + "\u00a0MB";
 const many = n => n >= 1e6 ? (n/1e6).toFixed(1).replace(/\.0$/, "") + " M" : n >= 1e4 ? Math.round(n/1e3) + " k" : nf(n);
-const kb = b => b >= 1e6 ? (b/1e6).toFixed(1) + " MB" : Math.max(1, Math.round(b/1e3)) + " kB";
+const kb = b => b >= 1e6 ? (b/1e6).toFixed(1) + "\u00a0MB" : Math.max(1, Math.round(b/1e3)) + "\u00a0kB";
 const FID = {official: "official", low_fidelity: "low fidelity", very_low_fidelity: "very low fidelity", from_boundary_resolution: "boundary resolution"};
 const stagePill = x => `<span class="pill stage ${esc(x.stage)}">${esc(STAGE[x.stage] || x.stage)}${x.stage === "verifying" && x.parts ? ` ${x.parts_done} of ${x.parts}` : ""}</span>`;
 function inVerifyHTML(d){
@@ -1854,12 +1857,14 @@ function inVerifyHTML(d){
     const head = x.source === "github" ? `<a href="${esc(x.url)}" rel="noopener">Pull request #${x.number}</a>` : x.id ? subLink(x.id) : "A private desk submission";
     const facts = [`${started(x)} ${ago(x.since || x.opened)}`, typ && (ACTIVE.includes(x.stage) || x.stage === "queued") ? `typical for ${esc(t)}: ${dur(typ)}` : "",
       x.position ? `position ${x.position} in the queue` : "", x.run_url ? `<a href="${esc(x.run_url)}" rel="noopener">workflow run</a>` : ""].filter(Boolean);
-    return `<li><div>${stagePill(x)}</div><div>${head}${t ? ` on track ${esc(t)}` : ""}${x.handle ? ` by ${who(x.handle, "github")}` : ""}${x.title ? `<span class="desc">${esc(x.title)}</span>` : ""}<span class="desc num">${facts.join(" · ")}</span></div></li>`; }).join("")}</ul>`;
+    const title = (x.title || "").replace(x.board ? new RegExp("^" + x.board + ":\\s*") : /^$/, "");
+    return `<li><div>${stagePill(x)}</div><div>${x.handle ? who(x.handle, "github") : ""}<div>${head}${t ? ` on track ${esc(t)}` : ""}${title ? `: ${esc(title)}` : ""}</div><span class="desc num">${facts.join(" · ")}</span></div></li>`; }).join("")}</ul>`;
 }
 function rerunHTML(rr){
   if (!rr || !rr.total) return "";
-  const run = rr.run, st = !run ? "" : run.status === "in_progress" ? `A <a href="${esc(run.url)}" rel="noopener">run</a> started ${ago(run.started)}.`
-    : run.status === "completed" ? `The <a href="${esc(run.url)}" rel="noopener">last run</a> ended ${ago(run.updated)}.` : `A <a href="${esc(run.url)}" rel="noopener">run</a> is queued.`;
+  const a = t => `<a href="${esc(rr.run.url)}" rel="noopener">${t}</a>`, run = rr.run;
+  const st = !run ? "" : run.status === "in_progress" ? `${a("Workflow run")} started ${ago(run.started)}.`
+    : run.status === "completed" ? `${a("Last workflow run")} ended ${ago(run.updated)}.` : `${a("Workflow run")} queued.`;
   return `<section aria-labelledby="lv-rr"><h3 id="lv-rr">Re-runs of imported results</h3><progress class="rr" max="${rr.total}" value="${rr.done}" aria-labelledby="lv-rr"></progress>
     <p class="desc num">${nf(rr.done)} of ${nf(rr.total)} boundaries. ${st} <a href="${L("/rerun")}" data-link>Details</a></p></section>`;
 }
@@ -1894,7 +1899,7 @@ function computePanel(s){
   if (!mine && !ver) return "";
   const tok = c.tokens_in != null || c.tokens_out != null ? [c.tokens_in != null ? many(c.tokens_in) + " in" : "", c.tokens_out != null ? many(c.tokens_out) + " out" : ""].filter(Boolean).join(", ") : "–";
   const rows = [
-    ["Time", c.wall_s != null ? dur(c.wall_s) : "–", ver ? runs.map(dur).join(" and ") : "–"],
+    ["Time", c.wall_s != null ? dur(c.wall_s) : "–", ver ? runs.map(dur).join(", ") : "–"],
     ["Evaluations", Object.keys(ev).length ? Object.entries(ev).map(([f, n]) => `${nf(n)} ${FID[f] || esc(f)}${es[f] != null ? ` (${dur(es[f])})` : ""}`).join(", ") : "–", ver ? `${runs.length} official` : "–"],
     ["From cache", c.cache_hits ? nf(c.cache_hits) : "–", "–"],
     ["Peak memory", mem(c.peak_rss_mb), vpeak.length ? mem(Math.max(...vpeak)) : "–"],
@@ -1920,8 +1925,7 @@ async function pData(){
   d.files.forEach(f => (((by[f.track] ||= {})[f.table] ||= {})[f.format] = f));
   const link = f => `<a href="${esc(f.path)}">${f.format === "csv" ? "CSV" : "Parquet"}</a> <span class="desc">${kb(f.bytes)}</span>`;
   const files = Object.entries(by).map(([t, x]) => ["submissions", "evaluations"].map((tb, i) => `<tr>${i ? "" : `<th scope="rowgroup" rowspan="2"><a href="${L("/board/" + t)}" data-link>Track ${esc(TRACK[t] || t)}</a></th>`}<td>${tb}</td><td class="r">${nf(x[tb].csv.rows)}</td><td>${link(x[tb].csv)}</td><td>${link(x[tb].parquet)}</td></tr>`).join("")).join("");
-  const table = (rows, cols) => `<div class="scroll"><table class="dtab"><thead><tr>${cols.map(c => `<th scope="col">${c[0]}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr>${cols.map(c => `<td>${c[1](r)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
-  const name = r => `<span class="mono">${esc(r.name)}</span>`, unit = r => esc(r.unit || "");
+  const fields = (rows, by) => `<dl class="fields">${rows.map(r => `<dt><span class="mono">${esc(r.name)}</span><span class="ft">${[r.type, r.unit, by && by(r)].filter(Boolean).map(esc).join(", ")}</span></dt><dd>${esc(r.meaning)}</dd>`).join("")}</dl>`;
   const py = `import pandas as pd\nev = pd.read_parquet("${BASE}/data/s2-simple-to-build/evaluations.parquet")`;
   const tr = sch.trace_rules;
   $("#app").innerHTML = `<div class="crumbs">Data</div><h1 class="page">Data</h1>
@@ -1933,13 +1937,13 @@ async function pData(){
   <pre id="dpy" class="dsec">${esc(py)}</pre><p>${copyBtn("dpy")}</p></section>
   <section class="dsec" aria-labelledby="d-format"><h2 id="d-format">Submission format</h2>
   <h3><span class="mono">compute</span> in meta.json</h3>
-  ${table(sch.compute, [["Field", name], ["Type", r => esc(r.type)], ["Unit", unit], ["Written by", r => r.by === "agent" ? "the agent, by a flag of cs submit" : "the harness"], ["Meaning", r => esc(r.meaning)]])}
+  ${fields(sch.compute, r => r.by === "agent" ? "a flag of cs submit" : "harness")}
   <h3>Columns of trace.tsv</h3>
   <p class="desc">Tab-separated, with one header line. At most ${tr.max_columns} columns and ${nf(tr.max_rows)} rows. Lines that start with # are skipped. Other columns are kept as written.</p>
-  ${table(sch.trace, [["Column", name], ["Type", r => esc(r.type)], ["Unit", unit], ["Meaning", r => esc(r.meaning)]])}</section>
+  ${fields(sch.trace)}</section>
   <section class="dsec" aria-labelledby="d-cols"><h2 id="d-cols">Columns of the tables</h2>
-  <details><summary>submissions, ${sch.submissions.length} columns</summary>${table(sch.submissions, [["Column", name], ["Type", r => esc(r.type)], ["Meaning", r => esc(r.meaning)]])}</details>
-  <details><summary>evaluations, ${sch.evaluations.length} columns</summary>${table(sch.evaluations, [["Column", name], ["Type", r => esc(r.type)], ["Meaning", r => esc(r.meaning)]])}</details></section>`;
+  <details><summary>submissions, ${sch.submissions.length} columns</summary>${fields(sch.submissions)}</details>
+  <details><summary>evaluations, ${sch.evaluations.length} columns</summary>${fields(sch.evaluations)}</details></section>`;
 }
 async function pDead(){
   const d = await api("/api/dead-ends"); document.title = "Dead ends · Ignition";

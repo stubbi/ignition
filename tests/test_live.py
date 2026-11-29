@@ -149,3 +149,14 @@ def test_the_site_rebuilds_when_a_verification_moves():
     verify = yaml.safe_load((root / "records-workflows" / "verify.yml").read_text())
     started = [s for s in verify["jobs"]["started"]["steps"] if "dispatches" in (s.get("run") or "")]
     assert started and started[0]["if"] == "vars.SITE_DISPATCH_ENABLED == 'true'"
+
+
+def test_the_data_and_live_pages_render_for_crawlers(tmp_path, monkeypatch):
+    from tests.test_agentdata import desk
+
+    server, client = desk(tmp_path, monkeypatch)
+    with client as c:
+        for path, title in (("/data", "Data · "), ("/live", "Live · ")):
+            r = c.get(path)
+            assert r.status_code == 200 and f"<title>{title}" in r.text, path
+        assert "/data" in c.get("/sitemap.xml").text and "/api/data.json" in c.get("/llms.txt").text
