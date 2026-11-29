@@ -760,6 +760,8 @@ def test_problem_pages_put_status_before_reading_and_show_no_library_summaries()
     page = html[html.index("async function pProblem("):html.index("async function pLeaderboards(")]
     assert page.index('<aside class="pside">') < page.index("Read before you start"), "status and tracks come first"
     assert "libList(p.reading.slice(0, 3), {summary: false})" in page, "a summary's home is its library page"
+    assert 'data-tag="problem:${p.id}"' in page and "if (a) LIBTAG = a.dataset.tag; }, true)" in html, \
+        "the link to the rest opens the library on the problem: the tag is read before the router runs"
     assert "Not yet summarised by Ignition. Read it at the source." not in html, "an entry with no summary shows none"
 
 

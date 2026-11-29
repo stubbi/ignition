@@ -2044,7 +2044,7 @@ function libList(items, {summary = true} = {}){
     <div class="links">${libProblems(i)}${i.kind !== "report" ? `<a href="${esc(i.url)}" rel="noopener">Source</a>` : ""}${i.code_url ? `<a href="${esc(i.code_url)}" rel="noopener">Code</a>` : ""}${i.data_url ? `<a href="${esc(i.data_url)}" rel="noopener">Data</a>` : ""}${i.cited_by ? `<span class="desc">Cited by ${i.cited_by}</span>` : ""}</div></div></li>`).join("")}</ul>`;
 }
 let LIBTAG = null;
-document.addEventListener("click", e => { const a = e.target.closest("a[data-tag]"); if (a) LIBTAG = a.dataset.tag; });
+document.addEventListener("click", e => { const a = e.target.closest("a[data-tag]"); if (a) LIBTAG = a.dataset.tag; }, true);  // capture: before the router reads it
 function libMatch(q, i){
   const words = q.toLowerCase().match(/[\p{L}\p{N}]+/gu)?.filter(w => !STOPW.has(w)) || [];
   if (!words.length) return true;
