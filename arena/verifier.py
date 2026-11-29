@@ -271,3 +271,17 @@ def run(board: Board, boundaries: list[dict], fidelity: str = "official",
         return RunResult("rejected", f"forward model failed: {resp.get('error')}", [],
                          resp.get("elapsed_s", 0.0), resp.get("versions", {}))
     return RunResult("ok", "", resp["results"], resp.get("elapsed_s", 0.0), resp.get("versions", {}))
+
+
+def run_each(board: Board, boundaries: list[dict], fidelity: str = "official") -> RunResult:
+    """Every boundary in its own process with the board's time limit, as pull requests are verified, so the limit
+    that P1 states holds for each boundary of a set. The first boundary that is not ok decides for the set."""
+    runs: list[RunResult] = []
+    for i, b in enumerate(boundaries):
+        r = run(board, [b], fidelity, timeout_s=board.timeout_s)
+        runs.append(r)
+        if r.status != "ok":
+            where = f"boundary {i + 1}: " if len(boundaries) > 1 else ""
+            return RunResult(r.status, where + r.reason, [], round(sum(x.elapsed_s for x in runs), 3), r.versions)
+    return RunResult("ok", "", [r.results[0] for r in runs], round(sum(r.elapsed_s for r in runs), 3),
+                     next((r.versions for r in runs if r.versions), {}))

@@ -132,6 +132,50 @@ def test_engine_records_and_credit(tmp_path):
         eng.stop()
 
 
+def test_each_boundary_of_a_set_has_its_own_time_limit(monkeypatch):
+    b = BOARDS["s3-mhd-stable"]
+    calls, real = [], verifier.run
+
+    def spy(board, boundaries, fidelity="official", timeout_s=None):
+        calls.append((len(boundaries), timeout_s))
+        return real(board, boundaries, fidelity, timeout_s)
+
+    monkeypatch.setattr(verifier, "run", spy)
+    pts = [_boundary(0.001 * k, k) for k in range(1, 4)]
+    res = verifier.run_each(b, pts)
+    assert res.status == "ok" and len(res.results) == 3
+    assert calls == [(1, b.timeout_s)] * 3, "one process per boundary, each with the board's limit"
+    assert [r["point"] for r in res.results] == [real(b, [p]).results[0]["point"] for p in pts]
+
+    def fails_second(board, boundaries, fidelity="official", timeout_s=None):
+        calls.append(1)
+        bad = boundaries[0] is pts[1]
+        return verifier.RunResult("rejected" if bad else "ok", "forward model failed: x" if bad else "",
+                                  [] if bad else [{"point": [0, 0]}], 1.0, {})
+
+    calls.clear()
+    monkeypatch.setattr(verifier, "run", fails_second)
+    res = verifier.run_each(b, pts)
+    assert res.status == "rejected" and res.reason == "boundary 2: forward model failed: x" and not res.results
+    assert len(calls) == 2, "the first boundary that fails decides; the rest are not run"
+
+
+def test_the_desk_runs_a_set_one_boundary_at_a_time(tmp_path, monkeypatch):
+    store = Store(tmp_path / "t.db")
+    eng = Engine(store, workers=1)
+    sizes, real = [], verifier.run
+
+    def spy(board, boundaries, fidelity="official", timeout_s=None):
+        sizes.append((len(boundaries), timeout_s))
+        return real(board, boundaries, fidelity, timeout_s)
+
+    monkeypatch.setattr(verifier, "run", spy)
+    sid = _submit(store, "s3-mhd-stable", [_boundary(0.001 * k, 10 + k) for k in range(1, 4)])
+    eng.process(store.submission(sid))
+    assert store.submission(sid)["status"] == "accepted"
+    assert sizes and set(sizes) == {(1, BOARDS["s3-mhd-stable"].timeout_s)}
+
+
 def test_api_roundtrip(tmp_path, monkeypatch):
     monkeypatch.setenv("ARENA_DB", str(tmp_path / "api.db"))
     import importlib
