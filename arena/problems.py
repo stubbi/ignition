@@ -278,49 +278,26 @@ PROBLEMS: list[dict] = [
     dict(id="P1", slug="quasi-isodynamic-boundary", area="confinement", kind="record",
          title="A quasi-isodynamic plasma boundary",
          question="Which plasma boundary gives a confining field that is quasi-isodynamic, stable and buildable?",
-         boards=["s1-geometrical", "s2-simple-to-build", "s3-mhd-stable", "s4-reactor-beta"], version="1.5",
+         boards=["s1-geometrical", "s2-simple-to-build", "s3-mhd-stable", "s4-reactor-beta"], version="1.2",
          checker_state="pinned", draft_tracks={"s4-reactor-beta": S4_DRAFT},
          amendments=[dict(version="1.1", date="2026-11-29",
-                          text="States how e_max and L∇B are sampled on the verifier's grid and how ties are decided, and adds track S4 (stable at reactor pressure) as a draft. Scoring is unchanged: every score and record is the same as under version 1.0."),
-                     dict(version="1.1, edited", date="2026-11-29",
-                          text="Commit 742b05e changed the text of 1.1 and this list in place, without a new number. It "
-                               "defined each quantity as the verifier computes it and stated the resolution rule and "
-                               "how ties are decided. That edit should have been a new version. It is kept, readable, "
-                               "as 1.1-edited."),
+                          text="Defines every quantity exactly as the verifier computes it, including the sample "
+                               "grids, the minor radius and aspect ratio, the triangularity, the QI residual, the "
+                               "gradient scale length and the flux compression. States that the submitted "
+                               "coefficients set the equilibrium resolution and how ties are decided. Adds track S4 "
+                               "(stable at reactor pressure) as a draft. Scoring is unchanged: every score and record "
+                               "is the same as under version 1.0."),
                      dict(version="1.2", date="2026-11-29",
-                          text="Corrects two false statements of the edited 1.1. First, coefficients outside "
-                               "m < M_eq and |n| ≤ N_eq never reach VMEC++; the edited 1.1 said that none is "
-                               "dropped. Second, Q is the mean of squared differences of |B| rescaled to [0, 1], over "
-                               "75 field lines and 2000 points; the edited 1.1 left out the rescaling and the division "
-                               "by √2000, which made Q 2000 times too large. States that n* is a signed number, which "
-                               "surface and Boozer resolution Q uses, and that Φ and the triangularity use Γ as "
-                               "submitted. Moves the draft track S4 out of the statement; it is a separate draft "
-                               "attached to P1. Scoring is unchanged: every score and record is the same as under "
-                               "versions 1.0 and 1.1."),
-                     dict(version="1.3", date="2026-11-29",
-                          text="Corrects three definitions of 1.2 so that each says what constellaration 0.2.6 "
-                               "computes. The Boozer modes for Q are m = 0 to 6 M_eq − 1, not up to 6 M_eq. Each "
-                               "difference in Q is divided by √2000 · √75 before it is squared, so Q is the sum of "
-                               "squares divided by 150,000; 1.2 could be read as the sum divided by √2000 · √75. The "
-                               "mirror ratio Δ is taken at s = 1 on the sample grid of L∇B, with |B| extrapolated "
-                               "from the half grid; 1.2 said the Nyquist grid of VMEC++. States that the grid is part "
-                               "of the definition of Δ too, and dates the count of boundaries that lose coefficients "
-                               "(1,341 of 25,199 on 29 November 2026). Scoring is unchanged: every score and record is "
-                               "the same as under versions 1.0 to 1.2."),
-                     dict(version="1.4", date="2026-11-29",
-                          text="States what happens to a run that fails or takes too long; 1.3 called such a run "
-                               "infeasible. When VMEC++ does not converge or the forward model stops with an error, "
-                               "constellaration 0.2.6 raises the error and the ConStellaration leaderboard records no "
-                               "result, so the submission is rejected, and on S3 one such boundary rejects the set. "
-                               "States the time limit of a boundary and that a stopped run gives no verdict. Moves the "
-                               "rule for imported records from the checker paragraph to What counts. Says that the "
-                               "2000 points of Q include both ends and that B̂ is interpolated linearly. Scores are "
-                               "unchanged."),
-                     dict(version="1.5", date="2026-11-29",
-                          text="1.4 said that scores match the ConStellaration leaderboard bit for bit. That holds for "
-                               "two runs on the checker's platform. On another CPU, rounding moved the QI residual of "
-                               "submission S-d4bb65522d70 by 9.4 × 10⁻⁸ relative, with the same library versions. 1.5 "
-                               "states both cases. Scores are unchanged.")],
+                          text="Corrects what 1.1 says against constellaration 0.2.6. Coefficients outside "
+                               "m < M_eq and |n| ≤ N_eq never reach VMEC++, and n* is signed; 1.1 said none is "
+                               "dropped. Q is the mean over 75 × 2000 points of squared differences of |B| rescaled "
+                               "to [0, 1], with Boozer modes m < 6 M_eq and |n| ≤ 2 N_eq − 1 on the surface "
+                               "s = 1 − 1/196; 1.1 left out the rescaling and the division by √2000 · √75. Δ is taken "
+                               "at s = 1 on the grid of L∇B. Φ and δ use Γ as submitted. A boundary whose run fails "
+                               "is rejected, not infeasible, and a run stopped at its time limit gives no verdict, as "
+                               "in constellaration and on the ConStellaration leaderboard. What counts says what "
+                               "happens to imported records after each kind of re-run. Bit for bit holds on one "
+                               "machine only. The draft track S4 moves out of the statement. Scores are unchanged.")],
          why="The boundary fixes the confining field of a stellarator. Quasi-isodynamic fields confine fusion-born "
              "alpha particles, carry little bootstrap current and need no plasma current, so they can run in steady "
              "state without the current-driven disruptions of tokamaks. W7-X showed the approach works; a power plant "
@@ -822,10 +799,10 @@ def public(p: dict) -> dict:
     out["tracks"] = tracks(p)
     out["parts"] = _P11_PARTS if p["id"] == "P11" else []
     out["released"] = RELEASED
-    out["amendments"] = change_notes(p.get("amendments", []))
+    out["versions"] = versions(p)
+    out["amendments"] = change_notes(p.get("amendments", []), out["versions"])
     out["draft"] = p.get("draft")
     out["withdrawn"] = p.get("withdrawn")
-    out["versions"] = versions(p)
     out["draft_tracks"] = [{"id": bid, "label": track_label(bid), "name": track_name(bid), "text": t}
                            for bid, t in (p.get("draft_tracks") or {}).items()]
     out["area_title"] = dict((a, t) for a, t, _ in AREAS)[p["area"]]
@@ -874,7 +851,7 @@ LOCKED_SINCE = {"date": "29 November 2026", "commit": "742b05e"}
 
 def version_rule() -> str:
     """The versioning rule with the date it took effect, and the released texts edited in place before then."""
-    edited = [f"{e['problem']} {e['version']}" for e in HISTORY if e["key"].endswith("-edited")]
+    edited = [f"{e['problem']} {e['version']}" for e in HISTORY if e["form"] == "edited"]
     count = {1: "one", 2: "two", 3: "three", 4: "four", 5: "five"}.get(len(edited), str(len(edited)))
     return (f"A change of meaning gets a new version number and a dated note. Since commit {LOCKED_SINCE['commit']} "
             f"on {LOCKED_SINCE['date']}, every released text is locked: a test fails if it changes. Up to and including "
@@ -908,18 +885,29 @@ def checker_hash(t: dict) -> str:
     return hashlib.sha256(json.dumps(fields, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
 
 
+# main locked these three texts before the hash covered the title and the parts; their hashes stay main's.
+MAIN_SCHEME = ("P1@1.1", "P11@1.1", "P12@1.1")
+
+
+def main_hash(t: dict) -> str:
+    return hashlib.sha256("\n".join((t["question"], t["statement"], t["resolution"])).encode()).hexdigest()
+
+
 def lock_entries() -> dict[str, str]:
     """The hashes of every released text, superseded or current: P<n>@<version key> for the question and
     P<n>@<version key>#checker for the checker paragraph and the references."""
+    texts = [(f"{e['problem']}@{e['key']}", e) for e in HISTORY]
+    texts += [(f"{p['id']}@{p['version']}", {**current_text(p), "checker": p["checker"], "refs": p["refs"]})
+              for p in PROBLEMS if released(p)]
     out = {}
-    for e in HISTORY:
-        out[f"{e['problem']}@{e['key']}"] = text_hash(e)
-        out[f"{e['problem']}@{e['key']}#checker"] = checker_hash(e)
-    for p in PROBLEMS:
-        if released(p):
-            out[f"{p['id']}@{p['version']}"] = statement_hash(p)
-            out[f"{p['id']}@{p['version']}#checker"] = checker_hash(p)
+    for key, t in texts:
+        out[key] = lock_hash(key, t)
+        out[f"{key}#checker"] = checker_hash(t)
     return out
+
+
+def lock_hash(key: str, t: dict) -> str:
+    return main_hash(t) if key in MAIN_SCHEME else text_hash(t)
 
 
 def update_lock(lock: dict[str, str]) -> dict[str, str]:
@@ -932,26 +920,33 @@ def update_lock(lock: dict[str, str]) -> dict[str, str]:
     return {**now, **lock}
 
 
-def _version_label(key: str, date: str) -> str:
-    if key.endswith("-edited"):
-        return f"Version {key.removesuffix('-edited')} as edited in place, {date}"
-    return f"Version {key}, released {date}"
+def _version_label(version: str, date: str, form: str | None = None) -> str:
+    """A text first published under a number and then replaced in place keeps both forms: first and edited."""
+    if form == "first":
+        return f"Version {version} as first published, {date}"
+    if form == "edited":
+        return f"Version {version} as edited in place, {date}"
+    return f"Version {version}, released {date}"
 
 
-def change_notes(notes: list[dict]) -> list[dict]:
-    """Each change note with the label of the version it describes."""
-    return [{**m, "label": _version_label(m["version"].replace(", edited", "-edited"), m["date"])} for m in notes]
+def change_notes(notes: list[dict], vs: list[dict], here: str | None = None) -> list[dict]:
+    """Each change note with the label of the version it describes; on a version's own page, its own label."""
+    labels = {v["version"]: v["label"] for v in vs}
+    if here:
+        labels.update({v["version"]: v["label"] for v in vs if v["key"] == here})
+    return [{**m, "label": labels.get(m["version"], _version_label(m["version"], m["date"]))} for m in notes]
 
 
 def versions(p: dict) -> list[dict]:
     """Every released text of a problem, oldest first; the last is the current one when the statement is released."""
     old = [e for e in HISTORY if e["problem"] == p["id"]]
-    out = [{"key": e["key"], "label": _version_label(e["key"], e["published"]), "published": e["published"],
-            "commit": e["commit"], "url": f"/problems/{p['id']}/{e['key']}", "current": False} for e in old]
+    out = [{"key": e["key"], "version": e["version"], "label": _version_label(e["version"], e["published"], e["form"]),
+            "published": e["published"], "commit": e["commit"], "url": f"/problems/{p['id']}/{e['key']}",
+            "current": False} for e in old]
     if released(p):
         date = released_on(p)
-        out.append({"key": p["version"], "label": _version_label(p["version"], date), "published": date,
-                    "commit": None, "url": f"/problems/{p['id']}", "current": True})
+        out.append({"key": p["version"], "version": p["version"], "label": _version_label(p["version"], date),
+                    "published": date, "commit": None, "url": f"/problems/{p['id']}", "current": True})
     return [{**v, "permalink": f"/problems/{p['id']}/{v['key']}"} for v in out]
 
 
@@ -972,13 +967,13 @@ def version_public(pid: str, key: str) -> dict | None:
     else:
         e = next(e for e in HISTORY if e["problem"] == pid and e["key"] == key)
     later = vs[i + 1] if i + 1 < len(vs) else None
-    return {**e, "amendments": change_notes(e["amendments"]), "label": vs[i]["label"], "current": vs[i]["current"],
+    return {**e, "amendments": change_notes(e["amendments"], vs, key), "label": vs[i]["label"], "current": vs[i]["current"],
             "superseded_by": later,
             "canonical": f"/problems/{pid}" if vs[i]["current"] else vs[i]["url"], "permalink": vs[i]["permalink"],
             "current_title": p["title"], "current_status": STAGE_LABEL[status(p)],
             "current_statement_label": statement_label(p), "versions": vs,
             "code_url": f"{CODE_WEB}/blob/{e['commit']}/arena/problems.py" if e["commit"] else None,
-            "hash": text_hash(e)}
+            "hash": lock_hash(f"{pid}@{key}", e)}
 
 
 def by_id_raw(pid: str) -> dict:

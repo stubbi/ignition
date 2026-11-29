@@ -1957,7 +1957,7 @@ function versionsCard(vs, here, withdrawn){
   const cur = vs.find(v => v.current);
   return `<section class="pcard" aria-labelledby="pv-h"><h2 id="pv-h">Versions</h2>${withdrawn ? `<p>Version ${esc(withdrawn.version)} was withdrawn on ${esc(withdrawn.date)}. ${esc(withdrawn.text)}</p>` : ""}
     <ul class="refs">${vs.map(v => `<li>${v.key === here || (!here && v.current) ? `<b aria-current="page">${esc(v.label)}</b>${v.current ? " (current)" : ""}` : `<a href="${L(v.url)}" data-link>${esc(v.label)}</a>${v.current ? " (current)" : ""}`}</li>`).join("")}</ul>
-    ${cur ? `<p class="desc">The address <a href="${L(cur.permalink)}" data-link class="mono">${esc(cur.permalink)}</a> always shows version ${esc(cur.key)}.</p>` : ""}</section>`;
+    ${cur ? `<dl class="kv"><dt>Permalink</dt><dd><a href="${L(cur.permalink)}" data-link class="mono">${esc(cur.permalink)}</a></dd></dl>` : ""}</section>`;
 }
 const changeNotes = (ms, h) => ms.length ? `<h2>${h}</h2><details class="ptable"><summary>Show ${ms.length === 1 ? "the change note" : `${WORDS[ms.length] || ms.length} change notes`}</summary><ul class="refs">${ms.map(m => `<li><b>${esc(m.label)}.</b> ${esc(m.text)}</li>`).join("")}</ul></details>` : "";
 async function pProblemVersion(pid, key){
@@ -1969,7 +1969,7 @@ async function pProblemVersion(pid, key){
   <header class="ptitle"><h1 class="page"><span class="pid">${v.problem}</span> <span class="pname">${esc(v.title)}</span></h1>
     <p class="lede">${esc(v.question)}</p></header>
   <section class="pcard" aria-labelledby="po-h"><h2 id="po-h">This text is superseded</h2>
-    <p>${esc(v.label)}, published at commit <a href="${esc(v.code_url)}" rel="noopener"><span class="mono">${esc(v.commit)}</span></a>. ${later ? `It was replaced by ${esc(later.label.replace(/^Version/, "version"))}.` : "The statement is a draft again."} <a href="${L("/problems/" + v.problem)}" data-link>Read the current page of ${v.problem}</a>.</p>${v.note ? `<p>${esc(v.note)}</p>` : ""}</section>
+    <p>${esc(v.label)}, at commit <a href="${esc(v.code_url)}" rel="noopener"><span class="mono">${esc(v.commit)}</span></a>. ${later ? `It was replaced by ${esc(later.label.replace(/^Version/, "version"))}.` : "The statement is a draft again."} <a href="${L("/problems/" + v.problem)}" data-link>Read the current page of ${v.problem}</a>.</p>${v.note ? `<p>${esc(v.note)}</p>` : ""}</section>
   <div class="pgrid"><div class="article">
     <h2>Statement</h2><div class="statement">${v.statement}</div>
     <h2>What counts</h2><div class="statement">${v.resolution}</div>

@@ -239,18 +239,19 @@ def meta(path: str, b: str, store, repo, site: str):
             return meta(v["canonical"], b, store, repo, site)
         pid = v["problem"]
         later = v["superseded_by"]
-        head = (f"<p><strong>This is a superseded text.</strong> {esc(v['label'])}, published at commit "
+        short = v["label"].removeprefix("Version ").split(",")[0]
+        head = (f"<p><strong>This is a superseded text.</strong> {esc(v['label'])}, at commit "
                 f"<code>{esc(v['commit'])}</code>. " + (f"It was replaced by {esc(later['label'].lower())}. " if later else
                                                        "The statement is now a draft again. ")
                 + f"<a href='/problems/{pid}'>Read the current page of {pid}</a>.</p>"
                 + (f"<p>{esc(v['note'])}</p>" if v["note"] else ""))
         lst = "".join(f"<li><a href='{x['url']}'>{esc(x['label'])}</a></li>" for x in v["versions"])
         amend = "".join(f"<li>{esc(m['label'])}. {esc(m['text'])}</li>" for m in v["amendments"])
-        ssr = (f"<h1>{pid}. {esc(v['title'])}, {esc(v['label'].removeprefix('Version ').split(',')[0])}</h1>{head}"
+        ssr = (f"<h1>{pid}. {esc(v['title'])}, {esc(short)}</h1>{head}"
                f"<p>{esc(v['question'])}</p><h2>Statement</h2>{v['statement']}<h2>What counts</h2>{v['resolution']}"
                f"<h2>Checker</h2>{v['checker']}" + (f"<h2>Change notes at the time</h2><ul>{amend}</ul>" if amend else "")
                + f"<h2>All versions of {pid}</h2><ul>{lst}</ul>")
-        return (f"{pid} {v['key']} (superseded). {v['title']} · The Ignition Problems",
+        return (f"{pid} {short} (superseded). {v['title']} · The Ignition Problems",
                 _clip(f"{pid}, {v['label']}: a superseded text of the statement, kept as it was published."), ssr, [])
     if parts[0] == "problems" and len(parts) == 2:
         p = prob.by_id(parts[1])
@@ -275,8 +276,8 @@ def meta(path: str, b: str, store, repo, site: str):
                        for q in allp)
         amend = "".join(f"<li>{esc(m['label'])}. {esc(m['text'])}</li>" for m in p["amendments"])
         refs = "".join(f"<li><a href='{esc(u)}' rel='noopener'>{esc(t)}</a></li>" for t, u in p["refs"])
-        versions = "".join(f"<li>{esc(x['label'])} (current). The address <a href='{x['permalink']}'>{x['permalink']}</a> "
-                           f"always shows this version.</li>" if x["current"] else
+        versions = "".join(f"<li>{esc(x['label'])} (current). Permalink: <a href='{x['permalink']}'>{x['permalink']}</a>"
+                           f"</li>" if x["current"] else
                            f"<li><a href='{x['url']}'>{esc(x['label'])}</a></li>" for x in p["versions"])
         near = "".join(f"<a href='/problems/{q}' rel='{r}'>{lab}: {q}</a> " for q, r, lab in
                        ((p["prev"], "prev", "Previous"), (p["next"], "next", "Next")) if q)

@@ -25,8 +25,8 @@ from . import aliases, content, verdicts
 
 
 class StatementVersion(Convertor):
-    """1.0, 1.1-edited: a version key of a problem statement, so /problems/P1/agent.txt stays free."""
-    regex = r"[0-9]+\.[0-9]+(?:-edited)?"
+    """1.0, 1.1-first: a version key of a problem statement, so /problems/P1/agent.txt stays free."""
+    regex = r"[0-9]+\.[0-9]+(?:-first)?"
 
     def convert(self, value: str) -> str:
         return value

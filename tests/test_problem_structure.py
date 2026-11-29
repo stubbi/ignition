@@ -144,7 +144,7 @@ def test_a_version_is_released_on_a_date_and_its_change_note_has_the_same_label(
         if p["statement_released"]:
             assert p["statement_label"] == labels[p["version"]], p["id"]
         for m in p["amendments"]:
-            assert m["label"] == labels[m["version"].replace(", edited", "-edited")], (p["id"], m["version"])
+            assert m["label"] == labels[m["version"]], (p["id"], m["version"])
     assert problems.by_id("P11")["statement_label"] == "Version 1.1, released 2026-11-29"
     html = (Path(__file__).parents[1] / "web/index.html").read_text()
     from arena import content
@@ -347,16 +347,40 @@ def test_every_released_text_is_kept_and_readable():
     lock = json.loads(problems.STATEMENT_LOCK.read_text())
     for e in problems.HISTORY:
         key = f"{e['problem']}@{e['key']}"
-        assert lock[key] == problems.text_hash(e), key
+        assert lock[key] == problems.lock_hash(key, e), key
         v = problems.version_public(e["problem"], e["key"])
-        assert v["statement"] == e["statement"] and v["commit"] in ("5109f5a", "a07301f", "742b05e", "fcc5b34", "3752d05", "32aad92")
-        if e["key"].endswith("-edited"):
+        assert v["statement"] == e["statement"] and v["commit"] in SERVED, f"{key}: only texts served from main"
+        if e.get("form") == "edited":
             assert e["note"], f"{key} must say that it was edited in place"
-    for pid, keys in {"P1": ["1.0", "1.1", "1.1-edited", "1.2", "1.3", "1.4", "1.5"], "P7": ["1.0", "1.0-edited"],
-                      "P11": ["1.0", "1.0-edited", "1.1"], "P12": ["1.0", "1.0-edited", "1.1"]}.items():
+    for pid, keys in {"P1": ["1.0", "1.1-first", "1.1", "1.2"], "P7": ["1.0-first", "1.0"],
+                      "P11": ["1.0-first", "1.0", "1.1"], "P12": ["1.0-first", "1.0", "1.1"]}.items():
         assert [v["key"] for v in problems.by_id(pid)["versions"]] == keys, pid
-    assert problems.version_public("P1", "1.1")["superseded_by"]["key"] == "1.1-edited"
-    assert problems.version_public("P7", "1.0-edited")["superseded_by"] is None
+    assert problems.version_public("P1", "1.1-first")["superseded_by"]["key"] == "1.1"
+    assert problems.version_public("P7", "1.0")["superseded_by"] is None
+    labels = {v["key"]: v["label"] for v in problems.by_id("P1")["versions"]}
+    assert labels == {"1.0": "Version 1.0, released 2026-11-28", "1.1-first": "Version 1.1 as first published, 2026-11-29",
+                      "1.1": "Version 1.1 as edited in place, 2026-11-29", "1.2": "Version 1.2, released 2026-11-29"}
+
+
+# Commits on main that served problem texts; a version made only on a branch was never public.
+SERVED = ("5109f5a", "a07301f", "742b05e")
+# main's statements.lock.json at 6e9c1d8, in main's scheme: sha256 of question, statement and resolution.
+MAIN_LOCK = {"P1@1.1": "d19cb802865f98d225d7f792fb3d96213d1c164b75b1da819b307ed6a7ec6889",
+             "P11@1.1": "9b70a9c0599b07913a31209e3f935d8f24920e3e8e91e45627d3ee6d2e73ba4d",
+             "P12@1.1": "96141a41669b8d8bce1b3602e0c087588f7c0ea3ba87649ded372fe38f35cd95"}
+
+
+def test_the_lock_keeps_what_main_served():
+    import json
+
+    lock = json.loads(problems.STATEMENT_LOCK.read_text())
+    for key, h in MAIN_LOCK.items():
+        assert lock[key] == h and problems.lock_entries()[key] == h, f"{key} must keep main's hash"
+    p1 = problems.version_public("P1", "1.1")
+    assert p1["commit"] == "742b05e", "P1@1.1 is the text main served and locked"
+    assert problems.version_public("P1", "1.1-first")["commit"] == "a07301f"
+    for e in problems.HISTORY:
+        assert e["commit"] in SERVED, f"{e['problem']} {e['key']} was never served from main"
 
 
 def test_version_pages_and_api(monkeypatch, tmp_path):
@@ -367,12 +391,14 @@ def test_version_pages_and_api(monkeypatch, tmp_path):
     assert content.meta("/problems/P1/9.9", "https://x", None, None, "Ignition") is None
     canonical = content.meta("/problems/P1", "https://x", None, None, "Ignition")
     _, _, page, _ = canonical
-    assert "/problems/P1/1.1-edited" in page and "Draft track S4" in page and 'id="draft-s4"' in page
-    assert content.meta("/problems/P1/1.5", "https://x", None, None, "Ignition") == canonical, "the current version"
-    cur = problems.version_public("P1", "1.5")
+    assert "/problems/P1/1.1-first" in page and "Draft track S4" in page and 'id="draft-s4"' in page
+    assert content.meta("/problems/P1/1.2", "https://x", None, None, "Ignition") == canonical, "the current version"
+    cur = problems.version_public("P1", "1.2")
     assert cur["current"] and cur["superseded_by"] is None and cur["statement"] == problems.by_id("P1")["statement"]
-    assert cur["canonical"] == "/problems/P1" and cur["permalink"] == "/problems/P1/1.5"
-    assert not problems.version_public("P1", "1.4")["current"]
+    assert cur["canonical"] == "/problems/P1" and cur["permalink"] == "/problems/P1/1.2"
+    assert not problems.version_public("P1", "1.1")["current"]
+    t, _, _, _ = content.meta("/problems/P1/1.1-first", "https://x", None, None, "Ignition")
+    assert t.startswith("P1 1.1 as first published (superseded)"), "the server's title uses the version's label"
     for p in problems.PROBLEMS:
         for v in problems.versions(p):
             assert v["permalink"] == f"/problems/{p['id']}/{v['key']}"
@@ -389,12 +415,12 @@ def test_version_pages_and_api(monkeypatch, tmp_path):
         assert c.get("/api/problems/P11/versions/1.0").json()["key"] == "1.0"
         assert c.get("/api/problems/P11/versions/7.0").status_code == 404
         assert c.get("/problems/P1/1.1", headers={"accept": "text/html"}).status_code == 200
-        assert c.get("/api/problems/P1/versions/1.5").json()["current"] is True
-        assert c.get("/api/problems/P1/versions/1.5.json").json()["key"] == "1.5"
-        cur = c.get("/problems/P1/1.5", headers={"accept": "text/html"})
+        assert c.get("/api/problems/P1/versions/1.2").json()["current"] is True
+        assert c.get("/api/problems/P1/versions/1.2.json").json()["key"] == "1.2"
+        cur = c.get("/problems/P1/1.2", headers={"accept": "text/html"})
         assert cur.status_code == 200 and re.search(r'<link rel="canonical" href="[^"]*/problems/P1">', cur.text)
-        old = c.get("/problems/P1/1.4", headers={"accept": "text/html"}).text
-        assert re.search(r'<link rel="canonical" href="[^"]*/problems/P1/1\.4">', old)
+        old = c.get("/problems/P1/1.1-first", headers={"accept": "text/html"}).text
+        assert re.search(r'<link rel="canonical" href="[^"]*/problems/P1/1\.1-first">', old)
 
 
 def test_single_track_problems_have_one_name_everywhere():
@@ -433,7 +459,7 @@ def test_the_version_rule_is_dated_and_names_every_text_edited_in_place():
     rule = problems.all_public()["version_rule"]
     assert "29 November 2026" in rule and "742b05e" in rule
     for e in problems.HISTORY:
-        if e["key"].endswith("-edited"):
+        if e.get("form") == "edited":
             assert f"{e['problem']} {e['version']}" in rule, e["problem"]
     html = (Path(__file__).parents[1] / "web/index.html").read_text()
     assert "released text is never edited" not in html
@@ -614,9 +640,9 @@ def test_an_agent_reads_the_evidence_and_every_version_address_over_mcp():
                                                                        transport=httpx.MockTransport(handler)))
     res = asyncio.run(mcp_server.build(api).call_tool("get_problem", {"problem_id": "P1"}))
     p1 = json.loads(res.content[0].text)
-    assert "6 of 6" in p1["evidence"] and p1["version"] == "1.5"
-    assert [v["url"] for v in p1["versions"]][-2:] == ["https://static.example/problems/P1/1.4",
-                                                       "https://static.example/problems/P1/1.5"]
+    assert "6 of 6" in p1["evidence"] and p1["version"] == "1.2"
+    assert [v["url"] for v in p1["versions"]][-2:] == ["https://static.example/problems/P1/1.1",
+                                                       "https://static.example/problems/P1/1.2"]
 
 
 def test_client_navigation_keeps_the_canonical_address_and_the_server_title():
