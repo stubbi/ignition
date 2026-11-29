@@ -184,7 +184,8 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
             f"<title>{esc(title)}</title>\n"
             f'<meta name="description" content="{esc(desc)}">\n'
             f'<link rel="canonical" href="{esc(url)}">\n'
-            f'<meta property="og:type" content="website"><meta property="og:site_name" content="{SITE}">\n'
+            f'<meta property="og:type" content="{"article" if path.startswith("/reports/") else "website"}">'
+            f'<meta property="og:site_name" content="{SITE}">\n'
             f'<meta property="og:title" content="{esc(title)}"><meta property="og:description" content="{esc(desc)}">\n'
             f'<meta property="og:url" content="{esc(url)}"><meta property="og:image" content="{b}/og.png">\n'
             f'<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">\n'
@@ -375,7 +376,8 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
         lines += ["", "## Search",
                   "- MCP tool `search`: problems, tracks, report sections, library, solvers and submissions, ranked "
                   "by meaning and by words",
-                  f"- [Search API]({b}/api/search?q=coil%20complexity): on a live server; mode=hybrid, lexical or semantic",
+                  *([] if os.environ.get("ARENA_STATIC") else
+                    [f"- [Search API]({b}/api/search?q=coil%20complexity): mode=hybrid, lexical or semantic"]),
                   f"- [Search index]({b}/api/search-docs.json): every document, with {b}/api/search-meta.json and "
                   f"{b}/api/search-vectors.f16 (float16 embeddings, model named in the meta file) for local ranking",
                   "", "## Library",
@@ -384,7 +386,8 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
                   "sources; not yet summarised",
                   f"- Exports: {b}/api/library/export.bib, {b}/api/library/export.ris, {b}/api/library/export.csl.json",
                   "", "## Reports",
-                  f"- [How reports are made]({b}/reports): the standard; feed {b}/reports.xml"]
+                  f"- [How reports are made]({os.environ.get('ARENA_REPO_WEB', 'https://github.com/stubbi/ignition-records')}"
+                  f"/blob/main/reports/README.md): the written standard every report meets; feed {b}/reports.xml"]
         if repo is not None:
             lines += [f"- [{r['title']}]({b}/reports/{r['slug']}): {r['summary']}" for r in content.reports_cached(repo)]
         lines += ["", "## Data",

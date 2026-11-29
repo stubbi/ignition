@@ -133,7 +133,7 @@ def period_records(store, first: str, last: str, repo=None) -> dict:
 
 
 def _fmt(v: float) -> str:
-    return f"{v:.4g}" if abs(v) < 10 else f"{v:.2f}"
+    return f"{v:.5g}" if abs(v) < 10 else f"{v:.2f}"  # the precision the report's tables use
 
 
 def progress_panels(store, first: str, last: str, repo=None) -> dict[str, str]:

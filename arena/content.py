@@ -266,7 +266,7 @@ def meta(path: str, b: str, store, repo, site: str):
               "url": f"{b}/reports/{r['slug']}", "description": r["summary"],
               "publisher": {"@type": "Organization", "name": site, "url": b + "/"},
               "author": [{"@type": "Organization", "name": a} for a in r["authors"]] or None,
-              "contributor": [{"@type": "SoftwareApplication", "name": a} for a in r.get("agents") or []] or None,
+              "creditText": ("Written with the help of " + ", ".join(r["agents"])) if r.get("agents") else None,
               "isPartOf": {"@type": "Periodical", "name": "State of fusion" if r["kind"] == "state"
                            else f"{site} technical notes"},
               "citation": cited or None, "wordCount": len(_re.findall(r"\w+", r["body_md"])),

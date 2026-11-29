@@ -130,6 +130,7 @@ def render(body: str, folder: Path) -> str:
     followed by its data as a table."""
     html = md.markdown(strip_annotations(body), extensions=["tables", "footnotes", "toc", "attr_list", "sane_lists"],
                        extension_configs={"toc": {"permalink": False}})
+    html = html.replace("<table>", '<div class="scroll"><table>').replace("</table>", "</table></div>")  # wide on a phone
 
     def fig(m: re.Match) -> str:
         name = m.group(1)
@@ -188,9 +189,10 @@ def bibtex(r: dict, base: str) -> str:
 def atom(reports: list[dict], base: str) -> str:
     items = "".join(
         f"<entry><title>{escape(r['title'])}</title><id>{base}/reports/{r['slug']}</id>"
-        f"<link href=\"{base}/reports/{r['slug']}\"/><updated>{r['published']}T00:00:00Z</updated>"
+        f"<link href=\"{base}/reports/{r['slug']}\"/><published>{r['published']}T00:00:00Z</published>"
+        f"<updated>{r.get('updated') or r['published']}T00:00:00Z</updated>"
         f"<summary>{escape(r['summary'])}</summary></entry>" for r in reports)
-    upd = reports[0]["published"] if reports else "2026-11-01"
+    upd = max((r.get("updated") or r["published"] for r in reports), default="2026-11-01")
     return (f'<?xml version="1.0" encoding="utf-8"?><feed xmlns="http://www.w3.org/2005/Atom">'
             f'<title>Ignition reports</title><id>{base}/reports</id><link href="{base}/reports.xml" rel="self"/>'
             f'<updated>{upd}T00:00:00Z</updated>{items}</feed>')
