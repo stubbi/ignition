@@ -352,3 +352,26 @@ def test_numbers_within_the_tolerance_that_change_a_record_differ(tmp_path):
     assert store.submission("hf-tie")["record"] == 1, "Ignition's numbers make it a record"
     assert s["differs"] == 1 and s["match"] == 0 and s["state"] == "issues"
     assert "record decision" in s["issues"][0]["reason"]
+
+
+def test_a_set_whose_points_join_the_front_differently_with_our_numbers_differs(tmp_path):
+    """As reproduce decides: which boundaries join the front is part of the verdict, even when the record is not."""
+    repo = RecordsRepo(tmp_path / "records")
+    b = BOARDS["s3-mhd-stable"]
+    t = 1751000000.0
+    # The front before: (-9, 6). The set: boundary 0 adds area; boundary 1 sits just behind (-9, 6) on Hugging Face's
+    # numbers, and 1e-9 further out, in front of it, on ours.
+    for k, (sid, objs) in enumerate((("hf-base", [[-9.0, 6.0, 0.0, 0]]),
+                                     ("hf-set", [[-10.0, 7.0, 0.0, 0], [-9.0 * (1 - 1e-9), 6.0, 0.0, 1]]))):
+        repo.write_submission({"id": sid, "handle": "hf:someone", "source": "hf", "created": t + k, "finished": t + k,
+                               "status": "accepted", "reason": "imported", "visibility": "public", "score": 1.0,
+                               "payload": [_boundary(60 + k + i, 0.003) for i in range(len(objs))],
+                               "payload_hash": "hf:" + sid, "n_boundaries": len(objs)}, b, [], objectives=objs)
+    by = {e["meta"]["id"]: e for e in repo.entries()}
+    ours = [{"point": [-10.0, 7.0], "feasibility": 0.0, "feasible": True},
+            {"point": [-9.0 * (1 + 1e-9), 6.0], "feasibility": 0.0, "feasible": True}]
+    _rerun_file(by["hf-set"], "a.json", [{"index": i, **_ok(**r)} for i, r in enumerate(ours)])
+    entries = repo.entries()
+    replay(entries)
+    e = next(x for x in entries if x["meta"]["id"] == "hf-set")
+    assert e["derived"]["record"] == 1 and e["derived"]["record_changed"], e["derived"]

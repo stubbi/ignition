@@ -517,9 +517,12 @@ def replay(entries: list[dict]) -> None:
             der["front_before"] = base
             der["prev_record"] = pareto.hypervolume(base)
             record, credit = engine.multi_record(pareto.marginal_hypervolume(base, [p for p, _ in pts]))
-            if ov and e["objectives"] is not None:  # the same decision with Hugging Face's numbers?
-                theirs = [(float(x), float(y)) for x, y, f, _ in e["objectives"] if f <= b.tolerance]
-                der["record_changed"] = record != engine.multi_record(pareto.marginal_hypervolume(base, theirs))[0]
+            if ov and e["objectives"] is not None:  # the same record and front with Hugging Face's numbers?
+                theirs = [((float(x), float(y)), int(i)) for x, y, f, i in e["objectives"] if f <= b.tolerance]
+                joins = [{i for p, i in side if p in set(pareto.front(base + [q for q, _ in side]))}
+                         for side in (pts, theirs)]
+                der["record_changed"] = (joins[0] != joins[1] or record != engine.multi_record(
+                    pareto.marginal_hypervolume(base, [p for p, _ in theirs]))[0])
             if record:
                 der.update(record=1, credit=credit)
             merged = pareto.front(base + [p for p, _ in pts])
