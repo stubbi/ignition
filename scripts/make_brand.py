@@ -135,11 +135,17 @@ def favicon() -> str:
 
 
 def lockup(mode: str = "light") -> str:
+    """Mark and wordmark, with the wordmark outlined from Archivo (scripts/wordmark.json), so the file
+    looks the same without the font."""
     n = NEUTRAL[mode]
-    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 330 64" width="330" height="64">'
-            f'<title>ignition.cafe</title><g>{mark_body(mode)}</g><text x="70" y="43" '
-            f'font-family="Archivo, Arial, sans-serif" font-weight="800" font-stretch="125%" font-size="30" '
-            f'fill="{n["ink"]}">ignition<tspan fill="{n["muted"]}" font-weight="600">.cafe</tspan></text></svg>')
+    wm = json.loads((ROOT / "scripts" / "wordmark.json").read_text())
+    size, x0, base = 30, 70, 43
+    k = size / 1000
+    width = math.ceil(x0 + wm["advance"] * k + 6)
+    runs = "".join(f'<path d="{r["d"]}" fill="{n["ink"] if i == 0 else n["muted"]}"/>' for i, r in enumerate(wm["runs"]))
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} 64" width="{width}" height="64">'
+            f'<title>ignition.cafe</title><g>{mark_body(mode)}</g>'
+            f'<g transform="translate({x0} {base}) scale({k})">{runs}</g></svg>')
 
 
 def spectrum(width: int = 1200, height: int = 56, labels: bool = True, ground: str = "#070B14") -> str:
