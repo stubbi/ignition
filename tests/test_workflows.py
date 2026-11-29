@@ -198,7 +198,7 @@ def test_the_report_job_ends_every_run_with_a_final_status(needs, cancelled, sta
 
 def test_a_push_that_fails_says_why_on_the_pull_request():
     _, merge = _land_step("Land the approved files")
-    assert "git push origin HEAD:main ||" in merge["run"] and "not landing:" in merge["run"].split("git push")[1]
+    assert "git push origin HEAD:main ||" in merge["run"] and "cannot land:" in merge["run"].split("git push")[1]
 
 
 def _land_step(name_part: str) -> tuple[int, dict]:
@@ -263,3 +263,18 @@ def test_the_delete_step_removes_the_branch_only_at_the_verified_commit(tmp_path
     left = subprocess.run(["git", "-C", str(tmp_path / "origin.git"), "branch", "--format=%(refname:short)"],
                           capture_output=True, text=True, check=True).stdout.split()
     assert (branch not in left) is deleted and "main" in left, (left, p.stdout, p.stderr)
+
+
+def test_long_jobs_leave_runners_for_site_builds_and_short_jobs():
+    """The account runs 20 jobs at once. The backfill (re-run and audit share one group) and the four verifier slots
+    together leave at least 4: site builds, CI, and the gate, land and report jobs of pull requests."""
+    import yaml
+
+    from arena import github_verify as gv
+
+    wf = {n: yaml.safe_load((ROOT / "records-workflows" / f"{n}.yml").read_text()) for n in ("rerun", "audit", "verify")}
+    assert wf["rerun"]["concurrency"]["group"] == wf["audit"]["concurrency"]["group"], "one backfill at a time"
+    backfill = max(wf[n]["jobs"]["verify"]["strategy"]["max-parallel"] for n in ("rerun", "audit"))
+    verify = wf["verify"]["jobs"]["verify"]
+    assert verify["concurrency"]["group"] == "verify-slot-${{ matrix.sub.slot }}" and verify["concurrency"]["queue"] == "max"
+    assert verify["strategy"]["max-parallel"] <= gv.SLOTS and backfill + gv.SLOTS <= 20 - 4

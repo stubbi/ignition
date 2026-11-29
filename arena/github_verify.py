@@ -32,12 +32,26 @@ CODE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
 MAX_CODE_FILES = 8
 SUBMISSION_LIMIT = 10_000_000  # bytes of one submission directory, all files together
 TEXT = ("METHOD.md", "trace.tsv")  # land stores these and code/* as text
-PART = 16  # boundaries per verifier job; a full S3 set of 64 runs as four jobs of about 15 minutes
-MAX_JOBS = 8  # verifier jobs one pull request may start; two full S3 sets
-PARALLEL = 4  # max-parallel of the verify job in verify.yml: one pull request holds at most 4 of the 20 runners
-SECONDS_PER_BOUNDARY = 120  # one official evaluation on a GitHub-hosted runner, for estimates only
-RUNNER_MEMORY = 15 << 30  # free memory of a standard GitHub-hosted runner (16 GB), for estimates only
-# Fixed first lines, so tools (harness.cs submit --wait) can follow a pull request. Documented in the records README.
+MAX_JOBS = 8  # verifier jobs one pull request may start
+SLOTS = 4  # verifier jobs running at once over every pull request: verify.yml's concurrency groups verify-slot-0..3
+JOB_LIMIT_S = 360 * 60  # verify.yml's timeout-minutes, GitHub's limit for one job
+SETUP_S = 20 * 60  # checkouts, packages and the upload of one verifier job, with room
+RUNNER_CORES = 4
+# A standard runner has 16 GB. Four runs at the floor (4 x 2.7 GiB) ran in every re-run shard without a fault;
+# the gate plans with 13 GiB so the jobs it sizes never need more than a runner has.
+RUNNER_MEMORY = 13 << 30
+SECONDS_PER_RUN = 150  # a typical official run at the floor on a runner with 4 at once (re-run shards), estimates only
+
+
+def part_size(board, payload: list[dict]) -> tuple[int, int]:
+    """Boundaries per verifier job and the workers it runs, so a job ends before its limit even if every run takes
+    the track's whole time limit: each boundary runs twice, all runs queued on the workers at once."""
+    from . import verifier
+
+    w = verifier.workers(board, payload, RUNNER_CORES, memory=RUNNER_MEMORY, cores=RUNNER_CORES)
+    waves = (JOB_LIMIT_S - SETUP_S) // board.timeout_s
+    return max(1, waves * w // 2), w
+# Fixed first lines, so a tool can follow a pull request by its comments.
 MARKERS = {"queued": "<!-- ignition-status queued v1 -->", "started": "<!-- ignition-status started v1 -->",
            "finished": "<!-- ignition-status finished v1 -->", "done": "<!-- ignition-verdict v1 -->",
            "refused": "<!-- ignition-verdict refused v1 -->", "failed": "<!-- ignition-verdict failed v1 -->",
@@ -279,6 +293,7 @@ def gate(repo: str, base: str, head: str, author: str, active: int = 0, author_i
             errors.append(f"{d['dir']}: {why}")
             continue
         d["boundaries"] = len(payload)
+        d["per_job"], d["workers"] = part_size(board, payload)
         h = verifier.shape_hash(payload)
         if h in known:
             errors.append(f"{d['dir']}: the same payload is already in the records as {known[h]}; "
@@ -298,11 +313,14 @@ def gate(repo: str, base: str, head: str, author: str, active: int = 0, author_i
                       "When one has its verdict, push a commit or close and reopen this pull request to queue it")
     jobs = []
     for d in dirs.values():
-        parts = -(-d["boundaries"] // PART)
+        per_job = d.pop("per_job", 1)
+        parts = -(-d["boundaries"] // per_job)
         jobs += [{**d, "part": k, "parts": parts} for k in range(parts)]
+    for k, j in enumerate(jobs):
+        j["slot"] = k % SLOTS
     if len(jobs) > MAX_JOBS:
-        errors.append(f"these submissions need {len(jobs)} verifier jobs of {PART} boundaries; at most {MAX_JOBS} per "
-                      "pull request. Send the other submissions in another pull request")
+        errors.append(f"these submissions need {len(jobs)} verifier jobs; a pull request may start {MAX_JOBS}. Send "
+                      "some boundaries in another pull request")
     return {"ok": not errors, "errors": errors, "submissions": list(dirs.values()), "jobs": jobs if not errors else [],
             "library": library, "files": files}
 
@@ -330,25 +348,21 @@ def run_dir(d: str, board_id: str, out: str, part: int = 0, parts: int = 1, work
               "second": None, "payload_sha256": None, "part": part, "parts": parts, "indices": [], "runner": runner}
     else:
         idx = list(_part(len(payload), part, parts))
-        workers = verifier.sized([payload[i] for i in idx], workers)
-        with cf.ThreadPoolExecutor(workers) as pool:
-            firsts = list(pool.map(lambda i: verifier.run(board, [payload[i]]), idx))
-            seconds = list(pool.map(lambda i: verifier.run(board, [payload[i]]), idx))
-        bad = next(((i, r) for i, r in zip(idx, firsts) if r.status != "ok"), None)
-        status = "ok" if bad is None else ("fault" if any(r.status == "fault" for r in firsts) else "rejected")
-        reason = "" if bad is None else (f"boundary {bad[0] + 1}: " if len(payload) > 1 else "") + bad[1].reason
-        res1 = [r.results[0] for r in firsts] if status == "ok" else []
-        res2 = [r.results[0] for r in seconds] if all(r.status == "ok" for r in seconds) else []
-        h1 = _results_hash(res1) if res1 else None
-        h2 = _results_hash(res2) if res2 else None
-        rc = {"status": status, "reason": reason, "results": res1, "elapsed_s": round(sum(r.elapsed_s for r in firsts), 3),
-              "versions": next((r.versions for r in firsts if r.versions), {}),
-              "payload_sha256": verifier.payload_hash(payload), "part": part, "parts": parts, "indices": idx,
-              "results_sha256": h1,
+        workers = verifier.sized(verifier.run_memory(board, [payload[i] for i in idx]), workers)
+        with cf.ThreadPoolExecutor(workers) as pool:  # both runs of every boundary queued at once, as part_size assumes
+            runs = [pool.submit(verifier.run, board, [payload[i]], "official", board.timeout_s) for i in idx * 2]
+            runs = [f.result() for f in runs]
+        start, multi = idx[0] if idx else 0, len(payload) > 1
+        first, again = (verifier.decide(rs, start, multi) for rs in (runs[:len(idx)], runs[len(idx):]))
+        status = first.status
+        h1 = _results_hash(first.results) if first.results else None
+        h2 = _results_hash(again.results) if again.results else None
+        rc = {"status": status, "reason": first.reason, "results": first.results, "elapsed_s": first.elapsed_s,
+              "versions": first.versions, "payload_sha256": verifier.payload_hash(payload), "part": part,
+              "parts": parts, "indices": idx, "results_sha256": h1,
               "second": None if status == "fault" else {
-                  "status": "ok" if res2 else "rejected", "results": res2,
-                  "elapsed_s": round(sum(r.elapsed_s for r in seconds), 3), "results_sha256": h2,
-                  "match": h1 == h2 if status == "ok" else all(r.status != "ok" for r in seconds)},
+                  "status": again.status, "results": again.results, "elapsed_s": again.elapsed_s,
+                  "results_sha256": h2, "match": h1 == h2 if status == "ok" else again.status == "rejected"},
               "runner": runner}
     Path(out).parent.mkdir(parents=True, exist_ok=True)
     Path(out).write_text(json.dumps(rc, indent=1, default=str) + "\n")
@@ -360,11 +374,12 @@ def _merge(files: list[Path]) -> dict:
     from .engine import _results_hash
 
     docs = sorted((json.loads(f.read_text()) for f in files), key=lambda x: x.get("part", 0))
-    worst = next((x for x in docs if x["status"] != "ok"), None)
+    # verifier.decide over the parts: a rejection decides, then a fault leaves the set without a verdict.
+    worst = next((x for st in ("rejected", "fault") for x in docs if x["status"] == st), None)
     status = "ok" if worst is None else worst["status"]
     res1 = [r for x in docs for r in x.get("results") or []] if status == "ok" else []
     res2 = [r for x in docs for r in ((x.get("second") or {}).get("results") or [])] if status == "ok" else []
-    match = all((x.get("second") or {}).get("match") for x in docs)
+    match = status != "fault" and all((x.get("second") or {}).get("match") for x in docs if x["status"] != "fault")
     return {"status": status, "reason": worst["reason"] if worst else "", "results": res1,
             "elapsed_s": round(sum(x.get("elapsed_s") or 0 for x in docs), 3), "versions": docs[0].get("versions") or {},
             "payload_sha256": docs[0].get("payload_sha256"), "results_sha256": _results_hash(res1) if res1 else None,
@@ -498,26 +513,33 @@ def land(repo_path: str, pr: int, head: str, receipts: str, author: str, author_
 
     if not isinstance(pr, int) or pr <= 0 or not LOGIN.match(author or "") or not isinstance(author_id, int) \
             or isinstance(author_id, bool) or author_id <= 0:
-        raise SystemExit("not landing: land needs the pull request number and its author's GitHub login and id")
+        raise SystemExit("cannot land: land needs the pull request number and its author's GitHub login and id")
     bad, groups = [], {}
     for f in sorted(Path(receipts).rglob("part-*.json")):
         groups.setdefault(f.parent, []).append(f)
+    slow = []
     for folder, files in groups.items():
         docs = [json.loads(f.read_text()) for f in files]
         want = docs[0].get("parts", 1)
         if sorted(x.get("part", 0) for x in docs) != list(range(want)):
             bad.append(f"{folder.name}: {len(docs)} of {want} parts verified")
-        for x in docs:
-            if x["status"] == "fault" or (x.get("second") and not x["second"].get("match")):
-                bad.append(f"{folder.name} part {x.get('part', 0) + 1}: {x['status']}, second run match "
-                           f"{bool(x.get('second') and x['second'].get('match'))}")
+            continue
+        rc = _merge(files)
+        if rc["status"] == "fault" and verifier.TIMED_OUT in rc["reason"]:
+            slow.append(f"{folder.name} {rc['reason']}")
+        elif rc["status"] == "fault":
+            bad.append(f"{folder.name}: the verifier stopped with an error ({rc['reason'][:200]})")
+        elif not rc["second"]["match"]:
+            bad.append(f"{folder.name}: the second run did not reproduce the first")
     if bad:
-        raise SystemExit("not landing: the verifier faulted or did not reproduce itself; re-run the workflow. "
-                         + "; ".join(bad))
+        raise SystemExit("cannot land: " + "; ".join(bad) + ". This is not about the submission.")
+    if slow:  # P1: a run stopped for time gives no verdict
+        raise SystemExit("not landing: " + "; ".join(slow) + ", so it has no verdict and nothing was recorded. "
+                         "Change that boundary or leave it out.")
     repo = RecordsRepo(repo_path)
     before = repo.git("rev-parse", "HEAD").strip()
     if repo.git("status", "--porcelain", "--untracked-files=no").strip():
-        raise SystemExit("not landing: the records working tree has changes that are not committed")
+        raise SystemExit("cannot land: the records working tree has changes that are not committed")
     store = Store(Path(tempfile.mkdtemp()) / "index.db")
     reindex(repo, store)  # main as it stands, so credit is against the current front
     # Backstop for the gate's duplicate check: main may have moved while this pull request was verified.
@@ -540,10 +562,10 @@ def land(repo_path: str, pr: int, head: str, receipts: str, author: str, author_
     if g["library"]:
         raise SystemExit("not landing: library entries are merged by an editor, not by this workflow")
     if approved is not None and _paths(approved) != _paths(g["files"]):
-        raise SystemExit("not landing: these are not the files the gate approved; re-run the workflow")
+        raise SystemExit("cannot land: these are not the files the gate job approved")
     refs = {folder: json.loads((folder / "submission.ref.json").read_text())["dir"] for folder in groups}
     if sorted(refs.values()) != sorted(d["dir"] for d in g["submissions"]):
-        raise SystemExit("not landing: the verified submissions are not the ones this pull request adds")
+        raise SystemExit("cannot land: the verified submissions are not the ones this pull request adds")
     boards = {d["board"] for d in g["submissions"]}
     idf = Path(repo_path) / "identities" / "github" / f"{author.lower()}.json"
     cleanup = [d["dir"] for d in g["submissions"]] + [str(idf.relative_to(repo_path))] + [f"frontier/{b}.json" for b in boards]
@@ -566,7 +588,7 @@ def land(repo_path: str, pr: int, head: str, receipts: str, author: str, author_
                      landed_at, time.time())
         problems = check_landed(repo_path, before, g["files"], boards, author, landed_at)
         if problems:
-            raise SystemExit("not landing: the landed commit would change more than the gate approved: "
+            raise SystemExit("cannot land: the landed commit would change more than the gate approved: "
                              + "; ".join(problems[:5]))
     except BaseException:
         repo.git("reset", "-q", "--hard", before)
@@ -616,8 +638,9 @@ def _verdicts(repo, store, engine_mod, verifier, groups, refs, trailers, supplie
             runs.append(verifier.RunResult(s2["status"], "", s2.get("results") or [], s2.get("elapsed_s") or 0.0,
                                            rc.get("versions") or {}))
         calls = iter(runs + runs[-1:] * 3)
-        verifier_run = verifier.run
-        verifier.run = lambda *a, **k: next(calls)  # the receipts are the verifier's output from the scoring job
+        verifier_run, verifier_run_each = verifier.run, verifier.run_each
+        # The receipts are the verifier's output from the scoring jobs, one call for the whole set.
+        verifier.run = verifier.run_each = lambda *a, **k: next(calls)
         try:
             stored = store.submission(meta["id"])
             if rc["status"] == "rejected" or payload is None:
@@ -628,10 +651,10 @@ def _verdicts(repo, store, engine_mod, verifier, groups, refs, trailers, supplie
             keep = frozenset(supplied.get(rel, set()) - {"meta.json"})
             msgs.append(eng.stage(meta["id"], trailers=trailers, keep=keep))
         finally:
-            verifier.run = verifier_run
+            verifier.run, verifier.run_each = verifier_run, verifier_run_each
         s = store.submission(meta["id"])
         if s["status"] not in ("accepted", "rejected"):
-            raise SystemExit(f"not landing: {meta['id']} ended as {s['status']}: {s.get('reason')}")
+            raise SystemExit(f"cannot land: {meta['id']} ended as {s['status']}: {s.get('reason')}")
         out.append({**{k: s.get(k) for k in ("id", "board", "status", "reason", "score", "objective", "feasibility",
                                                "credit", "record", "verify_s")},
                     "boundaries": len(payload or []), "second_match": rc["second"]["match"], "dir": rel})
@@ -646,12 +669,16 @@ def _gh(*args: str) -> str:
     return p.stdout
 
 
-def _minutes(gate_doc: dict, ahead: int) -> int:
-    from . import verifier
+def _comments(repo_full: str, pr: int) -> list[dict]:
+    """Every comment on the pull request, all pages."""
+    out = _gh(f"repos/{repo_full}/issues/{pr}/comments?per_page=100", "--paginate", "--jq", ".[] | tojson")
+    return [json.loads(line) for line in out.splitlines() if line.strip()]
 
-    at_once = verifier.workers([], 4, memory=RUNNER_MEMORY, cores=4)
-    per_job = [-(-min(PART, j["boundaries"]) // at_once) * 2 * SECONDS_PER_BOUNDARY + 300 for j in gate_doc["jobs"]]
-    waves = -(-len(per_job) // PARALLEL) if per_job else 0
+
+def _minutes(gate_doc: dict, ahead: int) -> int:
+    per_job = [-(-2 * len(_part(j["boundaries"], j["part"], j["parts"])) // j.get("workers", 1)) * SECONDS_PER_RUN
+               + 300 for j in gate_doc["jobs"]]
+    waves = -(-len(per_job) // SLOTS) if per_job else 0
     return round((waves * max(per_job or [0]) + ahead * 900) / 60)
 
 
@@ -692,12 +719,8 @@ def comment_body(stage: str, gate_doc: dict | None = None, landed: list | None =
                 + ". The site shows it after its next build, within about 10 minutes. This pull request is closed: its "
                 f"files are in that commit.{follow}")
     if stage == "failed":
-        if reason:
-            return (f"{MARKERS['failed']}\n**Not merged.** {reason}{follow} "
-                    f"{next_step or 'Push a fix to this branch and the workflow runs again.'}")
-        return (f"{MARKERS['failed']}\n**Not merged.** The verifier did not finish, or its second run did not reproduce the first, so nothing "
-                f"was recorded.{follow} A maintainer can re-run the failed jobs; if it happens again, it is a finding "
-                "about the verifier: report it with an `EXPLOIT:` note.")
+        return (f"{MARKERS['failed']}\n**Not merged.** {reason or VERIFIER_FAILED}{follow} "
+                f"{next_step or 'Push a fix to this branch and the workflow runs again.'}")
     rows = []
     for x in landed or []:
         sc = "–" if x.get("score") is None else f"{x['score']:.10g}"
@@ -721,41 +744,64 @@ def comment_body(stage: str, gate_doc: dict | None = None, landed: list | None =
             + where + check + f"\n\nThe site shows it after its next build, within about 10 minutes.{follow}")
 
 
-# What GitHub writes on the jobs of a cancelled run, what the status comment says about it, and what to do next.
+# What GitHub writes on the jobs of a stopped run, what the status comment says about it, and what to do next.
+# Re-running the failed jobs of an older run would cancel a newer run of the same pull request (verify.yml's
+# concurrency), so no message suggests it.
 CANCEL_REASONS = ((re.compile(r"The run was cancell?ed by @([A-Za-z0-9-]{1,39})"), "The run was cancelled by {0}.", ""),
                   (re.compile(r"higher priority waiting request"), "A newer run for this pull request replaced it.",
-                   "The newer run posts the verdict here."),
-                  (re.compile(r"exceeded the maximum execution time"), "A job ran longer than its time limit.",
-                   "Running it again would most likely stop the same way: ask a maintainer in this pull request to "
-                   "look at the run."))
+                   "The newer run posts the verdict here."))
+TIMED_OUT_JOB = re.compile(r"exceeded the maximum execution time of (\d+) minutes")
+VERIFIER_FAILED = "The verifier job stopped with an error, so nothing was recorded."
 LANDING_FAILED = ("The verdicts were ready, but landing them on main failed before anything was written, so nothing "
                   "was recorded.")
+LANDING_SKIPPED = "The verdicts were ready, but the landing job did not start, so nothing was recorded."
 
 
-def _cancel_reason(repo_full: str, run_id: str) -> tuple[str, str]:
-    """Why the run was cancelled and what to do next, from the annotations GitHub puts on its unfinished jobs; empty
-    if they do not say."""
+def _owner(repo_full: str) -> str:
+    """Who looks after the pipeline: vars.MAINTAINER in verify.yml, or the repository's owner."""
+    return os.environ.get("MAINTAINER") or repo_full.split("/")[0]
+
+
+def for_the_owner(repo_full: str) -> str:
+    """The next step of a failure that is not the submitter's: the owner looks; a new run is safe afterwards."""
+    return (f"Nothing points to a problem with the submission. @{_owner(repo_full)}, please look at the run. "
+            "Afterwards, closing and reopening this pull request verifies it again.")
+
+
+def _run_notes(repo_full: str, run_id: str) -> tuple[str, str, int | None]:
+    """Why the run stopped and what to do next, and the limit in minutes of a job that ran out of time, from the
+    annotations GitHub puts on its unfinished jobs; a job that times out ends as a failure, not as cancelled."""
     try:
         for job in json.loads(_gh(f"repos/{repo_full}/actions/runs/{run_id}/jobs?per_page=100"))["jobs"]:
             if job.get("conclusion") not in ("cancelled", "failure"):
                 continue
             for note in json.loads(_gh(f"repos/{repo_full}/check-runs/{job['id']}/annotations")):
-                for pattern, text, step in CANCEL_REASONS:
-                    m = pattern.search(note.get("message") or "")
+                text = note.get("message") or ""
+                m = TIMED_OUT_JOB.search(text)
+                if m:
+                    return "", "", int(m.group(1))
+                for pattern, said, step in CANCEL_REASONS:
+                    m = pattern.search(text)
                     if m:
-                        return text.format(*m.groups()), step
+                        return said.format(*m.groups()), step, None
     except (SystemExit, ValueError, KeyError, TypeError):
         pass
-    return "", ""
+    return "", "", None
 
 
-def final_stage(verify: str, land: str) -> tuple[str, str]:
+def final_stage(verify: str, land: str, timed_out: int | None = None) -> tuple[str, str]:
     """How a run that did not post its verdict ends, from the results of its verify and land jobs: the stage, and
-    the reason when it is not the verifier's."""
+    the reason. Every failure here is the pipeline's, not the submitter's."""
+    if timed_out:
+        return "failed", (f"A job ran longer than its limit of {timed_out} minutes, so nothing was recorded. Each "
+                          "boundary has its own time limit, and jobs are sized to finish within theirs, so this is "
+                          "not about the submission.")
     if verify == "failure":
-        return "failed", ""
-    if land == "failure" or (verify == "success" and land == "skipped"):
+        return "failed", VERIFIER_FAILED
+    if land == "failure":
         return "failed", LANDING_FAILED
+    if verify == "success" and land == "skipped":
+        return "failed", LANDING_SKIPPED
     return "cancelled", ""
 
 
@@ -779,20 +825,25 @@ def _report(repo_full: str, pr: int, mine: list[dict], run_id: str, verify: str,
     sha = _landed(repo_full, pr, dirs) if land in ("failure", "cancelled") else None
     if sha:
         _gh("-X", "PATCH", f"repos/{repo_full}/pulls/{pr}", "-f", "state=closed")
+        out = os.environ.get("GITHUB_OUTPUT")
+        if out:  # the report job then deletes the submit/ branch and asks the site to rebuild, as land does
+            with open(out, "a") as f:
+                f.write(f"landed={sha}\n")
     if not ours:
         print("left the status comment as it is: a newer run or this run's result has it")
         return
+    said, step, timed_out = _run_notes(repo_full, run_id) if run_id and not sha else ("", "", None)
     if sha:
         stage, kw["sha"] = "stopped", sha
     else:
-        stage, kw["reason"] = final_stage(verify, land)
+        stage, kw["reason"] = final_stage(verify, land, timed_out)
     if stage == "cancelled":
-        kw["reason"], kw["next_step"] = _cancel_reason(repo_full, run_id) if run_id else ("", "")
+        kw["reason"], kw["next_step"] = said, step
         _gh("-X", "PATCH", f"repos/{repo_full}/issues/comments/{last['id']}", "-f",
             f"body={comment_body(stage, repo_full=repo_full, **kw)}")
         return
-    if stage == "failed" and kw["reason"]:
-        kw["next_step"] = PUSH_AGAIN + " A maintainer can also re-run the failed jobs."
+    if stage == "failed":
+        kw["next_step"] = for_the_owner(repo_full)
     _gh("-X", "PATCH", f"repos/{repo_full}/issues/comments/{last['id']}", "-f",
         f"body={MARKERS['finished']}\n**Finished.** The result is in the next comment.")
     _gh("-X", "POST", f"repos/{repo_full}/issues/{pr}/comments", "-f", f"body={comment_body(stage, repo_full=repo_full, **kw)}")
@@ -807,11 +858,15 @@ def comment(repo_full: str, pr: int, stage: str, run_id: str = "", verify: str =
         for st in ("in_progress", "queued"):
             runs += int(_gh(f"repos/{repo_full}/actions/workflows/verify.yml/runs?status={st}", "--jq", ".total_count") or 0)
         kw["ahead"] = max(0, runs - 1)
-    mine = [c for c in json.loads(_gh(f"repos/{repo_full}/issues/{pr}/comments?per_page=100")) if c["body"].startswith(STATUS)]
+    mine = [c for c in _comments(repo_full, pr) if c["body"].startswith(STATUS)]
     if stage == "report":
         _report(repo_full, pr, mine, run_id, verify, land, **kw)
         return
     body = comment_body(stage, repo_full=repo_full, **kw)
+    if stage == "started" and mine and not (kw.get("run_url") and kw["run_url"] in mine[-1]["body"]
+                                            and mine[-1]["body"].startswith(MARKERS["queued"])):
+        print("left the status comment as it is: it is no longer this run's queued one")
+        return
     if stage in ("queued", "started"):
         if mine:
             _gh("-X", "PATCH", f"repos/{repo_full}/issues/comments/{mine[-1]['id']}", "-f", f"body={body}")
@@ -858,13 +913,19 @@ def main() -> None:
     elif a.cmd == "comment":
         g = json.loads(Path(a.gate).read_text()) if a.gate and Path(a.gate).exists() else None
         landed = json.loads(Path(a.landed).read_text()) if a.landed and Path(a.landed).exists() else None
-        reason = ""
+        reason, step = "", ""
         if a.reason_file and Path(a.reason_file).exists():
-            lines = [ln for ln in Path(a.reason_file).read_text().splitlines() if "not landing" in ln]
-            reason = (lines[-1].split("not landing:", 1)[-1].strip().rstrip(".") + ".") if lines else ""
-            reason = reason[:1].upper() + reason[1:]
+            lines = [ln for ln in Path(a.reason_file).read_text().splitlines() if "not landing:" in ln or "cannot land:" in ln]
+            if lines:
+                ours = "cannot land:" in lines[-1]
+                reason = re.split(r"not landing:|cannot land:", lines[-1], maxsplit=1)[-1].strip().rstrip(".") + "."
+                reason = reason[:1].upper() + reason[1:]
+                step = for_the_owner(a.repo) if ours else ""
+            else:
+                reason, step = LANDING_FAILED, for_the_owner(a.repo)
         comment(a.repo, a.pr, a.stage, run_id=a.run_id, verify=a.verify_result, land=a.land_result, gate_doc=g,
-                landed=landed, run_url=a.run_url, ref=a.ref, errors=(g or {}).get("errors"), reason=reason)
+                landed=landed, run_url=a.run_url, ref=a.ref, errors=(g or {}).get("errors"), reason=reason,
+                next_step=step)
     else:
         approved = json.loads(Path(a.approved).read_text()) if a.approved else None
         print(json.dumps(land(a.repo, a.pr, a.head, a.receipts, a.author, a.author_id, approved)))

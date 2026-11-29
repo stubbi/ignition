@@ -31,7 +31,6 @@ from .boards import BOARDS
 
 KIND = "ignition-rerun/1"
 SLICE = 50  # boundaries per output file
-BOUNDARY_TIMEOUT_S = 1200
 MAX_FAULTS = 3
 REL_TOL = 1e-9  # "match" means the numbers agree to nine significant digits; most agree bit for bit
 COMPLETED = ("match", "differs")  # the only outcomes whose numbers replace the imported ones
@@ -264,15 +263,19 @@ def _verifier_info() -> dict:
     return {"code": os.environ.get("IGN_VERIFIER_CODE", "https://github.com/stubbi/ignition"), "ref": ref}
 
 
-def _one(board_id: str, b: dict, twice: bool) -> dict:
+def _one(board_id: str, b: dict, twice: bool, deadline: float = float("inf")) -> dict:
+    """One boundary with the track's own time limit, as the desk and pull requests run it, and again in a fresh
+    process when twice. It starts only if all its runs can take that whole limit before the deadline."""
     board = BOARDS[board_id]
-    first = verifier.run(board, [b], timeout_s=BOUNDARY_TIMEOUT_S)
+    if time.time() + (2 if twice else 1) * board.timeout_s > deadline:
+        return {"status": "skipped"}
+    first = verifier.run(board, [b], timeout_s=board.timeout_s)
     rec = {"status": first.status, "reason": first.reason, "elapsed_s": first.elapsed_s,
            "versions": first.versions, "result": first.results[0] if first.status == "ok" else None}
     if first.status == "ok":
         rec["results_sha256"] = _results_hash(rec["result"])
         if twice:
-            second = verifier.run(board, [b], timeout_s=BOUNDARY_TIMEOUT_S)
+            second = verifier.run(board, [b], timeout_s=board.timeout_s)
             h2 = _results_hash(second.results[0]) if second.status == "ok" else None
             rec["second"] = {"status": second.status, "results_sha256": h2, "match": h2 == rec["results_sha256"]}
     return rec
@@ -292,22 +295,22 @@ def run(repo_path: str, plan_doc: dict, shard: int, out: str, workers: int = 4, 
     for u in units:
         payload = json.loads((repo / u["dir"] / "submission.json").read_text())
         payloads[u["dir"]] = payload if BOARDS[u["board"]].multi else [payload]
-    todo = [payloads[u["dir"]][i] for u in units for i in u["indices"] if i < len(payloads[u["dir"]])]
-    workers = verifier.sized(todo, workers)
+    per_run = max((verifier.run_memory(BOARDS[u["board"]], [payloads[u["dir"]][i] for i in u["indices"]
+                                                            if i < len(payloads[u["dir"]])]) for u in units), default=1)
+    workers = verifier.sized(per_run, workers)
+    deadline = t0 + budget_s
     with cf.ThreadPoolExecutor(workers) as pool:
         for n, u in enumerate(units):
             payload = payloads[u["dir"]]
             started = time.time()
-            futs = {}
-            for i in u["indices"]:
-                if time.time() - t0 > budget_s:
-                    stats["skipped"] += 1
-                    continue
-                futs[pool.submit(_one, u["board"], payload[i], u["twice"])] = i
+            futs = {pool.submit(_one, u["board"], payload[i], u["twice"], deadline): i for i in u["indices"]}
             results, faults, versions = [], [], {}
             for f in cf.as_completed(futs):
                 i = futs[f]
                 rec = f.result()
+                if rec["status"] == "skipped":
+                    stats["skipped"] += 1
+                    continue
                 if rec["status"] == "fault":
                     faults.append({"index": i, "reason": rec["reason"]})
                     stats["faults"] += 1

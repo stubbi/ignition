@@ -81,7 +81,7 @@ jobs:
           OMP_NUM_THREADS: "1"
         run: |
           (cd "$CODE" && python -I scripts/pinned.py arena.rerun run --repo "$RECORDS" --plan "$RUNNER_TEMP/plan.json" \
-            --shard "$SHARD" --out "$RUNNER_TEMP/out" --workers 4 --budget-s 17000)
+            --shard "$SHARD" --out "$RUNNER_TEMP/out" --workers 4 --budget-s 19200)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: {name: "rerun-out-${{ matrix.shard }}", path: "${{ runner.temp }}/out", if-no-files-found: ignore, retention-days: 7}
 

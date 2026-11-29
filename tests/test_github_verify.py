@@ -46,8 +46,8 @@ def test_gate_accepts_one_new_submission(tmp_path):
     res = gv.gate(str(repo.path), base, head, "alice")
     assert res["ok"], res["errors"]
     assert res["submissions"] == [{"dir": str(rel), "board": "s2-simple-to-build", "id": "S-0123456789ab",
-                                   "boundaries": 1}]
-    assert res["jobs"] == [{**res["submissions"][0], "part": 0, "parts": 1}]
+                                   "boundaries": 1, "workers": 4}]
+    assert res["jobs"] == [{**res["submissions"][0], "part": 0, "parts": 1, "slot": 0}]
 
 
 def test_gate_refuses_wrong_author_and_stray_files(tmp_path):
@@ -107,11 +107,11 @@ def test_a_large_set_is_split_and_merged_in_order(tmp_path):
         rc[0][4], rc[1][4], zs[1][4] = 1.0, 0.15, 0.15
         rc[2][4] = 0.003 * rnd.uniform(-1, 1) + 0.0001 * i
         return {"r_cos": rc, "z_sin": zs, "n_field_periods": 3, "is_stellarator_symmetric": True}
-    payload = [b(i) for i in range(gv.PART + 3)]
+    payload = [b(i) for i in range(19)]
     work = tmp_path / "in"
     work.mkdir()
     (work / "submission.json").write_text(json.dumps(payload))
-    parts = -(-len(payload) // gv.PART)
+    parts = 2
     out = tmp_path / "receipts" / "S-0000000000aa"
     for k in range(parts):
         gv.run_dir(str(work), "s3-mhd-stable", str(out / f"part-{k:03d}.json"), k, parts, workers=2)
@@ -553,12 +553,13 @@ def test_a_pull_request_gets_at_most_max_jobs(tmp_path):
     repo, base, head, _ = make_pr_dirs(tmp_path, subs)
     res = gv.gate(str(repo.path), base, head, "alice")
     assert not res["ok"] and res["jobs"] == []
-    assert any(f"at most {gv.MAX_JOBS} per pull request" in e for e in res["errors"]), res["errors"]
-    two = make_pr_dirs(tmp_path / "two", subs[:2])
-    res = gv.gate(str(two[0].path), two[1], two[2], "alice")
-    assert res["ok"] and len(res["jobs"]) == 8 == gv.MAX_JOBS
+    assert any(f"a pull request may start {gv.MAX_JOBS}" in e for e in res["errors"]), res["errors"]
+    one = make_pr_dirs(tmp_path / "one", subs[:1])
+    res = gv.gate(str(one[0].path), one[1], one[2], "alice")
+    assert res["ok"] and len(res["jobs"]) == 7 <= gv.MAX_JOBS, "64 boundaries at the floor: 10 per job, 4 workers"
+    assert sorted({j["slot"] for j in res["jobs"]}) == list(range(gv.SLOTS))
     wf = yaml.safe_load((Path(gv.__file__).parent.parent / "records-workflows" / "verify.yml").read_text())
-    assert wf["jobs"]["verify"]["strategy"]["max-parallel"] == gv.PARALLEL < gv.MAX_JOBS
+    assert wf["jobs"]["verify"]["strategy"]["max-parallel"] == gv.SLOTS < gv.MAX_JOBS
 
 
 def test_gate_caps_bytes_per_submission_and_files_under_code(tmp_path, monkeypatch):
@@ -661,7 +662,7 @@ def test_land_refuses_files_the_gate_did_not_approve(tmp_path):
     approved = [f for f in gv.gate(str(repo.path), base, head, "alice")["files"] if not f["path"].endswith("METHOD.md")]
     with pytest.raises(SystemExit) as e:
         gv.land(str(repo.path), 7, head, str(receipts), "alice", 4242, approved=approved)
-    assert "not the files the gate approved" in str(e.value)
+    assert "not the files the gate job approved" in str(e.value)
     assert repo.git("rev-parse", "HEAD").strip() == base
 
 
@@ -824,7 +825,8 @@ def _fake_gh(monkeypatch, comments, jobs=PR3_JOBS, annotations=PR3_ANNOTATIONS, 
         if args[0] == "-X":
             return "{}"
         if args[0].endswith("/comments?per_page=100"):
-            return json.dumps(comments)
+            assert "--paginate" in args, "every page of comments"
+            return "\n".join(json.dumps(c) for c in comments)
         if "/jobs" in args[0]:
             return json.dumps(jobs)
         if args[0].endswith("/annotations"):
@@ -872,8 +874,6 @@ def test_a_cancelled_run_leaves_the_status_comment_in_a_final_state(monkeypatch)
 @pytest.mark.parametrize("message,reason,push", [
     ("Canceling since a higher priority waiting request for 'verify-3' exists", "A newer run for this pull request",
      False),
-    ("The job running on runner GitHub Actions 2 has exceeded the maximum execution time of 120 minutes.",
-     "longer than its time limit", False),
     ("Something GitHub has not said before.", None, True),
 ])
 def test_the_cancelled_comment_says_why_and_what_to_do(monkeypatch, message, reason, push):
@@ -883,8 +883,29 @@ def test_the_cancelled_comment_says_why_and_what_to_do(monkeypatch, message, rea
     assert "**Cancelled.**" in body and ("push a commit" in body) == push, body
     if reason and "newer" in reason:
         assert "The newer run posts the verdict" in body
-    if reason and "limit" in reason:
-        assert "would most likely stop the same way" in body
+    assert "re-run" not in body.lower(), "re-running an older run's jobs would cancel the newer run"
+
+
+TIMED_OUT = {"jobs": [{"id": 141227239196, "name": "verify (...)", "conclusion": "failure"},
+                      {"id": 141227314053, "name": "land", "conclusion": "skipped"}]}
+
+
+@pytest.mark.parametrize("verify,land,jobs,notes,said", [
+    ("failure", "skipped", TIMED_OUT, {141227239196: [{"message": "The job running on runner GitHub Actions 2 has "
+                                                       "exceeded the maximum execution time of 360 minutes."}]},
+     "A job ran longer than its limit of 360 minutes"),
+    ("failure", "skipped", PR3_JOBS, {}, "The verifier job stopped with an error"),
+    ("success", "failure", PR3_JOBS, {}, "landing them on main failed before anything was written"),
+    ("success", "skipped", PR3_JOBS, {}, "the landing job did not start"),
+])
+def test_a_failure_of_the_pipeline_goes_to_its_owner(monkeypatch, verify, land, jobs, notes, said):
+    """A job that runs out of time ends as a failure, not as cancelled; none of these is the submitter's to fix."""
+    calls = _report(monkeypatch, verify, land, jobs=jobs, annotations=notes)
+    (body,) = _posts(calls)
+    assert body.startswith(gv.MARKERS["failed"]) and said in body, body
+    assert "@o, please look at the run" in body and "closing and reopening" in body
+    for advice in ("EXPLOIT", "Push a fix", "re-run", "Re-run"):
+        assert advice not in body, (advice, body)
 
 
 LANDED = [{"dir": DIR, "sha": "42a3e71e641ca26446f8b11dd2a7d3ed50019ec7",
@@ -915,15 +936,50 @@ def test_a_landing_that_failed_before_the_push_says_so(monkeypatch):
     (_, status), = _patches(calls)
     (body,) = _posts(calls)
     assert status.startswith(gv.MARKERS["finished"]) and body.startswith(gv.MARKERS["failed"])
-    assert "landing them on main failed before anything was written" in body and "EXPLOIT" not in body
-    assert "push a commit" in body and f"[See the run]({RUN})" in body
+    assert "landing them on main failed before anything was written" in body and f"[See the run]({RUN})" in body
 
 
 def test_a_verifier_failure_is_reported_once(monkeypatch):
     calls = _report(monkeypatch, "failure", "skipped")
     (body,) = _posts(calls)
-    assert body.startswith(gv.MARKERS["failed"]) and "The verifier did not finish" in body
+    assert body.startswith(gv.MARKERS["failed"]) and "The verifier job stopped with an error" in body
     assert not [a for a in calls if "/commits?" in a[0]], "nothing can have landed when land did not run"
+
+
+def test_a_failed_push_asks_the_owner_not_the_submitter(monkeypatch, tmp_path):
+    (tmp_path / "land.err").write_text("cannot land: main did not take the push\n")
+    calls = _fake_gh(monkeypatch, [{"id": 1, "body": gv.comment_body("started", GATE, run_url=RUN)}])
+    monkeypatch.setattr("sys.argv", ["x", "comment", "--repo", "o/records", "--pr", "3", "--stage", "failed",
+                                     "--run-url", RUN, "--reason-file", str(tmp_path / "land.err")])
+    gv.main()
+    (body,) = _posts(calls)
+    assert "Main did not take the push." in body and "@o, please look" in body and "Push a fix" not in body
+
+
+def test_a_late_started_job_never_overwrites_the_result(monkeypatch):
+    final = f"{gv.MARKERS['finished']}\n**Finished.** The result is in the next comment."
+    calls = _fake_gh(monkeypatch, [{"id": 1, "body": final}])
+    gv.comment("o/records", 3, "started", gate_doc=GATE, run_url=RUN, ref="742b05e5b24b")
+    assert not [a for a in calls if a[0] == "-X"]
+    queued = gv.comment_body("queued", {"submissions": [], "jobs": []}, run_url=RUN)
+    calls = _fake_gh(monkeypatch, [{"id": 1, "body": queued}])
+    gv.comment("o/records", 3, "started", gate_doc=GATE, run_url=RUN, ref="742b05e5b24b")
+    assert [p[1].split("\n")[0] for p in _patches(calls)] == [gv.MARKERS["started"]]
+
+
+def test_the_status_comment_is_found_beyond_the_first_hundred_comments(monkeypatch):
+    many = [{"id": i, "body": "a review comment"} for i in range(150)]
+    calls = _report(monkeypatch, "cancelled", "cancelled",
+                    comments=many + [{"id": 999, "body": gv.comment_body("started", GATE, run_url=RUN)}])
+    (where, _), = _patches(calls)
+    assert where.endswith("/comments/999")
+
+
+def test_a_landing_found_on_main_tells_the_job_to_tidy_up(monkeypatch, tmp_path):
+    out = tmp_path / "out"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(out))
+    _report(monkeypatch, "success", "cancelled", commits=LANDED)
+    assert out.read_text() == f"landed={LANDED[0]['sha']}\n"
 
 
 @pytest.mark.parametrize("last", [
@@ -949,3 +1005,61 @@ def test_gate_refuses_library_entries_and_submissions_in_one_pull_request(tmp_pa
     res = gv.gate(str(repo.path), base, head, "alice")
     assert not res["ok"] and res["jobs"] == []
     assert any("separate pull requests" in e for e in res["errors"]), res["errors"]
+
+
+def test_a_verifier_job_ends_before_its_limit_even_if_every_run_takes_the_tracks_limit():
+    """P1's per-boundary limits hold in pull requests too: a job is never cut while a boundary is within its own."""
+    import yaml
+
+    from arena.boards import BOARDS
+    from tests.test_core import _shape
+
+    wf = yaml.safe_load((Path(gv.__file__).parent.parent / "records-workflows" / "verify.yml").read_text())
+    assert wf["jobs"]["verify"]["timeout-minutes"] * 60 == gv.JOB_LIMIT_S
+    for board in BOARDS.values():
+        for shape in ((7, 13), (15, 29), (21, 41)):
+            n, w = gv.part_size(board, [_shape(*shape)])
+            assert n >= 1 and 1 <= w <= gv.RUNNER_CORES
+            assert -(-2 * n // w) * board.timeout_s + gv.SETUP_S <= gv.JOB_LIMIT_S, (board.id, shape, n, w)
+
+
+def _parts_with(tmp_path, monkeypatch, outcomes, parts=2):
+    """Receipts of a 4-boundary set run as `parts` jobs, with the verifier answering per boundary seed."""
+    from tests.test_core import _fake_runs
+
+    _fake_runs(monkeypatch, outcomes)
+    payload = [{**BOUNDARY, "n_field_periods": k, "r_cos": [[0, 0, 1.0 + k / 100, 0.05, 0], [0, 0.02, 0.15, 0.01, 0]]}
+               for k in range(1, 5)]
+    (tmp_path / "in").mkdir()
+    (tmp_path / "in" / "submission.json").write_text(json.dumps(payload))
+    out = tmp_path / "receipts" / "S-0000000000ab"
+    for k in range(parts):
+        gv.run_dir(str(tmp_path / "in"), "s3-mhd-stable", str(out / f"part-{k:03d}.json"), k, parts, workers=2)
+    return gv._merge(sorted(out.glob("part-*.json")))
+
+
+@pytest.mark.parametrize("outcomes,status", [({1: "fault", 4: "rejected"}, "rejected"), ({3: "fault"}, "fault"),
+                                             ({4: "rejected"}, "rejected"), ({}, "ok")])
+def test_a_set_split_into_parts_gets_the_verdict_the_desk_gives_it(tmp_path, monkeypatch, outcomes, status):
+    from arena import verifier
+    from arena.boards import BOARDS
+    from tests.test_core import _fake_runs
+
+    merged = _parts_with(tmp_path, monkeypatch, outcomes)
+    _fake_runs(monkeypatch, outcomes)
+    desk = verifier.run_each(BOARDS["s3-mhd-stable"], [{"n_field_periods": k} for k in range(1, 5)])
+    assert merged["status"] == desk.status == status and merged["reason"] == desk.reason
+
+
+def test_a_boundary_stopped_for_time_gives_no_verdict_and_says_what_to_do(tmp_path, monkeypatch):
+    from tests.test_core import _fake_runs
+
+    repo, base, head, rels = make_pr_dirs(tmp_path, [("s3-mhd-stable", "S-0000000000ab", [BOUNDARY])])
+    _parts_with(tmp_path, monkeypatch, {3: "fault"})
+    (tmp_path / "receipts" / "S-0000000000ab" / "submission.ref.json").write_text(json.dumps({"dir": str(rels[0])}))
+    _fake_runs(monkeypatch, {})
+    with pytest.raises(SystemExit) as e:
+        gv.land(str(repo.path), 7, head, str(tmp_path / "receipts"), "alice", 42)
+    msg = str(e.value)
+    assert msg.startswith("not landing:") and "boundary 3: ran longer than its limit of 3600 s" in msg
+    assert "no verdict" in msg and "Change that boundary or leave it out" in msg

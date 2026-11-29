@@ -31,6 +31,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -375,19 +376,6 @@ def _front_before(c: httpx.Client, sid: str) -> list | None:
 ENVIRONMENT = ("ModuleNotFoundError", "ImportError", "MemoryError", "OSError")  # the local setup, not the boundary
 
 
-def _local(req: dict) -> tuple[dict | None, str]:
-    """The pinned worker on this machine: its answer, or why it gave none."""
-    p = subprocess.run([sys.executable, "-m", "arena.eval_worker"], input=json.dumps(req), capture_output=True,
-                       text=True, cwd=str(ROOT))
-    lines = [ln for ln in p.stdout.splitlines() if ln.startswith("{")]
-    if lines:
-        return json.loads(lines[-1]), ""
-    if p.returncode in (-9, 137):
-        return None, ("the OS stopped the local worker (exit -9), most likely for memory. An official S2 or S3 run "
-                      "needs about 5 GB: close other programs, or run it on a larger machine.")
-    return None, f"the local worker stopped with exit {p.returncode} and no result: {(p.stderr or '')[-400:]}"
-
-
 def reproduce(sid: str) -> int:
     """Run the exact verifier request locally and compare with the record: first the results hash, then field by
     field. Returns SAME, NOISE or MISMATCH, or 1 if it could not run."""
@@ -413,22 +401,25 @@ def reproduce(sid: str) -> int:
         print(f"could not run: the site does not serve the front {sid} was added to ({_url()}/api/submissions/"
               f"{sid}/front-before), which decides whether it is a record. Point IGN_URL at a site that does.")
         return 1
-    print(f"re-running {sid} ({sub['board']}, {n} boundar{'y' if n == 1 else 'ies'}) with the pinned scorer...")
-    resp, why = _local({"board": sub["board"], "boundaries": p, "fidelity": "official"})
-    if resp is None:
-        print(f"could not run: {why}")
+    print(f"re-running {sid} ({sub['board']}, {n} boundar{'y' if n == 1 else 'ies'}) with the pinned scorer, each "
+          f"boundary in its own process with the track's limit of {board.timeout_s} s...")
+    res = verifier.run_each(board, p)  # as the desk, pull requests and re-runs run it
+    err = re.sub(r"^(boundary \d+: )?(forward model failed: )?", "", res.reason)
+    if res.status == "fault":
+        print(f"could not run: {res.reason}." + (" A run stopped for time has no verdict; a slower machine can "
+              "cause this, so run it where an official run takes well under the limit." if verifier.TIMED_OUT in
+              res.reason else ""))
         return 1
-    if not resp.get("ok"):
-        err = str(resp.get("error") or "")
-        if err.startswith(ENVIRONMENT):
-            print(f"could not run: {err}\nInstall the pinned verifier first: pip install -r requirements.txt")
-            return 1
-        return _rejected_here(sub, f"forward model failed: {err}")
+    if res.status == "rejected" and err.startswith(ENVIRONMENT):
+        print(f"could not run: {err}\nInstall the pinned verifier first: pip install -r requirements.txt")
+        return 1
+    if res.status == "rejected":
+        return _rejected_here(sub, res.reason)
     if sub["status"] == "rejected":
         print(f"MISMATCH: the record rejected it ({sub.get('reason')}), but the pinned scorer accepts it here.\n"
               "Report it with an EXPLOIT: note that includes this output.")
         return MISMATCH
-    local = resp["results"]
+    local = res.results
     if imported:
         print("Imported from the Hugging Face leaderboard, which kept no results hash. Comparing the numbers it "
               "recorded:")

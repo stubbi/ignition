@@ -193,16 +193,34 @@ def shape_hash(bs: list[dict]) -> str:
 
 
 GB = 1 << 30
-RUN_PEAK = 5 * GB  # one official run on the 15 x 29 S2 record shape peaks near 4.8 GB in its QI step (2026-11-29)
-RUN_PEAK_SHAPE = 15 * 29
+# Peak memory of one official run at the VMEC resolution floor of 10 poloidal and 10 toroidal modes, from getrusage
+# on single runs (2026-11-29): S1 0.86 GiB (it skips the QI step), S2 2.57 GiB, S3 2.58 GiB and 2.69 GiB.
+FLOOR_PEAK = {"s1-geometrical": int(0.9 * GB), "s2-simple-to-build": int(2.7 * GB), "s3-mhd-stable": int(2.7 * GB)}
+FLOOR_MODES = 11 * 21  # (mpol + 1) * (2 ntor + 1) at the floor
+MARGIN = 1.1
 
 
-def run_memory(boundaries: list[dict]) -> int:
-    """Bytes one official run of the largest of these boundaries may take: RUN_PEAK up to the record shape it was
-    measured on, and in proportion to the Fourier coefficients above it, where nothing was measured. S1 skips the
-    QI step; its peak was not measured, so it gets the same budget."""
-    n = max((len(b["r_cos"]) * len(b["r_cos"][0]) for b in boundaries), default=RUN_PEAK_SHAPE)
-    return int(RUN_PEAK * max(1.0, n / RUN_PEAK_SHAPE))
+def resolution(b: dict) -> tuple[int, int]:
+    """The VMEC resolution constellaration 0.2.6 runs a boundary at, officially: the largest poloidal and toroidal
+    mode with a coefficient above 1e-15, and at least 10 of each (vmec_settings_high_fidelity_fixed_boundary). Zero
+    rows and columns do not count, so memory and time follow this, not the array shape."""
+    m = n = 0
+    for k in ("r_cos", "z_sin"):
+        a = b[k]
+        ntor = (len(a[0]) - 1) // 2
+        for i, row in enumerate(a):
+            for j, x in enumerate(row):
+                if abs(x) > 1e-15:
+                    m, n = max(m, i), max(n, j - ntor)
+    return max(10, m), max(10, n)
+
+
+def run_memory(board: Board, boundaries: list[dict]) -> int:
+    """Bytes one official run of the largest of these boundaries may take: the measured peak at the floor, in
+    proportion to the VMEC modes above it, plus a tenth. The S2 record, at 14 x 14 modes (1.9 times the floor's),
+    peaked near 4.8 GB, 1.7 times the floor's peak, so the rule overestimates."""
+    modes = max(((m + 1) * (2 * n + 1) for m, n in map(resolution, boundaries)), default=FLOOR_MODES)
+    return int(FLOOR_PEAK[board.id] * max(1.0, modes / FLOOR_MODES) * MARGIN)
 
 
 def free_memory() -> int:
@@ -217,19 +235,24 @@ def free_memory() -> int:
     return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
 
 
-def workers(boundaries: list[dict], requested: int, memory: int | None = None, cores: int | None = None) -> int:
-    """How many official runs of these boundaries to start at once: no more than requested and the cores, and as
+def fit(per_run: int, requested: int, memory: int | None = None, cores: int | None = None) -> int:
+    """How many runs that each take per_run bytes to start at once: no more than requested and the cores, and as
     many as fit in the free memory, but at least one."""
     memory = free_memory() if memory is None else memory
     cores = cores or os.cpu_count() or 1
-    return max(1, min(requested, cores, memory // run_memory(boundaries)))
+    return max(1, min(requested, cores, memory // per_run))
 
 
-def sized(boundaries: list[dict], requested: int) -> int:
-    """workers() on this machine, said on stderr so a job's log shows why it ran fewer than requested."""
-    n = workers(boundaries, requested)
-    print(f"{n} worker{'s' if n != 1 else ''}: {free_memory() / GB:.1f} GB free, {run_memory(boundaries) / GB:.1f} GB "
-          "per run", file=sys.stderr)
+def workers(board: Board, boundaries: list[dict], requested: int, memory: int | None = None,
+            cores: int | None = None) -> int:
+    return fit(run_memory(board, boundaries), requested, memory, cores)
+
+
+def sized(per_run: int, requested: int) -> int:
+    """fit() on this machine, said on stderr so a job's log shows the free memory and why it ran fewer."""
+    n = fit(per_run, requested)
+    print(f"{n} worker{'s' if n != 1 else ''}: {free_memory() / GB:.2f} GiB free, {per_run / GB:.2f} GiB per run",
+          file=sys.stderr)
     return n
 
 
@@ -257,13 +280,13 @@ def run(board: Board, boundaries: list[dict], fidelity: str = "official",
         p = subprocess.run(_cmd(), input=req, capture_output=True, text=True, timeout=timeout,
                            cwd=str(ROOT), env={**os.environ, "PYTHONUNBUFFERED": "1"})
     except subprocess.TimeoutExpired:
-        return RunResult("fault", f"timeout after {timeout}s", [], float(timeout), {})
+        return RunResult("fault", f"{TIMED_OUT} of {timeout} s", [], float(timeout), {})
     lines = [ln for ln in p.stdout.strip().splitlines() if ln.startswith("{")]
     if not lines:
         if p.returncode in (-9, 137):
-            return RunResult("fault", "worker killed by the OS (exit -9), most likely out of memory: an official "
-                             "S2 run on a 15 x 29 mode boundary peaks near 4.8 GB, low fidelity higher; run fewer "
-                             "workers at once, about 5 GB each", [], 0.0, {})
+            return RunResult("fault", "the OS stopped the worker (exit -9), most likely for memory: an official "
+                             "run takes about 3 GB, 5 GB at 14 modes, and low fidelity more. Run fewer at once",
+                             [], 0.0, {})
         tail = (p.stderr or "")[-600:]
         return RunResult("fault", f"worker produced no result (exit {p.returncode}): {tail}", [], 0.0, {})
     resp = json.loads(lines[-1])
@@ -273,15 +296,30 @@ def run(board: Board, boundaries: list[dict], fidelity: str = "official",
     return RunResult("ok", "", resp["results"], resp.get("elapsed_s", 0.0), resp.get("versions", {}))
 
 
+TIMED_OUT = "ran longer than its limit"  # a run stopped for time: no verdict, wherever it ran
+
+
+def decide(runs: list[RunResult], start: int = 0, labelled: bool | None = None) -> RunResult:
+    """One verdict for a set from the runs of its boundaries, in boundary order from start. A rejected boundary
+    rejects the set, the first one names the reason, whatever the others did. Without a rejection, a boundary that
+    timed out or faulted leaves the set without a verdict. The order the boundaries ran in never matters."""
+    labelled = len(runs) > 1 if labelled is None else labelled
+    elapsed = round(sum(r.elapsed_s for r in runs), 3)
+    for status in ("rejected", "fault"):
+        i = next((i for i, r in enumerate(runs) if r.status == status), None)
+        if i is not None:
+            where = f"boundary {start + i + 1}: " if labelled else ""
+            return RunResult(status, where + runs[i].reason, [], elapsed, runs[i].versions)
+    return RunResult("ok", "", [r.results[0] for r in runs], elapsed, next((r.versions for r in runs if r.versions), {}))
+
+
 def run_each(board: Board, boundaries: list[dict], fidelity: str = "official") -> RunResult:
     """Every boundary in its own process with the board's time limit, as pull requests are verified, so the limit
-    that P1 states holds for each boundary of a set. The first boundary that is not ok decides for the set."""
+    that P1 states holds for each boundary of a set; decide() makes the verdict. A rejection decides for the set, so
+    the boundaries after it are not run; a time-out does not, so they are."""
     runs: list[RunResult] = []
-    for i, b in enumerate(boundaries):
-        r = run(board, [b], fidelity, timeout_s=board.timeout_s)
-        runs.append(r)
-        if r.status != "ok":
-            where = f"boundary {i + 1}: " if len(boundaries) > 1 else ""
-            return RunResult(r.status, where + r.reason, [], round(sum(x.elapsed_s for x in runs), 3), r.versions)
-    return RunResult("ok", "", [r.results[0] for r in runs], round(sum(r.elapsed_s for r in runs), 3),
-                     next((r.versions for r in runs if r.versions), {}))
+    for b in boundaries:
+        runs.append(run(board, [b], fidelity, timeout_s=board.timeout_s))
+        if runs[-1].status == "rejected":
+            break
+    return decide(runs, labelled=len(boundaries) > 1)

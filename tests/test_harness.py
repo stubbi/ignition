@@ -455,3 +455,16 @@ def test_the_desk_takes_the_shapes_the_gate_takes_and_finds_copies_the_same_way(
         assert c.post("/api/submit", json={**who, "payload": BOUNDARY}).status_code == 200
         r = c.post("/api/submit", json={**who, "payload": {**BOUNDARY, "n_periodicity": 1}})
         assert r.status_code == 409 and r.json()["status"] == "duplicate", r.text
+
+
+def test_a_local_run_stopped_for_time_has_no_verdict(monkeypatch, capsys):
+    results = _verified(BOUNDARY)
+    sub = {"id": "S-0123456789ab", "board": S2.id, "source": "github", "status": "accepted", "results": results,
+           "receipt": {"results_sha256": _results_hash(results)}, "record": 0, "prev_record": 0.9}
+    monkeypatch.setattr(cs, "_client", lambda: _Site(sub))
+    monkeypatch.setattr(cs, "_payload", lambda c, sid: BOUNDARY)
+    monkeypatch.setattr(verifier, "run", lambda board, b, fidelity="official", timeout_s=None:
+                        verifier.RunResult("fault", f"{verifier.TIMED_OUT} of {timeout_s} s", [], float(timeout_s), {}))
+    assert cs.reproduce(sub["id"]) == 1
+    out = capsys.readouterr().out
+    assert f"ran longer than its limit of {S2.timeout_s} s" in out and "no verdict" in out and "EXPLOIT" not in out

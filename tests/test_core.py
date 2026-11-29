@@ -289,22 +289,31 @@ def test_only_proved_accounts_have_photos_and_the_desk_cannot_claim_them(tmp_pat
     importlib.reload(srv)
 
 
-def _shape(rows: int, cols: int) -> dict:
-    return {"r_cos": [[0.0] * cols for _ in range(rows)], "z_sin": [[0.0] * cols for _ in range(rows)]}
+def _shape(rows: int, cols: int, modes: int | None = None) -> dict:
+    """A boundary with these array dimensions and a non-zero coefficient at mode (modes, modes)."""
+    rc = [[0.0] * cols for _ in range(rows)]
+    rc[0][(cols - 1) // 2] = 1.0
+    m = rows - 1 if modes is None else modes
+    rc[m][(cols - 1) // 2 + (m if modes is not None else (cols - 1) // 2)] = 1e-3
+    return {"r_cos": rc, "z_sin": [row[:] for row in rc], "n_field_periods": 3}
 
 
-def test_workers_fit_the_memory_of_the_largest_boundary():
-    """An official run on the 15 x 29 S2 record shape peaks near 4.8 GB in the QI step; a GitHub runner has 16 GB."""
-    gb = verifier.GB
-    record, largest = _shape(15, 29), _shape(21, 41)  # the record shape, and max_mode 20
-    assert verifier.workers([record], 4, memory=15 * gb, cores=4) == 3
-    assert verifier.workers([_shape(5, 9), record], 4, memory=15 * gb, cores=4) == 3
-    assert verifier.workers([_shape(5, 9)], 4, memory=15 * gb, cores=4) == 3, "no shape was measured below 5 GB"
-    assert verifier.workers([largest], 4, memory=15 * gb, cores=4) == 1
-    assert verifier.workers([record], 4, memory=64 * gb, cores=4) == 4
-    assert verifier.workers([record], 4, memory=64 * gb, cores=2) == 2
-    assert verifier.workers([record], 4, memory=2 * gb, cores=4) == 1, "one run is still tried"
-    assert verifier.run_memory([largest]) > 1.9 * verifier.run_memory([record])
+def test_memory_follows_the_vmec_resolution_not_the_array_shape():
+    """VMEC runs at max(10, the largest non-zero mode) (constellaration's high-fidelity settings), so padding with zeros
+    costs nothing, and every boundary below 10 modes runs at the floor."""
+    s2, gb = BOARDS["s2-simple-to-build"], verifier.GB
+    assert verifier.resolution(_shape(5, 9)) == (10, 10) == verifier.resolution(_shape(21, 41, modes=4))
+    assert verifier.resolution(_shape(15, 29)) == (14, 14) and verifier.resolution(_shape(21, 41)) == (20, 20)
+    floor, record, largest = (verifier.run_memory(s2, [b]) for b in (_shape(7, 13), _shape(15, 29), _shape(21, 41)))
+    assert 2.8 * gb < floor < 3.3 * gb, "2.7 GiB measured at the floor, plus a tenth"
+    assert 4.8e9 < record < 6.0 * gb, "the S2 record peaked near 4.8 GB"
+    # A runner the gate plans with: four runs at the floor, as every re-run shard ran without a fault.
+    plan = 13 * gb
+    assert [verifier.workers(s2, [b], 4, memory=plan, cores=4) for b in (_shape(7, 13), _shape(15, 29), _shape(21, 41))] \
+        == [4, 2, 1]
+    assert verifier.workers(s2, [_shape(7, 13)], 4, memory=64 * gb, cores=2) == 2
+    assert verifier.workers(s2, [_shape(21, 41)], 4, memory=2 * gb, cores=4) == 1, "one run is still tried"
+    assert largest > 3 * floor
 
 
 def test_the_verifier_jobs_size_their_workers_from_free_memory(tmp_path, monkeypatch):
@@ -315,7 +324,48 @@ def test_the_verifier_jobs_size_their_workers_from_free_memory(tmp_path, monkeyp
     sizes = []
     real = cf.ThreadPoolExecutor
     monkeypatch.setattr(cf, "ThreadPoolExecutor", lambda n, *a, **k: sizes.append(n) or real(n, *a, **k))
-    monkeypatch.setattr(verifier, "free_memory", lambda: 11 * verifier.GB)
+    monkeypatch.setattr(verifier, "free_memory", lambda: 7 * verifier.GB)
     (tmp_path / "submission.json").write_text(json.dumps(_boundary()))
     gv.run_dir(str(tmp_path), "s2-simple-to-build", str(tmp_path / "out" / "part-000.json"), workers=4)
     assert sizes == [min(2, os.cpu_count() or 1)], sizes
+
+
+def _fake_runs(monkeypatch, outcomes: dict):
+    """verifier.run answering by boundary seed: "ok", "rejected" or "fault" (a time-out)."""
+    calls = []
+
+    def run(board, boundaries, fidelity="official", timeout_s=None):
+        k = boundaries[0]["n_field_periods"]
+        calls.append((k, timeout_s))
+        st = outcomes.get(k, "ok")
+        reason = {"rejected": "forward model failed: x", "fault": f"{verifier.TIMED_OUT} of {timeout_s} s"}.get(st, "")
+        return verifier.RunResult(st, reason, [{"point": [k, 0]}] if st == "ok" else [], 1.0, {})
+
+    monkeypatch.setattr(verifier, "run", run)
+    return calls
+
+
+@pytest.mark.parametrize("outcomes,status,reason,ran", [
+    ({2: "fault", 4: "rejected"}, "rejected", "boundary 4: forward model failed", 4),
+    ({2: "rejected", 4: "fault"}, "rejected", "boundary 2: forward model failed", 2),
+    ({2: "fault"}, "fault", "boundary 2: ran longer than its limit of 3600 s", 5),
+    ({}, "ok", "", 5),
+])
+def test_a_rejection_decides_for_a_set_whatever_order_the_boundaries_ran_in(monkeypatch, outcomes, status, reason, ran):
+    """The rule the desk (run_each) and pull requests (decide over the parts) share: a rejected boundary rejects the
+    set; without one, a boundary stopped for time leaves the set without a verdict."""
+    b = BOARDS["s3-mhd-stable"]
+    pts = [{**_boundary(), "n_field_periods": k} for k in range(1, 6)]
+    calls = _fake_runs(monkeypatch, outcomes)
+    res = verifier.run_each(b, pts)
+    assert (res.status, res.reason.startswith(reason) if reason else res.reason == "") == (status, True), res
+    assert len(calls) == ran and {t for _, t in calls} == {b.timeout_s}
+    backwards = verifier.decide([verifier.run(b, [p]) for p in reversed(pts)][::-1])
+    assert (backwards.status, backwards.reason[:30]) == (res.status, res.reason[:30])
+
+
+def test_s1_runs_skip_the_qi_step_and_need_a_third_of_the_memory():
+    s1, s3, gb = BOARDS["s1-geometrical"], BOARDS["s3-mhd-stable"], verifier.GB
+    b = _shape(10, 21)
+    assert verifier.run_memory(s1, [b]) < 1.0 * gb < verifier.run_memory(s3, [b]) / 2.5
+    assert verifier.workers(s1, [b], 4, memory=13 * gb, cores=4) == 4

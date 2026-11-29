@@ -52,7 +52,7 @@ def _repo(tmp) -> RecordsRepo:
     return repo
 
 
-def _cycle(repo: RecordsRepo, tmp, budget_s: float = 3600) -> dict:
+def _cycle(repo: RecordsRepo, tmp, budget_s: float = 10 ** 6) -> dict:
     doc = rerun.plan(str(repo.path), shards=4, budget=6)
     out = tmp / f"out-{time.time_ns()}"
     for k in range(len(doc["shards"])):
@@ -268,7 +268,25 @@ def test_a_shard_runs_as_many_workers_as_the_free_memory_holds(tmp_path, monkeyp
     sizes = []
     real = rerun.cf.ThreadPoolExecutor
     monkeypatch.setattr(rerun.cf, "ThreadPoolExecutor", lambda n, *a, **k: sizes.append(n) or real(n, *a, **k))
-    monkeypatch.setattr(rerun.verifier, "free_memory", lambda: 6 * rerun.verifier.GB)
+    monkeypatch.setattr(rerun.verifier, "free_memory", lambda: 5 * rerun.verifier.GB)
     doc = rerun.plan(str(repo.path), shards=1, budget=6)
-    rerun.run(str(repo.path), doc, 0, str(tmp_path / "out"), workers=4)
-    assert sizes == [1] and "1 worker: 6.0 GB free, 5.0 GB per run" in capsys.readouterr().err
+    rerun.run(str(repo.path), doc, 0, str(tmp_path / "out"), workers=4, budget_s=10 ** 6)
+    assert sizes == [1] and "1 worker: 5.00 GiB free, 2.97 GiB per run" in capsys.readouterr().err
+
+
+def test_a_rerun_gives_each_boundary_the_tracks_limit_and_starts_it_only_if_it_fits(tmp_path, monkeypatch):
+    repo = _repo(tmp_path)
+    limits, real = [], rerun.verifier.run
+
+    def spy(board, boundaries, fidelity="official", timeout_s=None):
+        limits.append((board.id, timeout_s))
+        return real(board, boundaries, fidelity, timeout_s)
+
+    monkeypatch.setattr(rerun.verifier, "run", spy)
+    doc = rerun.plan(str(repo.path), shards=1, budget=6)
+    stats = rerun.run(str(repo.path), doc, 0, str(tmp_path / "out"), workers=2, budget_s=10 ** 6)
+    assert stats["done"] and {t for b, t in limits} == {BOARDS[b].timeout_s for b, _ in limits}
+    limits.clear()
+    # Not enough time left for a run to reach its limit: nothing starts, and it all stays pending.
+    stats = rerun.run(str(repo.path), doc, 0, str(tmp_path / "out2"), workers=2, budget_s=3599)
+    assert limits == [] and stats["done"] == 0 and stats["skipped"] == sum(len(u["indices"]) for u in doc["shards"][0])
