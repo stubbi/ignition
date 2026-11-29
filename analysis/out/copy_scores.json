@@ -1,0 +1,76 @@
+{
+ "record": "hf-ace439211aa4",
+ "score": 0.9807808821691355,
+ "copies": {
+  "pad10_1e-14": {
+   "score": 0.9807808821691296,
+   "feasible": true,
+   "secs": 1691.2,
+   "status": "ok",
+   "reason": "",
+   "distance": 5.9442346288504e-14,
+   "modes": [
+    10,
+    10
+   ],
+   "gain": -5.88418203051333e-15
+  },
+  "round6": {
+   "score": 0.9807797220811393,
+   "feasible": true,
+   "secs": 1309.1,
+   "status": "ok",
+   "reason": "",
+   "distance": 3.937002769888359e-05,
+   "modes": [
+    9,
+    10
+   ],
+   "gain": -1.1600879962214705e-06
+  },
+  "sig6": {
+   "score": 0.9807807872643206,
+   "feasible": true,
+   "secs": 2452.1,
+   "status": "ok",
+   "reason": "",
+   "distance": 8.001441897005745e-06,
+   "modes": [
+    9,
+    10
+   ],
+   "gain": -9.490481489571323e-08
+  },
+  "pad12_1e-14": {
+   "secs": 3298.4,
+   "status": "rejected",
+   "reason": "forward model failed: RuntimeError: VMEC++ did not converge",
+   "distance": 6.289861640981276e-14,
+   "modes": [
+    12,
+    10
+   ]
+  },
+  "round7": {
+   "distance": 3.916200761523038e-06,
+   "modes": [
+    9,
+    10
+   ]
+  },
+  "nudge1e-9": {
+   "distance": 4.683024867020613e-09,
+   "modes": [
+    9,
+    10
+   ]
+  },
+  "pad12_3e-7": {
+   "distance": 1.217638162700378e-06,
+   "modes": [
+    12,
+    10
+   ]
+  }
+ }
+}
