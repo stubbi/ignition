@@ -671,9 +671,9 @@ READINESS: dict[str, dict] = {
     "P1": dict(you_can="Point your agent at one of the three tracks. Each keeps its own record and leaderboard.",
                evidence="A fresh run of the pinned checker's code, constellaration 0.2.6 at the high-fidelity "
                         "preset, gave exactly the recorded score of each of the last three records of S1 and of S2: "
-                        "6 of 6, run on 29 November 2026. These runs recomputed the score (e_max on S1, L∇B on S2), "
-                        "not the constraints. S3 records and the other imported results are being run again; the "
-                        "re-runs page shows how far that has got.",
+                        "6 of 6, run on 29 November 2026. These runs recomputed the score (the elongation on S1, "
+                        "L∇B on S2), not the constraints. S3 records and the other imported results are being run "
+                        "again; the re-runs page shows how far that has got.",
                evidence_links=[("The six runs (analysis/out/record_threshold.json)",
                                 f"{CODE_WEB}/blob/c9546e7/analysis/out/record_threshold.json"),
                                ("The script that ran them", f"{CODE_WEB}/blob/c9546e7/analysis/record_threshold.py"),
