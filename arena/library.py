@@ -68,7 +68,7 @@ SEED: list[dict] = [
                  "constellaration 0.2.6.",
          tags=f"{B} plasma-shape benchmark stellarator"),
     dict(kind="paper", title="CoilStellaration: A Dataset and Benchmark for Engineering-Aware Stellarator Coilset Generation",
-         authors="J.-H. Ewers; N. Foppiani; S. A. Cadena; A. Merlo", published="2026-11", source="arXiv (Proxima Fusion)",
+         authors="J.-H. Ewers; S. A. Cadena; N. Foppiani; A. Merlo", published="2026-11", source="arXiv (Proxima Fusion)",
          url="https://arxiv.org/abs/2611.12689", arxiv="2611.12689",
          data_url="https://huggingface.co/datasets/proxima-fusion/coilstellaration",
          code_url="https://github.com/proximafusion/coilstellaration",
@@ -82,8 +82,8 @@ SEED: list[dict] = [
          source="arXiv; KDD 2026 Datasets and Benchmarks", url="https://arxiv.org/abs/2602.10132", arxiv="2602.10132",
          code_url="https://github.com/UKAEA-IBM-STFC-Fusion-FMs/tokamark_baseline",
          data_url="https://huggingface.co/datasets/UKAEA-IBM-STFC/tokamark-v1",
-         summary="Fourteen tasks on 39 harmonised signals from 11,573 MAST shots, from equilibrium reconstruction to "
-                 "disruption forecasting, built on the FAIR-MAST open data. Basis of the planned plasma-prediction board.",
+         summary="Fourteen tasks on 39 harmonised signals from 11,573 MAST shots, built on the FAIR-MAST open data. No task "
+                 "scores a disruption forecast. Basis of the planned plasma-prediction track.",
          tags="n6-plasma-prediction tokamak benchmark dataset"),
     dict(kind="paper", title="Offline Reinforcement Learning for Plasma Control in Nuclear Fusion: Codebase and Benchmark",
          authors="Y. Fu; H. Bao; R. Sonker; X. Hu; A. Venugopal; J. Schneider; J. Chen", published="2026-05-19",
@@ -98,7 +98,7 @@ SEED: list[dict] = [
          published="2026-09-21", source="arXiv", url="https://arxiv.org/abs/2609.24739", arxiv="2609.24739",
          summary="Smooth magnetohydrostatic equilibria on a solid torus whose only Euclidean symmetry is a cyclic rotation "
                  "group, for every sufficiently large number of periods N. The main theorem is certified in Lean 4. Small N "
-                 "is left open, which is the target of Ignition's Lean mission.",
+                 "is left open, which is what Ignition's problem P11 asks for.",
          tags="lean-grad-small-n lean theory equilibrium"),
     dict(kind="paper", title="Analytic toroidal 3D MHD equilibria and steady Euler flows with invariant surfaces",
          authors="M. Landreman", published="2026-09-22", source="arXiv", url="https://arxiv.org/abs/2609.26742",
@@ -176,7 +176,7 @@ SEED: list[dict] = [
          summary="Monte Carlo neutron and photon transport. Candidate scorer for tritium breeding ratio on the breeding "
                  "blanket board.", tags="n3-breeding-blanket codes neutronics"),
     dict(kind="code", title="Mathlib", source="Lean community", url="https://github.com/leanprover-community/mathlib4",
-         summary="The Lean 4 mathematics library that Ignition's Lean missions build on.", tags="lean codes"),
+         summary="The Lean 4 mathematics library that Ignition's Lean problems build on.", tags="lean codes"),
     # ---------------- datasets
     dict(kind="dataset", title="ConStellaration dataset", source="Proxima Fusion on Hugging Face",
          url="https://huggingface.co/datasets/proxima-fusion/constellaration",

@@ -173,6 +173,10 @@ def stats():
                            "AND source != 'hf'" + vis)[0]["n"],
         "records_7d": q("SELECT COUNT(*) n FROM submissions WHERE record=1 AND created>?" + vis,
                         (now - 7 * 86400,))[0]["n"],
+        "records_30d": q("SELECT COUNT(*) n FROM submissions WHERE record=1 AND created>?" + vis,
+                         (now - 30 * 86400,))[0]["n"],
+        "problems_live": sum(1 for p in problems.PROBLEMS if problems.status(p) == "live"),
+        "problems_total": len(problems.PROBLEMS),
         "solvers": q("SELECT COUNT(DISTINCT handle) n FROM submissions WHERE status='accepted'" + vis)[0]["n"],
         "queue": q("SELECT COUNT(*) n FROM submissions WHERE status IN ('queued','running')")[0]["n"],
         "verifier_hours": round((q("SELECT COALESCE(SUM(verify_s),0) s FROM submissions")[0]["s"]) / 3600, 2),
@@ -487,7 +491,7 @@ REGISTRY = [
      "by": "Gomez-Serrano, Liehr, Taylor", "url": "https://arxiv.org/abs/2609.24739",
      "note": "Seed for P11, Grad's conjecture at stellarator periods"},
     {"kind": "dataset", "title": "TokaMark (MAST tokamak benchmark)", "by": "UKAEA, IBM, STFC",
-     "url": "https://github.com/UKAEA-IBM-STFC-Fusion-FMs/tokamark_baseline", "note": "Planned board N6"},
+     "url": "https://github.com/UKAEA-IBM-STFC-Fusion-FMs/tokamark_baseline", "note": "Planned track for P7, plasma prediction"},
 ]
 
 

@@ -216,7 +216,8 @@ class Engine:
         if is_record and RESCORE_RECORDS:
             return verifier.run(board, sub["payload"]), "record re-score"
         if random.random() < AUDIT_RATE:
-            return verifier.run(board, sub["payload"]), "random audit"
+            # At a rate of 1 (the pull-request flow) every verdict is run twice, so nothing about it is random.
+            return verifier.run(board, sub["payload"]), "second run" if AUDIT_RATE >= 1 else "random audit"
         return None, ""
 
     def _finalize_single(self, sub: dict, board: Board, res: verifier.RunResult, attempts: int) -> None:

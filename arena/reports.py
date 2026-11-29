@@ -231,7 +231,7 @@ source as a numbered footnote; every number about Ignition comes from data/platf
 <!--figure:progress-->
 
 *Figure 1. The standing record of each live track of problem P1 since its first submission. The shaded band
-is {name}; larger dots are records set in that period. A record needs the track's stated record step. The
+is {name}; larger dots are records set in that period. The
 table under the figure lists every record and who set it. Regenerated from the records with
 `python -m arena.reports build`.*
 

@@ -41,7 +41,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import engine, fields, pareto, rerun, verifier
+from . import engine, fields, pareto, rerun, verdicts, verifier
 from .boards import BOARDS, BY_HF_TYPE, Board
 from .formats import FORMATS
 from .notebooks import make_notebook
@@ -512,8 +512,21 @@ def replay(entries: list[dict]) -> None:
             fronts[b.id] = merged
 
 
-HF_REASON = ("Scored by the ConStellaration leaderboard on Hugging Face, which did not record the constellaration "
-             "version it used. Ignition has not re-run it yet: python -m harness.cs reproduce re-runs it locally.")
+_HF = ("Scored by the ConStellaration leaderboard on Hugging Face, which did not record the constellaration "
+       "version it used. ")
+HF_REASON = _HF + "Ignition has not re-run it yet: python -m harness.cs reproduce re-runs it locally."
+# What an imported result's page says once Ignition has re-run it, by the re-run's status (arena.verdicts). The
+# receipts the import wrote all carry one old sentence that names a version nobody recorded and a script that
+# does not exist, so that sentence is never shown.
+HF_RERUN = {
+    "matched": _HF + "Ignition's pinned verifier re-ran it and got the same result.",
+    "differs": _HF + "Ignition's pinned verifier re-ran it and got a different result; the re-run below says what differs.",
+    "failed": _HF + "Ignition's pinned verifier re-ran it and the run failed.",
+    "unstable": _HF + "Ignition's pinned verifier re-ran it twice and the two runs disagree.",
+    "unfinished": _HF + "Ignition's pinned verifier could not finish re-running it.",
+    "partial": _HF + "Ignition's pinned verifier has re-run part of it so far.",
+    "none": _HF + "None of its boundaries reached the community front, so Ignition keeps no copy to re-run.",
+}
 
 
 def reindex(repo: RecordsRepo, store) -> dict:
@@ -546,9 +559,7 @@ def _index(repo: RecordsRepo, store, e: dict) -> None:
     if m.get("source") == "hf" and not (rc.get("receipt") or {}).get("results_sha256"):
         # The Space ran unpinned and several pinned versions over time and recorded none per result, so
         # a version in an imported receipt is a guess; older imports wrote "0.2.6 (HF Space)".
-        rc = {**rc, "versions": {}}
-        if not (e.get("rerun") or {}).get("done"):
-            rc["reason"] = HF_REASON
+        rc = {**rc, "versions": {}, "reason": HF_RERUN.get(verdicts.summary_status(e.get("rerun")), HF_REASON)}
     b = BOARDS[m["board"]]
     payload = None
     if e["payload"] is not None:
