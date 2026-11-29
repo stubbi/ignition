@@ -47,7 +47,7 @@ def test_gate_accepts_one_new_submission(tmp_path):
     assert res["ok"], res["errors"]
     assert res["submissions"] == [{"dir": str(rel), "board": "s2-simple-to-build", "id": "S-0123456789ab",
                                    "boundaries": 1, "workers": 4, "run_s": gv.SECONDS_PER_RUN}]
-    assert res["jobs"] == [{**res["submissions"][0], "part": 0, "parts": 1, "slot": "short"}]
+    assert res["jobs"] == [{**res["submissions"][0], "part": 0, "parts": 1, "slot": "short-0", "minutes": 8}]
 
 
 def test_gate_refuses_wrong_author_and_stray_files(tmp_path):
@@ -555,7 +555,7 @@ def test_a_pull_request_gets_at_most_max_jobs(tmp_path):
     assert res["ok"] and len(res["jobs"]) == 21 <= gv.MAX_JOBS, "64 boundaries at the floor: 10 per job, 4 workers"
     assert gv.MAX_JOBS == 32, "64 boundaries at 20 modes: 2 per job, 1 worker"
     wf = yaml.safe_load((Path(gv.__file__).parent.parent / "records-workflows" / "verify.yml").read_text())
-    assert wf["jobs"]["verify"]["strategy"]["max-parallel"] == gv.SLOTS < gv.MAX_JOBS
+    assert wf["jobs"]["verify"]["strategy"]["max-parallel"] == 2 < gv.MAX_JOBS, "one long and one short job at a time"
 
 
 def test_gate_caps_bytes_per_submission_and_files_under_code(tmp_path, monkeypatch):
@@ -953,7 +953,7 @@ def test_a_failed_push_asks_the_owner_not_the_submitter(monkeypatch, tmp_path):
 
 
 def test_a_late_started_job_never_overwrites_the_result(monkeypatch):
-    final = f"{gv.MARKERS['finished']}\n**Finished.** The result is in the next comment."
+    final = f"{gv.MARKERS['finished']}\n**Finished.** The result is in the next comment. [See the run]({RUN})."
     calls = _fake_gh(monkeypatch, [{"id": 1, "body": final}])
     gv.comment("o/records", 3, "started", gate_doc=GATE, run_url=RUN, ref="742b05e5b24b")
     assert not [a for a in calls if a[0] == "-X"]
@@ -978,15 +978,27 @@ def test_a_landing_found_on_main_tells_the_job_to_tidy_up(monkeypatch, tmp_path)
     assert out.read_text() == f"landed={LANDED[0]['sha']}\n"
 
 
-@pytest.mark.parametrize("last", [
-    lambda: gv.comment_body("queued", {"submissions": [], "jobs": []}, run_url=RUN.replace("46224758167", "46224799999")),
-    lambda: f"{gv.MARKERS['finished']}\n**Finished.** The result is in the next comment.",
-])
-def test_a_stopped_run_leaves_a_newer_status_alone(monkeypatch, last):
-    """A newer run has queued itself, or this run already posted its result: the status comment is theirs."""
+@pytest.mark.parametrize("verify", ["cancelled", "failure"])
+def test_a_stopped_run_ends_its_own_status_and_leaves_a_newer_one_alone(monkeypatch, verify):
     started = gv.comment_body("started", GATE, run_url=RUN)
-    calls = _report(monkeypatch, "cancelled", "cancelled", comments=[{"id": 1, "body": started}, {"id": 2, "body": last()}])
-    assert _patches(calls) == [] and not [a for a in calls if a[0] == "-X"]
+    newer = gv.comment_body("queued", {"submissions": [], "jobs": []}, run_url=RUN.replace("46224758167", "46224799999"))
+    calls = _report(monkeypatch, verify, "skipped", comments=[{"id": 1, "body": started}, {"id": 2, "body": newer}])
+    (where, body), = _patches(calls)
+    assert where.endswith("/comments/1") and not _posts(calls), "nothing lands below the newer run's status"
+    assert not body.startswith((gv.MARKERS["queued"], gv.MARKERS["started"]))
+
+
+def test_a_run_that_posted_its_result_leaves_the_comments_alone(monkeypatch):
+    finished = f"{gv.MARKERS['finished']}\n**Finished.** The result is in the next comment. [See the run]({RUN})."
+    calls = _report(monkeypatch, "cancelled", "cancelled", comments=[{"id": 2, "body": finished}])
+    assert not [a for a in calls if a[0] == "-X"]
+
+
+def test_a_new_run_posts_its_own_status_and_leaves_the_older_one_to_its_run(monkeypatch):
+    older = gv.comment_body("started", GATE, run_url=RUN.replace("46224758167", "46224700000"))
+    calls = _fake_gh(monkeypatch, [{"id": 1, "body": older}])
+    gv.comment("o/records", 3, "queued", gate_doc=GATE, run_url=RUN)
+    assert not _patches(calls) and _posts(calls)[0].startswith(gv.MARKERS["queued"])
 
 
 def test_gate_refuses_library_entries_and_submissions_in_one_pull_request(tmp_path):
@@ -1096,15 +1108,52 @@ def test_more_than_one_pull_requests_worth_of_jobs_says_to_split_submissions_not
     assert not any("boundaries in another" in e for e in res["errors"])
 
 
-def test_short_jobs_never_wait_behind_sets_and_sets_spread_over_the_slots(tmp_path):
-    s2 = make_pr_dirs(tmp_path / "a", [("s2-simple-to-build", "S-0000000000e1", BOUNDARY)])
-    s3 = make_pr_dirs(tmp_path / "b", [("s3-mhd-stable", "S-0000000000e2", _s3_set(0))])
-    jobs = {pr: gv.gate(str(r.path), b, h, "alice", pr=pr)["jobs"] for pr, (r, b, h, _) in ((7, s2), (8, s3), (9, s3))}
-    assert [j["slot"] for j in jobs[7]] == ["short"], "S1 and S2 jobs have a slot of their own"
-    long = [f"long-{k}" for k in range(gv.SLOTS - 1)]
-    for pr in (8, 9):
-        assert {j["slot"] for j in jobs[pr]} == set(long), jobs[pr]
-    assert jobs[8][0]["slot"] != jobs[9][0]["slot"], "two pull requests start on different slots"
+def _plans(tmp_path, prs):
+    """The gate's jobs for each (pull request number, board, payload)."""
+    out = {}
+    for pr, board, payload in prs:
+        r, b, h, _ = make_pr_dirs(tmp_path / str(pr), [(board, f"S-00000000{pr:04d}", payload)])
+        out[pr] = gv.gate(str(r.path), b, h, "alice", pr=pr)["jobs"]
+    return out
+
+
+def test_two_large_sets_and_an_s1_pull_request_share_the_slots_fairly(tmp_path):
+    """A pull request's set jobs run in one long slot, one after another; S1 and S2 have two short slots."""
+    jobs = _plans(tmp_path, [(10, "s3-mhd-stable", _largest("s3-mhd-stable")), (11, "s3-mhd-stable",
+                             _largest("s3-mhd-stable")), (12, "s1-geometrical", BOUNDARY), (13, "s2-simple-to-build",
+                             BOUNDARY), (16, "s3-mhd-stable", _s3_set(0))])
+    assert {j["slot"] for j in jobs[10]} == {"long-1"} and len(jobs[10]) == 32
+    assert {j["slot"] for j in jobs[11]} == {"long-2"}, "a second large set runs beside the first"
+    assert [j["slot"] for j in jobs[12]] == ["short-0"] and [j["slot"] for j in jobs[13]] == ["short-1"]
+    ahead = {}
+    for pr in (10, 11):
+        for j in jobs[pr]:
+            ahead[j["slot"]] = ahead.get(j["slot"], 0) + j["minutes"]
+    assert gv._minutes({"jobs": jobs[12]}, ahead) < 30, "the short slots are free"
+    behind = gv._minutes({"jobs": jobs[16]}, ahead)  # PR 16 shares long-1 with the 32 jobs of PR 10
+    assert behind > 20 * 60 and gv._wait(behind).endswith("hours"), gv._wait(behind)
+    assert gv._wait(45) == "about 45 minutes" and gv._wait(91) == "about 2 hours"
+    r, b, h, _ = make_pr_dirs(tmp_path / "mixed", [("s3-mhd-stable", "S-0000000000f1", _s3_set(0)),
+                                                   ("s1-geometrical", "S-0000000000f2", BOUNDARY)])
+    mixed = [j["slot"] for j in gv.gate(str(r.path), b, h, "alice", pr=17)["jobs"]]
+    assert mixed[0] == "short-1" and set(mixed[1:]) == {"long-2"}, "a pull request's short jobs never wait behind its set"
+
+
+def test_the_queued_estimate_counts_the_jobs_ahead_in_each_slot(monkeypatch):
+    other = {"jobs": [{"name": "verify S-000000000010 part 3 (long-1, 42 min)", "status": "queued"},
+                      {"name": "verify S-000000000010 part 2 (long-1, 42 min)", "status": "completed"},
+                      {"name": "gate", "status": "completed"}]}
+    runs = {"workflow_runs": [{"id": 1}, {"id": 46224758167}]}
+
+    def gh(*args):
+        if "/runs?status=" in args[0]:
+            return json.dumps(runs)
+        if args[0].endswith("/runs/1/jobs?per_page=100"):
+            return json.dumps(other)
+        raise AssertionError(args)
+
+    monkeypatch.setattr(gv, "_gh", gh)
+    assert gv._ahead("o/records", "46224758167") == {"long-1": 42}
 
 
 def _fake_two_runs(monkeypatch, plan: dict):
@@ -1152,15 +1201,26 @@ def test_both_runs_decide_a_set_together(tmp_path, monkeypatch, plan, status, sa
     assert merged["second"]["match"] == (status in ("ok", "rejected"))
 
 
-def test_started_says_how_many_jobs_have_a_slot(monkeypatch):
-    queued = gv.comment_body("queued", {"submissions": [{"boundaries": 64}], "jobs": [{"boundaries": 64, "part": k,
-                             "parts": 7, "workers": 4} for k in range(7)]}, run_url=RUN)
+def test_started_counts_the_jobs_github_has_started(monkeypatch):
+    """Read from the Actions jobs of this run, so starts at the same moment, or a re-run job, count right."""
+    queued = gv.comment_body("queued", {"submissions": [], "jobs": [{"boundaries": 1, "part": 0, "parts": 1}] * 3},
+                             run_url=RUN)
     assert "waiting for a verifier slot" in queued
-    calls = _fake_gh(monkeypatch, [{"id": 1, "body": queued}])
-    gv.comment("o/records", 3, "started", gate_doc={"jobs": [{}] * 7}, run_url=RUN, ref="742b05e5b24b")
+    jobs = {"jobs": [{"name": f"verify S-0123456789ab part {k} (long-1, 42 min)", "status": st}
+                     for k, st in enumerate(("in_progress", "completed", "queued"))] + [{"name": "gate", "status": "completed"}]}
+    calls = _fake_gh(monkeypatch, [{"id": 1, "body": queued}], jobs=jobs)
+    gv.comment("o/records", 3, "started", gate_doc={"jobs": [{}] * 3}, run_url=RUN, ref="742b05e5b24b",
+               run_id="46224758167")
     (_, body), = _patches(calls)
-    assert "1 of 7 verifier jobs started" in body, body
-    calls = _fake_gh(monkeypatch, [{"id": 1, "body": body}])
-    gv.comment("o/records", 3, "started", gate_doc={"jobs": [{}] * 7}, run_url=RUN, ref="742b05e5b24b")
-    (_, body), = _patches(calls)
-    assert body.startswith(gv.MARKERS["started"]) and "2 of 7 verifier jobs started" in body, body
+    assert body.startswith(gv.MARKERS["started"]) and "2 of 3 verifier jobs started" in body, body
+
+
+def test_a_run_without_its_own_status_comment_still_ends_with_one(monkeypatch):
+    """The queued comment could not be posted, or an older run's result is the last status: post a new one."""
+    old = f"{gv.MARKERS['finished']}\n**Finished.** The result is in the next comment."
+    calls = _report(monkeypatch, "cancelled", "cancelled", comments=[{"id": 1, "body": old}])
+    (body,) = _posts(calls)
+    assert body.startswith(gv.MARKERS["cancelled"]) and not _patches(calls)
+    newer = gv.comment_body("queued", {"submissions": [], "jobs": []}, run_url=RUN.replace("46224758167", "46224799999"))
+    calls = _report(monkeypatch, "cancelled", "cancelled", comments=[{"id": 2, "body": newer}])
+    assert not [a for a in calls if a[0] == "-X"], "a newer run's status is never touched"

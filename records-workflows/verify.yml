@@ -21,6 +21,7 @@ concurrency:
   cancel-in-progress: true
 env:
   MAINTAINER: ${{ vars.MAINTAINER || github.repository_owner }}
+  SITE_URL: ${{ vars.SITE_URL || 'https://ignition.cafe' }}
   PR: ${{ github.event.pull_request.number }}
   HEAD_SHA: ${{ github.event.pull_request.head.sha }}
   RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -71,7 +72,7 @@ jobs:
         env: {GH_TOKEN: "${{ github.token }}"}
         run: |
           (cd "$CODE" && python3 -I scripts/pinned.py arena.github_verify comment --repo "$GITHUB_REPOSITORY" --pr "$PR" --stage queued \
-            --gate "$RUNNER_TEMP/gate.json" --run-url "$RUN_URL") || echo "could not comment"
+            --gate "$RUNNER_TEMP/gate.json" --run-url "$RUN_URL" --run-id "$GITHUB_RUN_ID") || echo "could not comment"
       - name: Explain a refusal on the pull request
         if: failure() && steps.gate.outcome == 'failure'
         env: {GH_TOKEN: "${{ github.token }}"}
@@ -84,14 +85,17 @@ jobs:
     if: needs.gate.outputs.matrix != '[]'
     runs-on: ubuntu-latest
     # The gate sizes each job (arena.github_verify.part_size) so it ends within this limit even when every run takes
-    # the track's whole time limit, and allows at most 8 jobs per pull request.
+    # the track's whole time limit, and allows as many jobs as the largest set the tracks allow needs.
     timeout-minutes: 360
     permissions: {contents: read, pull-requests: write}
-    # Four slots shared by every pull request: verification never holds more than 4 of the account's 20 runners.
+    # Five slots over every pull request (the runner budget is in rerun.yml): a pull request's set jobs run one after
+    # another in one of three long slots, its one-boundary jobs in one of two short ones. The name carries the slot
+    # and the planned minutes, which the queued comment adds up for the jobs ahead.
+    name: "verify ${{ matrix.sub.id }} part ${{ matrix.sub.part }} (${{ matrix.sub.slot }}, ${{ matrix.sub.minutes }} min)"
     concurrency: {group: "verify-slot-${{ matrix.sub.slot }}", cancel-in-progress: false, queue: max}
     strategy:
       fail-fast: false
-      max-parallel: 4
+      max-parallel: 2
       matrix:
         sub: ${{ fromJSON(needs.gate.outputs.matrix) }}
     steps:
@@ -99,7 +103,7 @@ jobs:
         with: {fetch-depth: 1, persist-credentials: false, path: records}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {repository: "${{ vars.CODE_REPO || 'stubbi/ignition' }}", ref: "${{ needs.gate.outputs.ref }}", path: ignition, persist-credentials: false}
-      - name: Say on the pull request that this job has its verifier slot
+      - name: Say on the pull request that this job has its verifier slot, after the checkouts
         # The token reaches this step only; the steps that read the payload never see it.
         env:
           GH_TOKEN: ${{ github.token }}
@@ -108,7 +112,7 @@ jobs:
         run: |
           jq -n --argjson jobs "$JOBS" '{jobs: $jobs, submissions: []}' > "$RUNNER_TEMP/gate.json"
           (cd "$CODE" && python3 -I scripts/pinned.py arena.github_verify comment --repo "$GITHUB_REPOSITORY" --pr "$PR" --stage started \
-            --gate "$RUNNER_TEMP/gate.json" --run-url "$RUN_URL" --ref "$REF") || echo "could not comment"
+            --gate "$RUNNER_TEMP/gate.json" --run-url "$RUN_URL" --ref "$REF" --run-id "$GITHUB_RUN_ID") || echo "could not comment"
       - run: sudo apt-get update && sudo apt-get install -y libnetcdf-dev
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with: {python-version: "3.10", cache: pip, cache-dependency-path: ignition/requirements.txt}

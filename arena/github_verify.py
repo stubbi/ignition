@@ -33,9 +33,11 @@ MAX_CODE_FILES = 8
 SUBMISSION_LIMIT = 10_000_000  # bytes of one submission directory, all files together
 TEXT = ("METHOD.md", "trace.tsv")  # land stores these and code/* as text
 MAX_SUBMISSIONS = 4  # submissions one pull request may add
-# Verifier jobs running at once over every pull request, verify.yml's concurrency groups verify-slot-<slot>: one
-# "short" slot for the one-boundary tracks, so they never wait behind a set, and "long-0" to "long-2" for sets.
-SLOTS = 4
+# Verifier slots, verify.yml's concurrency groups verify-slot-<slot>, each running one job at a time over every pull
+# request. A pull request's set jobs all run in one long slot, one after another, so no pull request holds more than
+# one; the one-boundary tracks have short slots of their own, so they never wait behind a set.
+LONG_SLOTS, SHORT_SLOTS = 3, 2
+SLOTS = LONG_SLOTS + SHORT_SLOTS
 JOB_LIMIT_S = 360 * 60  # verify.yml's timeout-minutes, GitHub's limit for one job
 SETUP_S = 20 * 60  # checkouts, packages and the upload of one verifier job, with room
 RUNNER_CORES = 4
@@ -336,13 +338,12 @@ def gate(repo: str, base: str, head: str, author: str, active: int = 0, author_i
         per_job = d.pop("per_job", 1)
         parts = -(-d["boundaries"] // per_job)
         jobs += [{**d, "part": k, "parts": parts} for k in range(parts)]
-    sets = 0
-    for j in jobs:  # sets start on a slot chosen by the pull request, so two of them run side by side
-        if BOARDS[j["board"]].multi:
-            j["slot"] = f"long-{(pr + sets) % (SLOTS - 1)}"
-            sets += 1
-        else:
-            j["slot"] = "short"
+    for j in jobs:
+        multi = BOARDS[j["board"]].multi
+        j["slot"] = f"long-{pr % LONG_SLOTS}" if multi else f"short-{pr % SHORT_SLOTS}"
+        n = len(_part(j["boundaries"], j["part"], j["parts"]))
+        j["minutes"] = round((-(-2 * n // j["workers"]) * j["run_s"] + 300) / 60)
+    jobs.sort(key=lambda j: j["slot"].startswith("long"))  # verify.yml starts 2 at a time, in this order
     if len(jobs) > MAX_JOBS:
         errors.append(f"these submissions need {len(jobs)} verifier jobs; a pull request may start {MAX_JOBS}, enough "
                       "for any one set the track allows. Send each submission in its own pull request")
@@ -728,21 +729,42 @@ def _comments(repo_full: str, pr: int) -> list[dict]:
     return [json.loads(line) for line in out.splitlines() if line.strip()]
 
 
-def _minutes(gate_doc: dict, ahead: int) -> int:
-    """A typical wait: the jobs on their slots one after another, plus 15 minutes for each run ahead."""
-    by_slot: dict[str, float] = {}
+JOB_NAME = re.compile(r"\(((?:long|short)-\d+), (\d+) min\)$")  # verify.yml names each verifier job by its slot and plan
+
+
+def _ahead(repo_full: str, run_id: str) -> dict[str, int]:
+    """Planned minutes of the verifier jobs of other runs that have not finished, by slot."""
+    runs = set()
+    for st in ("in_progress", "queued"):
+        for r in json.loads(_gh(f"repos/{repo_full}/actions/workflows/verify.yml/runs?status={st}"))["workflow_runs"]:
+            runs.add(str(r["id"]))
+    out: dict[str, int] = {}
+    for rid in sorted(runs - {str(run_id)}):
+        for job in json.loads(_gh(f"repos/{repo_full}/actions/runs/{rid}/jobs?per_page=100"))["jobs"]:
+            m = JOB_NAME.search(job.get("name") or "")
+            if m and job.get("status") != "completed":
+                out[m.group(1)] = out.get(m.group(1), 0) + int(m.group(2))
+    return out
+
+
+def _minutes(gate_doc: dict, ahead: dict | None = None) -> int:
+    """A typical wait: in each slot, the jobs of other runs ahead of this one, then this run's jobs there."""
+    by_slot = dict(ahead or {})
     for j in gate_doc["jobs"]:
-        n = len(_part(j["boundaries"], j["part"], j["parts"]))
-        took = -(-2 * n // j.get("workers", 1)) * j.get("run_s", SECONDS_PER_RUN) + 300
-        by_slot[j.get("slot", "short")] = by_slot.get(j.get("slot", "short"), 0) + took
-    return round((max(by_slot.values(), default=0) + ahead * 900) / 60)
+        by_slot[j.get("slot", "short-0")] = by_slot.get(j.get("slot", "short-0"), 0) + j.get("minutes", 5)
+    mine = {j.get("slot", "short-0") for j in gate_doc["jobs"]}
+    return max((by_slot[k] for k in mine), default=0)
+
+
+def _wait(minutes: int) -> str:
+    return f"about {minutes} minutes" if minutes <= 90 else f"about {round(minutes / 60)} hours"
 
 
 PUSH_AGAIN = ("To verify this pull request again, push a commit to its branch, or close and reopen the pull request. "
               "An empty commit is enough: `git commit --allow-empty -m \"Verify again\"`, then `git push`.")
 
 
-def comment_body(stage: str, gate_doc: dict | None = None, landed: list | None = None, ahead: int = 0,
+def comment_body(stage: str, gate_doc: dict | None = None, landed: list | None = None, ahead: dict | None = None,
                  run_url: str = "", ref: str = "", repo_full: str = "", errors: list | None = None,
                  reason: str = "", next_step: str = "", sha: str = "", started: int = 1) -> str:
     subs = (gate_doc or {}).get("submissions", [])
@@ -752,11 +774,10 @@ def comment_body(stage: str, gate_doc: dict | None = None, landed: list | None =
     if stage in ("cancelled", "failed", "stopped"):
         follow = f" [See the run]({run_url})." if run_url else ""
     if stage == "queued":
-        q = f"; {ahead} other verification run{'s are' if ahead != 1 else ' is'} ahead of it" if ahead else ""
         return (f"{MARKERS['queued']}\n**Queued for verification.** {len(subs)} submission{'s' if len(subs) != 1 else ''}, "
                 f"{nb} boundar{'ies' if nb != 1 else 'y'}, {len(jobs)} verifier job{'s' if len(jobs) != 1 else ''}; "
-                f"every boundary runs twice. Each job is waiting for a verifier slot{q}. Expect the verdict in about "
-                f"{_minutes(gate_doc, ahead)} minutes.{follow}")
+                f"every boundary runs twice. Each job is waiting for a verifier slot. Expect the verdict in "
+                f"{_wait(_minutes(gate_doc, ahead))}.{follow}")
     if stage == "started":
         return (f"{MARKERS['started']}\n**Verifying.** {started} of {len(jobs)} verifier job{'s' if len(jobs) != 1 else ''} "
                 f"started, the latest at {time.strftime('%H:%M', time.gmtime())} UTC, with the pinned verifier "
@@ -876,9 +897,7 @@ def _report(repo_full: str, pr: int, mine: list[dict], run_id: str, verify: str,
     """End the status comment of a run that did not post its verdict. First main: a run stopped after its push has
     landed, so it says where and closes the pull request. Otherwise it says why it failed or was cancelled, while the
     status comment is still this run's."""
-    last = mine[-1] if mine else None
-    ours = bool(last and kw.get("run_url") and kw["run_url"] in last["body"]
-                and last["body"].startswith((MARKERS["queued"], MARKERS["started"])))
+    own, newer = _own(mine, kw.get("run_url", ""))
     dirs = sorted({j["dir"] for j in (kw.get("gate_doc") or {}).get("jobs", []) if j.get("dir")})
     sha = _landed(repo_full, pr, dirs) if land in ("failure", "cancelled") else None
     if sha:
@@ -887,8 +906,8 @@ def _report(repo_full: str, pr: int, mine: list[dict], run_id: str, verify: str,
         if out:  # the report job then deletes the submit/ branch and asks the site to rebuild, as land does
             with open(out, "a") as f:
                 f.write(f"landed={sha}\n")
-    if not ours:
-        print("left the status comment as it is: a newer run or this run's result has it")
+    if (own and not _open(own)) or (not own and newer):
+        print("left the status comments as they are: this run's result or a newer run has them")
         return
     said, step, timed_out = _run_notes(repo_full, run_id) if run_id and not sha else ("", "", None)
     if sha:
@@ -897,46 +916,72 @@ def _report(repo_full: str, pr: int, mine: list[dict], run_id: str, verify: str,
         stage, kw["reason"] = final_stage(verify, land, timed_out)
     if stage == "cancelled":
         kw["reason"], kw["next_step"] = said, step
-        _gh("-X", "PATCH", f"repos/{repo_full}/issues/comments/{last['id']}", "-f",
-            f"body={comment_body(stage, repo_full=repo_full, **kw)}")
-        return
-    if stage == "failed":
+    elif stage == "failed":
         kw["next_step"] = for_the_owner(repo_full)
+    body = comment_body(stage, repo_full=repo_full, **kw)
+    if not own:  # the queued comment could not be posted: the result is a new comment
+        _gh("-X", "POST", f"repos/{repo_full}/issues/{pr}/comments", "-f", f"body={body}")
+        return
+    if stage == "cancelled" or newer:  # below a newer run's status, a new comment would read as about the new commit
+        _gh("-X", "PATCH", f"repos/{repo_full}/issues/comments/{own['id']}", "-f", f"body={body}")
+        return
+    _finished(repo_full, own, kw.get("run_url", ""))
+    _gh("-X", "POST", f"repos/{repo_full}/issues/{pr}/comments", "-f", f"body={body}")
+
+
+RUN_ID = re.compile(r"/actions/runs/(\d+)")
+
+
+def _own(mine: list[dict], run_url: str) -> tuple[dict | None, bool]:
+    """This run's latest status comment, found by its link, and whether a newer run has posted one. A run edits
+    only its own."""
+    own = next((c for c in reversed(mine) if run_url and run_url in c["body"]), None)
+    this = RUN_ID.search(run_url or "")
+    newer = bool(this) and any(int(m.group(1)) > int(this.group(1)) for c in mine if (m := RUN_ID.search(c["body"])))
+    return own, newer
+
+
+def _open(comment: dict) -> bool:
+    return comment["body"].startswith((MARKERS["queued"], MARKERS["started"]))
+
+
+def _finished(repo_full: str, last: dict, run_url: str) -> None:
+    follow = f" [See the run]({run_url})." if run_url else ""
     _gh("-X", "PATCH", f"repos/{repo_full}/issues/comments/{last['id']}", "-f",
-        f"body={MARKERS['finished']}\n**Finished.** The result is in the next comment.")
-    _gh("-X", "POST", f"repos/{repo_full}/issues/{pr}/comments", "-f", f"body={comment_body(stage, repo_full=repo_full, **kw)}")
+        f"body={MARKERS['finished']}\n**Finished.** The result is in the next comment.{follow}")
+
+
+def _started(repo_full: str, run_id: str) -> int:
+    """Verifier jobs of this run that GitHub has started, from its jobs: the latest attempt of each."""
+    jobs = json.loads(_gh(f"repos/{repo_full}/actions/runs/{run_id}/jobs?per_page=100"))["jobs"]
+    return sum(1 for j in jobs if JOB_NAME.search(j.get("name") or "") and j.get("status") in ("in_progress", "completed"))
 
 
 def comment(repo_full: str, pr: int, stage: str, run_id: str = "", verify: str = "", land: str = "", **kw) -> None:
     """queued and started update one status comment; the verdict, a refusal or a failure is a new comment. report
     ends the status comment of a run that did not post its verdict, from the results of its verify and land jobs
     (see _report)."""
-    if stage == "queued":
-        runs = 0
-        for st in ("in_progress", "queued"):
-            runs += int(_gh(f"repos/{repo_full}/actions/workflows/verify.yml/runs?status={st}", "--jq", ".total_count") or 0)
-        kw["ahead"] = max(0, runs - 1)
+    if stage == "queued" and run_id:
+        kw["ahead"] = _ahead(repo_full, run_id)
     mine = [c for c in _comments(repo_full, pr) if c["body"].startswith(STATUS)]
     if stage == "report":
         _report(repo_full, pr, mine, run_id, verify, land, **kw)
         return
-    if stage == "started" and mine:
-        last = mine[-1]["body"]
-        if not (kw.get("run_url") and kw["run_url"] in last and last.startswith((MARKERS["queued"], MARKERS["started"]))):
-            print("left the status comment as it is: it is no longer this run's")
-            return
-        m = re.search(r"(\d+) of \d+ verifier jobs? started", last) if last.startswith(MARKERS["started"]) else None
-        kw["started"] = int(m.group(1)) + 1 if m else 1
+    own, newer = _own(mine, kw.get("run_url", ""))
+    if stage in ("queued", "started") and (newer or own and not _open(own)):
+        print("left the status comments as they are: this run's result or a newer run has them")
+        return
+    if stage == "started" and run_id:
+        kw["started"] = _started(repo_full, run_id)
     body = comment_body(stage, repo_full=repo_full, **kw)
     if stage in ("queued", "started"):
-        if mine:
-            _gh("-X", "PATCH", f"repos/{repo_full}/issues/comments/{mine[-1]['id']}", "-f", f"body={body}")
+        if own:
+            _gh("-X", "PATCH", f"repos/{repo_full}/issues/comments/{own['id']}", "-f", f"body={body}")
         else:
             _gh("-X", "POST", f"repos/{repo_full}/issues/{pr}/comments", "-f", f"body={body}")
         return
-    if mine:
-        _gh("-X", "PATCH", f"repos/{repo_full}/issues/comments/{mine[-1]['id']}", "-f",
-            f"body={MARKERS['finished']}\n**Finished.** The result is in the next comment.")
+    if own and _open(own):
+        _finished(repo_full, own, kw.get("run_url", ""))
     _gh("-X", "POST", f"repos/{repo_full}/issues/{pr}/comments", "-f", f"body={body}")
 
 
@@ -952,7 +997,7 @@ def main() -> None:
     r.add_argument("--parts", type=int, default=1); r.add_argument("--workers", type=int, default=4)
     c = sub.add_parser("comment"); c.add_argument("--repo", required=True); c.add_argument("--pr", type=int, required=True)
     c.add_argument("--stage", required=True, choices=["queued", "started", "done", "refused", "failed", "report"])
-    c.add_argument("--run-id", default="", help="for --stage report: the run, to read why GitHub cancelled it")
+    c.add_argument("--run-id", default="", help="this run: its jobs, the jobs ahead of it, and why it stopped")
     c.add_argument("--verify-result", default="", help="for --stage report: the result of the verify job")
     c.add_argument("--land-result", default="", help="for --stage report: the result of the land job")
     c.add_argument("--gate"); c.add_argument("--landed"); c.add_argument("--run-url", default="")
