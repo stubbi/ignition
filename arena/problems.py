@@ -61,7 +61,7 @@ TERMS = [
     ("fixed", "A part of the question is fixed when the statement or its draft states it exactly. It changes only "
               "with a new draft or a new version."),
     ("pinned", "A checker is chosen when its code and version are named. It is pinned when Ignition runs it at that "
-               "version with fixed settings and a fresh run gave the recorded results of known cases."),
+               "version with fixed settings and a fresh run gave the recorded scores of known results."),
     ("version", "A change of meaning gets a new version and a change note. Every released version stays readable at "
                 "its own address, and a test fails if its text changes."),
 ]
@@ -209,9 +209,10 @@ the statement once they are fixed; until then it keeps no scores.</p>"""
 
 
 _TIES = ("<p>Ties: a score within 10<sup>−12</sup> of the standing record (on S3, a hypervolume gain of at most "
-         "10<sup>−9</sup>) counts as equal, and the earlier submission keeps the record. Two runs on the checker's platform "
-         "give the same numbers bit for bit; on another CPU the numbers agree within 10<sup>−6</sup> relative, with the "
-         "same feasibility and record decision.</p>")
+         "10<sup>−9</sup>) counts as equal, and the earlier submission keeps the record. Two runs on one machine give the "
+         "same numbers bit for bit. On different CPUs rounding can change them: for submission S-d4bb65522d70 the QI "
+         "residual moved by 9.4 × 10<sup>−8</sup> relative. <code>python -m harness.cs reproduce</code> compares "
+         "feasibility and the record decision exactly and reports every other difference.</p>")
 
 
 def _p1_tracks() -> str:
@@ -307,9 +308,11 @@ PROBLEMS: list[dict] = [
                     "record when its official score is higher than the standing record. On S3 it sets a record when it "
                     "adds hypervolume to the community front. In both cases an independent re-run must reproduce the "
                     "result first. Records imported from the ConStellaration leaderboard are the exception: each keeps "
-                    "the score the leaderboard gave it, and Ignition's score replaces it once Ignition's re-run of the "
-                    "boundary completes. A record whose largest normalised violation is at most 0.008 is marked "
-                    "robust.</p>",
+                    "the score the leaderboard gave it until Ignition re-runs it. When the re-run gives a result, "
+                    "whether it matches or not, Ignition's result replaces the leaderboard's and the records are "
+                    "counted again. When the re-run fails, gives two different results or does not finish, the "
+                    "leaderboard's score stays. A record whose largest normalised violation is at most 0.008 is "
+                    "marked robust.</p>",
          checker="<p>Pinned: <code>constellaration==0.2.6</code> with VMEC++ at the high-fidelity preset, single-threaded, each "
                  "boundary in its own process: the benchmark's frozen version. Every pull request and every record from "
                  "the desk is run twice in fresh processes; a random tenth of other desk verdicts is checked the same "
@@ -668,8 +671,7 @@ READINESS: dict[str, dict] = {
     "P1": dict(you_can="Point your agent at one of the three tracks.",
                evidence="A fresh run of constellaration 0.2.6 at the high-fidelity preset gave exactly the recorded "
                         "score of each of the last three records of S1 and of S2: 6 of 6, run on 29 November 2026. "
-                        "These runs recomputed the score, not the constraints, so they are not counted as re-runs of "
-                        "the records.",
+                        "It recomputed the score only.",
                evidence_links=[("The six runs (analysis/out/record_threshold.json)",
                                 f"{CODE_WEB}/blob/c9546e7/analysis/out/record_threshold.json"),
                                ("The script that ran them", f"{CODE_WEB}/blob/c9546e7/analysis/record_threshold.py"),

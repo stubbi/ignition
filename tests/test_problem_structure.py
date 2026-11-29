@@ -580,6 +580,21 @@ def test_p1_states_the_exception_for_imported_records_once():
     assert "Ties go to the earlier submission" not in p1["resolution"], "the statement states the tie rule"
 
 
+def test_p1_says_what_each_re_run_outcome_does_to_an_imported_record():
+    import inspect
+
+    from arena import rerun
+
+    assert rerun.COMPLETED == ("match", "differs"), "only these replace the imported numbers"
+    assert "classify(e, i, r)[\"outcome\"] in COMPLETED" in inspect.getsource(rerun.overrides)
+    outcomes = {"match", "differs", "fails", "unstable", "unfinished"}
+    assert outcomes == {c for c in re.findall(r'"outcome": "(\w+)"', inspect.getsource(rerun.classify))} | {"differs"}
+    res = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", problems.by_id("P1")["resolution"]))
+    assert "When the re-run gives a result, whether it matches or not, Ignition's result replaces the leaderboard's" in res
+    assert "When the re-run fails, gives two different results or does not finish, the leaderboard's score stays" in res
+    assert "completes" not in res
+
+
 def test_p1_states_how_q_samples_its_points():
     import inspect
 
@@ -601,7 +616,10 @@ def test_p1_status_claims_only_what_the_evidence_shows():
     assert sorted(runs) == ["s1-geometrical", "s2-simple-to-build"] and [len(v) for v in runs.values()] == [3, 3]
     assert all(r["reproduces"] and r["official_grid"] == r["recorded_score"] for v in runs.values() for r in v)
     assert "6 of 6" in p1["evidence"] and "last three records of S1 and of S2" in p1["evidence"]
-    assert "not the constraints" in p1["evidence"] and "not counted as re-runs of the records" in p1["evidence"]
+    assert "It recomputed the score only." in p1["evidence"] and "re-runs of the records" not in p1["evidence"]
+    pinned = next(t["text"] for t in problems.all_public()["terms"] if t["id"] == "pinned")
+    assert "a fresh run gave the recorded scores of known results" in pinned, "pinned means what the evidence shows"
+    assert "gave exactly the recorded score of each of the last three records" in p1["evidence"]
     urls = [u for _, u in p1["evidence_links"]]
     assert any(u.endswith("analysis/out/record_threshold.json") for u in urls) and "/rerun" in urls
     for p in problems.all_public()["problems"]:
@@ -665,8 +683,10 @@ def test_reproducibility_is_stated_per_platform():
             "statement", "resolution", "checker", "evidence", "why_not", "to_open", "you_can"))))
         for s in re.split(r"(?<=[.;])\s+", text):
             if "bit for bit" in s:
-                assert "platform" in s, f"{p['id']}: bit for bit holds on one platform only: {s}"
+                assert "one machine" in s, f"{p['id']}: bit for bit holds on one machine only: {s}"
     st = re.sub(r"\s+", " ", problems.by_id("P1")["statement"])
     assert "match the ConStellaration leaderboard bit for bit" not in st
-    assert "on another CPU the numbers agree within 10<sup>−6</sup> relative" in st
-    assert "with the same feasibility and record decision" in st
+    assert "Two runs on one machine give the same numbers bit for bit" in st
+    assert "9.4 × 10<sup>−8</sup> relative" in st and "S-d4bb65522d70" in st, "what was measured, not a bound"
+    assert "compares feasibility and the record decision exactly and reports every other difference" in st
+    assert "within 10<sup>−6</sup>" not in st and "agree within" not in st, "no promise the checker cannot keep"
