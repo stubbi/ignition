@@ -1433,3 +1433,22 @@ def test_a_lapsed_lease_comes_back_only_within_the_caps(desk):
     _lease(c, "same", board=S2)
     r = c.post("/api/desk/beat", headers={"x-ignition-lease": mine[0]["lease"]})
     assert r.status_code == 429 and "same already holds 3 live leases" in r.json()["detail"], r.text
+
+
+# ---------------------------------------------------------------------- caches follow every change
+def test_regions_seeds_and_brief_follow_a_score_that_changed_in_place(desk):
+    srv, c, _, seed = desk
+    _publish(seed, "S-pub2", 3, 60.0)
+    assert srv.mirror.sync() is True
+    t = c.get(f"/board/{S2}/agent.txt").text
+    assert "Current score: 60" in t and "Best verified design: S-pub2" in t
+    assert "score 60" in next(r for r in srv.reg.regions(srv.store, srv.engine, BOARDS[S2]) if "S-pub2" in r["seeds"])["label"]
+    # A re-run commit rewrites the entry with a new score; count and newest creation time stay the same.
+    srv.store.x("UPDATE submissions SET score=40.0, rerun='{\"done\": 1}' WHERE id='S-pub2'")
+    t = c.get(f"/board/{S2}/agent.txt").text
+    assert "Current score: 50" in t and "Best verified design: S-pub1" in t, t[:900]
+    fam = next(r for r in srv.reg.regions(srv.store, srv.engine, BOARDS[S2]) if "S-pub2" in r["seeds"])
+    assert "score 40" in fam["label"] and fam["best"] == 40.0, fam
+    assert srv.reg.seeds(srv.store, srv.engine, BOARDS[S2], 5)[0]["submission"] == "S-pub1"
+    srv.store.x("UPDATE submissions SET status='rejected' WHERE id='S-pub2'")
+    assert not any("S-pub2" in r["seeds"] for r in srv.reg.regions(srv.store, srv.engine, BOARDS[S2]))

@@ -16,6 +16,8 @@ already in it.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import random
 import re
 import time
@@ -78,14 +80,25 @@ def _periods(n: int) -> str:
     return f"{n} field period" + ("" if n == 1 else "s")
 
 
-_cache: dict[str, tuple[tuple, list[dict]]] = {}
+def version(store, board: Board) -> str:
+    """A key that changes whenever anything regions and seeds are built from changes: any result's status, score,
+    record flag, parent, visibility, commit or re-run (a re-run commit rewrites a score in place), and the S3 front."""
+    rows = store.q("SELECT id, status, score, record, created, parent, visibility, commit_sha, rerun FROM submissions "
+                   "WHERE board=?" + store._pub() + " ORDER BY id", (board.id,))
+    h = hashlib.sha256(json.dumps(rows, default=str, separators=(",", ":")).encode())
+    if board.multi:
+        h.update(json.dumps(store.q("SELECT COUNT(*) n, TOTAL(x), TOTAL(y) FROM front_points WHERE board=?",
+                                    (board.id,))).encode())
+    return h.hexdigest()
+
+
+_cache: dict[str, tuple[str, list[dict]]] = {}
 
 
 def regions(store, engine, board: Board) -> list[dict]:
-    """Every region of a track, with its seeds (submission ids) and a plain label. Recomputed only when the
-    accepted submissions change: the S3 front has tens of thousands of boundaries."""
-    key = tuple(store.q("SELECT COUNT(*) n, MAX(created) t FROM submissions WHERE board=? AND status='accepted'" + store._pub(),
-                        (board.id,))[0].values())
+    """Every region of a track, with its seeds (submission ids) and a plain label. Recomputed only when version()
+    changes: the S3 front has tens of thousands of boundaries."""
+    key = version(store, board)
     hit = _cache.get(board.id)
     if hit and hit[0] == key:
         return [dict(r) for r in hit[1]]
@@ -99,8 +112,7 @@ _seed_cache: dict[str, tuple[tuple, list[dict]]] = {}
 
 def seeds(store, engine, board: Board, k: int) -> list[dict]:
     """engine.seeds, cached like the regions (on S3 it decodes every front boundary)."""
-    key = (tuple(store.q("SELECT COUNT(*) n, MAX(created) t FROM submissions WHERE board=? AND status='accepted'" + store._pub(),
-                         (board.id,))[0].values()), k)
+    key = (version(store, board), k)
     hit = _seed_cache.get(board.id)
     if not hit or hit[0] != key:
         _seed_cache[board.id] = hit = (key, engine.seeds(board, k))

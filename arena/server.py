@@ -961,7 +961,7 @@ def pending(request: Request, response: Response, handle: str = "",
             **_deprecated(response, "secret", "X-Ignition-Secret")}
 
 
-_hash_cache: dict[str, tuple[tuple, dict]] = {}
+_hash_cache: dict[str, tuple[str, dict]] = {}
 
 
 @app.get("/api/hashes/{bid}")
@@ -969,8 +969,7 @@ def payload_hashes(bid: str):
     """Canonical payload hashes of every published submission, computed from the payloads (imported entries carry
     no receipt hash): check for a duplicate before you submit."""
     b = _board(bid)
-    key = tuple(store.q("SELECT COUNT(*) n, MAX(created) t FROM submissions WHERE board=? AND payload IS NOT NULL"
-                        " AND (source != 'arena' OR visibility = 'public')", (bid,))[0].values())
+    key = reg.version(store, b)
     if bid not in _hash_cache or _hash_cache[bid][0] != key:
         out = {}
         for r in store.q("SELECT id, payload, source, visibility FROM submissions WHERE board=? AND payload IS NOT NULL",
