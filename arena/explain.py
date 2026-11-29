@@ -100,6 +100,21 @@ def num_pair(a: float, b: float, digits: int = 4) -> tuple[str, str]:
     return x.replace("-", "−"), y.replace("-", "−")
 
 
+def num_near(v: float | None, marks=()) -> str:
+    """num(v), with more digits when it would print as one of `marks` without being it: 0.008000009, not 0.008,
+    beside a 0.008 robust margin."""
+    s = num(v)
+    if v is None or (isinstance(v, float) and math.isnan(v)):
+        return s
+    for m in marks:
+        if v != m and float(s.replace("−", "-")) == m:
+            for d in range(5, 17):
+                x = f"{v:.{d}f}".rstrip("0").rstrip(".")
+                if float(x) != m:
+                    return x.replace("-", "−")
+    return s
+
+
 def delta(v: float) -> str:
     """A small difference with three significant digits and no exponent: 0.0000536, 0.00198, 0.3653."""
     if v == 0:
@@ -169,16 +184,17 @@ def checks(board: Board, result: dict | None) -> list[dict]:
         viol = viols[i] if i < len(viols) else None
         if v is None:
             continue
+        nv = num_near(viol, (board.tolerance, board.robust_margin)) if viol is not None else "unknown"
         slack = (c.target - v) if c.sense == "<=" else (v - c.target)
         word = "at most" if c.sense == "<=" else "at least"
         if viol is not None and viol <= 0:
             state, verdict = "holds", f"holds, {num(slack)} to spare"
         elif viol is not None and viol <= board.tolerance:
             state = "within tolerance"
-            verdict = f"over by {num(-slack)}, normalised violation {num(viol)}, within the {num(board.tolerance)} tolerance"
+            verdict = f"over by {num(-slack)}, normalised violation {nv}, within the {num(board.tolerance)} tolerance"
         else:
             state = "broken"
-            verdict = f"over by {num(-slack)}, normalised violation {num(viol)}, above the {num(board.tolerance)} tolerance"
+            verdict = f"over by {num(-slack)}, normalised violation {nv}, above the {num(board.tolerance)} tolerance"
         out.append({"label": c.name, "metric": c.metric, "value": v, "bound": c.target, "sense": c.sense,
                     "slack": slack, "violation": viol, "state": state,
                     "sentence": f"{c.name[0].upper() + c.name[1:]} {num(v)}, must be {word} {num(c.target)}: "
@@ -222,7 +238,7 @@ def headline(s: dict, board: Board) -> str:
     val = f"{o['short']} {sig(s.get('objective'))}" if o and s.get("objective") is not None else \
         f"score {sig(s.get('score'))}"
     if feasible(s, board) is False or (s.get("score") == 0 and (s.get("feasibility") or 0) > board.tolerance):
-        return f"{t} entry, not feasible: largest violation {num(s.get('feasibility'))}"
+        return f"{t} entry, not feasible: largest violation {num_near(s.get('feasibility'), (board.tolerance,))}"
     if s.get("record"):
         if not s.get("prev_record"):
             return f"First {t} record: {val}"
@@ -355,6 +371,7 @@ def summary(s: dict, board: Board, ctx: dict | None = None) -> list[str]:
 
     o = OBJECTIVES.get(board.objective_metric)
     fv, cs = s.get("feasibility"), ctx.get("checks") or []
+    nfv = num_near(fv, (board.tolerance, board.robust_margin))
     infeasible = fv is not None and fv > board.tolerance
     if o and s.get("objective") is not None:
         out.append(f"This entry's {o['name']} is {sig(s['objective'])}." if infeasible else
@@ -364,32 +381,45 @@ def summary(s: dict, board: Board, ctx: dict | None = None) -> list[str]:
         broken = [c["label"] for c in cs if c["state"] == "broken"]
         which = (f"the constraint{'s' if len(broken) > 1 else ''} on {_and(broken)}" if broken else "a constraint")
         out.append(f"It breaks {which}: the "
-                   f"largest normalised violation is {num(fv)} and at most {num(board.tolerance)} is allowed, "
+                   f"largest normalised violation is {nfv} and at most {num(board.tolerance)} is allowed, "
                    "so it scores 0.")
     elif cs:
         b = binding(cs)
-        out.append(f"All {len(cs)} constraints hold within the tolerance; the closest to its bound is "
-                   f"{b['label']}." if b else f"All {len(cs)} constraints hold.")
+        if b and b["violation"] > 0:
+            out.append(f"All {len(cs)} constraints are within the tolerance; {b['label']} is furthest past its bound.")
+        else:
+            out.append(f"All {len(cs)} constraints hold" + (f"; the closest to its bound is {b['label']}." if b else "."))
     elif fv is not None:
-        out.append(f"Its largest normalised constraint violation is {num(fv)}; up to {num(board.tolerance)} is "
+        out.append(f"Its largest normalised constraint violation is {nfv}; up to {num(board.tolerance)} is "
                    "allowed, so it counts.")
     if s.get("robust") and not infeasible:
         out.append(f"It is robust: every normalised violation is at most {num(board.robust_margin)}.")
 
     par = ctx.get("parent")
-    if par and par.get("score") is not None and s.get("score") is not None:
+    before, today = ctx.get("record_before"), ctx.get("record_today")
+    pval = (_value(board, {"objective": par.get("objective"), "value": par["score"]})
+            if par and par.get("score") is not None else None)
+    held = bool(pval and before and par["id"] == before["id"] and not s.get("record") and not infeasible
+                and before["value"] > (s.get("score") or 0))
+    if held:
+        still = today and today.get("id") == par["id"]
+        out.append(f"It did not set a record: its parent, {pval} by {_name(par.get('handle'))} ({par['id']}), was the "
+                   f"record when this was sent{' and still is' if still else ''}, and scores "
+                   f"{delta(par['score'] - (s.get('score') or 0))} more.")
+        before = None
+        if still:
+            today = None
+    elif pval and s.get("score") is not None:
         d = (s.get("score") or 0) - par["score"]
         how = "the same score as" if d == 0 else f"a score {delta(d)} {'above' if d > 0 else 'below'}"
-        out.append(f"It has {how} its parent, {_value(board, {'objective': par.get('objective'), 'value': par['score']})} "
-                   f"by {_name(par.get('handle'))} ({par['id']}).")
+        out.append(f"It has {how} its parent, {pval} by {_name(par.get('handle'))} ({par['id']}).")
 
-    before, today = ctx.get("record_before"), ctx.get("record_today")
     if s.get("record"):
         if not s.get("prev_record"):
             out.append(f"It was the first feasible entry on {t}, so it set the first record.")
         else:
             by = f" by {_name(before['handle'])}" if before and before.get("handle") else ""
-            out.append(f"It set a record: its score is {num(s.get('credit'))} above the record before it, "
+            out.append(f"It set a record: its score is {delta(s.get('credit') or 0)} above the record before it, "
                        f"{_value(board, before) if before else sig(s['prev_record'])}{by}.")
     elif not infeasible and before:
         gap = before["value"] - (s.get("score") or 0)
@@ -397,22 +427,22 @@ def summary(s: dict, board: Board, ctx: dict | None = None) -> list[str]:
             out.append(f"It tied the record when it was sent ({_value(board, before)}); a tie goes to the earlier "
                        "entry, so this one is not a record.")
         elif gap < 0:
-            out.append(f"Its score is {num(-gap)} above the record when it was sent ({_value(board, before)}), but it "
+            out.append(f"Its score is {delta(-gap)} above the record when it was sent ({_value(board, before)}), but it "
                        "is not a record: records are decided in the order entries landed.")
         elif today and today.get("id") == before.get("id"):
             out.append(f"It did not set a record: the record, {_value(board, before)} by "
-                       f"{_name(before.get('handle'))}, scores {num(gap)} more, and it already held the record when "
+                       f"{_name(before.get('handle'))}, scores {delta(gap)} more, and it already held the record when "
                        "this was sent.")
         else:
             out.append(f"It did not set a record: the record when it was sent, {_value(board, before)}, scored "
-                       f"{num(gap)} more.")
+                       f"{delta(gap)} more.")
     if today and not (before and not s.get("record") and today.get("id") == before.get("id")):
         if today.get("id") == s.get("id"):
             out.append("It is still the record.")
         elif not infeasible or s.get("record"):
             gap = today["value"] - (s.get("score") or 0)
             out.append(f"The record today is {_value(board, today)} by {_name(today.get('handle'))}, "
-                       f"{num(abs(gap))} {'above' if gap >= 0 else 'below'} this entry's score.")
+                       f"{delta(abs(gap))} {'above' if gap >= 0 else 'below'} this entry's score.")
     if shp:
         out.append(f"Shape: {shp['n_field_periods']} field periods, Fourier modes up to m = {shp['max_m']}, "
                    f"n = {shp['max_n']}.")

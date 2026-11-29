@@ -145,6 +145,25 @@ def test_what_was_tried_and_the_parent_come_from_the_record(sample):
     assert [ex.delta(v) for v in (0.0019786, -0.36531, 0.012655)] == ["0.00198", "0.3653", "0.0127"]
 
 
+def test_a_value_near_a_threshold_shows_the_digits_that_decide_it(sample):
+    marks = (S2.tolerance, S2.robust_margin)
+    assert ex.num_near(0.008000009402904773, marks) == "0.00800001"
+    assert ex.num_near(0.0100001, marks) == "0.0100001"
+    assert ex.num_near(0.0077, marks) == "0.0077" and ex.num_near(0.008, marks) == "0.008"
+    s = get(sample, "hf-ce3dcfd9032e")
+    assert not s["robust"] and "0.00800001" in " ".join(s["explain"]["summary"])
+
+
+def test_a_parent_that_is_the_record_is_compared_once(sample):
+    s = get(sample, "S-2e741a5aca27")
+    text = " ".join(s["explain"]["summary"])
+    par = s["explain"]["context"]["parent"]
+    assert par["id"] == s["explain"]["context"]["record_before"]["id"] == "hf-ce3dcfd9032e"
+    assert text.count("hf-ce3dcfd9032e") == 1 and text.count(ex.delta(par["score"] - s["score"])) == 1
+    assert "0.002 more" not in text
+    assert "aspect ratio is furthest past its bound" in text and "closest to its bound" not in text
+
+
 def test_record_today_is_given_as_a_physical_quantity(sample):
     s = get(sample, "hf-73a7c1cfb78c")
     today = s["explain"]["context"]["record_today"]
