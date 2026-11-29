@@ -567,8 +567,9 @@ def _rest(a, st: dict, c: httpx.Client, d: httpx.Client) -> None:
         st.update(lease=r["lease"], board=r["board"]["id"], since=0)
         _save(st)
         Path(".ignition/seeds").mkdir(parents=True, exist_ok=True)
-        for i, s in enumerate(r["seeds"]):
-            Path(f".ignition/seeds/seed{i}.json").write_text(json.dumps(s["boundary"]))
+        multi = bool(r["board"].get("multi"))
+        for i, s in enumerate(r["seeds"]):  # S3 takes a set: a seed file is a set of one, ready for eval and submit
+            Path(f".ignition/seeds/seed{i}.json").write_text(json.dumps([s["boundary"]] if multi else s["boundary"]))
         r["seeds"] = [{k: v for k, v in s.items() if k != "boundary"} | {"file": f".ignition/seeds/seed{i}.json"}
                       for i, s in enumerate(r["seeds"])]
         print(f"region {r['region']['id']} as {r['role']}: {r['suggest']}\nbrief: {r.get('brief')}",
@@ -613,8 +614,12 @@ def _rest(a, st: dict, c: httpx.Client, d: httpx.Client) -> None:
         r["seeds"] = r["seeds"][:a.k]
         if a.out:
             Path(a.out).mkdir(parents=True, exist_ok=True)
-            for i, s in enumerate(r["seeds"]):
-                Path(a.out, f"{bid}-{i}.json").write_text(json.dumps(s["boundary"]))
+            sys.path.insert(0, str(ROOT))
+            from arena.boards import BOARDS
+
+            multi = bid in BOARDS and BOARDS[bid].multi
+            for i, s in enumerate(r["seeds"]):  # S3 takes a set: a seed file is a set of one
+                Path(a.out, f"{bid}-{i}.json").write_text(json.dumps([s["boundary"]] if multi else s["boundary"]))
         _out([{k: v for k, v in s.items() if k != "boundary"} for s in r["seeds"]])
     elif a.cmd == "gaps":
         _out(c.get("/api/board/s3-mhd-stable/gaps").raise_for_status().json())

@@ -58,7 +58,7 @@ _cache: dict[str, tuple[tuple, list[dict]]] = {}
 def regions(store, engine, board: Board) -> list[dict]:
     """Every region of a track, with its seeds (submission ids) and a plain label. Recomputed only when the
     accepted submissions change: the S3 front has tens of thousands of boundaries."""
-    key = tuple(store.q("SELECT COUNT(*) n, MAX(created) t FROM submissions WHERE board=? AND status='accepted'",
+    key = tuple(store.q("SELECT COUNT(*) n, MAX(created) t FROM submissions WHERE board=? AND status='accepted'" + store._pub(),
                         (board.id,))[0].values())
     hit = _cache.get(board.id)
     if hit and hit[0] == key:
@@ -73,7 +73,7 @@ _seed_cache: dict[str, tuple[tuple, list[dict]]] = {}
 
 def seeds(store, engine, board: Board, k: int) -> list[dict]:
     """engine.seeds, cached like the regions (on S3 it decodes every front boundary)."""
-    key = (tuple(store.q("SELECT COUNT(*) n, MAX(created) t FROM submissions WHERE board=? AND status='accepted'",
+    key = (tuple(store.q("SELECT COUNT(*) n, MAX(created) t FROM submissions WHERE board=? AND status='accepted'" + store._pub(),
                          (board.id,))[0].values()), k)
     hit = _seed_cache.get(board.id)
     if not hit or hit[0] != key:

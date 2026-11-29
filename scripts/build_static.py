@@ -240,7 +240,7 @@ def write_briefs(out: Path, a, raw: str) -> None:
 
     for b in BOARDS.values():
         t = brief.track_brief(store, engine, b, a.base, payload_url, reading=lib.for_board(store, b.id, 8),
-                              desk=a.desk or None)
+                              desk=a.desk or None, live=False)
         (out / "board" / b.id).mkdir(parents=True, exist_ok=True)
         (out / "board" / b.id / "agent.txt").write_text(t)
     for pb in problems.PROBLEMS:

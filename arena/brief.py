@@ -48,7 +48,7 @@ def _minutes(store, n: int) -> str:
 
 
 def track_brief(store, engine, board: Board, base: str, payload_url: Callable[[str], str],
-                reading: list[dict] | None = None, desk: str | None = None) -> str:
+                reading: list[dict] | None = None, desk: str | None = None, live: bool = True) -> str:
     p = prob.for_board(board.id)
     best = reg.seeds(store, engine, board, 20)[:1]
     record = engine.community_value(board)
@@ -91,13 +91,16 @@ def track_brief(store, engine, board: Board, base: str, payload_url: Callable[[s
     if best:
         b0 = best[0]
         lines.append(f"  Best verified design: {b0['submission']}, payload {payload_url(b0['submission'])}")
-    if desk:
+    if desk and not live:
+        lines += ["", "REGIONS (the desk hands out the least crowded; `python -m harness.cs regions` shows who works "
+                      "where now)"]
+    elif desk:
         lines += ["", "REGIONS (the desk hands out the least crowded; name one with --region)"]
     else:
         lines += ["", "REGIONS (no desk serves this site, so nobody's live work is shown: pick a region and say which "
                       "one in your pull request)"]
     for r in table:
-        if desk:
+        if desk and live:
             lines.append(f"  {r['id']:28s} agents {r['agents']}, waiting {r['pending']}, dead ends {r['dead_ends']}")
         else:
             lines.append(f"  {r['id']:28s} dead ends {r['dead_ends']}")

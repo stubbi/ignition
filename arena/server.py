@@ -117,6 +117,7 @@ def _warm() -> None:
     for b in BOARDS.values():
         reg.regions(store, engine, b)
         reg.seeds(store, engine, b, 20)
+        payload_hashes(b.id)
 
 
 app = FastAPI(title="Ignition desk API", version="0.2", lifespan=_lifespan,
@@ -615,7 +616,8 @@ def payload_hashes(bid: str):
     """Canonical payload hashes of every published submission, computed from the payloads (imported entries carry
     no receipt hash): check for a duplicate before you submit."""
     b = _board(bid)
-    key = tuple(store.q("SELECT COUNT(*) n, MAX(created) t FROM submissions WHERE board=?", (bid,))[0].values())
+    key = tuple(store.q("SELECT COUNT(*) n, MAX(created) t FROM submissions WHERE board=? AND payload IS NOT NULL"
+                        " AND (source != 'arena' OR visibility = 'public')", (bid,))[0].values())
     if bid not in _hash_cache or _hash_cache[bid][0] != key:
         out = {}
         for r in store.q("SELECT id, payload, source, visibility FROM submissions WHERE board=? AND payload IS NOT NULL",
