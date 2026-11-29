@@ -1786,3 +1786,28 @@ def test_one_handle_cannot_fill_the_dead_ends_page(desk):
     assert page.count("flood-er") <= reg.FEED_PER_HANDLE and {"ann", "bob"} <= set(page), page
     track = [d["handle"] for d in c.get(f"/api/board/{S2}/deadends").json()["dead_ends"]]
     assert track.count("flood-er") == 1 and {"ann", "bob"} <= set(track), track
+
+
+# ---------------------------------------------------------------------- MCP over HTTP: identity from the call
+def test_mcp_over_http_never_takes_identity_from_the_desks_environment(live, monkeypatch):
+    from mcp.client import Client
+
+    srv, base = live
+    for k in ("IGN_HANDLE", "IGN_AGENT", "IGN_MODEL"):
+        monkeypatch.setenv(k, "desk-owner")
+    srv.engine._stop.set()
+    time.sleep(0.7)
+    sub = httpx.post(f"{base}/api/submit", json={"board": S2, "handle": "desk-owner", "agent": "t", "model": "m",
+                                                 "payload": _b(3, 0.61), "description": "d"}).json()
+    err, text = _mcp(f"{base}/mcp/", "take_lease", {"track": S2})
+    assert err and "handle" in text and "IGN_HANDLE" not in text, text
+    err, text = _mcp(f"{base}/mcp/", "my_submissions", {})
+    assert not err and len(json.loads(text)["queued"]) == 1, text  # the whole queue, not desk-owner's
+    err, text = _mcp(f"{base}/mcp/", "get_submission", {"submission_id": sub["id"]})
+    assert err and "X-Ignition-Secret" not in text and "pass the token" in text, text
+
+    async def instructions():
+        async with Client(f"{base}/mcp/") as cl:
+            return cl.instructions
+
+    assert "IGN_HANDLE" not in asyncio.run(instructions())
