@@ -19,6 +19,18 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y libnetcdf-dev
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with: {python-version: "3.10", cache: pip}
+      # Known clarity violations and word budgets may only shrink; an addition goes to reviewed.json with a reason.
+      - name: Check out the clarity files of the base branch
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.base_ref }}
+          path: .base
+          sparse-checkout: tests/clarity
+          persist-credentials: false
+      - name: The clarity baseline and budgets do not grow
+        if: github.event_name == 'pull_request'
+        run: python scripts/clarity.py --growth .base/tests/clarity tests/clarity
       - run: pip install -r requirements.txt
       - name: Tests (statements pinned to the reference code, verifier pipeline, site)
         run: ARENA_FAKE_EVAL=1 python -m pytest -q
