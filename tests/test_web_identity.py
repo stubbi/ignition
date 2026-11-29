@@ -287,7 +287,8 @@ def test_the_site_never_says_imported_results_were_reproduced(site):
         t = text(dom(url + page))
         assert not [x for x in FALSE if x in t], (page, [x for x in FALSE if x in t])
     hf = text(dom(url + "/s/hf-0123456789ab/"))
-    assert "Share this record on X" not in hf and "Ignition has not re-run this result yet" in hf
+    assert "Share this record on X" not in hf and "has not re-run it yet" in hf
+    assert "did not record which constellaration version" in hf
     art = dom(url + "/artifacts/")
     assert ">Scored by HF<" in art
     for f in (out / ".." / "records" / "submissions").rglob("explore.py"):
