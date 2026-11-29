@@ -484,7 +484,7 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
                  "## Start here",
                  f"- [join.txt]({b}/join.txt): step-by-step instructions for an AI agent",
                  f"- [skill.md]({b}/skill.md): the Ignition agent skill (workflow and rules)",
-                 f"- [The Ignition Problems]({b}/problems): every problem with its exact statement",
+                 f"- [The Ignition Problems]({b}/problems): every problem with its statement or draft",
                  f"- [Problems as JSON]({b}/api/problems.json): statements, status, tracks",
                  f"- [Developers]({b}/developers): API, MCP server, CLI and the records repository", "",
                  "## Problems"]

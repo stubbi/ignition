@@ -239,7 +239,7 @@ def meta(path: str, b: str, store, repo, site: str):
         terms += "".join(f"<dt id='term-{t['id']}'>{esc(t['id'].capitalize())}</dt><dd>{esc(t['text'])}</dd>"
                          for t in allp["terms"])
         desc = ("The Ignition Problems: twelve computational problems between today's experiments and a fusion power "
-                "plant, each with an exact statement, a checker and a rule for what counts.")
+                f"plant. {prob.count_sentence(allp['counts'])}")
         return (f"The Ignition Problems · {site}", desc,
                 f"<h1>The Ignition Problems</h1><p>{esc(desc)}</p><ol>{rows}</ol><h2>Status</h2>"
                 f"<p>{esc(allp['opening_rule'])}</p><dl>{stages}</dl><h2>Terms</h2><dl>{terms}</dl>"

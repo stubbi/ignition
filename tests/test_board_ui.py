@@ -123,7 +123,8 @@ const vs = [{key: "1.2", label: "Version 1.2", url: "/problems/P1/1.2", permalin
 console.log(JSON.stringify({count: countLine({released: 4, live: 1, drafts: 7, waiting: 1}),
   rail: [...trackRail(p1, "s1").matchAll(/href="([^"]+)"/g)].map(m => m[1]),
   versions: [...versionsCard(vs, null, null).matchAll(/href="([^"]+)"/g)].map(m => m[1]),
-  single: versionsCard([vs[1]], null, null).includes("/problems/P1/1.3")}));"""
+  single: versionsCard([vs[1]], null, null).includes("/problems/P1/1.3"),
+  own: versionsCard(vs, "1.2", null).match(/<dt>Permalink<\/dt><dd><a href="([^"]+)"/)[1]}));"""
     out = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=60)
     assert out.returncode == 0, out.stderr
     r = json.loads(out.stdout)
@@ -131,6 +132,7 @@ console.log(JSON.stringify({count: countLine({released: 4, live: 1, drafts: 7, w
                           "have a draft, and one waits for data.")
     assert r["rail"] == ["/board/s1", "/problems/P1#draft-s4"]
     assert r["versions"] == ["/problems/P1/1.2", "/problems/P1/1.3"] and r["single"]
+    assert r["own"] == "/problems/P1/1.2", "a superseded version's page shows its own permalink"
     assert ".statement code{overflow-wrap:anywhere}" in HTML, "long file names in a statement wrap on a phone"
 
 

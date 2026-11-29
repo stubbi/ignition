@@ -54,7 +54,8 @@ STAGES = [
      "The exact question is still being written. A draft has a date and can be reviewed on GitHub. Nothing is "
      "scored."),
     ("released", "Statement released",
-     "The exact question is fixed and has a version number, 1.0 or later. The checker is chosen or being built. "
+     "The exact question is fixed and has a version number, 1.0 or later. The checker is named, chosen or being "
+     "built. "
      "Nothing is scored."),
     ("live", "Accepting submissions",
      "The statement is released and the checker is pinned. Every submission is checked."),
@@ -63,7 +64,8 @@ STAGES = [
 TERMS = [
     ("fixed", "A part of the question is fixed when the statement or its draft states it exactly. It changes only "
               "with a new draft or a new version."),
-    ("pinned", "A checker is chosen when its code and version are named. It is pinned when it runs at that exact "
+    ("pinned", "A checker is named when its code is named, and chosen when its exact version is named too. It is "
+               "pinned when it runs at that exact "
                "version with fixed settings and a fresh run reproduced the recorded results of known submissions; for "
                "a proof checker, when a fresh run accepted known proofs and rejected known non-proofs."),
     ("version", "A change of meaning gets a new version and a change note. Every released version stays readable at "
@@ -72,6 +74,7 @@ TERMS = [
 STAGE_LABEL = {k: t for k, t, _ in STAGES}
 CHECKER_STATES = {
     "none": "No checker chosen",
+    "named": "Checker named, version not fixed",
     "chosen": "Checker chosen, not pinned",
     "building": "Checker being built",
     "pinned": "Checker pinned",
@@ -127,7 +130,10 @@ the largest 5.3 × 10<sup>−6</sup>; the S2 record's only coefficient beyond m 
 <p>The edge flux Φ and the triangularity <span class="ovl">δ</span> are computed from Γ as submitted. Every other quantity is computed
 from the equilibrium inside Γ<sub>eq</sub>. These rules are those of <code>constellaration</code> 0.2.6 and of the ConStellaration
 leaderboard, so every recorded score keeps its value. A submission that differs from a recorded boundary only in
-coefficients that VMEC++ does not receive, or that are below 10<sup>−15</sup>, is scored like any other.</p>
+coefficients that VMEC++ does not receive, or that are below 10<sup>−15</sup>, is scored like any other.</p>"""
+# Before P1 1.2 is released, the near-copy rule of fix/near-copies ("P1 text for integration" in wt-notes/integrity.md)
+# replaces the sentence above and the record sentences of P1's resolution (_P1_RECORD_RULE).
+_BOUNDARY += """
 <table class="formal"><thead><tr><th>Symbol</th><th>Quantity, as computed by <code>constellaration.forward_model</code> 0.2.6</th></tr></thead><tbody>
 <tr><td>A</td><td>Aspect ratio as VMEC++ reports it for the equilibrium: R<sub>major</sub>/a<sub>minor</sub>, with a<sub>minor</sub> = (Ā/π)<sup>1/2</sup> for Ā
 the toroidally averaged cross-section area of the outermost flux surface, and R<sub>major</sub> = V/(2π² a<sub>minor</sub>²) for V the
@@ -179,9 +185,9 @@ equilibrium gives slightly different values (for recent S1 records, scores that 
 submission is measured on its own official grid.</p>
 <p>Each constraint is written g<sub>i</sub>(Γ) ≤ t<sub>i</sub> or g<sub>i</sub>(Γ) ≥ t<sub>i</sub> and normalised as
 v<sub>i</sub> = (violation)/|t<sub>i</sub>|. A boundary is <b>feasible</b> when max<sub>i</sub> v<sub>i</sub> ≤ 0.01.</p>
-<p>If VMEC++ does not converge for a boundary, or the forward model stops with an error, the boundary is rejected. Each
+<p>If VMEC++ does not converge for a boundary, or the forward model raises an error, the boundary is rejected. Each
 boundary runs in its own process with a time limit of 1800 s on S1 and 3600 s on S2 and S3, for submissions and for
-re-runs. A run stopped at the limit, or one that crashes, gives no verdict. A submission with a rejected
+re-runs. A run that exits without a result or runs out of time, or whose two runs disagree, gives no verdict. A submission with a rejected
 boundary is rejected, whatever its other boundaries did, and the first rejected boundary names the reason. Without a
 rejected boundary, a boundary without a verdict leaves the submission neither scored nor rejected.</p>"""
 
@@ -210,11 +216,17 @@ criterion and to ideal ballooning modes on every flux surface.</p>
 <p>Not fixed yet: the value of β, the pressure profile and the stability code. A new version of P1 fixes them.</p>"""
 
 
+# The near-copy rule of fix/near-copies replaces these two sentences before P1 1.2 is released.
+_P1_RECORD_RULE = ("<p>On S1 and S2 a submission sets a record when its official score is higher than the standing "
+                   "record. On S3 it sets a record when it adds hypervolume to the community front.")
+
+
 _TIES = ("<p>Ties: a score within 10<sup>−12</sup> of the standing record (on S3, a hypervolume gain of at most "
          "10<sup>−9</sup>) counts as equal, and the earlier submission keeps the record. Two runs on one machine give the "
          "same numbers bit for bit. On different CPUs rounding can change them: for submission S-d4bb65522d70 the QI "
-         "residual moved by 9.4 × 10<sup>−8</sup> relative. <code>python -m harness.cs reproduce</code> compares "
-         "feasibility and the record decision exactly and reports every other difference.</p>")
+         "residual moved by 9.4 × 10<sup>−8</sup> relative. <code>python -m harness.cs reproduce</code> re-runs a "
+         "submission, says whether its feasibility and record decisions are the same as recorded, and lists every number "
+         "that differs.</p>")
 
 
 def _p1_tracks() -> str:
@@ -259,7 +271,7 @@ def statement_label(p: dict) -> str:
         return _version_label(v, released_on(p))
     if p.get("draft"):
         return f"Draft of {p['draft']}"
-    return "Not stated yet"
+    return "No statement"
 
 
 _N = (2, 3, 4, 5)
@@ -310,9 +322,7 @@ PROBLEMS: list[dict] = [
              "tokamaks. W7-X showed the approach works; a power plant needs better shapes that simpler coils can "
              "produce.",
          statement=lambda: _BOUNDARY + _p1_tracks(),
-         resolution="<p>On S1 and S2 a submission sets a "
-                    "record when its official score is higher than the standing record. On S3 it sets a record when it "
-                    "adds hypervolume to the community front. In both cases an independent re-run must reproduce the "
+         resolution=_P1_RECORD_RULE + " In both cases an independent re-run must reproduce the "
                     "result first. Records imported from the ConStellaration leaderboard are the exception: each keeps "
                     "the score the leaderboard gave it. A re-run with the pinned checker that gives a result, matching "
                     "or not, replaces that score, and the records are counted again. A re-run that fails, gives two "
@@ -330,7 +340,7 @@ PROBLEMS: list[dict] = [
     dict(id="P2", slug="alpha-particle-confinement", area="confinement", kind="record",
          title="Alpha-particle confinement",
          question="Which field keeps fusion-born alpha particles inside the plasma until they have heated it?",
-         boards=["n2-alpha-confinement"], version="1.0", released_on="2026-11-29", checker_state="chosen",
+         boards=["n2-alpha-confinement"], version=None, draft="2026-11-29", checker_state="named",
          why="Alphas carry a fifth of D-T fusion power. Those that leave before slowing down cool nothing and can "
              "damage the wall. Prompt alpha losses are a known weakness of non-optimised stellarators.",
          statement=lambda: """
@@ -342,18 +352,19 @@ and pitches come from the checker's random number generator started from seed 0.
 orbits for 0.2 s. Minimise the fraction f<sub>α</sub> of particles that reach s = 1 within 0.2 s.</p>
 <p>The scale, the energy, the starting surface and the tracing time are those of the comparison of optimised
 stellarators by Bader et al. (2021). With N = 10,000 the binomial standard error of f<sub>α</sub> is at most 0.003 when
-f<sub>α</sub> ≤ 0.1, since (0.1 × 0.9 / 10,000)<sup>1/2</sup> = 0.003.</p>""",
-         resolution="<p>A record problem with statistics: f<sub>α</sub> is a binomial estimate, so a new record must "
-                    "beat the standing one by more than twice the combined standard error.</p>",
-         checker="<p>Chosen, not pinned yet: SIMPLE guiding-centre tracing, with its integration settings and random "
-                 "number generator fixed when it is pinned.</p>",
+f<sub>α</sub> ≤ 0.1, since (0.1 × 0.9 / 10,000)<sup>1/2</sup> = 0.003.</p>
+<p id="not-fixed">Not fixed yet: the SIMPLE version (a commit), its integration settings and its random number generator.
+They are fixed by reproducing the loss fractions that Bader et al. (2021) report.</p>""",
+         resolution="<p>f<sub>α</sub> is a binomial estimate, so a new record must beat the standing one by more than "
+                    "twice the combined standard error.</p>",
+         checker="<p>Named, not pinned yet: SIMPLE guiding-centre tracing.</p>",
          derived="Statement by the Ignition editors; scale and tracing set-up from Bader et al. (2021).",
          refs=[("Bader et al. 2021, energetic particle transport in optimized stellarators",
                 "https://arxiv.org/abs/2106.00716")]),
     dict(id="P3", slug="turbulent-transport", area="confinement", kind="record",
          title="Turbulent heat transport",
          question="Which shape lowers the turbulent heat flux at fixed gradients?",
-         boards=[], version=None, draft="2026-11-29", checker_state="chosen",
+         boards=[], version=None, draft="2026-11-29", checker_state="named",
          why="Turbulence, not collisions, sets confinement in optimised stellarators. W7-X's best results came from "
              "suppressing ion-temperature-gradient turbulence.",
          statement=lambda: """
@@ -371,10 +382,10 @@ the time step and the version of GX. Kim et al. do not state them for these runs
 for their fluid model. The box, the run length and the time step are fixed with the checker, after a test on the S3
 record boundary that shows Q<sub>i</sub> no longer changes, within its statistical error, when the box and the run
 grow.</p>""",
-         resolution="<p>A record problem. A record must also beat the standing record when it is recomputed at the "
+         resolution="<p>A record must also beat the standing record when it is recomputed at the "
                     "resolution Kim et al. (2024) use to confirm results: two poloidal turns, 128 points in each "
                     "direction, 16 Hermite and 8 Laguerre moments.</p>",
-         checker="<p>Chosen, not pinned yet: GX, a gyrokinetic code that runs on GPUs.</p>",
+         checker="<p>Named, not pinned yet: GX, a gyrokinetic code that runs on GPUs.</p>",
          derived="Draft by the Ignition editors; model and resolution from Kim et al. (2024).",
          refs=[("Kim et al. 2024, Optimization of nonlinear turbulence in stellarators, J. Plasma Phys. 90, 905900210",
                 "https://arxiv.org/abs/2310.18842")]),
@@ -403,7 +414,7 @@ bound on coil length. The proposed values are the middle of these ranges: N<sub>
 d<sub>cs</sub>/a = 0.75 and aκ<sub>max</sub> = 3.25, with no bound on length. They are fixed once a coil set that meets
 them is shown to exist for the proposed target. If none is found, the bounds move toward the easier ends of the ranges
 until one is.</p>""",
-         resolution="<p>A record problem. The certified track ranks by a rigorous upper bound on f<sub>B</sub>, not by "
+         resolution="<p>The certified track ranks by a rigorous upper bound on f<sub>B</sub>, not by "
                     "the floating-point estimate, so a record cannot be an artefact of quadrature.</p>",
          checker="<p>Being built: SIMSOPT geometry; f<sub>B</sub> and the distances bounded with interval arithmetic "
                  "over the Biot–Savart integral and the curve parametrisation.</p>",
@@ -429,7 +440,7 @@ constant toroidal angle with strike angles of at most 3°, written in Kisslinger
 study used FLARE and does not say that FLARE is available as open-source code; P5 needs an open-source implementation of the
 same model that reproduces that study's heat loads, or FLARE released under an open-source licence. P<sub>SOL</sub> follows from the plant's fusion power and radiated
 fraction (the study used 64 MW, from 800 MW of fusion power with 60 % radiated).</p>""",
-         resolution="<p>A record problem.</p>",
+         resolution="<p>A lower peak heat flux than the standing record sets a new one.</p>",
          checker="<p>None chosen.</p>",
          derived="Draft by the Ignition editors; model from the cited island divertor study.",
          refs=[("Veksler et al., Stellarator island divertor shape optimization for reduced peak heat fluxes, "
@@ -461,7 +472,7 @@ lower bound a scenario can raise Q by cutting P<sub>aux</sub> to zero once the p
 fusion power divided by the Ohmic power alone, which is small in a hot plasma, so Q becomes very large. The objective is
 not well posed. These values are fixed after reference runs of the unchanged configuration, starting from ITER's
 design limits.</p>""",
-         resolution="<p>A record problem.</p>",
+         resolution="<p>A higher fusion gain Q than the standing record sets a new one.</p>",
          checker="<p>Chosen, not pinned yet: TORAX 2.0.0.</p>", derived="",
          refs=[("TORAX", "https://github.com/google-deepmind/torax"),
                ("T3D, transport for tokamaks and stellarators", "https://t3d.readthedocs.io/en/latest/")]),
@@ -515,7 +526,7 @@ shots, each with equal weight. Lower is better.</p>
 the test campaigns. Either of two things settles it: test shots that are not published (for example from MAST Upgrade,
 held back by the data owners), or a rule that the checker trains each submitted model from its code on the training
 split within a fixed compute budget.</p>""",
-         resolution="<p>A record problem. Each TokaMark task is a track with its own record; a lower score than the "
+         resolution="<p>Each TokaMark task is a track with its own record; a lower score than the "
                     "standing record sets a new one.</p>",
          checker="<p>Chosen, not pinned yet: TokaMark's evaluator at tag OS_v2.0.</p>",
          derived="Draft by the Ignition editors from TokaMark (Rousseau et al. 2026, version 3).",
@@ -539,7 +550,7 @@ that set the fluence; and the fluence limit of the magnet's superconductor. The 
 labelled "FENDL 3.2" and converted from the IAEA's ACE files at 293.6 K, and does not say which release it holds. The
 release is fixed with the hashes of the data files when the checker is pinned. The rest is fixed by reproducing a
 published reference blanket in OpenMC within its stated error and taking its geometry and materials.</p>""",
-         resolution="<p>A record problem.</p>",
+         resolution="<p>A thinner blanket than the standing record sets a new one.</p>",
          checker="<p>Chosen, not pinned yet: OpenMC 0.16.0 with FENDL data.</p>",
          derived="",
          refs=[("OpenMC", "https://github.com/openmc-dev/openmc"),
@@ -553,14 +564,14 @@ published reference blanket in OpenMC within its stated error and taking its geo
          boards=[], version=None, draft=None, checker_state="none",
          why="First wall and blanket structures set the plant's lifetime. No facility yet produces fusion-like neutron "
              "damage at scale, so computation carries much of the screening.",
-         statement=lambda: "<p>Not stated yet. No computational model is known whose ranking of candidate alloys agrees "
+         statement=lambda: "<p>No computational model is known whose ranking of candidate alloys agrees "
                            "with irradiation experiments under fusion conditions: 14 MeV neutrons, which produce much "
                            "more helium in the metal than fission neutrons do. What would settle it is irradiation data "
                            "under those conditions, against which a model's ranking can be checked. The IFMIF-DONES "
                            "facility, under construction in Granada, Spain, is planned to provide such data. The problem "
                            "is listed so the collection is complete.</p>",
-         resolution="<p>Not defined yet. It is fixed together with the statement.</p>",
-         checker="<p>None chosen.</p>", derived="Listed by the Ignition editors; no statement yet.", refs=[]),
+         resolution="<p>Fixed with the statement.</p>",
+         checker="<p>None chosen.</p>", derived="Listed by the Ignition editors.", refs=[]),
     dict(id="P10", slug="cost-of-electricity", area="plant", kind="record",
          title="The cost of electricity",
          question="Which consistent plant design gives the lowest cost of electricity?",
@@ -579,7 +590,7 @@ the free variables.</p>
 PROCESS's own estimates. PROCESS reads a stellarator's geometry and coils from <code>stella_conf.json</code>, which the
 pre-sPROCESS method of Lion et al. (2021) computes from a boundary and its coils; no open-source code for it is
 known.</p>""",
-         resolution="<p>A record problem. Records compare designs under one cost model.</p>",
+         resolution="<p>Records compare designs under one cost model.</p>",
          checker="<p>Chosen, not pinned yet: PROCESS 3.4.2.</p>",
          derived="",
          refs=[("PROCESS", "https://github.com/ukaea/PROCESS"),
@@ -596,8 +607,8 @@ known.</p>""",
                                "construction, not yet certified. It also says that a certified answer for any other N "
                                "below the threshold of the large-N proof is recorded."),
                      dict(version="1.2", date="2026-11-29",
-                          text="Rewords one sentence of the known results so that N = 2 is its subject. The meaning "
-                               "is unchanged.")],
+                          text="Wording only; the meaning is unchanged. One sentence of the known results now has "
+                               "N = 2 as its subject.")],
          why="Stellarator design assumes smooth 3D equilibria with nested surfaces exist. Grad conjectured in 1967 "
              "that, with non-constant pressure, they need a continuous symmetry. Counterexamples are now proved for "
              "every sufficiently large number of field periods N, without saying how large, and given explicitly for "
@@ -640,10 +651,13 @@ statement, including its symmetry group. N = 3, 4 and 5 are unsolved.</p>""",
     dict(id="P12", slug="quasisymmetry-in-a-volume", area="foundations", kind="decisive",
          title="Quasisymmetry in a volume",
          question="Can a non-axisymmetric magnetohydrostatic equilibrium be exactly quasisymmetric on every surface?",
-         boards=["lean-quasisymmetry"], version="1.1", checker_state="chosen",
+         boards=["lean-quasisymmetry"], version="1.2", checker_state="named",
          amendments=[dict(version="1.1", date="2026-11-29",
                           text="Version 1.0 required N ≠ 0, which left out quasi-axisymmetry (N = 0), the most "
-                               "studied class. Version 1.1 allows any (M, N) ≠ (0, 0) and names the three classes.")],
+                               "studied class. Version 1.1 allows any (M, N) ≠ (0, 0) and names the three classes."),
+                     dict(version="1.2", date="2026-11-29",
+                          text="Wording only; the meaning is unchanged. The checker is named, not chosen: no Lean or "
+                               "Mathlib version is fixed.")],
          why="Quasisymmetric stellarators are designed as if exact quasisymmetry in a volume were possible. Near-axis "
              "theory suggests it is overdetermined; optimisers reach it only approximately. The answer tells "
              "designers what to aim for.",
@@ -657,8 +671,8 @@ coordinates (ψ, θ, φ), |B| = f(ψ, Mθ − Nφ) for fixed integers (M, N) ≠
 quasisymmetry on a single surface, does not.</p>""",
          resolution="<p>Decisive. Solved by a construction or an impossibility proof, certified in Lean 4 against the "
                     "audited statement core.</p>",
-         checker="<p>Chosen, not pinned yet: Lean 4 with Mathlib. The Boozer-coordinate definition will be part of "
-                 "the audited statement core, which is not written yet.</p>",
+         checker="<p>Named, not pinned yet: Lean 4 with Mathlib. The audited statement core will define Boozer "
+                 "coordinates.</p>",
          derived="Statement by the Ignition editors.",
          refs=[("Sengupta et al. 2023, Periodic Korteweg-de Vries soliton potentials generate magnetic field "
                 "strength with excellent quasisymmetry", "https://arxiv.org/abs/2302.13924"),
@@ -671,13 +685,12 @@ quasisymmetry on a single surface, does not.</p>""",
 READINESS: dict[str, dict] = {
     "P1": dict(you_can="Point your agent at one of the three tracks.",
                evidence_links=[("Re-runs of the imported history", "/rerun")]),
-    "P2": dict(missing="a pinned tracing code",
-               to_open="Pin SIMPLE against the loss fractions that Bader et al. (2021) report.",
-               you_can="Read the statement. Boundaries that meet the S2 constraints of P1 are the starting point."),
+    "P2": dict(missing="SIMPLE version, settings, generator",
+               you_can="Review the draft. Boundaries that meet the S2 constraints of P1 are the starting point."),
     "P3": dict(missing="collisions, run settings, GX version",
                you_can="Review the draft. Until P3 accepts submissions, the χ constraint of P1 track S3 stands in for "
                        "turbulence."),
-    "P4": dict(missing="target, limits, a checker",
+    "P4": dict(missing="target boundary, limits",
                you_can="Post a coil set for the proposed target with its code in a GitHub issue, or say there "
                        "whether the proposed values can be met; nothing is scored before the checker is pinned."),
     "P5": dict(missing="code, exhaust power, distance",
@@ -686,7 +699,7 @@ READINESS: dict[str, dict] = {
                you_can="Review the draft, or propose the limits with a reference."),
     "P7": dict(missing="how test shots stay unseen",
                you_can="Train models on the training campaigns of the temporal split; the data are public."),
-    "P8": dict(missing="data release, geometry, materials",
+    "P8": dict(missing="data, geometry, materials, source, fluence",
                you_can="Review the draft, or propose a published reference blanket."),
     "P9": dict(missing="fusion irradiation data",
                to_open="Find a property that a pinned code can compute and that irradiation data under fusion "
@@ -803,8 +816,20 @@ def checker_evidence(p: dict, progress: dict[str, dict]) -> dict:
     rows = [{"track": track_label(b), "board": b, **{k: progress[b].get(k, 0) for k in ("boundaries", "done", "match")}}
             for b in p["boards"] if b in BOARDS and progress.get(b, {}).get("boundaries")]
     text = " ".join(f"{r['track']}: {r['done']:,} of {r['boundaries']:,} imported boundaries re-run, {r['match']:,} "
-                    f"matching." for r in rows)
+                    f"with the same verdict." for r in rows)
     return {"evidence": text or None, "evidence_rows": rows}
+
+
+_WORD = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"]
+
+
+def count_sentence(c: dict) -> str:
+    """What the collection holds today, from its counts: for the index's description and its first paragraph."""
+    w = lambda n: _WORD[n] if n < len(_WORD) else str(n)  # noqa: E731
+    return (f"{w(c['released']).capitalize()} have a released statement and {w(c['live'])} "
+            f"{'accepts' if c['live'] == 1 else 'accept'} submissions; {w(c['drafts'])} "
+            f"{'is a draft' if c['drafts'] == 1 else 'are drafts'}" + (f" and {w(c['waiting'])} "
+            f"{'waits' if c['waiting'] == 1 else 'wait'} for data" if c["waiting"] else "") + ".")
 
 
 def all_public() -> dict:
@@ -891,13 +916,20 @@ def lock_entries() -> dict[str, str]:
     """The hashes of every released text, superseded or current: P<n>@<version key> for the question and
     P<n>@<version key>#checker for the checker paragraph and the references."""
     texts = [(f"{e['problem']}@{e['key']}", e) for e in HISTORY]
-    texts += [(f"{p['id']}@{p['version']}", {**current_text(p), "checker": p["checker"], "refs": p["refs"]})
-              for p in PROBLEMS if released(p)]
+    texts += [(f"{p['id']}@{p['version']}", {**current_text(p), "checker": p["checker"], "refs": p["refs"],
+                                             "why": p["why"], "derived": p["derived"]}) for p in PROBLEMS if released(p)]
     out = {}
     for key, t in texts:
         out[key] = lock_hash(key, t)
         out[f"{key}#checker"] = checker_hash(t)
+        out[f"{key}#context"] = context_hash(t)
     return out
+
+
+def context_hash(t: dict) -> str:
+    """Why it matters and the source line, which a page shows beside the text."""
+    return hashlib.sha256(json.dumps({"why": t["why"], "derived": t["derived"]}, ensure_ascii=False,
+                                     sort_keys=True).encode()).hexdigest()
 
 
 def lock_hash(key: str, t: dict) -> str:

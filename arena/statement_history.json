@@ -346,5 +346,39 @@
    ]
   ],
   "amendments": []
+ },
+ {
+  "problem": "P12",
+  "key": "1.1",
+  "version": "1.1",
+  "form": null,
+  "published": "2026-11-29",
+  "commit": "742b05e",
+  "note": "",
+  "title": "Quasisymmetry in a volume",
+  "question": "Can a non-axisymmetric magnetohydrostatic equilibrium be exactly quasisymmetric on every surface?",
+  "statement": "\n<p>Decide whether there exist a solid torus T and a smooth solution (B, p) of (∇ × B) × B = ∇p, ∇·B = 0 in T with\nB·n = 0 on ∂T, with nested toroidal flux surfaces foliating T outside a magnetic axis and |B| &gt; 0, such that the\nsolution has no continuous Euclidean symmetry and |B| is quasisymmetric on every flux surface: in Boozer\ncoordinates (ψ, θ, φ), |B| = f(ψ, Mθ − Nφ) for fixed integers (M, N) ≠ (0, 0). This covers quasi-axisymmetry\n(N = 0), quasi-helical symmetry (M ≠ 0 and N ≠ 0) and quasi-poloidal symmetry (M = 0).</p>\n<p>Constant pressure (force-free or vacuum fields) counts. Approximate quasisymmetry, or exact\nquasisymmetry on a single surface, does not.</p>",
+  "resolution": "<p>Decisive. Solved by a construction or an impossibility proof, certified in Lean 4 against the audited statement core.</p>",
+  "parts": [],
+  "why": "Quasisymmetric stellarators are designed as if exact quasisymmetry in a volume were possible. Near-axis theory suggests it is overdetermined; optimisers reach it only approximately. The answer tells designers what to aim for.",
+  "checker": "<p>Chosen, not pinned yet: Lean 4 with Mathlib. The Boozer-coordinate definition will be part of the audited statement core, which is not written yet.</p>",
+  "derived": "Statement by the Ignition editors; open for review.",
+  "refs": [
+   [
+    "Sengupta et al. 2023, Periodic Korteweg-de Vries soliton potentials generate magnetic field strength with excellent quasisymmetry",
+    "https://arxiv.org/abs/2302.13924"
+   ],
+   [
+    "Garren and Boozer 1991, Existence of quasihelically symmetric stellarators, Phys. Fluids B 3, 2822",
+    "https://scilit.com/publications/1802fc365445dd08c52b5a7faee4ce4d"
+   ]
+  ],
+  "amendments": [
+   {
+    "version": "1.1",
+    "date": "2026-11-29",
+    "text": "Version 1.0 required N ≠ 0, which left out quasi-axisymmetry (N = 0), the most studied class. Version 1.1 allows any (M, N) ≠ (0, 0) and names the three classes."
+   }
+  ]
  }
 ]

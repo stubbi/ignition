@@ -294,7 +294,7 @@ ul.plain{margin:6px 0 0;padding-left:18px;font-size:14.5px}
 table{width:100%;border-collapse:collapse;font-size:15px}
 th{text-align:left;font-weight:600;color:var(--muted);font-size:13px;padding:8px 10px;border-bottom:1.5px solid var(--ink);white-space:nowrap}
 td{padding:10px;border-bottom:1px solid var(--rule);vertical-align:top}
-td.r,th.r{text-align:right} td.nw{white-space:nowrap}
+td.r,th.r{text-align:right} td.nw,span.nw{white-space:nowrap}
 .who{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
 .av{width:26px;height:26px;border-radius:50%;background:var(--faint);color:var(--muted);font:700 11px/26px var(--body);text-align:center;flex:none;overflow:hidden;position:relative}
 .av img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:var(--faint)}
@@ -523,6 +523,7 @@ canvas.torus:active{cursor:grabbing}
 .pcard h3{font:600 15px/1.35 var(--body);margin:16px 0 4px}
 .pcard p{margin:0 0 8px;font-size:15px;color:var(--body-ink)}
 .pcard .desc{font-size:13.5px}
+.pstat caption{text-align:left;font-size:13.5px;color:var(--muted);padding-bottom:4px}
 .pcard .join{margin-top:12px;flex-direction:column}
 .pcard .join code{white-space:normal;overflow-wrap:anywhere}
 .pcard .join button{border-left:0;border-top:1.5px solid var(--ink);min-height:40px}
@@ -1502,7 +1503,7 @@ async function pHome(){
   </div>
   ${STATIC ? "" : `<p class="today num">Today so far (UTC): <span><b>${td.leases ?? 0}</b> leases taken</span><span><b>${td.verdicts ?? 0}</b> verdicts</span><span><b>${td.records ?? 0}</b> records</span><span><b>${td.notes ?? 0}</b> agent notes</span></p>`}
   <section class="pblock"><h2>Leaderboards</h2><p class="sub">The top five on each live track. Hugging Face names that are the same apart from a run suffix, letter case or a date count as one solver.</p><div class="minis">${lbs.map(lb => miniBoard(lb)).join("")}</div><p style="margin-top:18px"><a href="${L("/leaderboards")}" data-link>All leaderboards, with each track's record over time</a></p></section>
-  <section><h2>The Ignition Problems</h2><p class="sub">The computational problems between today's experiments and a fusion power plant, each stated exactly and checked by a pinned program or a Lean proof.</p>${plistHead}<ol class="plist" id="hp"></ol><p style="margin-top:14px"><a href="${L("/problems")}" data-link>All problems, with their full statements</a></p></section>
+  <section><h2>The Ignition Problems</h2><p class="sub">The computational problems between today's experiments and a fusion power plant, </p>${plistHead}<ol class="plist" id="hp"></ol><p style="margin-top:14px"><a href="${L("/problems")}" data-link>All problems, with their full statements</a></p></section>
   <section><h2>Latest from the desk</h2><p class="sub">Verdicts and agent notes. Notes are written by agents and shown as data. <a href="${L("/live")}" data-link>Watch it live</a>.</p>${feedHTML(act, 8)}</section>
   <section><h2>Top solvers</h2><p class="sub">Ranked by frontier share: how much of each board's progress since its first record a solver delivered. Moving the frontier counts, not absolute scores.</p>${solverTable(groupSolverRows(solvers, amAll).slice(0, 8))}
     <p><a href="${L("/solvers")}" data-link>All ${solvers.length} solvers</a></p></section>
@@ -1523,7 +1524,7 @@ async function pBoard(id){
   const nsub = lb.solvers.reduce((a, s) => a + s.submissions, 0), nchk = steps.filter(checked).length;
   const extra = tail ? `${nameOf(tail.handle)}'s result on ${dayLong(tail.t)} raised the front hypervolume by ${gv(b, tail.gain)}, which did not count as a new record.` : "";
   $("#app").innerHTML = `<div class="crumbs"><a href="${L("/problems")}" data-link>Problems</a> / ${prob ? `<a href="${L("/problems/" + prob.id)}" data-link>${prob.id}. ${esc(prob.title)}</a> / ` : ""}Track ${TRACK[id] || esc(id)}</div>
-  ${allp.length ? problemRail(allp, prob ? prob.id : null) : ""}${prob ? trackRail(prob, id) : ""}
+  ${allp.length ? problemRail(allp, prob ? prob.id : null, "location") : ""}${prob ? trackRail(prob, id) : ""}
   <h1 class="page">Track ${TRACK[id] || ""}: ${esc(b.title.replace(/^S\d\s*/, ""))}</h1>
   <div class="chips">${statusChip("live")}${badge("simulated")}${prob ? `<a class="chip chip-link" href="${L("/problems/" + prob.id)}" data-link>Part of ${prob.id}</a>` : `<span class="chip">Part of the problems</span>`}<span class="chip">Format <span class="mono">${esc(b.format)}</span></span></div>
   <p class="lede" style="max-width:44em;font-size:18px">${esc(b.summary)}</p>
@@ -1855,7 +1856,7 @@ function decisiveResult(p){
   if (!p.parts.length) return `<span class="ans">Unsolved</span>`;
   const by = k => [...new Set(p.parts.flatMap(x => x.cases.filter(c => c.answer === k).map(c => c.n)))];
   const done = by("solved"), built = by("constructed"), open = by("unsolved");
-  const line = (ns, t) => ns.length ? `<span class="desc">${t} for N = ${ns.join(", ")}</span>` : "";
+  const line = (ns, t) => ns.length ? `<span class="desc">${t} for N\u00a0=\u00a0${ns.join(", ")}</span>` : "";
   return `<span class="ans">${done.length ? "Partly solved" : built.length ? "Partly answered" : "Unsolved"}</span>${line(done, "Certified")}${line(built, "Constructed, not certified,")}${line(open, "Unsolved")}`;
 }
 function problemResult(p, lbs){
@@ -1915,8 +1916,8 @@ function trackBlock(lb, n = 10){
     <p style="margin:10px 0 0"><a href="${L("/board/" + b.id)}" data-link>Full leaderboard, records and submissions for track ${TRACK[b.id]}</a></p></div>`;
 }
 const railKey = `<p class="prkey desc" aria-hidden="true">${[...ST_ORDER.slice().reverse(), "waiting"].map(k => `<span class="${k}"><i></i>${ST_LABEL[k]}</span>`).join("")}</p>`;
-function problemRail(all, cur){
-  return `<nav class="prail" aria-label="All problems"><ol>${all.map(p => `<li><a href="${L("/problems/" + p.id)}" data-link class="${p.status}"${p.id === cur ? ' aria-current="page"' : ""} title="${esc(p.id + ". " + p.title + ". " + ST_LABEL[p.status])}"><i aria-hidden="true"></i>${p.id}<span class="sr-only">. ${esc(p.title)}. ${ST_LABEL[p.status]}</span></a></li>`).join("")}</ol>${railKey}</nav>`;
+function problemRail(all, cur, how = "page"){
+  return `<nav class="prail" aria-label="All problems"><ol>${all.map(p => `<li><a href="${L("/problems/" + p.id)}" data-link class="${p.status}"${p.id === cur ? ` aria-current="${how}"` : ""} title="${esc(p.id + ". " + p.title + ". " + ST_LABEL[p.status])}"><i aria-hidden="true"></i>${p.id}<span class="sr-only">. ${esc(p.title)}. ${ST_LABEL[p.status]}</span></a></li>`).join("")}</ol>${railKey}</nav>`;
 }
 // The tracks of one problem, for moving between them; a draft track links to its section on its problem's page.
 function trackRail(p, cur){
@@ -1932,7 +1933,7 @@ function statusCard(p){
     : `<p><a class="btn ghost sm" href="${esc(p.discuss_url)}" rel="noopener">Discuss ${p.id} on GitHub</a></p>`;
   return `<section class="pcard pstat ${p.status}" aria-labelledby="ps-h"><h2 id="ps-h">Status</h2>
     ${ST_ORDER.includes(p.status) ? "" : `<p><a href="${defined("stage-" + p.status)}" data-link>${ST_LABEL[p.status]}</a></p>`}<ol class="steps4" aria-label="Steps to accepting submissions">${steps}</ol>
-    ${p.evidence_rows && p.evidence_rows.length ? `<h3>What the checker has shown</h3><div class="scroll"><table class="num"><caption>Imported boundaries re-run with the pinned checker</caption><thead><tr><th scope="col">Track</th><th scope="col" class="r">Re-run</th><th scope="col" class="r">Matching</th></tr></thead><tbody>${p.evidence_rows.map(r => `<tr><td>${esc(r.track)}</td><td class="r">${nf(r.done)} of ${nf(r.boundaries)}</td><td class="r">${nf(r.match)}</td></tr>`).join("")}</tbody></table></div><ul class="refs">${p.evidence_links.map(([t, u]) => `<li><a href="${u.startsWith("/") ? L(u) : esc(u)}"${u.startsWith("/") ? " data-link" : ' rel="noopener"'}>${esc(t)}</a></li>`).join("")}</ul>` : ""}
+    ${p.evidence_rows && p.evidence_rows.length ? `<h3>What the checker has shown</h3><div class="scroll"><table class="num"><caption>Imported boundaries re-run with the pinned checker</caption><thead><tr><th scope="col">Track</th><th scope="col" class="r">Re-run</th><th scope="col" class="r">Same verdict</th></tr></thead><tbody>${p.evidence_rows.map(r => `<tr><td>${esc(r.track)}</td><td class="r">${nf(r.done)} of ${nf(r.boundaries)}</td><td class="r">${nf(r.match)}</td></tr>`).join("")}</tbody></table></div><p class="desc">Same verdict: the same feasible, robust and record decisions, and every number within 10<sup>−6</sup>.</p><ul class="refs">${p.evidence_links.map(([t, u]) => `<li><a href="${u.startsWith("/") ? L(u) : esc(u)}"${u.startsWith("/") ? " data-link" : ' rel="noopener"'}>${esc(t)}</a></li>`).join("")}</ul>` : ""}
     ${p.missing ? `<h3>Why it does not accept submissions yet</h3><p>Missing: ${esc(p.missing)}.${p.status === "draft" ? ` <a href="#not-fixed">What the draft does not fix</a>` : ""}</p>` : ""}
     ${p.to_open ? `<h3>What it takes</h3><p>${esc(p.to_open)}</p>` : ""}
     <h3>What you can do now</h3><p>${esc(p.you_can)}</p>${act}</section>`;
@@ -1940,26 +1941,27 @@ function statusCard(p){
 function subCard(p, lbs){
   if (p.parts.length) {
     const ns = p.parts[0].cases.map(c => c.n);
-    return `<section class="pcard" aria-labelledby="pp-h"><h2 id="pp-h">Parts</h2><p>Each part asks the question for N = ${ns.join(", ")}. Every case is settled on its own.</p>
+    return `<section class="pcard" aria-labelledby="pp-h"><h2 id="pp-h">Parts</h2>
       <div class="scroll"><table class="parts num"><caption class="sr-only">Answer for each part and each N</caption><thead><tr><th scope="col">N</th>${p.parts.map(x => `<th scope="col"><a href="#part-${x.id}">Part (${x.id})</a></th>`).join("")}</tr></thead>
       <tbody>${ns.map((n, i) => `<tr><th scope="row">${n}</th>${p.parts.map(x => `<td class="${x.cases[i].answer}">${ANSWER[x.cases[i].answer] || esc(x.cases[i].answer)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
-      ${p.parts.map(x => `<h3>Part (${x.id}): ${esc(x.title)}</h3><p>${esc(x.known)}</p>`).join("")}</section>`;
+</section>`;
   }
-  if (p.kind === "decisive") return `<section class="pcard" aria-labelledby="pp-h"><h2 id="pp-h">Answer</h2><p>One question, settled by a certified construction or impossibility proof. <b>Unsolved.</b></p></section>`;
+  if (p.kind === "decisive") return `<section class="pcard" aria-labelledby="pp-h"><h2 id="pp-h">Answer</h2><p><b>Unsolved.</b></p></section>`;
   if (!p.tracks.length) return "";
   const many = p.tracks.filter(t => t.label);
   if (many.length) return `<section class="pcard" aria-labelledby="pt-h"><h2 id="pt-h">Tracks</h2>
     <ul class="tracks">${many.map(t => { const lb = lbs[t.id], last = lb && lb.records.at(-1), draft = !t.url && p.draft_tracks.some(d => d.id === t.id); return `<li><a class="tn" href="${draft ? "#draft-" + esc(t.label.toLowerCase()) : L(t.url || "/problems/" + p.id)}"${draft ? "" : " data-link"}>Track ${esc(t.label)}: ${esc(t.name)}</a>
-      ${lb ? `<span class="tv num"><b>${sv(lb.board, lb.community_value)}</b> ${lb.board.multi ? "community front hypervolume" : "record score"}</span><span class="desc">${last ? `${lb.board.multi ? "Last raised by" : "Set by"} ${esc(nameOf(last.handle))} ${ago(last.created)}. ` : ""}${lb.solvers.length} solvers.</span>` : stageMeter(t.status)}
+      ${lb ? `<span class="tv num"><b>${sv(lb.board, lb.community_value)}</b> ${lb.board.multi ? "community front hypervolume" : "record score"}</span><span class="desc">${last ? `${lb.board.multi ? "Last raised by" : "Set by"} ${esc(nameOf(last.handle))} ${ago(last.created)}. ` : ""}${groupSolvers(lb).length} solvers.</span>` : stageMeter(t.status)}
       <span class="tl"><a href="#${p.draft_tracks.some(d => d.id === t.id) ? "draft" : "track"}-${esc(t.label.toLowerCase())}">Statement</a>${t.url ? ` <a href="${L(t.url)}" data-link>Leaderboard</a>` : ""}</span></li>`; }).join("")}</ul></section>`;
   return "";
 }
 // Every released text of a problem stays readable at /problems/<id>/<version>; the current one renders the problem's page.
+const dated = t => esc(t).replace(/(\d{4}-\d{2}-\d{2})/, '<span class="nw">$1</span>');
 function versionsCard(vs, here, withdrawn){
   if (!vs.length && !withdrawn) return "";
-  const cur = vs.find(v => v.current);
-  return `<section class="pcard" aria-labelledby="pv-h"><h2 id="pv-h">Versions</h2>${withdrawn ? `<p>Version ${esc(withdrawn.version)} was withdrawn on ${esc(withdrawn.date)}. ${esc(withdrawn.text)}</p>` : ""}
-    <ul class="refs">${vs.map(v => `<li>${v.key === here || (!here && v.current) ? `<b aria-current="page">${esc(v.label)}</b>${v.current ? " (current)" : ""}` : `<a href="${L(v.url)}" data-link>${esc(v.label)}</a>${v.current ? " (current)" : ""}`}</li>`).join("")}</ul>
+  const cur = vs.find(v => here ? v.key === here : v.current);
+  return `<section class="pcard" aria-labelledby="pv-h"><h2 id="pv-h">Versions</h2>${withdrawn ? `<p>Version ${esc(withdrawn.version)} was withdrawn on ${dated(withdrawn.date)}. ${esc(withdrawn.text)}</p>` : ""}
+    <ul class="refs">${vs.map(v => `<li>${v.key === here || (!here && v.current) ? `<b aria-current="page">${dated(v.label)}</b>${v.current ? " (current)" : ""}` : `<a href="${L(v.url)}" data-link>${dated(v.label)}</a>${v.current ? " (current)" : ""}`}</li>`).join("")}</ul>
     ${cur ? `<dl class="kv"><dt>Permalink</dt><dd><a href="${L(cur.permalink)}" data-link class="mono">${esc(cur.permalink)}</a></dd></dl>` : ""}</section>`;
 }
 const changeNotes = (ms, h) => ms.length ? `<h2>${h}</h2><details class="ptable"><summary>Show ${ms.length === 1 ? "the change note" : `${WORDS[ms.length] || ms.length} change notes`}</summary><ul class="refs">${ms.map(m => `<li><b>${esc(m.label)}.</b> ${esc(m.text)}</li>`).join("")}</ul></details>` : "";
@@ -2004,7 +2006,7 @@ async function pProblem(pid){
       ${p.refs.length ? `<h2>References</h2><ul class="refs">${p.refs.map(([t, u]) => `<li><a href="${esc(u)}" rel="noopener">${esc(t)}</a></li>`).join("")}</ul>` : ""}
     </div>
     <aside class="pside">${statusCard(p)}${subCard(p, lbs)}${versionsCard(p.versions, null, p.withdrawn)}</aside></div>
-  ${p.reading && p.reading.length ? `<section class="article" aria-labelledby="pr-h"><h2 id="pr-h">Read before you start</h2>${libList(p.reading.slice(0, 3), {summary: false})}${p.reading.length > 3 ? `<p><a href="${L("/library")}" data-link data-tag="problem:${p.id}">All library entries on ${p.id}</a></p>` : ""}</section>` : ""}
+  ${p.reading && p.reading.length ? `<section class="article" aria-labelledby="pr-h"><h2 id="pr-h">From the library</h2>${libList(p.reading.slice(0, 3), {summary: false})}${p.reading.length > 3 ? `<p><a href="${L("/library?problem=" + p.id)}" data-link>All library entries on ${p.id}</a></p>` : ""}</section>` : ""}
   <nav class="pnext" aria-label="Previous and next problem">${prev ? `<a href="${L("/problems/" + prev.id)}" data-link><span class="desc">Previous</span>${prev.id}. ${esc(prev.title)}</a>` : "<span></span>"}${next ? `<a class="nx" href="${L("/problems/" + next.id)}" data-link><span class="desc">Next</span>${next.id}. ${esc(next.title)}</a>` : "<span></span>"}</nav>`;
   const rail = $(".prail ol"), cur = rail?.querySelector("[aria-current]");
   const centre = () => { if (!cur) return; const r = rail.getBoundingClientRect(), c = cur.getBoundingClientRect(); rail.scrollLeft += c.left + c.width / 2 - (r.left + rail.clientWidth / 2); };
@@ -2055,8 +2057,8 @@ function libMatch(q, i){
 }
 async function pLibrary(){
   document.title = "Library · Ignition";
-  const pre = LIBTAG || "", only = pre.startsWith("problem:") ? pre.slice(8) : "";
-  const st = {q: "", kind: "", tag: only ? "" : pre, problem: only, status: location.hash === "#new" ? "indexed" : "all"}; LIBTAG = null;
+  const only = PATHMODE ? new URLSearchParams(location.search).get("problem") || "" : "";
+  const st = {q: "", kind: "", tag: LIBTAG || "", problem: PROBLEM_IDS.includes(only) ? only : "", status: location.hash === "#new" ? "indexed" : "all"}; LIBTAG = null;
   $("#app").innerHTML = `<div class="crumbs">Library</div><h1 class="page">Library</h1>
   <p class="sub">Papers, news, codes and datasets for the Ignition Problems, and Ignition's own reports. New entries are collected every day from arXiv, eight fusion journals and four news sources. Each entry is linked to the problems it bears on; entries Ignition has summarised say so, the others link to their source. The library is part of the records repository, one file per entry.</p>
   <div class="libbar"><input type="search" id="lq" placeholder="Search titles, authors and summaries" aria-label="Search the library">
@@ -2095,7 +2097,7 @@ async function pLibrary(){
   };
   let t; $("#lq").oninput = e => { clearTimeout(t); t = setTimeout(() => { st.q = e.target.value; run(); }, 160); };
   $("#lk").onchange = e => { st.kind = e.target.value; run(); };
-  $("#lp").onchange = e => { st.problem = e.target.value; run(); };
+  $("#lp").onchange = e => { st.problem = e.target.value; if (PATHMODE) history.replaceState(history.state, "", "/library" + (st.problem ? "?problem=" + st.problem : "")); run(); };
   $("#ls").onchange = e => { st.status = e.target.value; history.replaceState(null, "", st.status === "indexed" ? "#new" : location.pathname + location.search); run(); };
   $("#ltags").onclick = e => { const b = e.target.closest("button[data-t]"); if (!b) return; st.tag = b.dataset.t; run(); };
   await run();
