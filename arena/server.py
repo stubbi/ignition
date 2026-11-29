@@ -1162,10 +1162,9 @@ def submit(request: Request, body: dict = Body(...)):
     with store.tx():  # the rate, the queue and the duplicate are checked in the transaction that inserts
         budget = _limits(_Limit("submit:" + _caller_key(request, verified, handle), *lim.SUBMISSIONS_PER_ADDRESS,
                                 "desk submissions" + (f" by {handle}" if verified else " from this address")))
-        mine = reg.lane({"handle": handle, "verified": verified})
-        queued = [s for s in store.queued() if reg.lane(s) == mine]
-        if len(queued) >= MAX_QUEUED_PER_HANDLE:
-            raise HTTPException(429, f"{len(queued)} submissions are already queued for {handle}"
+        queued = store.queued_in_lane(handle, verified)
+        if queued >= MAX_QUEUED_PER_HANDLE:
+            raise HTTPException(429, f"{queued} submissions are already queued for {handle}"
                                      f"{'' if verified else ' without a desk login'} (the limit is "
                                      f"{MAX_QUEUED_PER_HANDLE}). Wait for a verdict: `python -m harness.cs pending` "
                                      "shows the queue.")

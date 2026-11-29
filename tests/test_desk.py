@@ -1913,3 +1913,34 @@ def test_a_desk_removes_the_scratch_folders_of_processes_that_are_gone(tmp_path,
     os.utime(old / "index.db", (time.time() - 7200, time.time() - 7200))
     scratch.sweep()
     assert not left.exists() and not old.exists() and not mine.exists() and other.exists()
+
+
+# ---------------------------------------------------------------------- nothing slow under the write lock
+def _backlog(srv, n=121):
+    """n queued S3 sets of 64 large boundaries (about 40 MB), as one address with many handles can build."""
+    rnd = random.Random(7)
+    big = {"r_cos": [[rnd.uniform(-0.1, 0.1) for _ in range(17)] for _ in range(8)],
+           "z_sin": [[rnd.uniform(-0.1, 0.1) for _ in range(17)] for _ in range(8)],
+           "n_field_periods": 3, "is_stellarator_symmetric": True}
+    payload = json.dumps([big] * 64)
+    with srv.store.tx():
+        for i in range(n):
+            srv.store.insert_submission(id=f"S-backlog{i:04d}", board="s3-mhd-stable", handle=f"q{i}", source="arena",
+                                        created=time.time() + i / 1000, status="queued", payload=payload,
+                                        payload_hash=f"backlog{i}", n_boundaries=64, visibility="private")
+    return len(payload) * n
+
+
+def test_a_deep_queue_keeps_submit_and_pending_fast(desk):
+    srv, c, _, _ = desk
+    srv.engine._stop.set()
+    time.sleep(0.7)
+    assert _backlog(srv) > 35e6
+    srv.store.tx_longest_s = 0.0
+    r = c.post("/api/submit", json={"board": S2, "handle": "late", "agent": "t", "model": "m", "payload": _b(3, 0.44),
+                                    "description": "d"})
+    assert r.status_code == 200 and r.json()["position"] == 122, r.text
+    assert srv.store.tx_longest_s < 0.1, f"submit held the write lock {srv.store.tx_longest_s:.2f} s"
+    t0 = time.time()
+    assert len(c.get("/api/pending").json()["queued"]) == 122
+    assert time.time() - t0 < 1.0, f"/api/pending took {time.time() - t0:.2f} s"

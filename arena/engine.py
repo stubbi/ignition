@@ -164,7 +164,7 @@ class Engine:
                         continue
                     self._inflight.add(sub["id"])
                     self.store.update_submission(sub["id"], status="running")
-                    self._pool.submit(self._process_safe, sub)
+                    self._pool.submit(self._process_safe, self.store.submission(sub["id"]))
             except Exception:
                 traceback.print_exc()
             self._stop.wait(0.5)

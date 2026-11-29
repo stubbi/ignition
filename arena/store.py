@@ -133,6 +133,7 @@ class Store:
                 self._db.execute(f"ALTER TABLE {table} ADD COLUMN {col} {kind}")
         self._db.executescript(CHANGES)
         self._db.executescript(REPORTS)
+        self._db.execute("CREATE INDEX IF NOT EXISTS sub_queue ON submissions(status, handle COLLATE NOCASE, verified)")
         self._db.execute("CREATE TABLE IF NOT EXISTS desk_tokens (token_sha256 TEXT PRIMARY KEY, login TEXT, created REAL)")
         self._db.execute("CREATE TABLE IF NOT EXISTS device_logins (device_code TEXT PRIMARY KEY, created REAL)")
         self._db.execute("CREATE TABLE IF NOT EXISTS desk_meta (key TEXT PRIMARY KEY, value TEXT)")
@@ -257,12 +258,20 @@ class Store:
         return _decode(r[0]) if r else None
 
     def by_hash(self, board: str, h: str) -> dict | None:
-        r = self.q("SELECT * FROM submissions WHERE board=? AND payload_hash=?", (board, h))
-        return _decode(r[0]) if r else None
+        """Who holds a payload on a track: enough to name it or keep it private, without the payload."""
+        r = self.q("SELECT id, status, handle, lease, source, visibility FROM submissions WHERE board=? AND "
+                   "payload_hash=?", (board, h))
+        return r[0] if r else None
+
+    QUEUE_COLS = "id, board, handle, lease, created, n_boundaries, verified, status"
 
     def queued(self) -> list[dict]:
-        return [_decode(r) for r in self.q(
-            "SELECT * FROM submissions WHERE status IN ('queued') ORDER BY created")]
+        """The queue in order of arrival, without payloads (an S3 set is hundreds of kilobytes)."""
+        return self.q(f"SELECT {self.QUEUE_COLS} FROM submissions WHERE status='queued' ORDER BY created")
+
+    def queued_in_lane(self, handle: str, verified: bool) -> int:
+        return self.q("SELECT COUNT(*) n FROM submissions WHERE status='queued' AND handle=? COLLATE NOCASE AND "
+                      "COALESCE(verified, 0)=?", (handle, int(verified)))[0]["n"]
 
     def accepted(self, board: str) -> list[dict]:
         return [_decode(r) for r in self.q(
