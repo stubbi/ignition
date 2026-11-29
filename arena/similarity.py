@@ -13,14 +13,17 @@ units of the mean minor radius. It depends only on the two surfaces in space:
   boundary written with fewer periods and n multiplied matches the original.
 - The other boundary is also tried rotated by half a field period and mirrored (Z -> -Z).
 
-The comparison is sampled: planes over half the common period and points around each cross-section. The
-first-order normal displacement between the curves, times |dC/dtheta|, is dR dZ_a/dtheta - dZ dR_a/dtheta, a
-trigonometric polynomial of degree at most 2 max(M_a, M_b) in theta and 2 max(K_a, K_b) in phi (M the largest
-poloidal mode, K the largest toroidal wavenumber). The grid takes Q points per unit of degree in both directions,
-so no difference can vanish on it (aliasing needs fewer than 2 per unit), and Bernstein's inequality at the
-maximum gives: the largest value on the grid is at least 1 - 2 pi^2 / Q^2 of the maximum (0.69 at Q = 8).
-Every value the grid returns is an exact distance at a real point, so a sampled distance never exceeds the true
-one: a copy, at distance 0, is always found.
+The comparison is sampled: planes over half the common period and points around each cross-section. To first
+order the normal displacement between the curves, times the speed |dC/dtheta|, is T = dR dZ_a/dtheta -
+dZ dR_a/dtheta, a trigonometric polynomial of degree at most 2 max(M_a, M_b) in theta and 2 max(K_a, K_b) in phi
+(M the largest poloidal mode, K the largest toroidal wavenumber). The grid takes Q points per unit of degree in
+both directions, so no difference can vanish on it (aliasing needs fewer than 2 per unit), and Bernstein's
+inequality at the maximum of |T| gives: the largest |T| on the grid is at least 1 - 2 pi^2 / Q^2 of its maximum
+(0.69 at Q = 8). The bound is for T; the distance is T over the speed, which varies around a cross-section (from
+0.04 to 1 of its largest value on the S1 record, 0.09 on the S2 record), so the bound does not carry over to it.
+Measured on both records and their rewrites, the grid finds at least 0.992 of the distance a grid four times finer
+finds. Every value the grid returns is an exact distance at a real point, so a sampled distance never exceeds
+the true one: a copy, at distance 0, is always found.
 """
 
 from __future__ import annotations
@@ -34,7 +37,7 @@ import numpy as np
 
 Q = 8  # grid points per unit of polynomial degree
 Q_COARSE = 2  # the cheap first pass, a lower bound only
-CAPTURE = 1 - 2 * math.pi ** 2 / Q ** 2  # the largest sampled value is at least this share of the maximum
+CAPTURE = 1 - 2 * math.pi ** 2 / Q ** 2  # the grid catches at least this share of the largest |T| (docstring)
 TINY = 1e-12  # modes below this (in units of the major radius) do not set the grid; together they move the
 # surface by at most their sum, which the pairing bound includes
 
