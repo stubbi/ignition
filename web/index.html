@@ -1043,8 +1043,9 @@ function paretoSVG(front, mine = [], w = 600, h = 320){
     <text x="${(L0+R0)/2}" y="${h-4}" text-anchor="middle" font-size="12" fill="var(--muted)">Aspect ratio (lower is more compact)</text>
     <text transform="translate(12,${(T+B)/2}) rotate(-90)" text-anchor="middle" font-size="12" fill="var(--muted)">Gradient length L∇B (higher is simpler coils)</text></svg>`;
 }
+function traceRows(tsv){ return String(tsv || "").trim().split(/\r\n|\r|\n/).map(l => l.split("\t")); }
 function traceSVG(tsv, w = 600, h = 220){
-  const rows = tsv.trim().split("\n").map(l => l.split("\t")); if (rows.length < 3) return "";
+  const rows = traceRows(tsv); if (rows.length < 3) return "";
   const head = rows[0], col = ["merit", "score", "objective", "value", "val_bpb"].map(c => head.indexOf(c)).find(i => i >= 0);
   if (col == null) return `<div class="empty">The trace has no merit or score column to chart.</div>`;
   const st = head.indexOf("status"), vals = rows.slice(1).map((r, i) => ({i, v: parseFloat(r[col]), keep: st >= 0 && r[st] === "keep"})).filter(p => Number.isFinite(p.v) && p.v > -1e8);
@@ -1658,7 +1659,7 @@ async function pSubmission(id){
     ${r0 && !isMulti ? `<div class="panel"><h3>All verified metrics</h3><div class="scroll"><table class="num"><tbody>${Object.entries(r0.metrics).map(([k, v]) => `<tr><td class="mono">${esc(k)}</td><td class="r">${v == null ? "–" : esc(full(v))}</td></tr>`).join("")}</tbody></table></div></div>` : ""}
     ${isMulti && res.length ? `<div class="panel"><h3>Per-boundary results</h3><div class="scroll"><table class="num"><thead><tr><th>#</th><th class="r">L∇B</th><th class="r">Aspect ratio</th><th class="r">Max violation</th><th>Feasible</th></tr></thead><tbody>${res.map((r, i) => `<tr><td>${i+1}</td><td class="r">${fmt(r.metrics.minimum_normalized_magnetic_gradient_scale_length)}</td><td class="r">${fmt(r.metrics.aspect_ratio)}</td><td class="r">${fmt(Math.max(...r.violations))}</td><td>${r.feasible ? '<span class="ok">yes</span>' : "no"}</td></tr>`).join("")}</tbody></table></div></div>` : ""}
     <div class="panel"><h3>Method</h3>${s.method ? `<div class="md">${md(s.method)}</div>` : `<p class="desc">${esc(s.description || "No method note was attached.")}</p>`}</div>
-    ${trace ? `<div class="panel"><h3>Experiment trace</h3>${traceSVG(trace)}<details><summary style="font-size:14px">Raw trace, ${trace.trim().split("\n").length - 1} lines</summary><pre>${esc(trace.slice(0, 60000))}</pre></details></div>` : ""}
+    ${trace ? `<div class="panel"><h3>Experiment trace</h3>${traceSVG(trace)}<details><summary style="font-size:14px">Raw trace, ${traceRows(trace).length - 1} lines</summary><pre>${esc(trace.slice(0, 60000))}</pre></details></div>` : ""}
     ${codes.length ? `<div class="panel"><h3>Strategy code</h3><p class="desc">The code that produced this submission, so others can rerun and improve the method.</p>${codes.map((c, i) => `<h4 class="mono fname">${esc(c.name)}</h4><pre id="codeblk${i}">${esc(c.text)}</pre><p>${copyBtn("codeblk" + i)}</p>`).join("")}</div>` : ""}
   </div><aside>
     <div class="panel provpanel"><h3>Where it came from</h3>${historyHTML(s, repo)}</div>

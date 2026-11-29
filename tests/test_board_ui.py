@@ -108,3 +108,20 @@ def test_related_handles_merge_in_the_solver_rows():
     assert dil["nHandles"] == 2 and dil["share"] == pytest.approx(0.03) and dil["records"] == 3
     assert dil["boards"]["s1-geometrical"] == {"best": 0.975, "credit": pytest.approx(0.003), "records": 0}
     assert len(r) == 2 and r[-1]["share"] == 0
+
+
+def _trace(tsv: str):
+    code = STUBS + _region("function traceRows(", "/* ---------- progress charts") + \
+        f"\nconst t = {json.dumps(tsv)};\nconsole.log(JSON.stringify({{svg: traceSVG(t), lines: traceRows(t).length - 1}}));"
+    out = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout)
+
+
+def test_a_trace_saved_with_windows_line_endings_is_charted_like_any_other():
+    """Land keeps trace.tsv byte for byte, so a trace written on Windows reaches the page with CRLF line endings."""
+    lf = "step\tscore\tstatus\n0\t0.1\tkeep\n1\t0.2\tdiscard\n2\t0.3\tkeep\n"
+    for tsv in (lf, lf.replace("\n", "\r\n"), lf.replace("\n", "\r")):
+        r = _trace(tsv)
+        assert r["lines"] == 3 and r["svg"].startswith("<svg") and "score up" in r["svg"], (repr(tsv[:12]), r)
+        assert r["svg"].count('fill="var(--halpha)"') == 2, "the status column is read too"
