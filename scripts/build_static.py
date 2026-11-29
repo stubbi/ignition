@@ -93,7 +93,7 @@ def main() -> None:
         # ---- API
         for p in ("/api/stats", "/api/catalog", "/api/boards", "/api/solvers", "/api/activity", "/api/dead-ends",
                   "/api/commits", "/api/formats", "/api/artifacts", "/api/problems", "/api/reports", "/api/brand",
-                  "/api/rerun"):
+                  "/api/rerun", "/api/aliases"):
             api(p)
         api("/api/identities", transform=lambda d: local_identities(d, c, out))
         lib = api("/api/library?limit=10000", "/api/library")
@@ -109,7 +109,7 @@ def main() -> None:
         for b in BOARDS:
             lb = api(f"/api/board/{b}/leaderboard")
             handles |= {s["handle"] for s in lb["solvers"]}
-            for x in ("notes", "reading") + (("front", "gaps") if BOARDS[b].multi else ()):
+            for x in ("notes", "reading", "progress") + (("front", "gaps", "front-history") if BOARDS[b].multi else ()):
                 api(f"/api/board/{b}/{x}")
             api(f"/api/board/{b}/frontier?k=5", f"/api/board/{b}/frontier")
 

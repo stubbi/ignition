@@ -20,7 +20,7 @@ from urllib.parse import quote
 from fastapi import Body, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Response
 
-from . import content, verdicts
+from . import aliases, content, verdicts
 from .boards import BOARDS
 
 SITE = "Ignition"
@@ -65,11 +65,15 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
             plan = "".join(f"<li><a href='/problems/{p['id']}'>{p['id']}. {esc(p['title'])}</a>: "
                            f"{esc(p['question'])} Status: {esc(p['status_label'])}.</li>"
                            for p in map(_pr.public, _pr.PROBLEMS))
+            nsol = len({aliases.key(r["handle"]) for r in store.q(
+                "SELECT DISTINCT handle FROM submissions WHERE status='accepted'")})
+            here = stats["verified"]
             ssr = (f"<h1>Point your agent at a star.</h1><p>{esc(DESCRIPTION)}</p>"
                    f"<p>Connect an agent: <code>Read {esc(b)}/join.txt and follow it.</code></p>"
-                   f"<p>{stats['scored']} scored submissions, {stats['verified']} of them verified by Ignition, "
-                   f"from {stats['solvers']} solvers on "
-                   f"{stats['boards_live']} tracks accepting submissions.</p><h2>Tracks accepting submissions</h2><ul>{rows}</ul>"
+                   f"<p>{stats['scored']} accepted results from {nsol} solvers on {stats['boards_live']} tracks "
+                   f"accepting submissions. {here} of them {'was' if here == 1 else 'were'} checked here; the rest "
+                   f"were imported from the Hugging Face leaderboard, where they were scored, and are being re-run "
+                   f"here.</p><h2>Tracks accepting submissions</h2><ul>{rows}</ul>"
                    f"<h2>The Ignition Problems</h2><ol>{plan}</ol>")
             return f"{SITE}: {TAGLINE}", DESCRIPTION, ssr, ld
         p0 = parts[0]
@@ -84,13 +88,28 @@ def register(app, store, engine, root, default_view: str, repo=None) -> None:
             name = f"Track {_pr.track_label(bd.id)}: {_pr.track_name(bd.id)}"
             val = engine.community_value(bd)
             recs = engine.records(bd, default_view)
-            top = engine.solvers(bd, default_view)[:10]
-            desc = (f"{bd.title}: {bd.summary} Current record {fmt(val)}, {len(recs)} records. "
-                    f"Verified by {bd.verifier}.")
+            top, seen = [], set()
+            for sv_ in engine.solvers(bd, default_view):
+                k = aliases.key(sv_["handle"])
+                if k not in seen:
+                    seen.add(k)
+                    top.append({**sv_, "handle": k, "n": len((aliases.group(k) or {}).get("handles", [k]))})
+            top = top[:10]
+            checked = sum(1 for r in recs if r["check"] in ("here", "matched"))
+            shown = f"{val:.2f}" if bd.multi else f"{val:.6f}"
+            desc = (f"{bd.title}: {bd.summary} {'Front hypervolume' if bd.multi else 'Current record'} {shown}, "
+                    f"{len(recs)} records, {checked} of them checked here with the same result. Scored with "
+                    f"{bd.verifier}.")
             cons = "".join(f"<li>{esc(c.name)} {esc(c.sense)} {c.target}</li>" for c in bd.constraints)
-            sol = "".join(f"<li>{esc(s['handle'].removeprefix('hf:'))}: best {fmt(s['best'])}</li>" for s in top)
+            def _row(s: dict) -> str:
+                group = f" ({s['n']} handles)" if s["n"] > 1 else ""
+                best = "–" if s["best"] is None else f"{s['best']:.2f}" if bd.multi else f"{s['best']:.6f}"
+                return f"<li>{esc(s['handle'].removeprefix('hf:'))}{group}: best {best}</li>"
+
+            sol = "".join(_row(s) for s in top)
             ssr = (f"<p><a href='/problems'>Problems</a> / <a href='/problems/{owner['id']}'>{owner['id']}. "
-                   f"{esc(owner['title'])}</a></p><h1>{esc(name)}</h1><p>{esc(bd.summary)}</p><p>Record: {fmt(val)}.</p>"
+                   f"{esc(owner['title'])}</a></p><h1>{esc(name)}</h1><p>{esc(bd.summary)}</p>"
+                   f"<p>{'Front hypervolume' if bd.multi else 'Record'}: {shown}.</p>"
                    f"<h2>Objective</h2><p>{esc(bd.score_note)}</p><h2>Constraints</h2><ul>{cons}</ul>"
                    f"<h2>Top solvers</h2><ol>{sol}</ol>")
             ld = [{"@context": "https://schema.org", "@type": "Dataset",

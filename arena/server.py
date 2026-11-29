@@ -34,7 +34,7 @@ import httpx as _httpx
 from fastapi import Body, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, Response
 
-from . import fields, problems, verdicts, verifier
+from . import aliases, fields, problems, verdicts, verifier
 from .boards import BOARDS, CATALOG
 from .engine import Engine
 from .formats import FORMATS
@@ -221,15 +221,38 @@ def leaderboard(bid: str, view: str = DEFAULT_VIEW, limit: int = 40):
             "verify_s", "versions", "n_boundaries", "visibility", "compute", "receipt")
     if view == "public":
         recent = [s for s in recent if s["source"] == "hf" or s["visibility"] == "public"]
+    solvers = engine.solvers(b, view)
     return {
         "board": b.spec(),
         "community_value": engine.community_value(b),
-        "solvers": engine.solvers(b, view),
+        "solvers": solvers,
+        "aliases": aliases.groups_for(s["handle"] for s in solvers),
         "records": engine.records(b, view),
         "recent": [{**{k: s.get(k) for k in keep}, "kind": verdicts.kind(s)} for s in recent],
         "queue": len([s for s in store.queued() if s["board"] == bid]),
         "generated": time.time(),
     }
+
+
+@app.get("/api/aliases")
+def alias_groups():
+    """Hugging Face handles shown as one solver, with the reason for each group."""
+    return {"groups": aliases.GROUPS}
+
+
+@app.get("/api/board/{bid}/progress")
+def progress(bid: str, view: str = DEFAULT_VIEW):
+    """The record over time, every verified result, and the share of progress each solver delivered."""
+    return engine.progress(_board(bid), view)
+
+
+@app.get("/api/board/{bid}/front-history")
+def front_history(bid: str, view: str = DEFAULT_VIEW):
+    """S3: the community front after each record, as [aspect ratio, L_gradB] pairs, thinned for drawing."""
+    b = _board(bid)
+    if not b.multi:
+        raise HTTPException(400, "front history is defined for the multi-objective board only")
+    return engine.front_history(b, view)
 
 
 @app.get("/api/board/{bid}/frontier")
