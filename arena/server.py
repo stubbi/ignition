@@ -1026,7 +1026,7 @@ class Owner:
 
 def _queue() -> tuple[list[dict], list[tuple[dict, int, float, float]], float, int]:
     """Running submissions, and the queued ones in the order they will start, with position and estimates."""
-    running = store.q("SELECT id, handle, board, lease, n_boundaries, created, verified FROM submissions "
+    running = store.q("SELECT id, handle, board, lease, n_boundaries, created, verified, ip FROM submissions "
                       "WHERE status='running'")
     per = reg.seconds_per_boundary(store)
     workers = max(1, engine.workers)
@@ -1218,6 +1218,13 @@ def submit(request: Request, body: dict = Body(...)):
                                      f"{'' if verified else ' without a desk login'} (the limit is "
                                      f"{MAX_QUEUED_PER_HANDLE}). Wait for a verdict: `python -m harness.cs pending` "
                                      "shows the queue.")
+        waiting = 0 if verified else store.waiting_from(_ip(request))
+        if waiting + len(payload) > lim.QUEUED_BOUNDARIES_PER_ADDRESS:
+            raise HTTPException(429, f"{waiting} boundaries from this address are already waiting for the verifier "
+                                     f"(the limit for unverified use is {lim.QUEUED_BOUNDARIES_PER_ADDRESS} per address)."
+                                     " Wait for a verdict: `python -m harness.cs pending` shows the queue."
+                                     + _login_hint(" A verified handle (`python -m harness.cs login`) waits in a "
+                                                   "lane of its own."))
         dup = store.by_hash(b.id, h)
         if dup:  # name the original only when it is public or the caller's own
             known = not _hidden(dup) or owner.owns(dup)
@@ -1230,6 +1237,7 @@ def submit(request: Request, body: dict = Body(...)):
         store.insert_submission(
             id=sid, board=b.id, handle=handle, agent=body["agent"], model=body["model"],
             lease=lease_id, source="arena", secret_sha=_sha(secret), created=time.time(), status="queued", reason="",
+            ip=_ip(request),
             payload=json.dumps(payload), payload_hash=h, n_boundaries=len(payload),
             description=str(body.get("description", ""))[:2000],
             compute=json.dumps(body.get("compute") or {}), visibility="private", verified=int(verified),

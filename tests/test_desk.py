@@ -2205,3 +2205,22 @@ def test_a_commit_that_edits_every_record_is_written_in_short_transactions(desk,
     reindex(srv.repo, full)
     for sql in ("SELECT * FROM submissions WHERE commit_sha IS NOT NULL ORDER BY id", points):
         assert srv.store.q(sql) == full.q(sql), sql
+
+
+def test_one_address_cannot_push_an_honest_newcomer_back_by_days(desk, monkeypatch):
+    srv, c, _, _ = desk
+    srv.engine._stop.set()
+    time.sleep(0.7)
+    monkeypatch.setattr(srv, "_caller", lambda request: request.headers.get("x-forwarded-for", "flood-address"))
+
+    def send(handle, payload, addr="flood-address"):
+        return c.post("/api/submit", headers={"x-forwarded-for": addr}, json={
+            "board": "s3-mhd-stable", "handle": handle, "agent": "t", "model": "m", "payload": payload,
+            "description": "d"})
+
+    codes = [send(f"flood{i}", [_b(3, 0.1 * i + 0.001 * j) for j in range(64)]).status_code for i in range(20)]
+    waiting = sum(s["n_boundaries"] for s in srv.store.queued())
+    assert waiting <= srv.lim.QUEUED_BOUNDARIES_PER_ADDRESS and 429 in codes, (waiting, codes)
+    r = send("honest", [_b(3, 5.0 + 0.001 * j) for j in range(8)], addr="honest-address")
+    assert r.status_code == 200 and r.json()["position"] <= 2, r.json()
+    assert r.json()["estimated_verdict_s"] < 86400, r.json()

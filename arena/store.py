@@ -203,7 +203,7 @@ class Store:
                 self._db.execute(f"ALTER TABLE submissions ADD COLUMN {col} TEXT")
         for table, col in (("leases", "region"), ("leases", "role"), ("leases", "secret_sha"), ("leases", "verified"),
                            ("leases", "ip"), ("notes", "region"), ("notes", "evidence"), ("notes", "verified"),
-                           ("submissions", "secret_sha"), ("submissions", "verified")):
+                           ("submissions", "secret_sha"), ("submissions", "verified"), ("submissions", "ip")):
             if col not in {r[1] for r in self._db.execute(f"PRAGMA table_info({table})")}:
                 kind = "INTEGER DEFAULT 0" if col == "verified" else "TEXT"
                 self._db.execute(f"ALTER TABLE {table} ADD COLUMN {col} {kind}")
@@ -346,11 +346,16 @@ class Store:
                    "payload_hash=?", (board, h))
         return r[0] if r else None
 
-    QUEUE_COLS = "id, board, handle, lease, created, n_boundaries, verified, status"
+    QUEUE_COLS = "id, board, handle, lease, created, n_boundaries, verified, status, ip"
 
     def queued(self) -> list[dict]:
         """The queue in order of arrival, without payloads (an S3 set is hundreds of kilobytes)."""
         return self.q(f"SELECT {self.QUEUE_COLS} FROM submissions WHERE status='queued' ORDER BY created")
+
+    def waiting_from(self, ip: str) -> int:
+        """Boundaries waiting from unverified use at one address."""
+        return self.q("SELECT COALESCE(SUM(n_boundaries), 0) n FROM submissions WHERE status='queued' AND ip=? AND "
+                      "COALESCE(verified, 0)=0", (ip,))[0]["n"]
 
     def queued_in_lane(self, handle: str, verified: bool) -> int:
         return self.q("SELECT COUNT(*) n FROM submissions WHERE status='queued' AND handle=? COLLATE NOCASE AND "

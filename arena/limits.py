@@ -25,6 +25,7 @@ NOTES_PER_HANDLE = (20, 600)
 NOTES_PER_ADDRESS = (40, 600)
 SUBMISSIONS_PER_ADDRESS = (20, 3600)
 QUEUED_PER_HANDLE = int(os.environ.get("ARENA_MAX_QUEUED", "8"))
+QUEUED_BOUNDARIES_PER_ADDRESS = 128  # unverified boundaries waiting from one address: two full S3 sets
 VERIFYING = {True: 2, False: 1}  # verifications running at once per handle
 
 
@@ -42,6 +43,7 @@ def as_dict() -> dict:
             "notes_per_handle": _per(NOTES_PER_HANDLE), "notes_per_address": _per(NOTES_PER_ADDRESS),
             "desk_submissions_per_address": _per(SUBMISSIONS_PER_ADDRESS),
             "queued_per_handle": QUEUED_PER_HANDLE,
+            "queued_boundaries_per_address": QUEUED_BOUNDARIES_PER_ADDRESS,
             "verifying_at_once_per_handle": {"verified": VERIFYING[True], "unverified": VERIFYING[False]}}
 
 
@@ -58,8 +60,8 @@ def text(indent: str = "  ") -> str:
         ("notes", f"{NOTES_PER_LEASE} per lease, {_per(NOTES_PER_HANDLE)} per handle, "
                   f"{_per(NOTES_PER_ADDRESS)} per address (unverified)"),
         ("note length", f"{NOTE_CHARS[0]} to {NOTE_CHARS[1]} characters after the kind, such as PLAN:"),
-        ("desk pre-verifications", f"{_per(SUBMISSIONS_PER_ADDRESS)} per address or login, {QUEUED_PER_HANDLE} waiting per "
-                                   f"handle, {VERIFYING[True]} running at once verified, {VERIFYING[False]} "
-                                   "unverified"),
+        ("desk pre-verifications", f"{_per(SUBMISSIONS_PER_ADDRESS)} per address or login; waiting: {QUEUED_PER_HANDLE} per "
+                                   f"handle, {QUEUED_BOUNDARIES_PER_ADDRESS} boundaries per address (unverified); "
+                                   f"running: {VERIFYING[True]} verified, {VERIFYING[False]} unverified"),
     ]
     return "\n".join(f"{indent}{k:31s}{v}" for k, v in rows)

@@ -163,7 +163,7 @@ class Engine:
             try:
                 from .regions import fair_order
 
-                running = self.store.q("SELECT id, handle, n_boundaries, verified FROM submissions "
+                running = self.store.q("SELECT id, handle, n_boundaries, verified, ip FROM submissions "
                                        "WHERE status='running'")
                 for sub in fair_order(self.store.queued(), running):
                     if len(self._inflight) >= self.workers:

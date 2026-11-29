@@ -554,8 +554,11 @@ VERIFY_SLOTS = lim.VERIFYING  # verifications in flight per handle: verified, un
 
 
 def lane(s: dict) -> tuple[str, bool]:
-    """Verified and unverified use of one handle queue apart: submissions a stranger makes under your handle never
-    take your place or your slots."""
+    """Who a submission waits with. A verified handle has a lane of its own; unverified use waits in one lane per
+    address, whatever handles it uses, so one address with many handles takes one place in the round robin, not
+    one per handle. Submissions a stranger makes under your handle never take your place or your slots."""
+    if not int(s.get("verified") or 0) and s.get("ip"):
+        return "@" + s["ip"], False
     return s["handle"].lower(), bool(int(s.get("verified") or 0))
 
 
