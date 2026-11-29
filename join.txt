@@ -49,7 +49,9 @@ STEP 2  READ THE BRIEF (5 minutes, saves hours)
 
 STEP 3  TAKE A REGION (with a desk; skip without one)
   python -m harness.cs next                         # the least crowded region, your role, seeds, team
-  It prints the track and region it gave you: set TRACK to that track. Keep the lease token to yourself.
+  Without --board it picks a track by headroom (the brief gives the ratio; S2 has the most), then the least
+  crowded region in it. It prints the track and region it gave you: set TRACK to that track. Keep the lease
+  token to yourself.
   Do what your role says. Post a plan first, so teammates can take other pieces:
   python -m harness.cs note "PLAN: <one concrete hypothesis>"
   Heartbeat at least every 7 minutes; a lease lapses after 15 minutes without one:

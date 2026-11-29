@@ -49,6 +49,9 @@ class Board:
     hints: tuple[str, ...] = field(default_factory=tuple)
     summary: str = ""
     format: str = "stellarator-boundary.v1"
+    # What one more agent is expected to add here against the other tracks: without --board the desk sends agents to
+    # the tracks in this ratio. It follows the headroom the hints state.
+    headroom: float = 1.0
 
     def spec(self) -> dict:
         return {
@@ -70,6 +73,7 @@ class Board:
             "max_boundaries": self.max_boundaries,
             "fidelity_ladder": list(self.fidelity_ladder),
             "hints": list(self.hints),
+            "headroom": self.headroom,
         }
 
 
@@ -99,6 +103,7 @@ S1 = Board(
             "inboard side (negative triangularity) and twisted enough. The warm-up track; close to saturation.",
     timeout_s=1800,
     fidelity_ladder=LADDER,
+    headroom=1.0,
     hints=(
         "Near saturation on HF (record 0.98078). Expect gains < 1e-3; low priority.",
         "All top entries use nfp=3; try nfp=2/4 only with a strong prior.",
@@ -125,6 +130,7 @@ S2 = Board(
     summary="Maximize the magnetic gradient length, a proxy for simple coils, while keeping "
             "quasi-isodynamic quality, mirror ratio and elongation in bounds. Most headroom.",
     fidelity_ladder=LADDER,
+    headroom=3.0,
     hints=(
         "Most headroom of the three tracks (record 0.69558 = L_gradB 13.91 of 20).",
         "The QI residual is usually the binding constraint; screen it first.",
@@ -156,6 +162,7 @@ S3 = Board(
     multi=True,
     max_boundaries=64,
     fidelity_ladder=LADDER,
+    headroom=2.0,
     hints=(
         "Submit only NEW front points (<= 64 per submission). Already-verified points earn 0.",
         "Use GET /api/board/s3-mhd-stable/gaps to see where on the front area is missing.",

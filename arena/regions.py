@@ -432,9 +432,9 @@ def choose(store, engine, track: str | None, region: str | None, exact: bool = F
                                 + ("To join it anyway, pass --exact." if verified else
                                    f"Unverified agents are limited to {CAP_UNVERIFIED} per region."
                                    + (" `python -m harness.cs login` lifts that." if login else ""))}
-    # Least crowded track first, measured per region so tracks with more open regions take more agents.
-    order = sorted(boards, key=lambda b: (sum(x["agents"] for x in table[b.id]) / max(1, len(table[b.id])),
-                                          rng.random()))
+    # The fewest agents per unit of headroom first (Board.headroom), random among ties: agents spread over the
+    # tracks in the ratio of their headroom, as value() spreads them over the regions of a track.
+    order = sorted(boards, key=lambda b: ((sum(x["agents"] for x in table[b.id]) + 1) / b.headroom, rng.random()))
     for b in order:
         r = _pick(table[b.id], rng, verified)
         if r is not None:

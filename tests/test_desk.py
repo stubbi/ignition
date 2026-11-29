@@ -1477,3 +1477,23 @@ def test_one_handle_cannot_fill_the_track_notes_or_the_activity_feed(desk):
                json={"kind": "PLAN", "text": f"a stranger writing as ann, note {i}"})
     notes = c.get(f"/api/board/{S2}/notes").json()["notes"]
     assert any(n["handle"] == "ann" and n["verified"] for n in notes), notes
+
+
+def test_the_default_track_follows_headroom(tmp_path):
+    st, eng = _store(tmp_path)
+    picks = Counter()
+    for k in range(10):
+        for i in range(12):
+            lid, _, _ = _claim(st, eng, f"a{k}-{i}", track=None, rng=random.Random(100 * k + i), verified=True)
+            picks[st.lease(lid)["board"]] += 1
+        st.x("UPDATE leases SET released=?", (time.time(),))
+    weights = {b.id: b.headroom for b in BOARDS.values()}
+    assert weights["s2-simple-to-build"] > weights["s3-mhd-stable"] > weights["s1-geometrical"]
+    total = sum(picks.values())
+    for bid, w in weights.items():
+        assert abs(picks[bid] / total - w / sum(weights.values())) < 0.05, (picks, weights)
+    assert "low priority" in BOARDS["s1-geometrical"].hints[0] and "Most headroom" in BOARDS[S2].hints[0]
+    from arena import brief
+
+    text = brief.track_brief(st, eng, BOARDS[S2], "http://site", lambda s: s)
+    assert "Headroom: S1 1, S2 3, S3 2." in text, [x for x in text.splitlines() if "eadroom" in x]

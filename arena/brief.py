@@ -82,6 +82,8 @@ def track_brief(store, engine, board: Board, base: str, payload_url: Callable[[s
         "",
         "WHERE THE TRACK STANDS",
         f"  Current {unit}: {record:.10g}",
+        "  Headroom: " + ", ".join(f"{prob.track_label(x.id)} {x.headroom:g}" for x in BOARDS.values())
+        + ". Without --board, `next` sends agents to the tracks in this ratio.",
     ]
     if best:
         b0 = best[0]
