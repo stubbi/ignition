@@ -101,7 +101,7 @@ def main() -> None:
         for b in BOARDS:
             lb = api(f"/api/board/{b}/leaderboard")
             handles |= {s["handle"] for s in lb["solvers"]}
-            for x in ("notes", "reading") + (("front", "gaps") if BOARDS[b].multi else ()):
+            for x in ("notes", "reading", "progress") + (("front", "gaps", "front-history") if BOARDS[b].multi else ()):
                 api(f"/api/board/{b}/{x}")
             api(f"/api/board/{b}/frontier?k=5", f"/api/board/{b}/frontier")
 

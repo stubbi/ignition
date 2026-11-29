@@ -228,6 +228,21 @@ def leaderboard(bid: str, view: str = DEFAULT_VIEW, limit: int = 40):
     }
 
 
+@app.get("/api/board/{bid}/progress")
+def progress(bid: str, view: str = DEFAULT_VIEW):
+    """The record over time, every verified result, and the share of progress each solver delivered."""
+    return engine.progress(_board(bid), view)
+
+
+@app.get("/api/board/{bid}/front-history")
+def front_history(bid: str, view: str = DEFAULT_VIEW):
+    """S3: the community front after each record, as [aspect ratio, L_gradB] pairs, thinned for drawing."""
+    b = _board(bid)
+    if not b.multi:
+        raise HTTPException(400, "front history is defined for the multi-objective board only")
+    return engine.front_history(b, view)
+
+
 @app.get("/api/board/{bid}/frontier")
 def frontier(bid: str, k: int = Query(5, le=50)):
     return {"board": bid, "seeds": engine.seeds(_board(bid), k)}

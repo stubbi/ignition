@@ -27,6 +27,17 @@ from .boards import BOARDS, Board
 from .store import Store
 
 EPS = 1e-12
+
+
+def _thin_front(front: list[tuple[float, float]], step: float = 0.2) -> list[list[float]]:
+    """A front for drawing: [aspect ratio, L_gradB] pairs, at most one per `step` of aspect ratio. The exact
+    hypervolume comes from the record series; at chart scale the thinned staircase looks the same."""
+    best: dict[int, tuple[float, float]] = {}
+    for x, a in front:
+        k = int(a / step)
+        if k not in best or -x > best[k][1]:
+            best[k] = (a, -x)
+    return [[round(a, 4), round(lg, 4)] for a, lg in sorted(best.values())]
 RESCORE_RECORDS = os.environ.get("ARENA_RESCORE_RECORDS", "1") == "1"
 AUDIT_RATE = float(os.environ.get("ARENA_AUDIT_RATE", "0.1"))  # share of non-record verdicts re-run
 
@@ -247,6 +258,39 @@ class Engine:
             value = (r["prev_record"] or 0.0) + (r["credit"] or 0.0) if board.multi else r["score"]
             out.append({**r, "value": value})
         return out
+
+    def progress(self, board: Board, view: str = "all") -> dict:
+        """The record as a step series, every verified result, and who moved the record since the first one.
+        Steps are the submissions the engine flagged as records, with the credit it gave them."""
+
+        def shown(r: dict) -> bool:
+            return not (view == "public" and r["source"] == "arena" and r["visibility"] != "public")
+
+        steps = [{"id": r["id"], "t": r["created"], "v": r["value"], "handle": r["handle"], "source": r["source"],
+                  "gain": 0.0 if k == 0 else (r["credit"] or 0.0)} for k, r in enumerate(self.records(board, view))]
+        gains: dict[str, dict] = {}
+        for st in steps[1:]:
+            g = gains.setdefault(st["handle"], {"handle": st["handle"], "source": st["source"], "gain": 0.0, "records": 0})
+            g["gain"] += st["gain"]
+            g["records"] += 1
+        rows = self.store.q("SELECT id, handle, source, created, score, visibility FROM submissions "
+                            "WHERE board=? AND status='accepted' AND score IS NOT NULL ORDER BY created", (board.id,))
+        return {"board": board.id, "multi": board.multi, "records": steps,
+                "points": [{"id": r["id"], "t": r["created"], "v": r["score"], "handle": r["handle"]}
+                           for r in rows if shown(r)],
+                "contributors": sorted(gains.values(), key=lambda g: -g["gain"])}
+
+    def front_history(self, board: Board, view: str = "all") -> dict:
+        """The community front right after each record-setting submission, thinned for drawing."""
+        fp = [r for r in self.store.q("SELECT f.x, f.y, s.created, s.source, s.visibility FROM front_points f "
+                                      "JOIN submissions s ON s.id = f.submission WHERE f.board=? "
+                                      "ORDER BY s.created", (board.id,))
+              if not (view == "public" and r["source"] == "arena" and r["visibility"] != "public")]
+        return {"board": board.id, "reference_point": list(pareto.REFERENCE_POINT), "axes": ["aspect_ratio", "L_gradB"],
+                "thinning": 0.2,
+                "fronts": [{"t": r["created"], "submission": r["id"], "handle": r["handle"], "hypervolume": r["value"],
+                            "points": _thin_front(pareto.front([(q["x"], q["y"]) for q in fp if q["created"] <= r["created"]]))}
+                           for r in self.records(board, view)]}
 
     def solvers(self, board: Board, view: str = "all") -> list[dict]:
         rows = self.store.q(
