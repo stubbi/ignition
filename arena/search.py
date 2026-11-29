@@ -92,25 +92,28 @@ def documents(store, reports: list[dict] | None = None, visible=None) -> list[di
         except Exception:  # noqa: BLE001
             st = ""
         docs.append({"id": f"problem:{p['id']}", "kind": "problem", "label": f"{p['id']}. {p['title']}",
-                     "path": f"/problems/{p['id']}", "date": None,
+                     "path": f"/problems/{p['id']}", "date": None, "keys": [p["id"].lower()],
                      "text": " ".join(str(x) for x in (p.get("question"), p.get("why"), plain(st), p.get("resolution"),
                                                      p.get("area")) if x)})
     for b in BOARDS.values():
         s = b.spec()
         cons = "; ".join(str(c) for c in s.get("constraints") or [])
         docs.append({"id": f"track:{b.id}", "kind": "track", "label": s["title"], "path": f"/board/{b.id}",
-                     "date": None, "text": " ".join(str(s.get(k) or "") for k in ("summary", "plant_term", "objective",
+                     "date": None, "keys": [b.id, b.id.split("-")[0]], "text": " ".join(str(s.get(k) or "") for k in ("summary", "plant_term", "objective",
                                                                                   "score")) + " " + cons})
     for r in reports or []:
         docs.append({"id": f"report:{r['slug']}", "kind": "report", "label": r["title"],
-                     "path": f"/reports/{r['slug']}", "date": r.get("published"),
+                     "path": f"/reports/{r['slug']}", "date": r.get("published"), "keys": [r["slug"]],
                      "text": (r.get("summary") or "") + " " + plain(r.get("body_md"))[:1500]})
         docs.extend(report_sections(r))
+    from .library import problems_for
+
     for it in store.q("SELECT * FROM library WHERE status IN ('listed','indexed') AND kind<>'report'"):
         docs.append({"id": f"library:{it['id']}", "kind": it["kind"], "label": it["title"],
-                     "path": f"/library/{it['id']}" if it["status"] == "listed" else it["url"],
-                     "date": it.get("published"), "status": it["status"],
-                     "text": " ".join(str(it.get(k) or "") for k in ("summary", "authors", "venue", "source", "tags"))})
+                     "path": f"/library/{it['id']}", "date": it.get("published"), "status": it["status"],
+                     "keys": [k.lower() for k in (it["id"], it.get("arxiv"), it.get("doi")) if k],
+                     "text": " ".join(str(it.get(k) or "") for k in ("summary", "authors", "venue", "source", "tags"))
+                     + " " + " ".join(problems_for(it))})
     try:
         subs = store.q("SELECT id, board, handle, source, visibility, method, created FROM submissions")
     except sqlite3.OperationalError:
@@ -120,7 +123,7 @@ def documents(store, reports: list[dict] | None = None, visible=None) -> list[di
             note = (s.get("method") or "").strip()
             real = s["source"] != "hf" and len(note) > 80  # imported entries carry a one-line stub
             docs.append({"id": f"submission:{s['id']}", "kind": "submission", "label": f"{s['id']} on {s['board']}",
-                         "path": f"/s/{s['id']}", "date": None, "semantic": real,
+                         "path": f"/s/{s['id']}", "date": None, "semantic": real, "keys": [s["id"].lower()],
                          "text": f"{s['handle'].removeprefix('hf:')} {note[:3000] if real else ''}".strip()})
     try:
         handles = [r["handle"] for r in store.q("SELECT DISTINCT handle, source, visibility FROM submissions "
@@ -131,7 +134,8 @@ def documents(store, reports: list[dict] | None = None, visible=None) -> list[di
 
     for h in sorted(set(handles)):
         docs.append({"id": f"solver:{h}", "kind": "solver", "label": h.removeprefix("hf:"),
-                     "path": f"/solver/{quote(h, safe=':')}", "date": None, "text": h, "semantic": False})
+                     "path": f"/solver/{quote(h, safe=':')}", "date": None, "text": h, "semantic": False,
+                     "keys": [h.lower(), h.removeprefix("hf:").lower()]})
     return docs
 
 
@@ -167,13 +171,24 @@ class Index:
         return self.vecs is not None
 
     def lexical(self, q: str, k: int = POOL) -> list[int]:
-        fq = _fts_query(q)
-        if not fq:
+        """bm25, with documents that contain every word of the query ahead of those that contain some."""
+        words = [w for w in re.findall(r"\w+", q.lower()) if w not in STOP][:12]
+        if not words:
             return []
+        out: list[int] = []
         with self._lock:
-            rows = self.db.execute("SELECT rowid FROM fts WHERE fts MATCH ? ORDER BY bm25(fts, 6.0, 1.0) LIMIT ?",
-                                   (fq, k)).fetchall()
-        return [r[0] for r in rows]
+            for fq in ([" AND ".join(f'"{w}"*' for w in words)] if len(words) > 1 else []) + [_fts_query(q)]:
+                for (i,) in self.db.execute("SELECT rowid FROM fts WHERE fts MATCH ? ORDER BY bm25(fts, 6.0, 1.0) "
+                                            "LIMIT ?", (fq, k)).fetchall():
+                    if i not in out:
+                        out.append(i)
+        return out[:k]
+
+    def exact(self, q: str) -> list[int]:
+        """Documents whose id is the query: a problem id (P4), a track (S1), a report slug, a submission id,
+        a solver handle, an arXiv id or DOI."""
+        qn = q.strip().lower()
+        return [i for i, d in enumerate(self.docs) if qn in (d.get("keys") or ())] if qn else []
 
     def nearest(self, qv, k: int = POOL) -> list[tuple[int, float]]:
         import numpy as np
@@ -201,6 +216,16 @@ class Index:
         for ranked in lists:
             for r, i in enumerate(ranked):
                 score[i] = score.get(i, 0.0) + 1.0 / (RRF_K + r + 1)
+        for i in self.exact(q):
+            score[i] = score.get(i, 0.0) + 1.0
+        # A title that contains every word of the query beats a text that only mentions them, and among such
+        # titles the site's own problems and tracks come first. One RRF rank step at the top is about 0.0003.
+        words = [w for w in re.findall(r"\w+", q.lower()) if w not in STOP]
+        if words:
+            for i in list(score):
+                label = set(re.findall(r"\w+", self.docs[i]["label"].lower()))
+                if all(any(t.startswith(w) for t in label) for w in words):
+                    score[i] += 0.003 if self.docs[i]["kind"] in ("problem", "track") else 0.001
         out = []
         for i, s in sorted(score.items(), key=lambda x: -x[1]):
             d = self.docs[i]
@@ -235,7 +260,7 @@ class Index:
     def export(self, out: Path) -> dict:
         """Files for the static site: the documents, and the vectors as little-endian float16 rows."""
         out.mkdir(parents=True, exist_ok=True)
-        docs = [{k: d.get(k) for k in ("id", "kind", "label", "path", "date", "status")} | {"text": d["text"][:4000]}
+        docs = [{k: d.get(k) for k in ("id", "kind", "label", "path", "date", "status", "keys")} | {"text": d["text"][:4000]}
                 for d in self.docs]
         (out / "search-docs.json").write_text(json.dumps(docs, separators=(",", ":")))
         meta = {"model": MODEL if self.semantic else None, "dim": 0, "rows": self.rows if self.semantic else [],

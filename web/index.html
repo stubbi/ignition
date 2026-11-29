@@ -331,6 +331,8 @@ table.lb tr.top td{background:color-mix(in srgb,var(--he) 12%,transparent)}
 .report .md p,.report .md li{color:var(--body-ink)}
 .figure{margin:20px 0;padding:14px;background:var(--panel);border:1px solid var(--rule);border-radius:var(--r-md)}
 .figure svg{width:100%;height:auto;display:block}
+.figure-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:18px}
+details.figtable{margin:-8px 0 20px}details.figtable summary{cursor:pointer;font-size:14px;padding:6px 0;min-height:24px}
 .reportlist{list-style:none;margin:0;padding:0;border-top:1.5px solid var(--ink)}
 .reportlist li{padding:20px 0;border-bottom:1px solid var(--rule)}
 .reportlist h3{font-size:22px;margin:4px 0 6px}
@@ -458,17 +460,34 @@ document.addEventListener("keydown", e => { if (e.key === "/" && !/INPUT|TEXTARE
 // The static site ranks in the browser: every query word should match the start of a word in the title or
 // text; title matches count three times. Agents get the same index with semantic ranking through MCP.
 const STOPW = new Set("a an and are as at be by for from how in is it of on or the to what which why with does do can".split(" "));
+function near(a, b){
+  /* true when b is a or one edit away (two for long words): typo tolerance for the static search */
+  if (Math.abs(a.length - b.length) > (a.length > 7 ? 2 : 1)) return false;
+  const m = a.length > 7 ? 2 : 1, d = Array.from({length: b.length + 1}, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) { let prev = d[0]; d[0] = i; let best = d[0];
+    for (let j = 1; j <= b.length; j++) { const t = d[j]; d[j] = Math.min(d[j] + 1, d[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = t; best = Math.min(best, d[j]); }
+    if (best > m) return false; }
+  return d[b.length] <= m;
+}
 function rankStatic(ix, q){
-  const words = q.toLowerCase().match(/[\p{L}\p{N}]+/gu)?.filter(w => !STOPW.has(w)) || [];
+  const qn = q.trim().toLowerCase();
+  const words = qn.match(/[\p{L}\p{N}]+/gu)?.filter(w => !STOPW.has(w)) || [];
   if (!words.length) return [];
   const re = words.map(w => new RegExp("(^|[^\\p{L}\\p{N}])" + w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "u"));
   const scored = [];
   for (const it of ix) {
-    const label = it.label.toLowerCase(); let hits = 0, s = 0;
-    re.forEach(r => { const t = r.test(label), x = t || r.test(it.text); if (x) hits++; s += t ? 3 : x ? 1 : 0; });
-    if (hits) scored.push([hits === words.length ? 1 : 0, s, it]);
+    const label = it.label.toLowerCase(); let hits = 0, s = 0, toks = null;
+    words.forEach((w, n) => {
+      const t = re[n].test(label), x = t || re[n].test(it.text);
+      if (x) { hits++; s += t ? 3 : 1; return; }
+      if (w.length < 5) return;
+      toks = toks || (label + " " + it.text).match(/[\p{L}\p{N}]+/gu) || [];
+      if (toks.some(k => k.length >= 4 && near(w, k))) { hits++; s += 0.5; }
+    });
+    const exact = (it.keys || []).includes(qn) ? 1 : 0;
+    if (hits || exact) scored.push([exact, hits === words.length ? 1 : 0, s, it]);
   }
-  return scored.sort((a, b) => b[0] - a[0] || b[1] - a[1]).map(x => x[2]);
+  return scored.sort((a, b) => b[0] - a[0] || b[1] - a[1] || b[2] - a[2]).map(x => x[3]);
 }
 async function runSearch(q){
   let items = [];
@@ -480,13 +499,13 @@ async function runSearch(q){
     Object.keys(SNAP.api).filter(k => k.startsWith("/api/submissions/") && k.endsWith("?payload=true")).forEach(k => { const id = k.split("/")[3].split("?")[0]; if (id.toLowerCase().startsWith(ql)) items.push({kind: "submission", label: id, path: "/s/" + id}); });
   } else { try { items = (await (await fetch("/api/search?q=" + enc(q))).json()).results; } catch { items = []; } }
   sItems = items.slice(0, 12); sSel = 0;
-  sres.innerHTML = sItems.length ? sItems.map((it, i) => `<li role="option" aria-selected="${i === 0}"><a href="${L(it.path)}" data-link class="${i === 0 ? "sel" : ""}"><span class="k">${esc(it.kind)}</span><span>${esc(it.label)}</span></a></li>`).join("") : `<li class="desc" style="padding:10px 8px">Nothing matches "${esc(q)}".</li>`;
+  sres.innerHTML = sItems.length ? sItems.map((it, i) => `<li role="option" aria-selected="${i === 0}"><a href="${/^https?:/.test(it.path) ? esc(it.path) : L(it.path)}"${/^https?:/.test(it.path) ? ' rel="noopener"' : " data-link"} class="${i === 0 ? "sel" : ""}"><span class="k">${esc(it.kind)}</span><span>${esc(it.label)}</span></a></li>`).join("") : `<li class="desc" style="padding:10px 8px">Nothing matches "${esc(q)}".</li>`;
 }
 sq.addEventListener("input", () => { clearTimeout(sTimer); sTimer = setTimeout(() => runSearch(sq.value), 140); });
 sq.addEventListener("keydown", e => {
   const as = sres.querySelectorAll("a"); if (!as.length) return;
   if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); as[sSel].classList.remove("sel"); sSel = (sSel + (e.key === "ArrowDown" ? 1 : as.length - 1)) % as.length; as[sSel].classList.add("sel"); as[sSel].scrollIntoView({block: "nearest"}); }
-  if (e.key === "Enter") { e.preventDefault(); dlg.close(); go(sItems[sSel].path); }
+  if (e.key === "Enter") { e.preventDefault(); dlg.close(); const p = sItems[sSel].path; if (/^https?:/.test(p)) location.href = p; else go(p); }
 });
 sres.addEventListener("click", e => { if (e.target.closest("a")) dlg.close(); });
 
@@ -1045,49 +1064,69 @@ const subnav = on => `<nav class="subnav" aria-label="Leaderboards">${[["leaderb
 
 /* ---------- library ---------- */
 const LIBKIND = {paper: "Paper", news: "News", code: "Code", dataset: "Dataset", report: "Ignition report"};
+const PROBLEM_IDS = ["P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9", "P10", "P11", "P12"];
+function libProblems(i){
+  return (i.problems || []).map(p => `<a class="tag" href="${L("/problems/" + p)}" data-link>${p}</a>`).join("");
+}
 function libList(items){
   return `<ul class="libitems">${items.map(i => `<li><div class="k">${LIBKIND[i.kind] || esc(i.kind)}<div class="desc num">${esc(i.published || "")}</div></div><div>
     <h3><a href="${L(i.kind === "report" ? i.url : "/library/" + i.id)}" data-link>${esc(i.title)}</a></h3>
     <p class="meta">${[i.authors, i.source].filter(Boolean).map(esc).join(". ")}</p>
-    ${i.summary ? `<p>${esc(i.summary)}</p>` : ""}
-    <div class="links">${i.kind !== "report" ? `<a href="${esc(i.url)}" rel="noopener">Source</a>` : ""}${i.code_url ? `<a href="${esc(i.code_url)}" rel="noopener">Code</a>` : ""}${i.data_url ? `<a href="${esc(i.data_url)}" rel="noopener">Data</a>` : ""}${i.cited_by ? `<span class="desc">Cited by ${i.cited_by}</span>` : ""}</div></div></li>`).join("")}</ul>`;
+    ${i.status === "indexed" ? `<p class="desc">Not yet summarised by Ignition. Read it at the source.</p>` : i.summary ? `<p>${esc(i.summary)}</p>` : ""}
+    <div class="links">${libProblems(i)}${i.kind !== "report" ? `<a href="${esc(i.url)}" rel="noopener">Source</a>` : ""}${i.code_url ? `<a href="${esc(i.code_url)}" rel="noopener">Code</a>` : ""}${i.data_url ? `<a href="${esc(i.data_url)}" rel="noopener">Data</a>` : ""}${i.cited_by ? `<span class="desc">Cited by ${i.cited_by}</span>` : ""}</div></div></li>`).join("")}</ul>`;
 }
 let LIBTAG = null;
 document.addEventListener("click", e => { const a = e.target.closest("a[data-tag]"); if (a) LIBTAG = a.dataset.tag; });
+function libMatch(q, i){
+  const words = q.toLowerCase().match(/[\p{L}\p{N}]+/gu)?.filter(w => !STOPW.has(w)) || [];
+  if (!words.length) return true;
+  const text = [i.title, i.authors, i.summary, i.source, (i.problems || []).join(" "), (i.tag_list || []).map(t => t.label).join(" ")].join(" ").toLowerCase();
+  const toks = text.match(/[\p{L}\p{N}]+/gu) || [];
+  return words.every(w => text.includes(w) || (w.length >= 5 && toks.some(k => k.length >= 4 && near(w, k))));
+}
 async function pLibrary(){
   document.title = "Library · Ignition";
-  const st = {q: "", kind: "", tag: LIBTAG || "", offset: 0}; LIBTAG = null;
+  const st = {q: "", kind: "", tag: LIBTAG || "", problem: "", status: location.hash === "#new" ? "indexed" : "all"}; LIBTAG = null;
   $("#app").innerHTML = `<div class="crumbs">Library</div><h1 class="page">Library</h1>
-  <p class="sub">Papers, news, codes, datasets and Ignition's own reports, each tagged with the problems and tracks it bears on. The library is part of the records repository: one file per entry, added by pull request or through the API.</p>
-  <div class="libtabs" role="tablist" aria-label="Library views"><button role="tab" id="tsel" aria-selected="true" aria-controls="libsel">Selected</button><button role="tab" id="tnew" aria-selected="false" aria-controls="libnew" tabindex="-1">New</button></div>
-  <div id="libnew" role="tabpanel" aria-labelledby="tnew" hidden><p class="sub">Collected every day from arXiv, eight fusion journals and four news sources, and listed here at once. A summary is written for each entry that bears on a problem; until then the title links to the source.</p><div id="lnew"></div></div>
-  <div id="libsel" role="tabpanel" aria-labelledby="tsel">
-  <div class="libbar"><input type="search" id="lq" placeholder="Search titles, authors and summaries" aria-label="Search the library"><select id="lk" aria-label="Kind"><option value="">Everything</option>${Object.entries(LIBKIND).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></div>
-  <div class="tags" id="ltags"></div><p class="count desc" id="lc" style="margin:0 0 10px"></p><div id="lres"></div>
-  <p class="links" style="margin-top:22px"><span class="desc">Export this selection:</span><a id="xb" href="#">BibTeX</a><a id="xr" href="#">RIS</a><a id="xc" href="#">CSL JSON</a></p></div>`;
-  const tabs = [[$("#tsel"), $("#libsel")], [$("#tnew"), $("#libnew")]];
-  const show = n => { tabs.forEach(([t, p], i) => { t.setAttribute("aria-selected", String(i === n)); t.tabIndex = i === n ? 0 : -1; p.hidden = i !== n; }); if (n === 1 && !$("#lnew").dataset.done) loadNew(); };
-  if (location.hash === "#new") queueMicrotask(() => show(1));
-  tabs.forEach(([t], i) => { t.onclick = () => { show(i); history.replaceState(null, "", i ? "#new" : location.pathname + location.search); }; t.onkeydown = e => { if (e.key === "ArrowRight" || e.key === "ArrowLeft") { const j = 1 - i; show(j); tabs[j][0].focus(); } }; });
-  const loadNew = async () => {
-    const d = await api("/api/library/new").catch(() => ({items: [], total: 0}));
-    $("#lnew").dataset.done = "1";
-    $("#tnew").textContent = `New (${d.total})`;
-    $("#lnew").innerHTML = d.items.length ? `<ul class="newlist">${d.items.map(i => `<li><time class="num">${esc((i.published || "").slice(0, 10))}</time><div><a href="${esc(i.url)}" rel="noopener">${esc(i.title)}</a><div class="desc">${esc(LIBKIND[i.kind] || i.kind)}, ${esc(i.source || "")}${i.authors ? ". " + esc(i.authors.split("; ").slice(0, 3).join(", ")) + (i.authors.split("; ").length > 3 ? " and others" : "") : ""}</div></div></li>`).join("")}</ul>` : `<div class="empty">Nothing new in the last weeks.</div>`;
+  <p class="sub">Papers, news, codes and datasets for the Ignition Problems, and Ignition's own reports. New entries are collected every day from arXiv, eight fusion journals and four news sources. Each entry is linked to the problems it bears on; entries Ignition has summarised say so, the others link to their source. The library is part of the records repository, one file per entry.</p>
+  <div class="libbar"><input type="search" id="lq" placeholder="Search titles, authors and summaries" aria-label="Search the library">
+  <select id="lk" aria-label="Kind"><option value="">Every kind</option>${Object.entries(LIBKIND).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select>
+  <select id="lp" aria-label="Problem"><option value="">Every problem</option>${PROBLEM_IDS.map(p => `<option value="${p}">${p}</option>`).join("")}</select>
+  <select id="ls" aria-label="Summary"><option value="all">Summarised or not</option><option value="listed">Summarised by Ignition</option><option value="indexed">Not yet summarised</option></select></div>
+  <div class="tags" id="ltags"></div><p class="count desc" id="lc" style="margin:0 0 10px" aria-live="polite"></p><div id="lres"></div>
+  <p class="links" style="margin-top:22px"><span class="desc">Export the summarised entries:</span><a id="xb" href="#">BibTeX</a><a id="xr" href="#">RIS</a><a id="xc" href="#">CSL JSON</a></p>`;
+  $("#ls").value = st.status;
+  let all = null;
+  const load = async () => {
+    if (all) return all;
+    const [a, b] = await Promise.all([api("/api/library?limit=10000").catch(() => ({items: []})), api("/api/library/new?limit=10000").catch(() => ({items: []}))]);
+    const seen = new Set(); all = [...a.items, ...b.items].filter(i => !seen.has(i.id) && seen.add(i.id));
+    return all;
   };
   const run = async () => {
-    let r;
-    if (CLIENT) { const all = api("/api/library?limit=200"); const d = await all, q = st.q.toLowerCase(); const items = d.items.filter(i => (!st.kind || i.kind === st.kind) && (!st.tag || (" " + i.tags + " ").includes(" " + st.tag + " ")) && (!q || (i.title + " " + (i.authors || "") + " " + (i.summary || "")).toLowerCase().includes(q))); r = {total: items.length, items, facets: d.facets}; }
-    else r = await api(`/api/library?q=${enc(st.q)}&kind=${enc(st.kind)}&tag=${enc(st.tag)}&limit=100`);
-    $("#lres").innerHTML = r.items.length ? libList(r.items) : `<div class="empty">Nothing matches. Clear the filters, or suggest an entry through the API: POST /api/library/propose.</div>`;
-    $("#lc").textContent = `${r.total} ${r.total === 1 ? "entry" : "entries"}${st.tag ? ` tagged ${st.tag}` : ""}`;
-    const tags = Object.entries(r.facets?.tag || {}).filter(([t]) => !["auto", "arxiv"].includes(t)).slice(0, 24);
-    $("#ltags").innerHTML = (st.tag ? `<button class="tag on" data-t="">${esc(st.tag)} ×</button>` : "") + tags.filter(([t]) => t !== st.tag).map(([t, n]) => `<button class="tag" data-t="${esc(t)}">${esc(t)} <span class="desc">${n}</span></button>`).join("");
+    let items;
+    if (CLIENT) {
+      items = (await load()).filter(i => (st.status === "all" || i.status === st.status || (st.status === "listed" && i.kind === "report"))
+        && (!st.kind || i.kind === st.kind) && (!st.problem || (i.problems || []).includes(st.problem))
+        && (!st.tag || (" " + (i.tags || "") + " ").includes(" " + st.tag + " ")) && libMatch(st.q, i));
+      items.sort((a, b) => (b.published || "").localeCompare(a.published || ""));
+    } else {
+      items = (await api(`/api/library?q=${enc(st.q)}&kind=${enc(st.kind)}&tag=${enc(st.tag)}&problem=${enc(st.problem)}&status=${enc(st.status)}&sort=${st.q ? "relevance" : "newest"}&limit=200`)).items;
+    }
+    $("#lres").innerHTML = items.length ? libList(items.slice(0, 200)) : `<div class="empty">Nothing matches. Clear a filter, or suggest an entry through the API: POST /api/library/propose.</div>`;
+    const label = (st.tag && ((items[0]?.tag_list || []).find(t => t.tag === st.tag) || {}).label) || st.tag;
+    $("#lc").textContent = `${items.length} ${items.length === 1 ? "entry" : "entries"}${st.problem ? ` bearing on ${st.problem}` : ""}${st.tag ? `, tagged ${label}` : ""}`;
+    const counts = new Map();
+    items.forEach(i => (i.tag_list || []).filter(t => !t.tag.startsWith("problem:")).forEach(t => { const c = counts.get(t.tag) || [t.label, 0]; c[1]++; counts.set(t.tag, c); }));
+    const tags = [...counts.entries()].sort((a, b) => b[1][1] - a[1][1]).slice(0, 20);
+    $("#ltags").innerHTML = (st.tag ? `<button class="tag on" data-t="">${esc(label)} <span aria-hidden="true">×</span><span class="sr-only">, remove this filter</span></button>` : "") + tags.filter(([t]) => t !== st.tag).map(([t, [l, n]]) => `<button class="tag" data-t="${esc(t)}">${esc(l)} <span class="desc">${n}</span></button>`).join("");
     const qs = `?tag=${enc(st.tag)}&kind=${enc(st.kind)}`; $("#xb").href = "/api/library/export.bib" + qs; $("#xr").href = "/api/library/export.ris" + qs; $("#xc").href = "/api/library/export.csl.json" + qs;
     fixLinks($("#lres"));
   };
   let t; $("#lq").oninput = e => { clearTimeout(t); t = setTimeout(() => { st.q = e.target.value; run(); }, 160); };
   $("#lk").onchange = e => { st.kind = e.target.value; run(); };
+  $("#lp").onchange = e => { st.problem = e.target.value; run(); };
+  $("#ls").onchange = e => { st.status = e.target.value; history.replaceState(null, "", st.status === "indexed" ? "#new" : location.pathname + location.search); run(); };
   $("#ltags").onclick = e => { const b = e.target.closest("button[data-t]"); if (!b) return; st.tag = b.dataset.t; run(); };
   await run();
 }
@@ -1096,9 +1135,10 @@ async function pLibraryItem(id){
   $("#app").innerHTML = `<div class="crumbs"><a href="${L("/library")}" data-link>Library</a> / ${LIBKIND[i.kind]}</div>
   <h1 class="page" style="max-width:24em">${esc(i.title)}</h1>
   <p class="lede" style="font-size:17px">${[i.authors, i.source, i.published].filter(Boolean).map(esc).join(". ")}</p>
-  <div class="article">${i.summary ? `<p class="statement">${esc(i.summary)}</p><p class="desc">Summary by ${esc(i.summary_by || "the Ignition editors")}.</p>` : ""}
+  <div class="article">${i.status === "indexed" ? `<p class="statement">Ignition has not summarised this entry yet. The title, authors and date come from the source; read the work there.</p>` : i.summary ? `<p class="statement">${esc(i.summary)}</p><p class="desc">Summary by ${esc(i.summary_by || "the Ignition editors")}.</p>` : ""}
   <div class="links" style="font-size:15px">${i.kind !== "report" ? `<a class="btn sm" href="${esc(i.url)}" rel="noopener">Read at the source</a>` : ""}${i.code_url ? `<a class="btn ghost sm" href="${esc(i.code_url)}" rel="noopener">Code</a>` : ""}${i.data_url ? `<a class="btn ghost sm" href="${esc(i.data_url)}" rel="noopener">Data</a>` : ""}${i.doi ? `<a class="btn ghost sm" href="https://doi.org/${esc(i.doi)}" rel="noopener">DOI ${esc(i.doi)}</a>` : ""}</div>
-  <h2>Tags</h2><div class="tags">${(i.tags || "").split(" ").filter(Boolean).map(t => `<a class="tag" href="${L("/library")}" data-link data-tag="${esc(t)}">${esc(t)}</a>`).join("")}</div>
+  ${(i.problems || []).length ? `<h2>Bears on</h2><div class="tags">${i.problems.map(pid => `<a class="tag" href="${L("/problems/" + pid)}" data-link>${pid}</a>`).join("")}</div>` : ""}
+  ${(i.tag_list || []).some(t => !t.tag.startsWith("problem:")) ? `<h2>Tags</h2><div class="tags">${i.tag_list.filter(t => !t.tag.startsWith("problem:")).map(t => `<a class="tag" href="${L("/library")}" data-link data-tag="${esc(t.tag)}">${esc(t.label)}</a>`).join("")}</div>` : ""}
   <h2>Cite</h2><pre id="bib">${esc(d.bibtex)}</pre><p style="margin-top:8px">${copyBtn("bib")}</p>
   ${d.file ? `<p class="desc">This entry is <span class="mono">${esc(d.file)}</span> in the records repository. Corrections are pull requests.</p>` : ""}</div>
   ${d.related.length ? `<section style="margin-top:40px"><h2>Related</h2>${libList(d.related)}</section>` : ""}`;

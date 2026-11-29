@@ -91,9 +91,9 @@ def main() -> None:
         for p in ("/api/stats", "/api/catalog", "/api/boards", "/api/solvers", "/api/activity", "/api/dead-ends",
                   "/api/commits", "/api/formats", "/api/artifacts", "/api/problems", "/api/reports", "/api/brand"):
             api(p)
-        lib = api("/api/library?limit=200", "/api/library")
-        api("/api/library/new?limit=300", "/api/library/new")
-        for it in lib["items"]:
+        lib = api("/api/library?limit=10000", "/api/library")
+        new = api("/api/library/new?limit=10000", "/api/library/new")
+        for it in lib["items"] + new["items"]:
             api(f"/api/library/{it['id']}")
         reports = get("/api/reports").json()["reports"]
         for r in reports:
@@ -147,7 +147,7 @@ def main() -> None:
 
         idx = _search.rebuild(st, _content.reports_cached(_repo))
         meta = idx.export(out / "api")
-        index = [{"kind": d["kind"], "label": d["label"], "path": d["path"],
+        index = [{"kind": d["kind"], "label": d["label"], "path": d["path"], "keys": d.get("keys") or [],
                   "text": (d["label"] + " " + d["text"][:400]).lower()} for d in idx.docs]
         (out / "api" / "search-index.json").write_text(json.dumps(index, separators=(",", ":")))
         print(json.dumps({"search_docs": len(idx.docs), "semantic": meta["model"]}))
@@ -161,7 +161,7 @@ def main() -> None:
             page(f"/problems/{pb['id']}")
         for b in BOARDS:
             page(f"/board/{b}")
-        for it in lib["items"]:
+        for it in lib["items"] + new["items"]:
             if it["kind"] != "report":
                 page(f"/library/{it['id']}")
         for r in reports:

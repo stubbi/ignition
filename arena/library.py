@@ -37,6 +37,7 @@ FORMAT = "library-item.v1"
 KINDS = ("paper", "news", "code", "dataset", "report")
 KIND_LABEL = {"paper": "Paper", "news": "News", "code": "Code", "dataset": "Dataset", "report": "Ignition report"}
 USER_AGENT = "ignition.cafe library ingester (mailto:library@ignition.cafe)"
+LIBRARY_NAME, LIBRARY_EMAIL = "Ignition library", "library@ignition.cafe"
 # Without an Accept header some sites (the FIA's, for one) answer a script with an HTML page instead of the feed.
 ACCEPT = "application/rss+xml, application/atom+xml, application/xml;q=0.9, application/json;q=0.9, */*;q=0.8"
 
@@ -204,10 +205,12 @@ SEED: list[dict] = [
          summary="Fourth edition, released at the World Fusion Energy Group meeting in Vienna on 12 November. Counts 174 "
                  "operating, planned or under-construction fusion facilities, up from 134 in 2022.",
          tags="policy industry"),
-    dict(kind="news", title="Pacific Fusion receives New Mexico's first private fusion tritium licence", source="Pacific Fusion",
+    dict(kind="news", title="Pacific Fusion receives a radioactive materials licence for its New Mexico campus",
+         source="Pacific Fusion",
          published="2026-11",
          url="https://www.pacificfusion.com/resources/pacific-fusion-secures-key-license-to-advance-clean-fusion-energy-in-new-mexico",
-         summary="Covers possession and use of tritium at the company's Albuquerque campus.", tags="pulsed-power regulation"),
+         summary="The company describes it as the first radioactive materials licence New Mexico has issued to a private "
+                 "fusion company; it covers the Albuquerque campus.", tags="pulsed-power regulation"),
     dict(kind="news", title="TAE upgrades its Norm machine toward 100 million degrees", source="TAE Technologies", published="2026-11",
          url="https://tae.com/tae-technologies-upgrades-norm-fusion-reactor-to-underpin-commercial-development/",
          summary="New fuelling, higher-power neutral beams and RF heating, with the 100 million degree target at "
@@ -311,13 +314,12 @@ def add(store: Store, item: dict, added_by: str = "ignition", repo=None, message
 
 
 def commit_staged(repo, message: str) -> str | None:
-    """One commit for everything a collection run staged under library/; None when nothing changed."""
-    from .repo import BOT_EMAIL, BOT_NAME
-
+    """One commit for everything a collection run staged under library/; None when nothing changed. The library
+    collector is its author, so the history says which program added an entry."""
     with repo.lock:
         if not repo.git("diff", "--cached", "--name-only", "--", "library").strip():
             return None
-        return repo._commit(message, BOT_NAME, BOT_EMAIL, _now(), _now())
+        return repo._commit(message, LIBRARY_NAME, LIBRARY_EMAIL, _now(), _now())
 
 
 def write_repo(repo, it: dict, message: str | None = None, commit: bool = True) -> str:
@@ -416,6 +418,70 @@ def related(store: Store, iid: str, k: int = 6) -> list[dict]:
     return [r for _, _, r in sorted(scored, key=lambda x: (-x[0], x[1]), reverse=False)[:k]]
 
 
+# ---------------------------------------------------------------------- which problems an entry bears on
+# Tags that name a problem's track or an earlier internal id say so directly; otherwise specific terms in the title,
+# summary and tags decide. Terms are chosen to be specific: a word that also appears in unrelated work (transport,
+# prediction, material) is only used inside a phrase. tests/test_knowledge.py pins the rule with examples.
+PROBLEM_TAGS = {"s1-geometrical": "P1", "s2-simple-to-build": "P1", "s3-mhd-stable": "P1", "n1-coils-certified": "P4",
+                "n2-alpha-confinement": "P2", "n3-breeding-blanket": "P8", "n5-tokamak-scenario": "P6",
+                "n6-plasma-prediction": "P7", "lean-grad-small-n": "P11", "lean-quasisymmetry": "P12"}
+PROBLEM_TERMS = {
+    "P1": r"quasi-?isodynamic|stellarator (?:optimi[sz]\w*|design|boundar\w*)|constellaration|plasma boundar\w*",
+    "P2": r"alpha[- ]particle|energetic[- ]particle|fast[- ](?:ion|particle)s?\b|collisionless (?:orbit|loss)",
+    "P3": r"turbulen\w*|gyrokinetic|anomalous transport|\bITG\b|trapped[- ]electron mode|heat transport",
+    "P4": r"\bcoils?\b|coil ?sets?|winding surface|\bHTS\b|high[- ]temperature supercond\w*|superconducting magnet|"
+          r"toroidal field magnet",
+    "P5": r"divertor|power exhaust|scrape[- ]off|\bdetach\w*|plasma[- ]facing|heat (?:load|flux)e?s? (?:on|to|at)",
+    "P6": r"operating scenario|plasma scenario|ramp[- ]up|current drive|burn control|\bH-mode\b|pedestal",
+    "P7": r"disruption|plasma prediction|surrogate model|digital twin|predict\w* (?:of )?(?:the )?plasma",
+    "P8": r"tritium|breeding|blanket|fuel cycle",
+    "P9": r"irradiat\w*|neutron damage|displacement damage|\btungsten\b|structural material|reduced[- ]activation|"
+          r"embrittl\w*|helium bubble|fusion materials?",
+    "P10": r"cost of electricity|levelized|\bLCOE\b|cost model|capital cost|plant cost|fusion economics",
+    "P11": r"grad'?s conjecture|magnetohydrostatic|(?:three-dimensional|3-?d) (?:mhd |ideal-mhd )?equilibri\w*|"
+           r"nested (?:flux )?surfaces|force[- ]free",
+    "P12": r"quasi-?symmetr\w*|quasi-?helical|quasi-?axisymmetr\w*",
+}
+_TERMS = {pid: re.compile(rx, re.I) for pid, rx in PROBLEM_TERMS.items()}
+TAG_LABELS = {"s1-geometrical": "P1, track S1", "s2-simple-to-build": "P1, track S2", "s3-mhd-stable": "P1, track S3",
+              "n1-coils-certified": "P4, coils", "n2-alpha-confinement": "P2, alpha particles",
+              "n3-breeding-blanket": "P8, breeding blanket", "n5-tokamak-scenario": "P6, operating scenario",
+              "n6-plasma-prediction": "P7, plasma prediction", "lean-grad-small-n": "P11, Lean",
+              "lean-quasisymmetry": "P12, Lean", "hts": "HTS magnets", "frc": "field-reversed configuration",
+              "iter": "ITER", "autoresearch": "automated research", "codes": "code"}
+HIDDEN_TAGS = {"t1", "t2", "journal", "arxiv", "news", "dataset", "verifier"}
+
+
+def problems_for(it: dict) -> list[str]:
+    """The Ignition Problems an entry bears on, in problem order."""
+    tags = (it.get("tags") or "").split()
+    found = {PROBLEM_TAGS[t] for t in tags if t in PROBLEM_TAGS}
+    text = " ".join(str(it.get(k) or "") for k in ("title", "summary")) + " " + " ".join(tags)
+    found |= {pid for pid, rx in _TERMS.items() if rx.search(text)}
+    return sorted(found, key=lambda p: int(p[1:]))
+
+
+def tag_list(it: dict) -> list[dict]:
+    """Tags a reader can understand, with problems first."""
+    out = [{"tag": f"problem:{p}", "label": p} for p in problems_for(it)]
+    out += [{"tag": t, "label": TAG_LABELS.get(t, t.replace("-", " "))} for t in (it.get("tags") or "").split()
+            if t not in HIDDEN_TAGS and not (t in PROBLEM_TAGS and not t.startswith("s"))]
+    return out
+
+
+def for_problem(store: Store, pid: str, k: int = 12) -> list[dict]:
+    """Entries that bear on a problem: summarised ones first (papers, codes, datasets, then news), then the newest
+    not yet summarised."""
+    ensure(store)
+    rows = [r for r in store.q("SELECT * FROM library WHERE status IN ('listed', 'indexed') AND kind<>'report'")
+            if pid in problems_for(r)]
+    kind_order = {"paper": 0, "code": 1, "dataset": 2, "news": 3}
+    newest = sorted(rows, key=lambda r: r["published"] or "", reverse=True)
+    listed = sorted((r for r in newest if r["status"] == "listed"), key=lambda r: kind_order.get(r["kind"], 4))
+    new = [r for r in newest if r["status"] != "listed"]
+    return (listed + new)[:k]
+
+
 def for_board(store: Store, board: str, k: int = 12) -> list[dict]:
     order = "CASE kind WHEN 'paper' THEN 0 WHEN 'code' THEN 1 WHEN 'dataset' THEN 2 ELSE 3 END, published DESC"
     ensure(store)
@@ -488,6 +554,98 @@ JOURNALS: list[dict] = [
     {"issn": "0022-3778", "name": "Journal of Plasma Physics", "match": True},
 ]
 NEWS_TERMS = re.compile(r"fusion|tokamak|stellarator|\bITER\b|plasma|tritium", re.I)
+# Not references: adverts for jobs, internships, events and newsletters that some feeds carry.
+NOT_REFERENCE = re.compile(r"\b(?:intern(?:ship)?s?|vacanc(?:y|ies)|careers? fairs?|webinars?|"
+                           r"register (?:now|today)|call for (?:applications|abstracts|papers|nominations))\b", re.I)
+TRACKING = re.compile(r"^(?:utm_\w+|mc_cid|mc_eid|fbclid|gclid|_hsenc|_hsmi|mkt_tok|icid|cmpid)$", re.I)
+PUBLISHERS = {"economist.com": "The Economist", "asia.nikkei.com": "Nikkei Asia", "nikkei.com": "Nikkei",
+              "tehrantimes.com": "Tehran Times", "world-nuclear-news.org": "World Nuclear News",
+              "ans.org": "ANS Nuclear Newswire", "reuters.com": "Reuters", "bloomberg.com": "Bloomberg",
+              "ft.com": "Financial Times", "nature.com": "Nature", "science.org": "Science", "iaea.org": "IAEA",
+              "iter.org": "ITER", "energy.gov": "US Department of Energy", "techcrunch.com": "TechCrunch",
+              "bbc.co.uk": "BBC", "bbc.com": "BBC", "nytimes.com": "The New York Times", "wsj.com": "The Wall Street Journal",
+              "theguardian.com": "The Guardian", "physicsworld.com": "Physics World", "news.mit.edu": "MIT News",
+              "fusionindustryassociation.org": "Fusion Industry Association", "cnbc.com": "CNBC",
+              "washingtonpost.com": "The Washington Post", "axios.com": "Axios", "neimagazine.com": "Nuclear Engineering International",
+              "interestingengineering.com": "Interesting Engineering", "nucnet.org": "NucNet",
+              "businesswire.com": "Business Wire", "prnewswire.com": "PR Newswire", "thefusionreport.substack.com": "The Fusion Report"}
+
+
+def clean_url(url: str) -> str:
+    """https, and without tracking parameters (newsletter and campaign ids)."""
+    u = urllib.parse.urlsplit(re.sub(r"^http://", "https://", (url or "").strip()))
+    q = [(k, v) for k, v in urllib.parse.parse_qsl(u.query, keep_blank_values=True) if not TRACKING.match(k)]
+    return urllib.parse.urlunsplit((u.scheme, u.netloc, u.path, urllib.parse.urlencode(q), ""))
+
+
+def url_key(url: str) -> str:
+    """Two links to the same page compare equal: no scheme, no www, no trailing slash, no tracking."""
+    u = urllib.parse.urlsplit(clean_url(url))
+    return (u.netloc.lower().removeprefix("www.") + u.path.rstrip("/") + ("?" + u.query if u.query else "")).lower()
+
+
+def publisher(url: str, fallback: str) -> str:
+    """Who published a linked page: a feed that collects other outlets' articles is not their source."""
+    host = (urllib.parse.urlsplit(url).hostname or "").lower().removeprefix("www.")
+    for h in sorted(PUBLISHERS, key=len, reverse=True):
+        if host == h or host.endswith("." + h):
+            return PUBLISHERS[h]
+    return host or fallback
+
+
+GENERIC = frozenset("""fusion energy nuclear power plasma first world worlds national government industry program
+programme news week says machine machines reactor reactors startup start selected launches launch unveils announces
+releases release strategy roadmap development market framework convening secures licence license campus about working
+could needed would will with from that this their into over after more than year years plans plan heat gets tech
+technology company companies global international research science scientists major new key million millions
+billion billions degrees support wins record records""".split())
+
+
+def story_words(title: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z0-9]+", (title or "").lower().replace("’", "'")) if len(w) >= 4
+            and w not in GENERIC and not w.isdigit()}
+
+
+def same_story(a: dict, b: dict, days: int = 3) -> bool:
+    """Two news items about one event: the same page, the same title, or a distinctive word in common within a
+    few days (France, IAEA, Helical; not fusion or energy). Different outlets' coverage counts as one entry."""
+    if url_key(a["url"]) == url_key(b["url"]):
+        return True
+    ta, tb = title_key(a["title"]), title_key(b["title"])
+    if len(ta) >= 20 and ta == tb:
+        return True
+    def day(v: str):
+        v = (v or "")[:10]
+        try:
+            return datetime.fromisoformat(v if len(v) == 10 else v + "-15")  # a month alone: its middle
+        except ValueError:
+            return None
+
+    da, db = day(a.get("published")), day(b.get("published"))
+    if da is None or db is None:
+        return False
+    exact = len((a.get("published") or "")[:10]) == 10 and len((b.get("published") or "")[:10]) == 10
+    near_in_time = abs((da - db).days) <= days if exact else (a.get("published") or "")[:7] == (b.get("published") or "")[:7]
+    return near_in_time and bool(story_words(a["title"]) & story_words(b["title"]))
+
+
+def known_news(store: Store, url: str, title: str, published: str = "") -> bool:
+    new = {"url": url, "title": title, "published": published}
+    return any(same_story(new, r) for r in store.q("SELECT url, title, published FROM library WHERE kind='news'"))
+
+
+def _license(w: dict) -> str | None:
+    """The licence OpenAlex records for the open copy (cc-by -> CC BY); open access alone is not a licence."""
+    lic = ((w.get("best_oa_location") or {}).get("license") or (w.get("primary_location") or {}).get("license") or "")
+    return lic.upper().replace("CC-", "CC ").replace("-", " ") if lic.startswith("cc") else (lic or None)
+
+
+def _byline(w: dict) -> str:
+    """Authors as the paper prints them (raw_author_name), not OpenAlex's profile names."""
+    names = [(a.get("raw_author_name") or (a.get("author") or {}).get("display_name") or "").strip()
+             for a in w.get("authorships") or []]
+    names = [x for x in names if x]
+    return "; ".join(names[:12]) + ("; et al." if len(names) > 12 else "")
 FUSION_TERMS = re.compile(r"fusion|tokamak|stellarator|confinement|divertor|tritium|burning plasma|iter\b|"
                           r"magnetic island|flux surface|gyrokinetic|edge localized|elm\b|disruption|blanket|"
                           r"plasma-facing|neutron", re.I)
@@ -613,12 +771,13 @@ def ingest_feeds(store: Store, repo=None, days: int = 30) -> int:
             date = _date(next((c.text for c in it if c.tag.endswith(("pubDate", "updated", "published", "date"))), ""))
             if not title or not link.startswith("http") or (date and date < cutoff):
                 continue
-            if feed.get("match") and not NEWS_TERMS.search(title):
+            if (feed.get("match") and not NEWS_TERMS.search(title)) or NOT_REFERENCE.search(title):
                 continue
-            link = re.sub(r"^http://", "https://", link)
-            if store.q("SELECT 1 FROM library WHERE url=?", (link,)):
+            link = clean_url(link)
+            if known_news(store, link, title, date):
                 continue
-            add(store, {"kind": "news", "title": title, "url": link, "published": date, "source": feed["source"],
+            add(store, {"kind": "news", "title": title, "url": link, "published": date,
+                        "source": publisher(link, feed["source"]),
                         "summary": "", "tags": "news", "status": "indexed"},
                 added_by="feed-ingester", repo=repo, commit=False)
             n += 1
@@ -635,7 +794,8 @@ def ingest_journals(store: Store, days: int = 10, repo=None) -> int:
         while cursor:
             url = "https://api.openalex.org/works?" + urllib.parse.urlencode({
                 "filter": f"primary_location.source.issn:{j['issn']},from_publication_date:{since},type:article",
-                "select": "id,doi,title,publication_date,authorships,open_access,cited_by_count,primary_location",
+                "select": "id,doi,title,publication_date,authorships,open_access,cited_by_count,primary_location,"
+                          "best_oa_location",
                 "per-page": 100, "cursor": cursor, "mailto": "editors@ignition.cafe"})
             try:
                 d = json.loads(_get(url, 60))
@@ -649,17 +809,15 @@ def ingest_journals(store: Store, days: int = 10, repo=None) -> int:
                     continue
                 if store.q("SELECT 1 FROM library WHERE lower(doi)=?", (doi.lower(),)) or known_title(store, title):
                     continue
-                names = [a.get("author", {}).get("display_name") or "" for a in w.get("authorships") or []]
-                authors = "; ".join(x for x in names[:12] if x) + ("; et al." if len(names) > 12 else "")
+                authors = _byline(w)
                 low = title.lower()
                 tags = {t for k, t in AUTO_TAGS.items() if k in low} | {"journal"}
-                oa = (w.get("open_access") or {}).get("oa_url")
                 add(store, {"kind": "paper", "title": title, "authors": authors, "published": w.get("publication_date"),
                             "source": j["name"], "url": f"https://doi.org/{doi}", "doi": doi,
                             "code_url": None, "data_url": None, "ext_id": w.get("id"),
                             "cited_by": int(w.get("cited_by_count") or 0), "summary": "",
                             "summary_by": "", "tags": " ".join(sorted(tags)), "status": "indexed",
-                            "license": "open access" if oa else None},
+                            "license": _license(w)},
                     added_by="journal-ingester", repo=repo, commit=False)
                 n += 1
             cursor = (d.get("meta") or {}).get("next_cursor")
@@ -676,6 +834,72 @@ def collect(store: Store, repo, days: int = 10) -> dict:
     got["commit"] = commit_staged(repo, f"Library: collect {total} new entries ({', '.join(f'{v} {k}' for k, v in got.items())})\n\n"
                                         "Collected automatically and listed as not yet summarised.") if total else None
     return got
+
+
+def repair(store: Store, repo) -> dict:
+    """Bring collected entries up to the current rules in one commit: bylines and licences from OpenAlex, clean
+    links and the real publisher for news, one entry per story (other outlets kept as `also`), no adverts.
+    Curated entries are kept and only gain `also` links."""
+    files = {}
+    for f in sorted((repo.path / "library").glob("*/*.json")):
+        d = json.loads(f.read_text())
+        files[d["id"]] = (f, d)
+    touched, removed = set(), []
+    for iid, (f, d) in list(files.items()):
+        if d.get("status") != "indexed":
+            continue
+        if d.get("license") == "open access":
+            d.pop("license"); touched.add(iid)
+        if d["kind"] == "news":
+            url = clean_url(d["url"])
+            src = publisher(url, d.get("source") or "")
+            if (url, src) != (d["url"], d.get("source")):
+                d["url"], d["source"] = url, src; touched.add(iid)
+            if NOT_REFERENCE.search(d["title"]):
+                removed.append(iid)
+    news = sorted((d for iid, (f, d) in files.items() if d["kind"] == "news" and iid not in removed),
+                  key=lambda d: (d.get("status") != "listed", d.get("added") or 0, d["id"]))
+    kept: list[dict] = []
+    for d in news:
+        home = None if d.get("status") == "listed" else next((k for k in kept if same_story(k, d)), None)
+        if home is None:
+            kept.append(d)
+            continue
+        if d.get("status") == "indexed":
+            also = home.setdefault("also", [])
+            if not any(url_key(a["url"]) == url_key(d["url"]) for a in also) and url_key(d["url"]) != url_key(home["url"]):
+                also.append({"url": d["url"], "source": d.get("source") or publisher(d["url"], "")})
+            removed.append(d["id"]); touched.add(home["id"])
+    dois = [d["doi"] for iid, (f, d) in files.items() if d.get("status") == "indexed" and d.get("doi")]
+    for i in range(0, len(dois), 40):
+        url = "https://api.openalex.org/works?" + urllib.parse.urlencode({
+            "filter": "doi:" + "|".join(dois[i:i + 40]), "per-page": 50, "mailto": "editors@ignition.cafe",
+            "select": "doi,authorships,best_oa_location,primary_location"})
+        for w in json.loads(_get(url, 60)).get("results") or []:
+            doi = (w.get("doi") or "").removeprefix("https://doi.org/").lower()
+            for iid, (f, d) in files.items():
+                if (d.get("doi") or "").lower() == doi and d.get("status") == "indexed":
+                    by, lic = _byline(w), _license(w)
+                    if by and by != d.get("authors"):
+                        d["authors"] = by; touched.add(iid)
+                    if lic != d.get("license"):
+                        if lic:
+                            d["license"] = lic
+                        else:
+                            d.pop("license", None)
+                        touched.add(iid)
+        time.sleep(0.2)
+    with repo.lock:
+        for iid in sorted(touched - set(removed)):
+            f, d = files[iid]
+            f.write_text(json.dumps({k: v for k, v in d.items() if v not in (None, "")}, indent=2, ensure_ascii=False) + "\n")
+        for iid in sorted(set(removed)):
+            files[iid][0].unlink()
+        repo.git("add", "-A", "library")
+    sha = commit_staged(repo, f"Library: repair collected entries ({len(touched - set(removed))} corrected, "
+                              f"{len(set(removed))} removed)\n\nBylines and licences from OpenAlex, the publisher of each "
+                              "news link, links without tracking parameters, one entry per story, no adverts.")
+    return {"corrected": len(touched - set(removed)), "removed": sorted(set(removed)), "commit": sha}
 
 
 def seed(store: Store, repo=None) -> int:
@@ -705,7 +929,8 @@ def seed(store: Store, repo=None) -> int:
 
 def main() -> None:
     ap = argparse.ArgumentParser(prog="arena.library")
-    ap.add_argument("cmd", choices=["seed", "sync", "collect", "arxiv", "journals", "openalex", "feeds", "export"])
+    ap.add_argument("cmd", choices=["seed", "sync", "collect", "repair", "arxiv", "journals", "openalex", "feeds",
+                                    "export"])
     ap.add_argument("--db", default=os.environ.get("ARENA_DB", "ignition.db"))
     ap.add_argument("--repo", default=os.environ.get("ARENA_REPO"))
     ap.add_argument("--days", type=int, default=7)
@@ -724,6 +949,8 @@ def main() -> None:
         print(json.dumps({"indexed": sync_repo(repo, store)}))
     elif a.cmd == "collect":
         print(json.dumps(collect(store, repo, a.days)))
+    elif a.cmd == "repair":
+        print(json.dumps(repair(store, repo)))
     elif a.cmd == "arxiv":
         print(json.dumps({"arxiv": ingest_arxiv(store, a.days, repo=repo)}))
     elif a.cmd == "journals":

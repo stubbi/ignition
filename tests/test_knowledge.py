@@ -182,3 +182,83 @@ def test_report_and_library_pages_carry_honest_structured_data(world):
     _, _, _, ld = content.meta(f"/library/{iid}", "https://x", st, repo, "ignition.cafe")
     assert ld[0]["@type"] == "WebPage" and ld[0]["about"]["@type"] == "ScholarlyArticle"
     assert ld[0]["url"] == f"https://x/library/{iid}"
+
+
+def test_entries_are_linked_to_the_problems_they_bear_on():
+    cases = {"Coil complexity of stellarators": ["P4"], "Divertor heat loads in a tokamak": ["P5"],
+             "Gyrokinetic simulations of ITG turbulence in W7-X": ["P3"],
+             "Tritium breeding ratio of a lithium-lead blanket": ["P8"], "Counterexamples to Grad's conjecture": ["P11"],
+             "Precise quasisymmetry in a volume": ["P12"], "Machine learning disruption prediction on JET": ["P7"],
+             "Neutron irradiation of tungsten": ["P9"], "Levelized cost of electricity of fusion power plants": ["P10"],
+             "Alpha particle losses in quasi-isodynamic stellarators": ["P1", "P2"],
+             "France launches roadmap for fusion energy development": [], "Transport of goods by rail": []}
+    for title, want in cases.items():
+        assert lib.problems_for({"title": title}) == want, title
+    assert lib.problems_for({"title": "x", "tags": "n3-breeding-blanket s2-simple-to-build"}) == ["P1", "P8"]
+    labels = [t["label"] for t in lib.tag_list({"title": "x", "tags": "s1-geometrical t2 journal coils"})]
+    assert labels == ["P1", "P4", "P1, track S1", "coils"]
+
+
+def test_collected_links_are_clean_and_one_story_is_one_entry():
+    assert lib.clean_url("http://www.x.org/a?mc_cid=1&mc_eid=2&id=5&utm_source=n") == "https://www.x.org/a?id=5"
+    assert lib.url_key("https://www.x.org/a/") == lib.url_key("http://x.org/a")
+    assert lib.publisher("https://asia.nikkei.com/p", "Fusion Industry Association") == "Nikkei Asia"
+    assert lib.publisher("https://unknown.example/p", "Feed") == "unknown.example"
+    assert lib.NOT_REFERENCE.search("FIA Spring Internship Opportunities")
+    assert not lib.NOT_REFERENCE.search("Fusion job openings reach a new high of 887")
+    a = {"url": "https://a.org/1", "title": "France sets out a ten-year national fusion roadmap", "published": "2026-11"}
+    b = {"url": "https://b.org/2", "title": "France Announces National Fusion Energy Strategy", "published": "2026-11-18"}
+    c = {"url": "https://c.org/3", "title": "TAE upgrades its Norm machine toward 100 million degrees", "published": "2026-11"}
+    d = {"url": "https://d.org/4", "title": "Helical Fusion wins up to about $126 million", "published": "2026-11-18"}
+    assert lib.same_story(a, b) and not lib.same_story(c, d) and not lib.same_story(a, d)
+    assert lib._byline({"authorships": [{"raw_author_name": "Y. Ohtani", "author": {"display_name": "Ohtani Yoshiaki"}}]}) \
+        == "Y. Ohtani"
+    assert lib._license({"best_oa_location": {"license": "cc-by"}}) == "CC BY" and lib._license({}) is None
+
+
+def test_ids_and_titles_rank_first(world):
+    st, repo = world
+    idx = search.Index(search.documents(st, reports.load(repo)), None)
+    assert idx.search("P4", mode="lexical")[0]["id"] == "problem:P4"
+    assert idx.search("s1", mode="lexical")[0]["id"] == "track:s1-geometrical"
+    assert idx.search("quasi-isodynamic", mode="lexical")[0]["id"] == "problem:P1"
+
+
+def test_mcp_library_tools_work_against_the_static_site(world, tmp_path):
+    import asyncio
+
+    import httpx
+
+    from arena import mcp_server
+
+    st, repo = world
+    items = [content._public(i) for i in st.q("SELECT * FROM library WHERE kind<>'report'")]
+    idx = search.Index(search.documents(st, reports.load(repo)), None)
+    idx.export(tmp_path)
+    files = {"/api/library.json": {"items": items[:5], "total": 5}, "/api/library/new.json": {"items": items[5:], "total": 1},
+             "/api/search-docs.json": json.loads((tmp_path / "search-docs.json").read_text()),
+             "/api/search-meta.json": json.loads((tmp_path / "search-meta.json").read_text())}
+    files[f"/api/library/{items[-1]['id']}.json"] = {"item": items[-1], "bibtex": "@misc{x}", "related": []}
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=files[req.url.path]) if req.url.path in files else httpx.Response(404, text="no")
+
+    api = mcp_server.Api("https://static.example", httpx.AsyncClient(base_url="https://static.example",
+                                                                       transport=httpx.MockTransport(handler)))
+    mcp = mcp_server.build(api)
+
+    async def go():
+        coil = await mcp.call_tool("search_library", {"query": "coil benchmark", "limit": 3})
+        p4 = await mcp.call_tool("search_library", {"problem": "P4", "limit": 50})
+        one = await mcp.call_tool("get_library_item", {"item_id": items[-1]["id"]})
+        from mcp.server.mcpserver.exceptions import ToolError
+
+        with pytest.raises(ToolError, match="Find ids with search_library"):
+            await mcp.call_tool("get_library_item", {"item_id": "p-nothere"})
+        return coil, p4, one
+
+    coil, p4, one = asyncio.run(go())
+    coil, p4 = coil.structured_content["result"], p4.structured_content["result"]
+    assert coil[0]["title"].startswith("CoilStellaration") and "P4" in coil[0]["problems"]
+    assert p4 and all("P4" in i["problems"] for i in p4)
+    assert json.loads(one.content[0].text)["item"]["id"] == items[-1]["id"]

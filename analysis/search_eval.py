@@ -38,6 +38,10 @@ def main():
     reports = content.reports_cached(repo)
     cases = [(q, set(g)) for q, g in json.loads((ROOT / "tests" / "search_cases.json").read_text())]
     idx = search.Index(search.documents(st, reports), search.load_model())
+    known = {d["id"] for d in idx.docs}
+    missing = sorted({g for _, gold in cases for g in gold if g not in known})
+    if missing:  # a case whose answer is gone measures nothing; fix the case, not the score
+        raise SystemExit(f"gold answers not in the index: {missing}")
 
     def old_server(q):  # substring on problems and tracks, FTS on the library, as /api/search did
         ql, out = q.lower(), []

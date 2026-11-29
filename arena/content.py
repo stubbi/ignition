@@ -40,7 +40,11 @@ def startup(store, repo) -> None:
 
 
 def _public(it: dict) -> dict:
-    return {k: v for k, v in it.items() if v not in (None, "")}
+    out = {k: v for k, v in it.items() if v not in (None, "")}
+    if it.get("kind") != "report" and "title" in it:
+        out["problems"] = lib.problems_for(it)
+        out["tag_list"] = lib.tag_list(it)
+    return out
 
 
 def register(app, store, repo, base) -> None:
@@ -54,25 +58,28 @@ def register(app, store, repo, base) -> None:
         p = prob.by_id(pid)
         if not p:
             raise HTTPException(404, "unknown problem; see /api/problems")
-        tags = set(p["boards"])
-        reading = [_public(i) for b in tags for i in lib.for_board(store, b, 8)]
-        idx = search.ensure(store, lambda: reports_cached(repo))
-        for h in idx.related(f"problem:{pid}", 8, prefix="library:", kinds=("paper", "code", "dataset")):
-            it = lib.item(store, h["id"].split(":", 1)[1])
-            if it and it["status"] == "listed":
-                reading.append(_public(it))
-        seen, uniq = set(), []
-        for i in reading:
-            if i["id"] not in seen:
-                seen.add(i["id"])
-                uniq.append(i)
-        return {**p, "reading": uniq[:12]}
+        return {**p, "reading": [_public(i) for i in lib.for_problem(store, p["id"], 12)]}
 
     @app.get("/api/library")
     def api_library(q: str = "", kind: str | None = None, tag: str | None = None, year: str | None = None,
-                    sort: str = "relevance", limit: int = 30, offset: int = 0):
-        """Search papers, news, codes, datasets and reports. Ranked by bm25; facets for kind, year and tag."""
-        r = lib.search(store, q, kind, tag, year, sort, limit, offset)
+                    sort: str = "relevance", limit: int = 30, offset: int = 0, problem: str | None = None,
+                    status: str = "listed"):
+        """Search papers, news, codes, datasets and reports. Ranked by bm25; facets for kind, year and tag.
+        problem (e.g. P4) keeps entries that bear on that problem; status=indexed searches the entries not yet
+        summarised, status=all both."""
+        statuses = ("listed", "indexed") if status == "all" else (status,)
+        if problem:
+            pid = problem.strip().upper()
+            rows = []
+            for st in statuses:
+                rows += lib.search(store, q, kind, tag, year, sort, 1000, 0, status=st)["items"]
+            rows = [i for i in rows if pid in lib.problems_for(i)]
+            r = {"total": len(rows), "items": rows[offset:offset + limit], "facets": {}}
+        elif len(statuses) == 1:
+            r = lib.search(store, q, kind, tag, year, sort, limit, offset, status=statuses[0])
+        else:
+            rows = [i for st in statuses for i in lib.search(store, q, kind, tag, year, sort, 1000, 0, status=st)["items"]]
+            r = {"total": len(rows), "items": rows[offset:offset + limit], "facets": {}}
         r["items"] = [_public(i) for i in r["items"]]
         return r
 
@@ -127,7 +134,11 @@ def register(app, store, repo, base) -> None:
 
     @app.get("/api/board/{bid}/reading")
     def api_board_reading(bid: str):
-        return {"board": bid, "items": [_public(i) for i in lib.for_board(store, bid)]}
+        items = lib.for_board(store, bid)
+        pid = lib.PROBLEM_TAGS.get(bid)
+        if pid:
+            items += [i for i in lib.for_problem(store, pid, 12) if i["id"] not in {x["id"] for x in items}]
+        return {"board": bid, "items": [_public(i) for i in items[:12]]}
 
     @app.get("/api/reports")
     def api_reports():
