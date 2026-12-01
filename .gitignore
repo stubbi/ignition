@@ -10,3 +10,6 @@ _site/
 records/
 qa/
 .pytest_cache/
+clarity-report.md
+clarity-failures.md
+clarity-proposed.md
