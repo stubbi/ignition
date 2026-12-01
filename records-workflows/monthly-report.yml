@@ -36,7 +36,12 @@ jobs:
           git config user.name "Ignition editors" && git config user.email "editors@ignition.cafe"
           (cd "$CODE" && python -I scripts/pinned.py arena.reports draft --month "$month" --repo "$RECORDS")
           (cd "$CODE" && python -I scripts/pinned.py arena.reports build --repo "$RECORDS" --slug "$month-state-of-fusion" --check)
-          git add reports && git commit -m "Reports: draft State of fusion for $month"
+          git add reports
+          if git diff --cached --quiet -- reports; then
+            echo "report for $month already matches the records; nothing to publish"
+            exit 0
+          fi
+          git commit -m "Reports: draft State of fusion for $month"
           git push -u origin "$branch"
           gh label create report --color 6B2FBF --description "Report drafts" 2>/dev/null || true
           gh pr create --title "State of fusion, $month (draft)" --label report \
