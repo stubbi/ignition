@@ -96,3 +96,23 @@ def test_push_failure_does_not_open_a_pr(publication):
     assert result.returncode != 0
     assert not git(remote, "for-each-ref", "refs/heads/report/")
     assert not marker.exists()
+
+
+def test_existing_remote_draft_exits_before_generation(publication, monkeypatch):
+    repo, remote, _, marker, _ = publication
+    git(repo, "push", "origin", "report/2026-11")
+    before = git(repo, "rev-parse", "HEAD")
+    date = Path(os.environ["PATH"].split(os.pathsep)[0]) / "date"
+    date.write_text("#!/bin/sh\necho 2026-11\n")
+    date.chmod(0o755)
+    monkeypatch.setenv("RECORDS", str(repo))
+    # Any attempt to generate instead of taking the existing-branch exit must fail.
+    monkeypatch.setenv("CODE", str(repo / "missing-code"))
+    script = yaml.safe_load(WORKFLOW.read_text())["jobs"]["draft"]["steps"][-1]["run"]
+    result = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", script],
+                            capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "draft for 2026-11 exists" in result.stdout
+    assert git(repo, "rev-parse", "HEAD") == before
+    assert git(remote, "rev-parse", "refs/heads/report/2026-11") == before
+    assert not marker.exists()
