@@ -680,11 +680,9 @@ def _arxiv_snippet(abstract: str) -> str:
             following = text[boundary.end():].lstrip()
             if word:
                 token = word[1]
-                if re.fullmatch(r"(?:[A-Za-z]\.)+[A-Za-z]", token):  # e.g., i.e.
+                if token.lower() in {"e.g", "i.e"}:
                     continue
-                if re.fullmatch(r"[A-Z]", token) and following[:1].isupper():
-                    continue
-                if token.lower() in {"al", "fig", "eq", "ref", "dr", "prof"} and following[:1].islower():
+                if token.lower() == "al" and following[:1].islower():
                     continue
         return prefix
     return text
