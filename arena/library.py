@@ -664,6 +664,30 @@ def _get(url: str, timeout: int = 60) -> bytes:
         return r.read()
 
 
+def _arxiv_snippet(abstract: str) -> str:
+    """A bounded first-sentence stub, keeping initials and citation abbreviations.
+
+    This is a conservative metadata heuristic, not a general sentence tokenizer.
+    Bracketed citations and parenthetical examples may contain several periods.
+    """
+    text = " ".join(abstract.split())[:400]
+    for boundary in re.finditer(r'''[.!?]["'’”)\]]*(?=\s|$)''', text):
+        prefix = text[:boundary.end()]
+        if prefix.count("(") > prefix.count(")") or prefix.count("[") > prefix.count("]"):
+            continue
+        if text[boundary.start()] == ".":
+            word = re.search(r"([A-Za-z.]+)\.$", text[:boundary.start() + 1])
+            following = text[boundary.end():].lstrip()
+            if word:
+                token = word[1]
+                if token.lower() in {"e.g", "i.e"}:
+                    continue
+                if token.lower() == "al" and following[:1].islower():
+                    continue
+        return prefix
+    return text
+
+
 def ingest_arxiv(store: Store, days: int = 7, max_results: int = 300, repo=None) -> int:
     """arXiv API, newest first; one request per 3 s as arXiv asks. New items enter as 'indexed': public and
     searchable at once, with the CC0 abstract's first sentence as a stub until a summary is written."""
@@ -695,7 +719,7 @@ def ingest_arxiv(store: Store, days: int = 7, max_results: int = 300, repo=None)
             tags = {t for k, t in AUTO_TAGS.items() if k in low} | {"arxiv"}
             add(store, {"kind": "paper", "title": title, "authors": authors, "published": pub[:10], "source": "arXiv",
                         "url": f"https://arxiv.org/abs/{aid}", "arxiv": aid,
-                        "summary": re.split(r"(?<=[.!?])\s", abstract, maxsplit=1)[0][:400],
+                        "summary": _arxiv_snippet(abstract),
                         "summary_by": "arXiv abstract (CC0), first sentence", "tags": " ".join(sorted(tags)),
                         "status": "indexed"}, added_by="arxiv-ingester", repo=repo, commit=False)
             n += 1
