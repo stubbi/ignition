@@ -207,6 +207,17 @@ def period_of(meta: dict, folder: Path) -> tuple[str, str]:
     return (m.group(1), m.group(2)) if m else month_period(folder.name[:7])
 
 
+def cut_of(meta: dict) -> str | None:
+    """The last day a technical note takes records from: the end of `period` when the front matter gives one,
+    otherwise the day the note was published. A note with neither (a draft) follows the records as they are.
+    Like an issue of the report, a published note is cut there, so a submission that arrives later never
+    changes it; only a change to the records of that time does, and then the check fails until a dated
+    correction is made."""
+    m = re.fullmatch(r"\s*\d{4}-\d{2}-\d{2}\s+to\s+(\d{4}-\d{2}-\d{2})\s*", str(meta.get("period") or ""))
+    day = m.group(1) if m else str(meta.get("published") or "").strip()
+    return day if re.fullmatch(r"\d{4}-\d{2}-\d{2}", day) else None
+
+
 TEMPLATE = """---
 kind: state
 title: State of fusion, {name}
@@ -335,8 +346,10 @@ def _outputs(store, repo, folder: Path, meta: dict) -> dict[str, str]:
 
         root = Path(__file__).resolve().parent.parent
         tmp = Path(tempfile.mkdtemp())
+        until = cut_of(meta)
         subprocess.run([sys.executable, str(root / "analysis" / "note_001_s3_credit.py"), "--repo", str(repo.path),
-                        "--out", str(tmp / "note_001.json")], check=True, capture_output=True)
+                        "--out", str(tmp / "note_001.json"), *(["--until", until] if until else [])],
+                       check=True, capture_output=True)
         subprocess.run([sys.executable, str(root / "analysis" / "note_001_figures.py"), str(tmp / "note_001.json"),
                         str(tmp / "figures")], check=True, capture_output=True)
         out = {"data/note_001.json": (tmp / "note_001.json").read_text()}

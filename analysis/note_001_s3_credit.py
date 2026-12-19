@@ -4,6 +4,10 @@ Reproduce (reads the records repository directly; no database):
     python analysis/note_001_s3_credit.py --repo <records repo> --out note_001.json
 or, with the figures, `python -m arena.reports build --repo <records repo> --slug note-001-own-hypervolume`.
 
+A published note describes the records up to one day. `--until 2026-11-28` leaves out every submission made
+after that day (UTC); the report build passes the day the note was published, so a submission that arrives
+later does not rewrite it. Without `--until` the analysis takes the records as they are today.
+
 Each submission's points are its feasible points as recorded: objectives.json for imported entries, the
 receipt's per-boundary results for entries verified here. (The rebuilt index keeps only points that are on
 the community front, so it cannot give a submission's own hypervolume.)
@@ -26,6 +30,7 @@ import argparse
 import json
 import sys
 from collections import defaultdict
+from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -45,15 +50,24 @@ def kendall_tau(a: list[str], b: list[str]) -> float:
     return s / (n * (n - 1) / 2) if n > 1 else 1.0
 
 
-def from_records(repo: Path) -> tuple[list[dict], dict]:
-    """Accepted S3 submissions in the public view, in submission order, and each one's feasible points."""
+def end_of_day(day: str) -> float:
+    """The last second of a `YYYY-MM-DD` day in UTC, as the records store time."""
+    return datetime.fromisoformat(day).replace(hour=23, minute=59, second=59, tzinfo=timezone.utc).timestamp()
+
+
+def from_records(repo: Path, until: str | None = None) -> tuple[list[dict], dict]:
+    """Accepted S3 submissions in the public view, in submission order, and each one's feasible points. With
+    `until`, only those submitted up to the end of that day."""
     tol = BOARDS[BOARD].tolerance
+    last = end_of_day(until) if until else None
     subs, pts = [], {}
     for mf in sorted((repo / "submissions" / BOARD).glob("*/*/*/meta.json")):
         d = mf.parent
         m = json.loads(mf.read_text())
         rc = json.loads((d / "receipt.json").read_text()) if (d / "receipt.json").exists() else {}
         if rc.get("status") != "accepted" or (m.get("source") == "arena" and m.get("visibility") != "public"):
+            continue
+        if last is not None and m["created"] > last:
             continue
         subs.append({"id": m["id"], "handle": m["handle"], "created": m["created"]})
         if (d / "objectives.json").exists():
@@ -70,8 +84,9 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--repo", required=True, help="the records repository")
     ap.add_argument("--out", required=True)
+    ap.add_argument("--until", metavar="YYYY-MM-DD", help="leave out submissions made after this day (UTC)")
     a = ap.parse_args()
-    subs, pts = from_records(Path(a.repo))
+    subs, pts = from_records(Path(a.repo), a.until)
 
     own = defaultdict(float)
     moved = defaultdict(float)
