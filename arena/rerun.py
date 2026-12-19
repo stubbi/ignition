@@ -23,6 +23,8 @@ import concurrent.futures as cf
 import hashlib
 import json
 import os
+import re
+import subprocess
 import time
 from pathlib import Path
 
@@ -256,9 +258,29 @@ def plan(repo_path: str, shards: int = 40, budget: int = 300, audit: bool = Fals
 
 
 # ---------------------------------------------------------------------- run
+def code_commit() -> str | None:
+    """The commit of the code that is running, when it runs from its own git checkout, as every workflow's does."""
+    root = Path(__file__).resolve().parent.parent
+    try:
+        top = subprocess.run(["git", "-C", str(root), "rev-parse", "--show-toplevel", "HEAD"],
+                             capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    lines = top.stdout.split()
+    if top.returncode != 0 or len(lines) != 2 or Path(lines[0]).resolve() != root:
+        return None  # not a checkout of its own: a package directory, or a folder inside some other repository
+    return lines[1] if re.fullmatch(r"[0-9a-f]{40}", lines[1]) else None
+
+
 def _verifier_info() -> dict:
-    ref = os.environ.get("IGN_VERIFIER_REF")
-    return {"code": os.environ.get("IGN_VERIFIER_CODE", "https://github.com/stubbi/ignition"), "ref": ref}
+    """What a receipt says about the verifier that produced it. `ref` is what the workflow read from
+    verifier.lock.json, `commit` is the code that actually ran. A receipt that names one verifier and was produced
+    by another is worse than no receipt, so where both are known they must be the same commit."""
+    ref, commit = os.environ.get("IGN_VERIFIER_REF"), code_commit()
+    if ref is not None and commit is not None and ref != commit:
+        raise SystemExit(f"verifier.lock.json names {ref or 'no commit'}, but the code that is running is {commit}")
+    return {"code": os.environ.get("IGN_VERIFIER_CODE", "https://github.com/stubbi/ignition"), "ref": ref,
+            "commit": commit}
 
 
 def _one(board_id: str, b: dict, twice: bool) -> dict:
