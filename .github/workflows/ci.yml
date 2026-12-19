@@ -20,8 +20,36 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with: {python-version: "3.10", cache: pip}
       - run: pip install -r requirements.txt
+      # On a pull request the clarity fixture only builds the site; the next step measures and judges that build.
       - name: Tests (statements pinned to the reference code, verifier pipeline, site)
-        run: ARENA_FAKE_EVAL=1 python -m pytest -q
+        env:
+          ARENA_FAKE_EVAL: "1"
+          CLARITY_SITE_OUT: ${{ runner.temp }}/clarity-site
+          CLARITY_BUILD_ONLY: ${{ github.event_name == 'pull_request' && '1' || '' }}
+        run: python -m pytest -q
+      # A pull request is judged by the base branch's clarity checker (scripts/clarity.py and clarity.js) and its
+      # baseline and budgets, so it cannot change how it is judged. Its own reviewed.json may add entries, each
+      # with a reason; every addition, and every entry that fails, is an annotation on the pull request.
+      - name: Check out the clarity checker and files of the base branch
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.base_ref }}
+          path: .base
+          sparse-checkout: |
+            scripts
+            tests/clarity
+          persist-credentials: false
+      - name: Clarity, judged by the base branch's checker
+        if: github.event_name == 'pull_request'
+        run: |
+          checker=.base/scripts/clarity.py files=.base/tests/clarity
+          if [ ! -f "$checker" ]; then
+            echo "::notice title=Clarity::The base branch has no clarity checker, so this pull request's own judges it."
+            checker=scripts/clarity.py files=tests/clarity
+          fi
+          python "$checker" --judge "$RUNNER_TEMP/clarity-site" --files "$files" --head tests/clarity \
+            --summary "$GITHUB_STEP_SUMMARY"
       - name: Colour contrast and colour-vision checks
         run: python scripts/brand_check.py
       - name: Lint the workflows, including the ones the records repository runs
