@@ -1,0 +1,22 @@
+{
+  "id": "tcv-field-transfer",
+  "focus": "P5",
+  "consumer": "G1",
+  "extends": "",
+  "title": "Opposite-field transfer of an unchanged reduced heat-footprint model",
+  "bottleneck": "P5 needs evidence that a fitted exhaust-footprint model is not direction-specific before it informs G1 heat-handling assumptions. The competing explanation is that field reversal changes drifts, incident power, neutral dynamics, or sheath behavior, so an unchanged reduced diffusion kernel should fail even if each profile can be fitted separately. A uniform fit is used as the prescribed first baseline; uncertainty weighting is a credible alternative but could overweight frame-variation estimates without representing model error.",
+  "question": "When the reduced model is trained only on the forward-field TCV-X21 parallel heat-flux profile with uniform weights, do its frozen amplitude, background, decay length, spreading width, and origin transfer without refitting to the reversed-field profile under the published numerical screening rule?",
+  "hypothesis": "The unchanged forward-trained model passes transfer to the reversed-field profile: RMS pointwise residual divided by reported error is at most 2 and absolute relative sampled-peak error is at most 20%, after all numerical checks pass.",
+  "decision": "If the hypothesis fails, P5 should not use a direction-invariant reduced footprint as evidence for exhaust-surface loading or pass its output unchanged into G1; field direction or omitted correlated physics must become an explicit model dependency before a downstream power-balance decision. If it survives, it supports only this retrospective within-device screening test and does not qualify a divertor, wall, or plant.",
+  "method": "Use the pinned tcv-ir-v1 protocol exactly. Fit the exponential launch convolved by the diffusion kernel to forward-field LFS IR q_parallel data only, with uniform weights and nonnegative amplitude and background. Freeze all fitted parameters, then predict the entirely excluded reversed-field profile with shiftMm 0, decayRatio 1, and spreadRatio 1. Evaluate the protocol's unweighted RMSE, RMS normalized residual, relative sampled-peak error, mesh comparison, closed-form comparison, integral drift, and nonnegativity checks. Both public profiles and this unchanged baseline were inspected during development before filing; this is retrospective prior exposure, not a blind prediction, and no test-set optimization is claimed.",
+  "limits": "The two profiles are public aggregate conditions from one tokamak scenario, nearby samples can be correlated, reported errors describe camera-frame variation rather than total uncertainty, and reversal can change input power and unmodeled drifts, neutrals, radiation, and sheath physics. The inferred mapped parallel heat flux is not surface-normal wall loading. A pass cannot establish causal invariance, stellarator transfer, material lifetime, plant qualification, or safety; prospective shots and a fuller edge model are needed.",
+  "source": "https://arxiv.org/abs/2109.01618",
+  "model": "tcv-ir-v1",
+  "plan": {
+    "train": "forward",
+    "fit": "uniform",
+    "shiftMm": 0,
+    "decayRatio": 1,
+    "spreadRatio": 1
+  }
+}
