@@ -42,6 +42,8 @@ def report(lock,s,revision):
                      status="passed" if s["passed"]==n else "incomplete",medians=stats)
     for i,p in enumerate(lock["pulses"]):
         pulse={k:p[k] for k in ("x","dt","end","shot","checks","original","repair","persistence")}
+        if "incumbent" in p:
+            pulse.update(incumbent=p["incumbent"],challenger=p["challenger"])
         if "native" in p:
             pulse["native"]=p["native"]
         if s:

@@ -4,6 +4,10 @@ import { repo } from "../lib/journal";
 type Row = {
   shot: number;
   fluxPeak: number;
+  channels: number;
+  rank: number;
+  saturationSamples: number;
+  saturated: number;
   temperaturePeak: number;
   peakRadius: number;
   baseline: number;
@@ -18,7 +22,7 @@ type Study = { rows: Row[]; reference: string; license: string };
 export function PeakLink() {
   return (
     <a className="panel stack studylink" href="#device/peak">
-      <span className="meta">Camera investigation · 24 shots</span>
+      <span className="meta">Camera investigation · 32 shots</span>
       <h2>Why does the same radius light up?</h2>
       <p>
         Compare the temperature before heating with the infrared profile at
@@ -128,6 +132,67 @@ function Plot({ row: r }: { row: Row }) {
     </div>
   );
 }
+function Replication({ rows }: { rows: Row[] }) {
+  const all = rows.filter((v) => v.study === "mast-air-thermal");
+  function median(key: "hot" | "baseline") {
+    const series = all.map((v) => v[key]).sort((a, b) => a - b);
+    return (series[3] + series[4]) / 2;
+  }
+  const baseline = median("baseline"),
+    hot = median("hot");
+  return (
+    <section className="panel stack">
+      <span className="meta">Third cohort · Separate test</span>
+      <h2>
+        {Math.abs(baseline) < 1 && hot > 5
+          ? "The local signal recurred"
+          : "The new data challenged the pattern"}
+      </h2>
+      <p>
+        Before inspecting these eight discharges, we predicted a median local
+        temperature difference within 1 °C of zero before the pulse and above 5
+        °C during heating. The observed medians were {baseline.toFixed(2)} °C
+        and {hot.toFixed(2)} °C. This test has no effect on the forecast score.
+      </p>
+      <div className="fluxstats">
+        {[
+          [all.filter((r) => r.rank === 1).length, "Top contrast"],
+          [all.filter((r) => r.fluxPeak === 124).length, "Flux peak"],
+          [all.filter((r) => r.hot > 5).length, "Above 5 °C"],
+        ].map(([n, k]) => (
+          <div key={k}>
+            <b>{n} / 8</b>
+            <span>{k}</span>
+          </div>
+        ))}
+      </div>
+      <p>
+        The first count compares bin 124 with every other interior channel by
+        temperature difference from its neighbours. The second counts how often
+        the maximum heat flux occurred there. Of{" "}
+        {all.reduce((a, r) => a + r.saturationSamples, 0)} saturation readings
+        in these windows, {all.reduce((a, r) => a + r.saturated, 0)} were
+        positive.
+      </p>
+      <p>
+        Only shots 29593 and 29625 exceeded 5 °C. These were also the only two
+        where the adjacent channels warmed by over 10 °C on average. In the
+        other six, the neighbours warmed by at most 4.1 °C. We found this
+        association after scoring. It suggests that local heating matters, and
+        leaves the physical cause open.
+      </p>
+      <a
+        className="smalllink"
+        href={repo + "/blob/e4d356d/lab/device/REPLICATION.md"}
+      >
+        Read the prediction ↗
+      </a>
+      <a className="smalllink" href="#device/mast-air-thermal">
+        Compare the eight forecasts <ChevronRight />
+      </a>
+    </section>
+  );
+}
 function Results({ s }: { s: Study }) {
   const [shot, pick] = useState(29581),
     row = s.rows.find((r) => r.shot === shot)!;
@@ -172,14 +237,17 @@ function Results({ s }: { s: Study }) {
             immediate neighbours. The first 32 complete frames before zero set
             the baseline. The ten test frames span{" "}
             {(row.start * 1000).toFixed(2)} to {(row.end * 1000).toFixed(2)} ms.
-            Temperature differences are in °C.
+            Temperature differences are in °C. During the test window, this
+            channel ranked {row.rank} of {row.channels} by local temperature
+            difference.
           </p>
           <a className="smalllink" href={"#device/" + row.study}>
             Open the original forecast <ChevronRight />
           </a>
         </section>
+        <Replication rows={s.rows} />
         <section className="panel stack">
-          <span className="meta">Evidence · After scoring</span>
+          <span className="meta">First 24 discharges · After scoring</span>
           <h2>The local spike survives a moving peak</h2>
           <p>
             The temperature difference at bin 124 rose from a median of −0.03 °C
@@ -211,6 +279,17 @@ function Results({ s }: { s: Study }) {
             us whether the spike follows the surface or the detector.
           </p>
           <p>
+            Earlier MAST experiments found that dust and hot spots on the lower
+            outer target could affect infrared measurements. Simultaneous images
+            at two wavelengths would test that explanation here.
+          </p>
+          <a
+            className="smalllink"
+            href="https://scientific-publications.ukaea.uk/wp-content/uploads/Published/PPCFVOL52p095005.pdf"
+          >
+            De Temmerman et al. · Two-camera comparison ↗
+          </a>
+          <p>
             A published MAST image for a different discharge marks a tile gap
             near 1.05 m. That location alone cannot explain this channel at
             0.999 m. All profiles retain their original signed values.
@@ -239,11 +318,12 @@ function Results({ s }: { s: Study }) {
         </section>
       </article>
       <aside className="panel stack">
-        <h2>All 24 discharges</h2>
+        <h2>All 32 discharges</h2>
         <p>
           Orange marks a heat maximum at bin 124. Select a shot to inspect the
           local signal.
         </p>
+        <p className="small">The third cohort begins with shot 29593.</p>
         <div className="pulse-list">
           <div>
             <span>Shot</span>
@@ -283,7 +363,7 @@ export function Peak() {
         return r.json();
       })
       .then((v) => {
-        if (v.rows.length !== 24) throw Error();
+        if (v.rows.length !== 32) throw Error();
         show(v);
       })
       .catch(() => {
@@ -299,9 +379,9 @@ export function Peak() {
       </div>
       <h1 className="trialtitle">Why does the same radius light up?</h1>
       <p className="lead">
-        Nine of 24 discharges peaked at exactly 998.65 mm. The same narrow
-        temperature spike often appeared when the hottest point was far away.
-        The cause remains open.
+        Nine of the first 24 discharges peaked at 998.65 mm. None of the next
+        eight did. The temperature spike at that radius was strongest when the
+        nearby surface heated up.
       </p>
       {data ? (
         <Results s={data} />

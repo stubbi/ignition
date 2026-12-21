@@ -1,19 +1,20 @@
-"""Reopen only the first two already published cohorts for a post-score camera check."""
+"""Reopen only the three already scored cohorts for a post-score camera check."""
 import hashlib
 import itertools
 from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
 import json
 import numpy as np
 from numcodecs import blosc
-from .contract import FIRST,SECOND,BASE,LICENCE,CREDIT,encode,require
+from .contract import FIRST,SECOND,THIRD,BASE,LICENCE,CREDIT,encode,require
 from .mast import fetch
 
 BIN=124
-DATES={"mast-air-transfer":FIRST,"mast-air-memory":SECOND}
+DATES={"mast-air-transfer":FIRST,"mast-air-memory":SECOND,"mast-air-thermal":THIRD}
 
 
 def observations(n,raw,lock,cache):
-    require(n in FIRST+SECOND and n==raw["shot"]==lock["shot"],"Only exposed study shots")
+    require(n in FIRST+SECOND+THIRD and n==raw["shot"]==lock["shot"],"Only exposed study shots")
     hashes={}
     def get(group,name):
         key=f"{n}.zarr/{group}/"+name
@@ -62,7 +63,9 @@ def observations(n,raw,lock,cache):
         return int(np.argmax(a))
     in_window=(times>=times[j[0]])&(times<=times[j[-1]])&np.isfinite(sat)
     sat_count=int(in_window.sum())
-    item=dict(shot=n,radius=float(r[BIN]),temperaturePeak=position(hot),fluxPeak=position(y),
+    contrasts=hot[1:-1]-.5*(hot[:-2]+hot[2:])
+    rank=1+int(np.sum(contrasts>contrast(hot)))
+    item=dict(shot=n,rank=rank,channels=len(contrasts),radius=float(r[BIN]),temperaturePeak=position(hot),fluxPeak=position(y),
               peakRadius=float(r[position(y)]),first=float(times[pre[0]]),last=float(times[pre[-1]]),
               start=raw["times"][0],end=raw["times"][-1],baseline=contrast(baseline),hot=contrast(hot),
               flux=contrast(y),saturationSamples=sat_count,
@@ -83,8 +86,9 @@ def report(root,cache):
         lock=locks[k]
         score=scores[k]
         require(ids==lock["plan"]["shots"],"Wrong diagnostic cohort")
-        for n,r,p in zip(ids,score["raw"],lock["pulses"]):
-            studies.append(dict(study=k,**observations(n,r,p,cache)))
+        with ThreadPoolExecutor(4) as pool:
+            jobs=[pool.submit(observations,n,r,p,cache) for n,r,p in zip(ids,score["raw"],lock["pulses"])]
+            studies.extend(dict(study=k,**job.result()) for job in jobs)
     return dict(bin=BIN,credit=CREDIT,license=LICENCE,source=BASE,
                 reference="https://scientific-publications.ukaea.uk/wp-content/uploads/Preprints/CCFE-PR1553.pdf#page=5",
                 rows=studies)

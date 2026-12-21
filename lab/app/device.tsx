@@ -41,6 +41,8 @@ type Pulse = {
   x: number[];
   rows?: number[][];
   times?: number[];
+  incumbent?: number[];
+  challenger?: number[];
   beatsPersistence?: boolean;
   status?: string;
   stats?: Record<
@@ -228,7 +230,11 @@ function Table({
 }
 
 function Chart({ p }: { p: Pulse }) {
-  const [base, compare] = useState<"original" | "persistence" | "both">("both");
+  const [base, compare] = useState<
+    "original" | "persistence" | "both" | "incumbent" | "challenger"
+  >("both");
+  const pair = base === "incumbent" || base === "challenger";
+  const extra = pair ? p[base] || [] : [];
   const [point, pick] = useState(p.repair.indexOf(Math.max(...p.repair)));
   const x = p.x,
     rows = p.rows || [],
@@ -240,9 +246,17 @@ function Chart({ p }: { p: Pulse }) {
       ...p.repair,
       ...p.original,
       ...p.persistence,
+      ...extra,
       0.001,
     ),
-    bottom = Math.min(0, ...lo, ...p.repair, ...p.original, ...p.persistence);
+    bottom = Math.min(
+      0,
+      ...lo,
+      ...p.repair,
+      ...p.original,
+      ...p.persistence,
+      ...extra,
+    );
   const X = (i: number) =>
       70 + (518 * (x[i] - x[0])) / (x[x.length - 1] - x[0]),
     Y = (v: number) => 255 - (220 * (v - bottom)) / (top - bottom);
@@ -251,9 +265,14 @@ function Chart({ p }: { p: Pulse }) {
   return (
     <div className="fluxplot">
       <div className="small fluxkey">
-        <span>━ Measured ± SD</span>
-        <span>┄ 1D model</span>
-        <span style={{ color: "#a798ff" }}>┄ No change</span>
+        {rows.length > 0 && <span>━ Measured ± SD</span>}
+        {(base === "both" || base === "original") && (
+          <span style={{ color: "var(--light)" }}>┄ 1D model</span>
+        )}
+        {(base === "both" || base === "persistence") && (
+          <span style={{ color: "#a798ff" }}>┄ No change</span>
+        )}
+        {pair && <span style={{ color: "#a798ff" }}>┄ {names[base]}</span>}
         <span>━ Forecast</span>
       </div>
       <svg
@@ -306,6 +325,7 @@ function Chart({ p }: { p: Pulse }) {
         {[
           ["original", p.original, "var(--light)"],
           ["persistence", p.persistence, "#a798ff"],
+          ...(pair ? [[base, extra, "#a798ff"]] : []),
           ["measured", means, "var(--green)"],
           ["repair", p.repair, "var(--hot)"],
         ].map(
@@ -323,7 +343,9 @@ function Chart({ p }: { p: Pulse }) {
                 strokeDasharray={
                   key === "original"
                     ? "7 4"
-                    : key === "persistence"
+                    : key === "persistence" ||
+                        key === "challenger" ||
+                        key === "incumbent"
                       ? "3 3"
                       : undefined
                 }
@@ -347,8 +369,19 @@ function Chart({ p }: { p: Pulse }) {
       />
       <div className="small">
         {x[point].toFixed(1)} mm · Forecast {fmt(p.repair[point])}
-        {means.length > 0 && " · Measured " + fmt(means[point])} MW/m²
+        {means.length > 0 && " · Measured " + fmt(means[point])}
+        {base !== "both" &&
+          p[base] &&
+          " · " + names[base] + " " + fmt(p[base]![point])}{" "}
+        MW/m²
       </div>
+      {means.length > 0 && (
+        <p className="small">
+          Peak radius · Forecast{" "}
+          {x[p.repair.indexOf(Math.max(...p.repair))].toFixed(2)} mm · Measured{" "}
+          {x[means.indexOf(Math.max(...means))].toFixed(2)} mm
+        </p>
+      )}
       <div className="tabs">
         {(["both", "original", "persistence"] as const).map((k) => (
           <button
@@ -361,6 +394,23 @@ function Chart({ p }: { p: Pulse }) {
           </button>
         ))}
       </div>
+      {p.incumbent && p.challenger && (
+        <div
+          className="tabs"
+          style={{ gridTemplateColumns: "1fr 1fr", marginTop: 0 }}
+        >
+          {(["incumbent", "challenger"] as const).map((k) => (
+            <button
+              key={k}
+              className={base === k ? "sel" : ""}
+              aria-pressed={base === k}
+              onClick={() => compare(k)}
+            >
+              {names[k]}
+            </button>
+          ))}
+        </div>
+      )}
       {p.stats && (
         <Table
           data={
@@ -642,11 +692,13 @@ function Study({ r }: { r: Report }) {
             a.passed +
             " of " +
             a.total +
-            " unseen discharges. Median absolute peak error went from " +
-            pct(a.medians.original.peak) +
-            " to " +
+            " unseen discharges. Median absolute peak error was " +
             pct(a.medians.repair.peak) +
-            "."
+            " for the forecast, " +
+            pct(a.medians.original.peak) +
+            " for the 1D model and " +
+            pct(a.medians.persistence.peak) +
+            " for a repeat of the last ten frames."
           : "Predictions are public. The independent job will compare them with the next ten infrared frames."}{" "}
         This test uses recent observations of the same pulse to predict heat
         arriving at the outer divertor target.
@@ -728,6 +780,44 @@ function Study({ r }: { r: Report }) {
                 being observed. Beating this baseline on both metrics is
                 reported separately.
               </p>
+            </section>
+          )}
+          {r.id === "mast-air-thermal" && a.status === "incomplete" && (
+            <section className="panel stack">
+              <span className="meta">Failure analysis · After scoring</span>
+              <h2>One moving peak and one fading signal</h2>
+              <p>
+                In 29593, the peak moved outward. It went from 1017.87 to
+                1021.08 mm in the last two four-frame windows. The forecast
+                stayed at 1021.08 mm while the measurement reached 1025.88 mm.
+                All five methods missed the scaled RMS limit of 2. The selected
+                model scored 2.51.
+              </p>
+              <p>
+                In 29615, the previous ten frames peaked near 0.114 MW/m². The
+                next ten averaged to a profile peaking at 0.090 MW/m². The
+                forecast of 0.119 MW/m² was 32.7% too high. All five methods
+                fell outside the 20% limit.
+              </p>
+              <p>
+                Across all eight discharges, repeating the last ten-frame mean
+                gave a lower median peak error and a lower median profile RMSE
+                than the selected forecast. A follow-up should test peak motion
+                and signal decay separately.
+              </p>
+              <div className="tabs" style={{ gridTemplateColumns: "1fr 1fr" }}>
+                {[29593, 29615].map((n) => (
+                  <button
+                    key={n}
+                    onClick={() => {
+                      choose(r.pulses.findIndex((x) => x.shot === n));
+                      document.querySelector(".device .flux")?.scrollIntoView();
+                    }}
+                  >
+                    Inspect {n}
+                  </button>
+                ))}
+              </div>
             </section>
           )}
           <section className="panel stack">

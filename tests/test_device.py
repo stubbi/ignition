@@ -203,7 +203,7 @@ def test_native_plan_import_and_engine_isolation(tmp_path):
 
 def test_peak_investigation_uses_only_exposed_camera_windows():
     d=c.read(c.HERE/"peak.json",200000)
-    assert [r["shot"] for r in d["rows"]]==c.FIRST+c.SECOND
+    assert [r["shot"] for r in d["rows"]]==c.FIRST+c.SECOND+c.THIRD
     for v in d["rows"]:
         assert v["last"]<0<v["start"]<v["end"] and len(v["local"])==13
         assert abs(v["radius"]-998.65)<.01
@@ -212,5 +212,8 @@ def test_peak_investigation_uses_only_exposed_camera_windows():
             assert v[key]==pytest.approx(x[6][j]-.5*(x[5][j]+x[7][j]))
         if v["shot"] in c.SECOND:
             assert v["z"]<0<v["otherZ"]
-    assert sum(r["hot"]>5 for r in d["rows"])==20
-    assert sum(r["fluxPeak"]==124 for r in d["rows"])==9
+        assert 1<=v["rank"]<=v["channels"]==298
+        assert 0<=v["saturated"]<=v["saturationSamples"]
+    assert sum(r["hot"]>5 for r in d["rows"][:24])==20
+    assert sum(r["fluxPeak"]==124 for r in d["rows"][:24])==9
+    assert all(r["study"]=="mast-air-thermal" for r in d["rows"][24:])
