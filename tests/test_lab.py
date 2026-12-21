@@ -5,7 +5,7 @@ import json
 import httpx
 import pytest
 
-from lab.agent import plan
+from lab.agent import plan, section_check
 from lab.protocol import HERE, catalog, queue, read, validate, graph_check
 
 
@@ -91,3 +91,18 @@ def test_published_evidence_matches_display():
     assert proof["source"]==(evidence/'NetExport.lean').read_text()
     assert proof["receipt"]==(evidence/'lean-check.txt').read_text()
     assert (HERE/'bundle/lab.js').is_file()
+
+
+def test_p4_three_agent_handoff():
+    d=sample()
+    packet=plan(d,[],"P4",["one","two","three"],parent="")
+    assert [a["role"] for a in packet["assignments"]]==["section-a","section-b","section-c"]
+    for letter, area in zip("ABC",[.02433267,.02907014,.03545472]):
+        assert section_check(letter,area)["match"]
+        assert not section_check(letter,area+.000002)["match"]
+    with pytest.raises(ValueError):
+        section_check("A",float("nan"))
+    with pytest.raises(ValueError):
+        plan(d,[],"P1",["one"],role="section-b")
+    challenge=plan(d,[],"P1",["one"],role="challenge",parent="pressure-sensitivity-v1")
+    assert challenge["assignments"][0]["pr_title"]=="[lab] P1 challenge pressure-sensitivity-v1"

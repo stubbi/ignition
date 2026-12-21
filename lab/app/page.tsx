@@ -442,7 +442,11 @@ export default function App() {
         ) : page === "results" ? (
           <Results initial={id === undefined ? 1 : +id} />
         ) : page === "workspace" ? (
-          <Desk initial={find(id) ? id : "P1"} show={show} />
+          <Desk
+            initial={find(id) ? id : "P1"}
+            show={show}
+            task={route.split("/")[2]}
+          />
         ) : page === "roadmap" ? (
           <Roadmap />
         ) : page === "study" ? (
@@ -487,8 +491,13 @@ export default function App() {
         </Modal>
       )}
       {modal === "tour" && <Tour close={close} />}
-      {modal === "connect" && (
-        <Connect id={find(id) ? id : "P1"} close={close} />
+      {modal.split("/")[0] === "connect" && (
+        <Connect
+          id={find(id) ? id : "P1"}
+          close={close}
+          parent={modal.split("/")[1] || route.split("/")[2]}
+          assigned={modal.split("/")[2]}
+        />
       )}
       {modal === "model" && (
         <Modal title="Plasma boundary" close={close} wide>

@@ -299,6 +299,6 @@ export const directions: Record<string, string> = {
     "Reconcile the cited findings, flag disagreements and identify the next decision. Never promote a note to a verified result.",
 };
 export const auditBrief = (role: string) =>
-  `Use the fixed P1 S2 boundary in /s2-boundary.json. For ${role}, set φ = ${["0", "π / (2 Nfp)", "π / Nfp"][auditRoles.indexOf(role)]}. Evaluate R = Σ Rmn cos(mθ − n Nfp φ), Z = Σ Zmn sin(mθ − n Nfp φ). Row m starts at 0. Column n is centered at 0. Report |∮ R dZ| in normalized area units within 0.000001 absolute error. Use e.g. 128 uniform θ samples over [0, 2π) and the analytic derivative of Z. This tests geometry transfer only.`;
+  `Use the fixed P1 S2 boundary at https://ignition.cafe/s2-boundary.json. For ${role}, set φ = ${["0", "π / (2 Nfp)", "π / Nfp"][auditRoles.indexOf(role)]}. Evaluate R = Σ Rmn cos(mθ − n Nfp φ), Z = Σ Zmn sin(mθ − n Nfp φ). Row m starts at 0. Column n is centered at 0. Report |∮ R dZ| in normalized area units within 0.000001 absolute error. Use e.g. 128 uniform θ samples over [0, 2π) and the analytic derivative of Z. This tests geometry transfer only.`;
 export const taskText = (p: Problem, r: string) =>
   auditRoles.includes(r) ? auditBrief(r) : p.task + " " + directions[r];

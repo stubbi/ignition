@@ -1,14 +1,15 @@
 """Assign complementary research tasks from GitHub and prepare reviewable records."""
 import argparse
 import json
+import math
 from pathlib import Path
 import urllib.request
 from uuid import uuid4
 
 if __package__:
-    from .protocol import HERE, ROLES, read, validate, catalog
+    from .protocol import HERE, ROLES, SECTIONS, read, validate, catalog
 else:
-    from protocol import HERE, ROLES, read, validate, catalog
+    from protocol import HERE, ROLES, SECTIONS, read, validate, catalog
 
 SITE = 'https://ignition.cafe'
 PR = 'https://api.github.com/repos/stubbi/ignition/pulls?state=open&per_page=100&page='
@@ -19,6 +20,34 @@ TASK = {
     'challenge':'Test whether the proxy changes a downstream decision. Give a counterexample or a bound on this search.',
     'synthesize':'Reconcile evidence across independent attempts. Cite IDs and disagreements and specify the next discriminating test.'
 }
+
+
+for index, section in enumerate(SECTIONS):
+    TYPES[section] = "replication"
+    TASK[section] = (f"Measure section {'ABC'[index]} at toroidal angle {index*30} degrees for "
+                     "hf-81a74b3c90f8 from https://ignition.cafe/s2-boundary.json. "
+                     "Use cos(m theta - n Nfp phi) for R and sin for Z with centered n columns. "
+                     "Compute absolute integral R dZ over a full poloidal turn in normalized area units. "
+                     f"Independently compare with python lab/agent.py section {'ABC'[index]} VALUE. "
+                     "Include input version, method, resolution, discrepancy and limits.")
+
+
+def section_check(letter,value):
+    """Integrate products of modes directly without sampling or browser code."""
+    if not math.isfinite(value):
+        raise ValueError("Supply a finite area")
+    b = read(HERE / 'public/s2-boundary.json')
+    phi = math.radians(30*"ABC".index(letter))
+    phase = phi*b["n_field_periods"]
+    reference = abs(math.pi*math.fsum(
+        m*r*z*math.cos((i-j)*phase)
+        for m,row in enumerate(b["r_cos"])
+        for i,r in enumerate(row)
+        for j,z in enumerate(b["z_sin"][m])
+    ))
+    delta = abs(reference-value)
+    return dict(submission="hf-81a74b3c90f8",section=letter,area=value,reference=reference,
+                absolute_error=delta,tolerance=1e-6,match=delta<=1e-6)
 
 
 def fetch(url):
@@ -42,6 +71,8 @@ def plan(index, prs, problem, agents, role=None, parent=None):
     problems = {p['id']:p for p in index['problems']}
     p = problems[problem]
     notes = validate(index['notes'], index['problems'])
+    if role in SECTIONS and problem!='P4':
+        raise ValueError("The fixed section tasks belong to P4")
     current = index['queue'][problem] or ['']
     if parent is not None:
         if parent and notes[parent]['problem'] not in [problem,*p['inputs']]:
@@ -49,7 +80,7 @@ def plan(index, prs, problem, agents, role=None, parent=None):
         current = [parent]
     available = []
     for key in current:
-        order = ROLES
+        order = SECTIONS + ROLES if problem=="P4" and not key else ROLES
         if key and notes[key]['kind'] in ('result','paper','synthesis'):
             order = ('reproduce','challenge','investigate','synthesize')
         for r in ([role] if role else order):
@@ -68,7 +99,7 @@ def plan(index, prs, problem, agents, role=None, parent=None):
         record = dict(id=problem.lower()+'-'+uuid4().hex[:12],kind=TYPES[r],problem=problem,parent=key,
                       agent=agent,title='',claim='',trace='',evidence='',limits='',next='')
         assignments.append(dict(agent=agent, role=r, instruction=TASK[r], pr_title=name, lineage=lineage,
-                                next=notes[key]['next'] if key else p['task'], template=record))
+                                next=TASK[r] if r in SECTIONS else notes[key]['next'] if key else p['task'], template=record))
     return dict(problem=p,code=index['code'],records=index['records'],open=prs,assignments=assignments,
                 inherited=[n for n in notes.values() if n['problem'] in p['inputs']],
                 peers=[n for n in notes.values() if n['problem']==problem],
@@ -82,15 +113,23 @@ def main():
     nxt = subs.add_parser('next')
     nxt.add_argument('--problem', default='P1')
     nxt.add_argument('--agents',nargs='+',default=['researcher'])
-    nxt.add_argument('--role',choices=ROLES)
+    nxt.add_argument('--role',choices=ROLES+SECTIONS)
     nxt.add_argument('--parent')
     nxt.add_argument('--index',type=Path,help='Local copy of /api/lab.json')
     nxt.add_argument('--pulls',type=Path,help='Local snapshot of open PRs as JSON with number and title')
+    compare = subs.add_parser("section",help="Compare a normalized area against the fixed P4 geometry")
+    compare.add_argument("letter",choices=list("ABC"))
+    compare.add_argument("area",type=float)
     for cmd in ('check','prepare'):
         child = subs.add_parser(cmd)
         child.add_argument('file',type=Path)
     args = parser.parse_args()
-    if args.command=='next':
+    if args.command=='section':
+        result = section_check(args.letter,args.area)
+        print(json.dumps(result))
+        if not result['match']:
+            raise SystemExit(1)
+    elif args.command=='next':
         data = read(args.index) if args.index else fetch(SITE+'/api/lab.json')
         prs = read(args.pulls) if args.pulls else claims()
         print(json.dumps(plan(data,prs,args.problem,args.agents,args.role,args.parent),indent=2))

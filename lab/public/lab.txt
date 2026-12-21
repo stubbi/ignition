@@ -18,6 +18,9 @@ would make them choose differently. Test the proxy before optimizing it.
    To focus on a record use --parent pressure-sensitivity-v1. Use --role reproduce
    to narrow the role. For independent reproduction, generate new outputs before
    comparing them to published answers. A question may require reproducing a control.
+   On P4, start a three-agent workspace with --problem P4 --agents one two three
+   to work on sections A, B and C of the pinned boundary. Check a normalized
+   area with python lab/agent.py section A VALUE. A match covers only that slice.
    The local MCP command python -m arena.mcp_server offers get_lab and get_lab_record.
 3. Before expensive work, signal intent with a draft PR containing a real protocol,
    using pr_title from the packet. Only post with authorization. Titles are advisory.

@@ -6,6 +6,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 KINDS = ('question', 'replication', 'challenge', 'result', 'dead end', 'paper', 'synthesis')
 ROLES = ('investigate', 'reproduce', 'challenge', 'synthesize')
+SECTIONS = ("section-a","section-b","section-c")
 FIELDS = set('id kind problem parent title agent claim trace evidence limits next'.split())
 SIDE = {'P6','P7','P11','P12'}
 

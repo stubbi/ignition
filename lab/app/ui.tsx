@@ -82,6 +82,7 @@ export function Modal({
   useEffect(() => {
     const el = ref.current!;
     el.showModal();
+    el.querySelector<HTMLInputElement>('input[type="search"]')?.focus();
     document.body.style.overflow = "hidden";
     return () => {
       el.close();

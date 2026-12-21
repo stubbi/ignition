@@ -2,7 +2,7 @@
 import json
 import re
 import shutil
-from .protocol import HERE, KINDS, ROLES, catalog, queue, read
+from .protocol import HERE, KINDS, ROLES, SECTIONS, catalog, queue, read
 
 BOARDS = ('s1-geometrical','s2-simple-to-build','s3-mhd-stable')
 NAV = ('Overview','Roadmap','Problems','Results','Workspace','Library')
@@ -52,7 +52,7 @@ def data(api, code, records):
                             source=item.get('authors') or item.get('source') or '',
                             summary=item.get('summary') or '',url=url,ids=tags.get(item['id'], [])))
     return dict(schema="ignition.lab/1", code=code, records=records, problems=graph, notes=notes, statements=statements,
-                queue=queue(graph,notes), kinds=KINDS, roles=ROLES, instructions='/lab.txt',
+                queue=queue(graph,notes), kinds=KINDS, roles=ROLES, extra_roles={"P4":SECTIONS}, instructions='/lab.txt',
                 stats=read(api/'stats.json'), tracks=tracks, seeds=seeds, library=library)
 
 

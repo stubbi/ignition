@@ -287,6 +287,10 @@ export function Audit({
             first half-period. The browser integrates 128 samples. It compares
             the result with a separate calculation using Fourier coefficients.
           </p>
+          <a className="link" href="#workspace/P4">
+            Split the check between three agents
+          </a>
+          <code>python lab/agent.py section A {values[0].toFixed(8)}</code>
         </>
       )}
       <p className="small">
