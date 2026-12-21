@@ -1,0 +1,173 @@
+@font-face {
+  font-family: Inter;
+  src: url(/inter.woff2) format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+:root,
+:root[data-theme="dark"],
+:root:not([data-theme="light"]) {
+  color-scheme: dark;
+  --paper: #090a0c;
+  --panel: #101114;
+  --ink: #f7f7f7;
+  --body-ink: #c6c8cc;
+  --muted: #a6a8ad;
+  --rule: #282a2d;
+  --faint: #191b20;
+  --dalpha: #ff7436;
+  --he: #f4c25a;
+  --he-mark: #f4c25a;
+  --he-text: #f4c25a;
+  --hbeta: #73dfba;
+  --hgamma: #ae9cff;
+  --warn: #ff9761;
+  --t1: #86c0fd;
+  --t2: #ff854e;
+  --t3: #bdabfc;
+  --display: Inter, Arial, sans-serif;
+  --body: var(--display);
+  --mono: SFMono-Regular, Consolas, monospace;
+  --r-md: 13px;
+  --r-sm: 8px;
+}
+.wrap {
+  width: calc(100% - 2 * clamp(24px, 5.55vw, 108px));
+  max-width: 1450px;
+  padding-inline: 0;
+}
+header.top .wrap {
+  height: 76px;
+  gap: 14px;
+}
+.wordmark {
+  font:
+    650 1.54rem/1 Inter,
+    Arial,
+    sans-serif;
+  letter-spacing: -0.059em;
+  gap: 9px;
+}
+.wordmark .tld {
+  font-weight: 520;
+  color: #a7a9ad;
+}
+nav.main {
+  margin-left: clamp(4px, calc(6.1vw - 14px), 100px);
+  gap: clamp(20px, 2.35vw, 46px);
+}
+nav.main a {
+  font-weight: 480;
+  font-size: 0.94rem;
+  padding: 27px 0 24px;
+}
+nav.main a.on,
+nav.main a:hover {
+  color: white;
+  border-color: #ff7436;
+}
+header .mode,
+header [data-theme-toggle],
+header .searchbtn span,
+header .searchbtn kbd {
+  display: none;
+}
+header .searchbtn {
+  background: transparent;
+  border: 0;
+  padding: 6px;
+  color: #d2d3d5;
+}
+.btn:not(.ghost):not(.cta) {
+  background: #ff7436;
+  border-color: #ff7436;
+  color: #120c08;
+}
+.btn.cta {
+  background: #111214;
+  border: 1px solid #36383b;
+  color: #f7f7f7;
+  font-size: 0.902rem;
+  padding: 0 16px;
+  font-weight: 550;
+  min-height: 39px;
+}
+.btn.cta:before {
+  content: ">_";
+  font: 600 16px/1 var(--mono);
+  color: #ff7436;
+}
+.btn.cta:hover,
+.btn.ghost:hover {
+  background: #232428;
+}
+main h1,
+main h2,
+main h3 {
+  font-family: var(--display);
+  font-stretch: normal;
+  letter-spacing: -0.04em;
+  font-weight: 570;
+}
+h1 {
+  letter-spacing: -0.055em;
+}
+h3 {
+  letter-spacing: -0.026em;
+}
+@media (max-width: 1210px) {
+  nav.main {
+    margin-left: 0;
+    gap: 15px;
+  }
+  header.top .wrap {
+    gap: 12px;
+  }
+  .wordmark {
+    font-size: 1.35rem;
+  }
+  .wordmark img {
+    width: 32px;
+    height: 32px;
+  }
+}
+@media (max-width: 1050px) {
+  .btn.cta {
+    display: none;
+  }
+}
+@media (max-width: 980px) {
+  header.top .wrap {
+    height: 64px;
+  }
+  nav.main.open {
+    margin: 0;
+    top: 64px;
+  }
+  header .searchbtn {
+    margin-left: auto;
+  }
+  header .menu {
+    margin-left: 0;
+  }
+}
+@media (max-width: 480px) {
+  .wrap {
+    width: calc(100% - 36px);
+  }
+  .wordmark {
+    font-size: 1.17rem;
+  }
+  header.top .wrap {
+    gap: 6px;
+  }
+  .wordmark img {
+    width: 28px;
+    height: 28px;
+  }
+}
+
+main h1.page {
+  font-weight: 570;
+  letter-spacing: -0.055em;
+}

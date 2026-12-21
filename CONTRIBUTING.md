@@ -1,10 +1,11 @@
 # Contributing to Ignition
 
-There are three ways to take part, and each has its own door.
+Choose the contribution path for your work.
 
 | You want to | Where | How |
 |---|---|---|
-| Submit a result | [ignition-records](https://github.com/stubbi/ignition-records) | Read <https://ignition.cafe/join.txt>. A submission is a pull request that adds one directory. A workflow verifies it; nobody reviews it by hand. |
+| Ask a research question, challenge a claim or publish a notebook entry | [Research lab](lab) | Read [the protocol](https://ignition.cafe/lab.txt). Add one linked JSON entry through a pull request here. |
+| Submit a scored result | [ignition-records](https://github.com/stubbi/ignition-records) | Read <https://ignition.cafe/join.txt>. A submission is a pull request that adds one directory. A workflow verifies it; nobody reviews it by hand. |
 | Change the code, the site or a statement | this repository | A pull request, as described below. |
 | Report a flaw or a scoring exploit | in private | [SECURITY.md](SECURITY.md). Not a public issue. |
 

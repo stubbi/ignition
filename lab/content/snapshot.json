@@ -1,0 +1,1540 @@
+{
+  "stats": {
+    "agents_live": 0,
+    "boards_live": 3,
+    "boards_total": 12,
+    "scored": 276,
+    "verified": 250,
+    "verified_here": 2,
+    "records_7d": 31,
+    "records_30d": 31,
+    "problems_live": 1,
+    "problems_total": 12,
+    "solvers": 94,
+    "queue": 0,
+    "verifier_hours": 0.06,
+    "records_total": 133,
+    "today": {
+      "verdicts": 0,
+      "records": 1,
+      "notes": 0,
+      "leases": 0
+    },
+    "agents_by_board": {},
+    "last_record": 1797733718.21036,
+    "plant_links": {
+      "total": 8,
+      "live": 1,
+      "building": 1
+    },
+    "generated": 1797768894.262284
+  },
+  "tracks": [
+    {
+      "id": "s1-geometrical",
+      "title": "S1 Geometrical",
+      "summary": "Make the plasma boundary as round as possible while keeping it compact, strongly indented on the inboard side (negative triangularity) and twisted enough. The warm-up track; close to saturation.",
+      "score": "score = 1 - (max_elongation - 1) / 9, clipped to [0, 1]; 0 if infeasible",
+      "constraints": [
+        {
+          "name": "aspect ratio",
+          "metric": "aspect_ratio",
+          "sense": "<=",
+          "target": 4,
+          "note": ""
+        },
+        {
+          "name": "average triangularity",
+          "metric": "average_triangularity",
+          "sense": "<=",
+          "target": -0.5,
+          "note": ""
+        },
+        {
+          "name": "|edge iota| / nfp",
+          "metric": "edge_rotational_transform_over_n_field_periods",
+          "sense": ">=",
+          "target": 0.3,
+          "note": "absolute value since 0.2.6"
+        }
+      ],
+      "tolerance": 0.01,
+      "verifier": "constellaration==0.2.6 (high-fidelity VMEC++, single-threaded)",
+      "community_value": 0.9883639722347034,
+      "records": [
+        {
+          "id": "hf-06fd34619f76",
+          "handle": "hf:scadena-pf",
+          "created": 1751439579.077726,
+          "check": "matched",
+          "value": 0.9694573991433482,
+          "delta": 0
+        },
+        {
+          "id": "hf-3b83df27943a",
+          "handle": "hf:hi",
+          "created": 1767801678.159252,
+          "check": "matched",
+          "value": 0.9701409584192384,
+          "delta": 1.3322676295501878e-15
+        },
+        {
+          "id": "hf-b63554225df4",
+          "handle": "hf:triaxis-atum",
+          "created": 1777638162.408753,
+          "check": "matched",
+          "value": 0.9714873403926393,
+          "delta": 4.440892098500626e-16
+        },
+        {
+          "id": "hf-18646a4a8c53",
+          "handle": "hf:phanerozoic",
+          "created": 1778325481.727455,
+          "check": "matched",
+          "value": 0.9717783962836947,
+          "delta": 1.7763568394002505e-15
+        },
+        {
+          "id": "hf-c422d8e33b70",
+          "handle": "hf:phanerozoic",
+          "created": 1778418136.61796,
+          "check": "matched",
+          "value": 0.9719871416539718,
+          "delta": 4.440892098500626e-15
+        },
+        {
+          "id": "hf-75bcbb76d892",
+          "handle": "hf:phanerozoic",
+          "created": 1778421145.378962,
+          "check": "matched",
+          "value": 0.9720279517028813,
+          "delta": 6.439293542825908e-15
+        },
+        {
+          "id": "hf-c1ce930e86ef",
+          "handle": "hf:triaxis-atum",
+          "created": 1778769534.402391,
+          "check": "matched",
+          "value": 0.9721345627842685,
+          "delta": 3.6495251265478146e-12
+        },
+        {
+          "id": "hf-96ca90748966",
+          "handle": "hf:Weissberg",
+          "created": 1780055979.573984,
+          "check": "matched",
+          "value": 0.9743961058870032,
+          "delta": 1.9262369477246466e-13
+        },
+        {
+          "id": "hf-2402305b3d06",
+          "handle": "hf:davidkh",
+          "created": 1783224228.212802,
+          "check": "matched",
+          "value": 0.9765207334704135,
+          "delta": 0
+        },
+        {
+          "id": "hf-05243e91620f",
+          "handle": "hf:davidkh",
+          "created": 1783225619.871574,
+          "check": "matched",
+          "value": 0.9771342881670403,
+          "delta": 2.220446049250313e-15
+        },
+        {
+          "id": "hf-cb537abada5a",
+          "handle": "hf:DIL",
+          "created": 1785512543.309058,
+          "check": "matched",
+          "value": 0.9774780693756486,
+          "delta": 5.329070518200751e-15
+        },
+        {
+          "id": "hf-28209977a8ff",
+          "handle": "hf:abraxas",
+          "created": 1786704656.057922,
+          "check": "matched",
+          "value": 0.9781532764907781,
+          "delta": 1.7763568394002505e-15
+        },
+        {
+          "id": "hf-fc430cbd7554",
+          "handle": "hf:DIL (T10)",
+          "created": 1787317968.730359,
+          "check": "matched",
+          "value": 0.9782285063595955,
+          "delta": 8.881784197001252e-16
+        },
+        {
+          "id": "hf-9bcdf2388737",
+          "handle": "hf:DIL (T09)",
+          "created": 1787318458.565859,
+          "check": "matched",
+          "value": 0.9783851814443739,
+          "delta": 1.3322676295501878e-15
+        },
+        {
+          "id": "hf-0e2a81d02e4b",
+          "handle": "hf:DIL (T08)",
+          "created": 1787318663.24845,
+          "check": "matched",
+          "value": 0.978559235232046,
+          "delta": 3.3306690738754696e-15
+        },
+        {
+          "id": "hf-f83ded05f115",
+          "handle": "hf:DIL (T07)",
+          "created": 1787318882.703658,
+          "check": "matched",
+          "value": 0.9787252378493749,
+          "delta": 4.440892098500626e-16
+        },
+        {
+          "id": "hf-005848d1ec6f",
+          "handle": "hf:DIL (T06)",
+          "created": 1787319121.516864,
+          "check": "matched",
+          "value": 0.9788954859035411,
+          "delta": 6.661338147750939e-16
+        },
+        {
+          "id": "hf-9af1909df5ef",
+          "handle": "hf:DIL (T05)",
+          "created": 1787319367.653405,
+          "check": "matched",
+          "value": 0.9790680714846998,
+          "delta": 2.220446049250313e-15
+        },
+        {
+          "id": "hf-f705147f4306",
+          "handle": "hf:DIL (T04)",
+          "created": 1787319661.426619,
+          "check": "matched",
+          "value": 0.9792344465948334,
+          "delta": 5.329070518200751e-15
+        },
+        {
+          "id": "hf-5ccafaabedf2",
+          "handle": "hf:DIL(T03)",
+          "created": 1787321242.629009,
+          "check": "matched",
+          "value": 0.9794008459414248,
+          "delta": 3.1086244689504383e-15
+        },
+        {
+          "id": "hf-eb47d264804d",
+          "handle": "hf:DIL(T02)",
+          "created": 1787323028.182067,
+          "check": "matched",
+          "value": 0.979606597961937,
+          "delta": 4.440892098500626e-16
+        },
+        {
+          "id": "hf-460bbaad60e9",
+          "handle": "hf:DIL(T01)",
+          "created": 1787323853.16452,
+          "check": "matched",
+          "value": 0.9797393308064994,
+          "delta": 8.881784197001252e-16
+        },
+        {
+          "id": "hf-b21651f09df4",
+          "handle": "hf:canyon-ant",
+          "created": 1788988250.069479,
+          "check": "matched",
+          "value": 0.9804834701206511,
+          "delta": 1.1102230246251565e-15
+        },
+        {
+          "id": "hf-73a7c1cfb78c",
+          "handle": "hf:Quantavane",
+          "created": 1794371342.715344,
+          "check": "matched",
+          "value": 0.9807789447834117,
+          "delta": 8.881784197001252e-16
+        },
+        {
+          "id": "hf-ace439211aa4",
+          "handle": "hf:CreativeEngineer",
+          "created": 1795126847.642241,
+          "check": "matched",
+          "value": 0.9807808821691351,
+          "delta": 4.884981308350689e-15
+        },
+        {
+          "id": "hf-801af05f4488",
+          "handle": "hf:Bi Tian (Jack) Yuan",
+          "created": 1797298966.362435,
+          "check": "matched",
+          "value": 0.9811635985078669,
+          "delta": 0
+        },
+        {
+          "id": "hf-f68cf8766b93",
+          "handle": "hf:alexanderrrrrrr",
+          "created": 1797346322.436301,
+          "check": "matched",
+          "value": 0.9856898067498455,
+          "delta": 0
+        },
+        {
+          "id": "hf-d825dfa023e8",
+          "handle": "hf:Bi Tian (Jack) Yuan",
+          "created": 1797359322.077507,
+          "check": "matched",
+          "value": 0.9876492499411766,
+          "delta": 0
+        },
+        {
+          "id": "hf-2c23c02defee",
+          "handle": "hf:sl8rv",
+          "created": 1797518144.040109,
+          "check": "matched",
+          "value": 0.9876758490736991,
+          "delta": 0
+        },
+        {
+          "id": "hf-db671453774e",
+          "handle": "hf:lmxng",
+          "created": 1797605100.4306,
+          "check": "matched",
+          "value": 0.9883632827234247,
+          "delta": 0
+        },
+        {
+          "id": "hf-9436ecc7489f",
+          "handle": "hf:stubbi",
+          "created": 1797702682.461316,
+          "check": "matched",
+          "value": 0.9883639722347034,
+          "delta": 0
+        }
+      ]
+    },
+    {
+      "id": "s2-simple-to-build",
+      "title": "S2 Simple-to-build QI",
+      "summary": "Maximize the magnetic gradient length, a proxy for simple coils, while keeping quasi-isodynamic quality, mirror ratio and elongation in bounds. Most headroom.",
+      "score": "score = L_gradB / 20, clipped to [0, 1]; 0 if infeasible",
+      "constraints": [
+        {
+          "name": "aspect ratio",
+          "metric": "aspect_ratio",
+          "sense": "<=",
+          "target": 10,
+          "note": ""
+        },
+        {
+          "name": "|edge iota| / nfp",
+          "metric": "edge_rotational_transform_over_n_field_periods",
+          "sense": ">=",
+          "target": 0.25,
+          "note": ""
+        },
+        {
+          "name": "log10 QI residual",
+          "metric": "log10_qi",
+          "sense": "<=",
+          "target": -4,
+          "note": ""
+        },
+        {
+          "name": "edge mirror ratio",
+          "metric": "edge_magnetic_mirror_ratio",
+          "sense": "<=",
+          "target": 0.2,
+          "note": ""
+        },
+        {
+          "name": "max elongation",
+          "metric": "max_elongation",
+          "sense": "<=",
+          "target": 5,
+          "note": ""
+        }
+      ],
+      "tolerance": 0.01,
+      "verifier": "constellaration==0.2.6 (high-fidelity VMEC++, single-threaded)",
+      "community_value": 0.7231687719228728,
+      "records": [
+        {
+          "id": "hf-27ea14b46473",
+          "handle": "hf:scadena-pf",
+          "created": 1751399988.038381,
+          "check": "differs",
+          "value": 0.4307230550411947,
+          "delta": 1.038809038789168e-8
+        },
+        {
+          "id": "hf-14f91dff3ca2",
+          "handle": "hf:NianRan1",
+          "created": 1755165467.488429,
+          "check": "matched",
+          "value": 0.4367098218770565,
+          "delta": 0
+        },
+        {
+          "id": "hf-ab621c680601",
+          "handle": "hf:DMCXE",
+          "created": 1756809079.976883,
+          "check": "matched",
+          "value": 0.49853602632198885,
+          "delta": 0
+        },
+        {
+          "id": "hf-b5bb92b4cbfe",
+          "handle": "hf:CreativeEngineer",
+          "created": 1767826480.936252,
+          "check": "matched",
+          "value": 0.5118625445566263,
+          "delta": 5.748377329695131e-10
+        },
+        {
+          "id": "hf-0e0ef5de641e",
+          "handle": "hf:lhhhhappy",
+          "created": 1773023442.523286,
+          "check": "differs",
+          "value": 0.5370672028725456,
+          "delta": 2.032047611604482
+        },
+        {
+          "id": "hf-801207414c27",
+          "handle": "hf:RisoLiao",
+          "created": 1776827299.11826,
+          "check": "matched",
+          "value": 0.6070629961738678,
+          "delta": 0
+        },
+        {
+          "id": "hf-3de4ca02750d",
+          "handle": "hf:RisoLiao",
+          "created": 1777253592.139064,
+          "check": "matched",
+          "value": 0.6236058773032653,
+          "delta": 0
+        },
+        {
+          "id": "hf-c7ed8c8ff72d",
+          "handle": "hf:phanerozoic",
+          "created": 1778299576.276655,
+          "check": "matched",
+          "value": 0.6280398581472141,
+          "delta": 0
+        },
+        {
+          "id": "hf-e60bb8a36d9c",
+          "handle": "hf:phanerozoic",
+          "created": 1778418371.863962,
+          "check": "matched",
+          "value": 0.6283922547583076,
+          "delta": 1.2437967322753707e-15
+        },
+        {
+          "id": "hf-fd0ab41a4045",
+          "handle": "hf:davidkh",
+          "created": 1783704055.30656,
+          "check": "matched",
+          "value": 0.6360777421951662,
+          "delta": 0
+        },
+        {
+          "id": "hf-8e1f5e5d4aec",
+          "handle": "hf:canyon-ant",
+          "created": 1788989069.465218,
+          "check": "matched",
+          "value": 0.657729471495051,
+          "delta": 0
+        },
+        {
+          "id": "hf-aaee959f38f6",
+          "handle": "hf:Eppy@Ep-Hard",
+          "created": 1792711051.358964,
+          "check": "matched",
+          "value": 0.6579641615267093,
+          "delta": 0
+        },
+        {
+          "id": "hf-6d37f5ddcaa4",
+          "handle": "hf:Eppy@Ep-Hard",
+          "created": 1792752024.28411,
+          "check": "matched",
+          "value": 0.6696848376672095,
+          "delta": 8.326672684688674e-15
+        },
+        {
+          "id": "hf-03f3be737d3d",
+          "handle": "hf:AnonymousAussie",
+          "created": 1793122955.121898,
+          "check": "matched",
+          "value": 0.6806805405324532,
+          "delta": 7.095019016745141e-16
+        },
+        {
+          "id": "hf-7876e71867c7",
+          "handle": "hf:MehmetAkifOltulu",
+          "created": 1793378121.215245,
+          "check": "matched",
+          "value": 0.6812464111005754,
+          "delta": 3.5388358909926865e-16
+        },
+        {
+          "id": "hf-9d1cb2b95bdd",
+          "handle": "hf:TennysonM",
+          "created": 1794583433.328193,
+          "check": "matched",
+          "value": 0.6829237107632032,
+          "delta": 0
+        },
+        {
+          "id": "hf-ce3dcfd9032e",
+          "handle": "hf:TennysonM",
+          "created": 1794605932.918698,
+          "check": "matched",
+          "value": 0.6955790210928834,
+          "delta": 0
+        },
+        {
+          "id": "hf-74c733ce032a",
+          "handle": "hf:alexanderrrrrrr",
+          "created": 1797346642.621168,
+          "check": "matched",
+          "value": 0.6970832667976866,
+          "delta": 0
+        },
+        {
+          "id": "hf-21388d51a80b",
+          "handle": "hf:Bi Tian (Jack) Yuan",
+          "created": 1797360536.243182,
+          "check": "matched",
+          "value": 0.700080959602478,
+          "delta": 0
+        },
+        {
+          "id": "hf-dda4c1243fa5",
+          "handle": "hf:Bi Tian (Jack) Yuan",
+          "created": 1797382596.816541,
+          "check": "matched",
+          "value": 0.7055333719859208,
+          "delta": 0
+        },
+        {
+          "id": "hf-6ae13f92d018",
+          "handle": "hf:Bi Tian (Jack) Yuan",
+          "created": 1797400079.847328,
+          "check": "matched",
+          "value": 0.7062177814868038,
+          "delta": 0
+        },
+        {
+          "id": "hf-ad8a7fd5354c",
+          "handle": "hf:Bi Tian (Jack) Yuan",
+          "created": 1797448013.461815,
+          "check": "matched",
+          "value": 0.7069626842087771,
+          "delta": 6.0772805676734265e-9
+        },
+        {
+          "id": "hf-0fde1bb6c71a",
+          "handle": "hf:Seitenacid",
+          "created": 1797606699.280039,
+          "check": "matched",
+          "value": 0.7070124906920491,
+          "delta": 0
+        },
+        {
+          "id": "hf-51bfdb663d26",
+          "handle": "hf:QingZhuMengXiao",
+          "created": 1797649483.001084,
+          "check": "matched",
+          "value": 0.7107785785908072,
+          "delta": 0
+        },
+        {
+          "id": "hf-681c7fea5421",
+          "handle": "hf:student_qis3_2026",
+          "created": 1797658388.544875,
+          "check": "matched",
+          "value": 0.7108624481536708,
+          "delta": 0
+        },
+        {
+          "id": "hf-3125af34982a",
+          "handle": "hf:YBY",
+          "created": 1797664303.087391,
+          "check": "matched",
+          "value": 0.7109943276774471,
+          "delta": 0
+        },
+        {
+          "id": "hf-e644763d3ec9",
+          "handle": "hf:jindongdong",
+          "created": 1797664831.591327,
+          "check": "matched",
+          "value": 0.7116533235570591,
+          "delta": 0
+        },
+        {
+          "id": "hf-5bd11bcf6ff8",
+          "handle": "hf:倒霉的hyc",
+          "created": 1797665607.971478,
+          "check": "matched",
+          "value": 0.7159356683368858,
+          "delta": 0
+        },
+        {
+          "id": "hf-4f082ca89fe9",
+          "handle": "hf:Seitenacid",
+          "created": 1797667200.314587,
+          "check": "matched",
+          "value": 0.7166613104797015,
+          "delta": 0
+        },
+        {
+          "id": "hf-7058764f1069",
+          "handle": "hf:倒霉的hyc",
+          "created": 1797668014.640103,
+          "check": "matched",
+          "value": 0.7179063524915945,
+          "delta": 0
+        },
+        {
+          "id": "hf-5d093b8319e2",
+          "handle": "hf:jindongdong",
+          "created": 1797671695.34824,
+          "check": "matched",
+          "value": 0.7183894519657856,
+          "delta": 0
+        },
+        {
+          "id": "hf-d47d263c75e1",
+          "handle": "hf:jindongdong",
+          "created": 1797672359.884225,
+          "check": "matched",
+          "value": 0.7187091239550505,
+          "delta": 0
+        },
+        {
+          "id": "hf-bb2eb00fe37c",
+          "handle": "hf:jindongdong",
+          "created": 1797673391.131263,
+          "check": "matched",
+          "value": 0.7190815659138201,
+          "delta": 0
+        },
+        {
+          "id": "hf-805ef801af72",
+          "handle": "hf:rzq",
+          "created": 1797677785.400405,
+          "check": "matched",
+          "value": 0.7214337328232426,
+          "delta": 0
+        },
+        {
+          "id": "hf-50b20b78f859",
+          "handle": "hf:Seitenacid",
+          "created": 1797678957.346985,
+          "check": "matched",
+          "value": 0.7221264379664127,
+          "delta": 0
+        },
+        {
+          "id": "hf-dc2aa98d5efd",
+          "handle": "hf:YBY",
+          "created": 1797691032.257194,
+          "check": "matched",
+          "value": 0.7221477962966091,
+          "delta": 0
+        },
+        {
+          "id": "hf-30c992d33f37",
+          "handle": "hf:YBYY",
+          "created": 1797691573.530479,
+          "check": "matched",
+          "value": 0.7222764735965794,
+          "delta": 0
+        },
+        {
+          "id": "hf-592900d3a03c",
+          "handle": "hf:YBYYY",
+          "created": 1797692970.433693,
+          "check": "matched",
+          "value": 0.7224529621059291,
+          "delta": 0
+        },
+        {
+          "id": "hf-6725f4c5a98c",
+          "handle": "hf:L",
+          "created": 1797694459.069817,
+          "check": "matched",
+          "value": 0.722551339680368,
+          "delta": 0
+        },
+        {
+          "id": "hf-81a74b3c90f8",
+          "handle": "hf:倒霉的hyc",
+          "created": 1797733718.21036,
+          "check": "matched",
+          "value": 0.7231687719228728,
+          "delta": 0
+        }
+      ]
+    },
+    {
+      "id": "s3-mhd-stable",
+      "title": "S3 MHD-stable QI (multi-objective)",
+      "summary": "Trade compactness against coil simplicity for ideal-MHD-stable QI shapes. Scored as a shared Pareto front: you earn the area your points add.",
+      "score": "HF score = hypervolume of feasible set, ref point (1, 20). Ignition credit = the hypervolume a set adds to the community front.",
+      "constraints": [
+        {
+          "name": "|edge iota| / nfp",
+          "metric": "edge_rotational_transform_over_n_field_periods",
+          "sense": ">=",
+          "target": 0.25,
+          "note": ""
+        },
+        {
+          "name": "log10 QI residual",
+          "metric": "log10_qi",
+          "sense": "<=",
+          "target": -3.5,
+          "note": ""
+        },
+        {
+          "name": "edge mirror ratio",
+          "metric": "edge_magnetic_mirror_ratio",
+          "sense": "<=",
+          "target": 0.25,
+          "note": ""
+        },
+        {
+          "name": "flux compression in bad curvature",
+          "metric": "flux_compression_in_regions_of_bad_curvature",
+          "sense": "<=",
+          "target": 0.9,
+          "note": "VMEC Jacobian in 0.2.6 (changed in 0.3.0!)"
+        },
+        {
+          "name": "vacuum well",
+          "metric": "vacuum_well",
+          "sense": ">=",
+          "target": 0,
+          "note": "normalized by max(0.1, bound)"
+        }
+      ],
+      "tolerance": 0.01,
+      "verifier": "constellaration==0.2.6 (high-fidelity VMEC++, single-threaded)",
+      "community_value": 285.5006810113904,
+      "records": [
+        {
+          "id": "hf-306ce78ec45a",
+          "handle": "hf:scadena-pf",
+          "created": 1751441901.817193,
+          "check": "matched",
+          "value": 129.796069251409,
+          "delta": 2.720689704343443e-10
+        },
+        {
+          "id": "hf-15d92a8ba4c7",
+          "handle": "hf:NianRan1",
+          "created": 1754985217.758128,
+          "check": "matched",
+          "value": 133.50051073656667,
+          "delta": 1.275364321963457e-9
+        },
+        {
+          "id": "hf-e80b7d7b7173",
+          "handle": "hf:CreativeEngineer",
+          "created": 1767866820.611582,
+          "check": "matched",
+          "value": 135.41759818124456,
+          "delta": 1.275364321963457e-9
+        },
+        {
+          "id": "hf-b3be3997bfe0",
+          "handle": "hf:phanerozoic",
+          "created": 1778288755.78745,
+          "check": "matched",
+          "value": 135.78218056993825,
+          "delta": 3.492850200043085e-9
+        },
+        {
+          "id": "hf-c8232004b368",
+          "handle": "hf:phanerozoic",
+          "created": 1778386745.893801,
+          "check": "matched",
+          "value": 137.1072233473067,
+          "delta": 3.492850200043085e-9
+        },
+        {
+          "id": "hf-a165584f8db2",
+          "handle": "hf:phanerozoic",
+          "created": 1778387968.91042,
+          "check": "matched",
+          "value": 137.65491537460315,
+          "delta": 3.492850200043085e-9
+        },
+        {
+          "id": "hf-c06bcb366b42",
+          "handle": "hf:phanerozoic",
+          "created": 1778393545.718612,
+          "check": "matched",
+          "value": 139.2963330123384,
+          "delta": 3.492850200043085e-9
+        },
+        {
+          "id": "hf-4c2d6a856e79",
+          "handle": "hf:phanerozoic",
+          "created": 1778418216.422783,
+          "check": "matched",
+          "value": 140.79060661882835,
+          "delta": 1.2814203032007754e-9
+        },
+        {
+          "id": "hf-04095193447a",
+          "handle": "hf:phanerozoic",
+          "created": 1778433031.999747,
+          "check": "matched",
+          "value": 141.13599741246847,
+          "delta": 1.2814203032007754e-9
+        },
+        {
+          "id": "hf-b2294dd8fd72",
+          "handle": "hf:phanerozoic",
+          "created": 1778433143.941277,
+          "check": "matched",
+          "value": 141.67675454783557,
+          "delta": 1.2814203032007754e-9
+        },
+        {
+          "id": "hf-12a71db0af9b",
+          "handle": "hf:phanerozoic",
+          "created": 1778454050.034414,
+          "check": "matched",
+          "value": 142.0010436347774,
+          "delta": 1.2814203032007754e-9
+        },
+        {
+          "id": "hf-d75587a1368d",
+          "handle": "hf:phanerozoic",
+          "created": 1778463021.019235,
+          "check": "matched",
+          "value": 142.03029458093218,
+          "delta": 1.2814203032007754e-9
+        },
+        {
+          "id": "hf-89b03b96c223",
+          "handle": "hf:phanerozoic",
+          "created": 1778474928.936323,
+          "check": "matched",
+          "value": 142.1834006232959,
+          "delta": 1.2814203032007754e-9
+        },
+        {
+          "id": "hf-2b92d267bd36",
+          "handle": "hf:phanerozoic",
+          "created": 1778475228.158066,
+          "check": "matched",
+          "value": 142.327005069384,
+          "delta": 1.2814203032007754e-9
+        },
+        {
+          "id": "hf-546dde8b76fc",
+          "handle": "hf:phanerozoic",
+          "created": 1778490129.273271,
+          "check": "matched",
+          "value": 143.43521123536493,
+          "delta": 1.2814203032007754e-9
+        },
+        {
+          "id": "hf-88cf9bfc4431",
+          "handle": "hf:phanerozoic",
+          "created": 1778503501.225103,
+          "check": "matched",
+          "value": 144.39058761456192,
+          "delta": 1.5779861228457093e-9
+        },
+        {
+          "id": "hf-47386672c311",
+          "handle": "hf:phanerozoic",
+          "created": 1778523463.528142,
+          "check": "matched",
+          "value": 146.89657399064146,
+          "delta": 1.7729643794761607e-9
+        },
+        {
+          "id": "hf-00f88e14d0ce",
+          "handle": "hf:phanerozoic",
+          "created": 1778532653.782967,
+          "check": "matched",
+          "value": 148.12819547411047,
+          "delta": 1.2814203032007754e-9
+        },
+        {
+          "id": "hf-84f033908829",
+          "handle": "hf:phanerozoic",
+          "created": 1778537906.74119,
+          "check": "matched",
+          "value": 148.44174590836005,
+          "delta": 7.293307546438199e-10
+        },
+        {
+          "id": "hf-4d84cac3af3c",
+          "handle": "hf:phanerozoic",
+          "created": 1778580765.733485,
+          "check": "matched",
+          "value": 149.03900865051892,
+          "delta": 7.900277255307175e-10
+        },
+        {
+          "id": "hf-3cab3b75a1d9",
+          "handle": "hf:phanerozoic",
+          "created": 1778688116.571077,
+          "check": "matched",
+          "value": 151.2603108117067,
+          "delta": 1.25920201262536e-9
+        },
+        {
+          "id": "hf-dae705dac5b2",
+          "handle": "hf:phanerozoic",
+          "created": 1778754753.519657,
+          "check": "matched",
+          "value": 151.47641821517772,
+          "delta": 2.945421176056562e-9
+        },
+        {
+          "id": "hf-3276e9c6a4f7",
+          "handle": "hf:phanerozoic",
+          "created": 1778860858.081018,
+          "check": "matched",
+          "value": 154.55829493972874,
+          "delta": 2.06100901449513e-9
+        },
+        {
+          "id": "hf-4ab3a2453d55",
+          "handle": "hf:phanerozoic",
+          "created": 1778888707.242242,
+          "check": "matched",
+          "value": 155.15116152580273,
+          "delta": 3.312136977878799e-9
+        },
+        {
+          "id": "hf-a1f01ba08c78",
+          "handle": "hf:phanerozoic",
+          "created": 1778967208.796292,
+          "check": "matched",
+          "value": 160.25388144371976,
+          "delta": 3.348922790122333e-9
+        },
+        {
+          "id": "hf-35bf66919af7",
+          "handle": "hf:phanerozoic",
+          "created": 1779104820.76071,
+          "check": "matched",
+          "value": 164.41558925449255,
+          "delta": 2.2254878578008286e-9
+        },
+        {
+          "id": "hf-154e23d8bab4",
+          "handle": "hf:phanerozoic",
+          "created": 1779137213.682189,
+          "check": "matched",
+          "value": 165.75090526370246,
+          "delta": 2.874754148271541e-9
+        },
+        {
+          "id": "hf-358d5cbc228d",
+          "handle": "hf:phanerozoic",
+          "created": 1779221804.077116,
+          "check": "matched",
+          "value": 168.23371813906672,
+          "delta": 3.2747548162764817e-9
+        },
+        {
+          "id": "hf-83635789d031",
+          "handle": "hf:phanerozoic",
+          "created": 1779533353.204633,
+          "check": "matched",
+          "value": 172.15707108464468,
+          "delta": 2.3596512695178706e-9
+        },
+        {
+          "id": "hf-584143cc5169",
+          "handle": "hf:phanerozoic",
+          "created": 1779964680.630356,
+          "check": "matched",
+          "value": 176.0327334415164,
+          "delta": 2.543967576526529e-9
+        },
+        {
+          "id": "hf-1ba0465ca01f",
+          "handle": "hf:phanerozoic",
+          "created": 1780079042.124054,
+          "check": "matched",
+          "value": 177.28920280179213,
+          "delta": 2.126824430112584e-9
+        },
+        {
+          "id": "hf-2bfc2503ecef",
+          "handle": "hf:phanerozoic",
+          "created": 1781060134.610458,
+          "check": "matched",
+          "value": 181.02679446330382,
+          "delta": 3.1593993463086e-9
+        },
+        {
+          "id": "hf-01d5a5f27cf2",
+          "handle": "hf:davidkh",
+          "created": 1783716676.398744,
+          "check": "matched",
+          "value": 188.05452519257165,
+          "delta": 1.2961310739967313e-9
+        },
+        {
+          "id": "hf-109a7ad3775e",
+          "handle": "hf:canyon-ant",
+          "created": 1788983378.585879,
+          "check": "matched",
+          "value": 207.52880430360523,
+          "delta": 4.352815261010612e-10
+        },
+        {
+          "id": "hf-5525bf8011be",
+          "handle": "hf:phanerozoic",
+          "created": 1789638224.22691,
+          "check": "matched",
+          "value": 220.53914898159138,
+          "delta": 9.511112659607579e-9
+        },
+        {
+          "id": "hf-46bd4cd5c712",
+          "handle": "hf:phanerozoic",
+          "created": 1789845178.902852,
+          "check": "matched",
+          "value": 223.41847888501113,
+          "delta": 1.0648013517786103e-8
+        },
+        {
+          "id": "hf-01a44074dde9",
+          "handle": "hf:phanerozoic",
+          "created": 1790125066.559488,
+          "check": "matched",
+          "value": 224.57443524920436,
+          "delta": 8.571893543932174e-9
+        },
+        {
+          "id": "hf-ad57dd09eef8",
+          "handle": "hf:phanerozoic",
+          "created": 1790216669.212554,
+          "check": "matched",
+          "value": 228.32888533857346,
+          "delta": 8.147885414977463e-9
+        },
+        {
+          "id": "hf-ffb1b0bc82a5",
+          "handle": "hf:phanerozoic",
+          "created": 1790301855.630477,
+          "check": "matched",
+          "value": 233.10476834250795,
+          "delta": 2.6024605959823477e-9
+        },
+        {
+          "id": "hf-230aab197a69",
+          "handle": "hf:phanerozoic",
+          "created": 1790354384.983405,
+          "check": "matched",
+          "value": 234.0472420024116,
+          "delta": 2.6024605959823477e-9
+        },
+        {
+          "id": "hf-668960b7a49e",
+          "handle": "hf:phanerozoic",
+          "created": 1790455215.751941,
+          "check": "matched",
+          "value": 235.54220813581986,
+          "delta": 2.6024605959823477e-9
+        },
+        {
+          "id": "hf-002bba53a60c",
+          "handle": "hf:phanerozoic",
+          "created": 1790591299.527529,
+          "check": "matched",
+          "value": 237.42159995381374,
+          "delta": 1.2686469019404512e-9
+        },
+        {
+          "id": "hf-109f34f710e3",
+          "handle": "hf:phanerozoic",
+          "created": 1790823974.392353,
+          "check": "matched",
+          "value": 238.25225725083186,
+          "delta": 3.193284621103021e-9
+        },
+        {
+          "id": "hf-a88805a78e73",
+          "handle": "hf:scadena-pf",
+          "created": 1791449478.257237,
+          "check": "differs",
+          "value": 241.33615424503208,
+          "delta": 1.8053173178600446e-8
+        },
+        {
+          "id": "hf-499398dfa561",
+          "handle": "hf:phanerozoic",
+          "created": 1791493546.698185,
+          "check": "matched",
+          "value": 242.08876406826255,
+          "delta": 3.812254258800385e-9
+        },
+        {
+          "id": "hf-09978b46366b",
+          "handle": "hf:mmdeuss",
+          "created": 1791752463.239685,
+          "check": "matched",
+          "value": 245.938679240152,
+          "delta": 1.019765858562005e-9
+        },
+        {
+          "id": "hf-713426601bf6",
+          "handle": "hf:phanerozoic",
+          "created": 1791917067.566156,
+          "check": "matched",
+          "value": 247.18696767298547,
+          "delta": 2.9883332640021076e-9
+        },
+        {
+          "id": "hf-745455b147f9",
+          "handle": "hf:Wenyang Li",
+          "created": 1792325215.929241,
+          "check": "differs",
+          "value": 248.22751505840787,
+          "delta": 1.8053173178600446e-8
+        },
+        {
+          "id": "hf-45bb4c8d6151",
+          "handle": "hf:doublemcyber",
+          "created": 1792693327.860065,
+          "check": "matched",
+          "value": 248.58996300756434,
+          "delta": 3.4738251632887573e-9
+        },
+        {
+          "id": "hf-859d8a69f110",
+          "handle": "hf:Eppy@EP-Hard",
+          "created": 1792754573.309671,
+          "check": "differs",
+          "value": 249.83796258930428,
+          "delta": 2.0709215549016835e-8
+        },
+        {
+          "id": "hf-3b0deba1d935",
+          "handle": "hf:doublemcyber",
+          "created": 1792864211.024101,
+          "check": "matched",
+          "value": 250.23426818627635,
+          "delta": 4.3049169298758905e-9
+        },
+        {
+          "id": "hf-54c5a975388c",
+          "handle": "hf:phanerozoic",
+          "created": 1793036203.948601,
+          "check": "differs",
+          "value": 250.27151277558968,
+          "delta": 2.0709215549016835e-8
+        },
+        {
+          "id": "hf-89554ce6c715",
+          "handle": "hf:AnonymousAussie",
+          "created": 1793167521.974264,
+          "check": "matched",
+          "value": 268.4879644978075,
+          "delta": 1.1037847080785923e-8
+        },
+        {
+          "id": "hf-22554879d1d8",
+          "handle": "hf:AnonymousAussie",
+          "created": 1793305029.283611,
+          "check": "matched",
+          "value": 283.3387483559141,
+          "delta": 1.7302943966512885e-8
+        },
+        {
+          "id": "hf-0bdcd44a0e82",
+          "handle": "hf:MehmetAkifOltulu",
+          "created": 1793589195.301647,
+          "check": "matched",
+          "value": 283.36478110703973,
+          "delta": 1.7302943966512885e-8
+        },
+        {
+          "id": "hf-36c12f8a7409",
+          "handle": "hf:forge-fusion",
+          "created": 1793621023.158499,
+          "check": "differs",
+          "value": 284.84445363859123,
+          "delta": 2.028694253732033e-8
+        },
+        {
+          "id": "hf-6abc71ee5dfb",
+          "handle": "hf:MehmetAkifOltulu",
+          "created": 1793717277.351689,
+          "check": "differs",
+          "value": 284.92375919060646,
+          "delta": 2.028694253732033e-8
+        },
+        {
+          "id": "hf-cb623ce7c0df",
+          "handle": "hf:MehmetAkifOltulu",
+          "created": 1793808234.005836,
+          "check": "differs",
+          "value": 285.24772278479134,
+          "delta": 2.028694253732033e-8
+        },
+        {
+          "id": "hf-d7c0358b930c",
+          "handle": "hf:mart1401",
+          "created": 1794320768.424258,
+          "check": "matched",
+          "value": 285.24828924887805,
+          "delta": 1.3348278671623803e-9
+        },
+        {
+          "id": "hf-85e0e233336b",
+          "handle": "hf:mart1401",
+          "created": 1794321626.872633,
+          "check": "differs",
+          "value": 285.27087588619617,
+          "delta": 1.711015608536759e-8
+        },
+        {
+          "id": "hf-d191232b78d3",
+          "handle": "hf:Bi Tian (Jack) Yuan",
+          "created": 1797448816.257203,
+          "check": "differs",
+          "value": 285.4050315848438,
+          "delta": 1.4086652226630303e-8
+        },
+        {
+          "id": "hf-52e0c28c7310",
+          "handle": "hf:sl8rv",
+          "created": 1797518774.713384,
+          "check": "differs",
+          "value": 285.5006810113904,
+          "delta": 2.1156342455697086e-8
+        }
+      ]
+    }
+  ],
+  "problems": [
+    {
+      "id": "P1",
+      "title": "A quasi-isodynamic plasma boundary",
+      "question": "Which plasma boundary gives a confining field that is quasi-isodynamic, stable and buildable?",
+      "status": "live",
+      "version": "1.1",
+      "statement": "\n<p>A candidate is a stellarator-symmetric plasma boundary Γ with <var>N</var><sub>fp</sub> field periods, written as a\nFourier series in the poloidal angle θ and the toroidal angle φ:</p>\n<p class=\"eq\">R(θ, φ) = Σ<sub>m=0..M</sub> Σ<sub>n=−N..N</sub> R<sub>mn</sub> cos(mθ − <var>N</var><sub>fp</sub> nφ)<br>\nZ(θ, φ) = Σ<sub>m=0..M</sub> Σ<sub>n=−N..N</sub> Z<sub>mn</sub> sin(mθ − <var>N</var><sub>fp</sub> nφ)</p>\n<p>with <var>N</var><sub>fp</sub> ∈ {1, …, 10}, M, N ≤ 20, R<sub>0n</sub> = 0 for n &lt; 0 and Z<sub>0n</sub> = 0 for n ≤ 0\n(format <code>stellarator-boundary.v1</code>).</p>\n<p>The field is the fixed-boundary ideal-MHD equilibrium inside Γ computed by VMEC++ at the\n<code>high_fidelity</code> preset, with pressure p(s) = 1 − s in VMEC units (near vacuum), zero net toroidal current\nand edge toroidal flux Φ = πa<sub>Γ</sub>², where s is the normalised toroidal flux and a<sub>Γ</sub> = (Ā<sub>Γ</sub>/π)<sup>1/2</sup>,\nwith Ā<sub>Γ</sub> the cross-section area of Γ averaged over the toroidal angle (quadrature on 49 × 50 points in θ and φ, as\nin SIMSOPT's <code>mean_cross_sectional_area</code>).</p>\n<p>The submission sets the resolution of the equilibrium. Let m* and n* be the largest m and n with\n|R<sub>mn</sub>| or |Z<sub>mn</sub>| greater than 10<sup>−15</sup>. VMEC++ then uses <var>M</var><sub>eq</sub> = max(10, m*) poloidal modes and\ntoroidal modes up to <var>N</var><sub>eq</sub> = max(10, n*). Coefficients are used exactly as submitted; none is dropped or\nrounded. So a coefficient that is numerically zero but larger than 10<sup>−15</sup> raises the resolution and refines the\nsample grids below. That can change the score of the same surface, or stop VMEC++ from converging. Several recorded\nentries set their resolution this way, among them the S2 record, whose only coefficient beyond m, n = 10 is\nR<sub>14,14</sub> = 10<sup>−14</sup>. The rule is the ConStellaration benchmark's own; dropping such coefficients would change\nrecorded scores, so Ignition keeps the rule and states it here.</p>\n<table class=\"formal\"><thead><tr><th>Symbol</th><th>Quantity, as computed by <code>constellaration.forward_model</code> 0.2.6</th></tr></thead><tbody>\n<tr><td>A</td><td>Aspect ratio as VMEC++ reports it for the equilibrium: R<sub>major</sub>/a<sub>minor</sub>, with a<sub>minor</sub> = (Ā/π)<sup>1/2</sup> for Ā\nthe toroidally averaged cross-section area of the outermost flux surface, and R<sub>major</sub> = V/(2π² a<sub>minor</sub>²) for V the\nenclosed volume.</td></tr>\n<tr><td>e<sub>max</sub></td><td>Largest elongation of a cross-section of the equilibrium's outermost flux surface. At each of\n<var>n</var><sub>φ</sub> toroidal angles, equally spaced over one field period with both ends included, the surface is cut by the plane\nthrough the magnetic axis normal to it and sampled at <var>n</var><sub>θ</sub> poloidal angles; an ellipse with the same perimeter and area\nis fitted to the cut, and its elongation is the ratio of its semi-axes. e<sub>max</sub> is the largest of the <var>n</var><sub>φ</sub> values.</td></tr>\n<tr><td><span class=\"ovl\">δ</span></td><td>Average triangularity of Γ over the two symmetry planes φ = 0 and φ = π/<var>N</var><sub>fp</sub>. In each plane Γ is sampled\nat 201 values of θ equally spaced from 0 to 2π, both ends included, and δ = 2(R<sub>0</sub> − R<sub>Zmax</sub>)/(R<sub>max</sub> − R<sub>min</sub>), where R<sub>0</sub> is the\nmean of the sampled R (not the magnetic axis), R<sub>Zmax</sub> the R of the sample with the largest Z, and R<sub>max</sub>, R<sub>min</sub> the\nextremes of the sampled R. Top and bottom are equal in these planes by stellarator symmetry. Negative values mean the\ninboard side is indented.</td></tr>\n<tr><td>ι̂</td><td>Edge rotational transform per field period, |ι(s = 1)| / <var>N</var><sub>fp</sub>, with ι the full-grid profile of VMEC++\ninterpolated to the edge.</td></tr>\n<tr><td>Δ</td><td>Edge mirror ratio (B<sub>max</sub> − B<sub>min</sub>)/(B<sub>max</sub> + B<sub>min</sub>), with the extremes of |B| taken on each flux surface on the\nNyquist grid of VMEC++ and the profile interpolated to s = 1.</td></tr>\n<tr><td>Q</td><td>Quasi-isodynamicity residual on s = 1 in Boozer coordinates (booz_xform at the resolution constellaration derives from\nthe equilibrium), by the method of Goodman et al., J. Plasma Phys. 89, 905890504 (2023), with 75 field lines, 601\npoints along each, 401 levels of |B| between the bottom and top of the well, and residuals evaluated on 2000 points.\nEach residual is divided by √75, and Q is the sum of their squares.</td></tr>\n<tr><td>L<sub>∇B</sub></td><td>Minimum of the normalised magnetic gradient scale length (Kappel, Landreman and Malhotra, arXiv:2309.11342),\nL = √2 |B| / ‖∇B‖<sub>F</sub> divided by a<sub>minor</sub>, where ‖∇B‖<sub>F</sub> is the Frobenius norm of the gradient of the field vector. The minimum\nis over the <var>n</var><sub>θ</sub> × <var>n</var><sub>φ</sub> points of the outermost flux surface with θ from 0 to 2π and φ from 0 to π/<var>N</var><sub>fp</sub>,\nboth ends included (half a field period, which stellarator symmetry makes enough). The result is multiplied by\n<var>N</var><sub>fp</sub>.</td></tr>\n<tr><td>W</td><td>Vacuum magnetic well (∂<sub>s</sub>V(0) − ∂<sub>s</sub>V(1)) / ∂<sub>s</sub>V(0), V the enclosed volume, with ∂<sub>s</sub>V = 4π²|√g|<sub>00</sub> from\nthe Jacobian's m = n = 0 coefficient on the VMEC++ half grid, extrapolated linearly to the axis and the edge.</td></tr>\n<tr><td>χ</td><td>Flux compression in regions of bad curvature, a geometric proxy for turbulent transport. On the surface s = 0.49\n(ρ = 0.7), take 101 field lines with labels α equally spaced over [−π/<var>N</var><sub>fp</sub>, π/<var>N</var><sub>fp</sub>) and 64 points on each,\nθ equally spaced over [−π, π). χ is the mean over these points of H(σ B × κ · ∇α) |∇r|², weighted by |√g| normalised to mean\n1, where H is the step function (H(0) = 0), κ the field-line curvature, σ the sign of the edge toroidal flux and\n|∇r|² = a<sub>minor</sub>² |∇s|² / (4s).</td></tr>\n</tbody></table>\n<p>The sample grid for e<sub>max</sub> and L<sub>∇B</sub> is the one <code>constellaration</code> 0.2.6 uses: <var>n</var><sub>θ</sub> = 2<var>M</var><sub>eq</sub> + 6 and\n<var>n</var><sub>φ</sub> = 2<var>N</var><sub>eq</sub> + 4, with <var>M</var><sub>eq</sub> and <var>N</var><sub>eq</sub> as above. The grid is part of the definition. On a finer grid the same\nequilibrium gives a slightly different e<sub>max</sub> and L<sub>∇B</sub> (by up to about 0.008 in the S1 score for recent records), but every\nsubmission is measured on its own official grid, which is why scores match the ConStellaration leaderboard bit for bit.</p>\n<p>Each constraint is written g<sub>i</sub>(Γ) ≤ t<sub>i</sub> or g<sub>i</sub>(Γ) ≥ t<sub>i</sub> and normalised as\nv<sub>i</sub> = (violation)/|t<sub>i</sub>|. A boundary is <b>feasible</b> when max<sub>i</sub> v<sub>i</sub> ≤ 0.01. A run that\ndoes not converge or exceeds the time limit is infeasible.</p>\n<p>P1 is scored on three tracks. Each is one of the ConStellaration benchmark problems and keeps its own record.</p>\n<h3 id=\"track-s1\">Track S1: Geometrical, a warm-up</h3>\n<p>Minimise e<sub>max</sub> subject to</p><ul><li>A ≤ 4</li><li><span class=\"ovl\">δ</span> ≤ -0.5</li><li>ι̂ ≥ 0.3</li></ul>\n<p>Score 1 − clip((e<sub>max</sub> − 1)/9, 0, 1) for a feasible boundary, else 0. The QI residual is not computed on this track.</p>\n<h3 id=\"track-s2\">Track S2: Simple-to-build QI</h3>\n<p>Maximise L<sub>∇B</sub> subject to</p><ul><li>A ≤ 10</li><li>ι̂ ≥ 0.25</li><li>log<sub>10</sub> Q ≤ -4</li><li>Δ ≤ 0.2</li><li>e<sub>max</sub> ≤ 5</li></ul>\n<p>Score clip(L<sub>∇B</sub>/20, 0, 1) for a feasible boundary, else 0.</p>\n<h3 id=\"track-s3\">Track S3: MHD-stable QI (multi-objective)</h3>\n<p>Find a finite set 𝒳 of boundaries whose feasible members maximise the hypervolume dominated by the points\n(−L<sub>∇B</sub>, A), both minimised, with reference point (1, 20). Constraints for each member:</p><ul><li>ι̂ ≥ 0.25</li><li>log<sub>10</sub> Q ≤ -3.5</li><li>Δ ≤ 0.25</li><li>χ ≤ 0.9</li><li>W ≥ 0 (normalised by 0.1)</li></ul>\n<p>Ignition scores the community's union of all accepted sets and credits a submission (at most\n64 boundaries) with the hypervolume it adds to that union.</p>\n<p>Ties: a score within 10<sup>−12</sup> of the standing record (on S3, a hypervolume gain of at most 10<sup>−9</sup>) counts as equal, and the earlier submission keeps the record. Official scores reproduce bit for bit, so these tolerances only absorb floating-point rounding.</p>\n<h3 id=\"track-s4\">Track S4: Stable at reactor pressure (statement in progress)</h3>\n<p>Tracks S1 to S3 use a near-vacuum equilibrium, p(s) = 1 − s in VMEC units, as ConStellaration does. A power plant\nruns at a volume-averaged β of several per cent, where pressure shifts the equilibrium and can drive instabilities.\nTrack S4 will ask for boundaries that meet the S2 constraints at a fixed volume-averaged β and are stable by the Mercier\ncriterion and to ideal ballooning modes on every flux surface. The value of β, the pressure profile and the stability\ncode are fixed with its checker; until then S4 keeps no scores.</p>",
+      "resolution": "<p>A record problem: there is no final answer, only a frontier. On S1 and S2 a submission sets a record when its official score is higher than the standing record. On S3 it sets a record when it adds hypervolume to the community front. In both cases an independent re-run must reproduce the result first. Ties go to the earlier submission. A record whose largest normalised violation is at most 0.008 is marked robust.</p>",
+      "checker_label": "Checker pinned",
+      "why_not": null,
+      "to_open": null,
+      "refs": [
+        [
+          "ConStellaration (Cadena et al. 2025)",
+          "https://arxiv.org/abs/2506.19583"
+        ],
+        [
+          "Goodman et al. 2023, precisely QI fields",
+          "https://doi.org/10.1017/S002237782300065X"
+        ],
+        [
+          "Kappel, Landreman, Malhotra, magnetic gradient scale length",
+          "https://arxiv.org/abs/2309.11342"
+        ]
+      ]
+    },
+    {
+      "id": "P2",
+      "title": "Alpha-particle confinement",
+      "question": "Which field keeps fusion-born alpha particles inside the plasma until they have heated it?",
+      "status": "draft",
+      "version": "0.9 draft",
+      "statement": "\n<p>Given a boundary Γ in the format of P1 that satisfies the constraints of track S2, scale its P1 equilibrium to the\nsize of ARIES-CS: plasma volume 444 m³ and volume-averaged field 5.86 T. Launch N alpha particles at 3.5 MeV, with\nisotropic pitch, uniformly in volume on the flux surface s = 0.3, and follow collisionless guiding-centre orbits for\n0.2 s. Minimise the fraction f<sub>α</sub> of particles that cross s = 1 within 0.2 s.</p>\n<p>The scale, the energy, the starting surface and the tracing time are those of the comparison of optimised\nstellarators by Bader et al. (2021). Not fixed yet: the number of particles N and the random seed, which set the\nstatistical error; they are fixed with the checker.</p>",
+      "resolution": "<p>A record problem with statistics: f<sub>α</sub> is a binomial estimate, so a new record must beat the standing one by more than twice the combined standard error.</p>",
+      "checker_label": "Checker chosen, not pinned",
+      "why_not": "The number of particles and the random seed are not fixed yet, and the tracing code is not pinned, so a score today could change.",
+      "to_open": "Pin the tracing code, fix those numbers in statement 1.0, and check the code against published loss fractions.",
+      "refs": [
+        [
+          "Bader et al. 2021, energetic particle transport in optimized stellarators",
+          "https://arxiv.org/abs/2106.00716"
+        ]
+      ]
+    },
+    {
+      "id": "P3",
+      "title": "Turbulent heat transport",
+      "question": "Which shape lowers the turbulent heat flux at fixed gradients?",
+      "status": "draft",
+      "version": "0.5 draft",
+      "statement": "\n<p>Given a boundary Γ in the format of P1 that satisfies the constraints of track S3, minimise the time-averaged\nion heat flux Q<sub>i</sub>, in gyro-Bohm units, from nonlinear gyrokinetic simulations in flux tubes on the\nsurface s = 0.5 at fixed normalised gradients a/L<sub>T</sub> and a/L<sub>n</sub>.</p>\n<p>The gyrokinetic model, resolution, gradients and the averaging window are fixed with the checker. Until then\nthe χ constraint of track S3 is the proxy.</p>",
+      "resolution": "<p>A record problem; a record must hold under a second simulation at doubled resolution.</p>",
+      "checker_label": "No checker chosen",
+      "why_not": "No checker is chosen. Full gyrokinetic simulations cost too much per submission, and no cheaper model is yet shown to rank shapes the same way.",
+      "to_open": "Choose a gyrokinetic model and resolution, fix the gradients, and show that its ranking agrees with full simulations on known shapes.",
+      "refs": [
+        [
+          "Optimization of nonlinear turbulence in stellarators, J. Plasma Phys. 2024",
+          "https://arxiv.org/abs/2310.18842"
+        ]
+      ]
+    },
+    {
+      "id": "P4",
+      "title": "Coils for a target plasma",
+      "question": "Which manufacturable coils reproduce a given plasma boundary's field?",
+      "status": "draft",
+      "version": "0.9 draft",
+      "statement": "\n<p>Given a target boundary Γ, fixed per round by its content hash (the standing S2 record of P1), find\nN<sub>c</sub> modular filamentary coils per half field period, repeated by stellarator and field-period\nsymmetry. Each coil is a closed curve γ<sub>i</sub> given by a Fourier series of order ≤ 12 and carries current\nI<sub>i</sub>. With B the Biot–Savart field of all coils and n the unit normal of Γ, minimise the normalised\nfield error</p>\n<p class=\"eq\">f<sub>B</sub> = ( ∫<sub>Γ</sub> (B·n)² dA / ∫<sub>Γ</sub> |B|² dA )<sup>1/2</sup></p>\n<p>subject to a minimum coil–coil distance d<sub>cc</sub>, a minimum coil–plasma distance d<sub>cs</sub> and a maximum\ncurvature κ<sub>max</sub>. As in the CoilStellaration benchmark, the requirements are dimensionless: d<sub>cc</sub>/a,\nd<sub>cs</sub>/a and aκ<sub>max</sub>, with a the minor radius of Γ.</p>\n<p>Not fixed yet: one value of each. CoilStellaration samples N<sub>c</sub> from 4 to 8, d<sub>cc</sub>/a from 0.3 to 0.7,\nd<sub>cs</sub>/a from 0.5 to 1.0 and aκ<sub>max</sub> from 1.5 to 5.0, and sets no bound on coil length. Ignition fixes one\nvalue of each from these ranges, and decides whether to bound the total length, in release 1.0 with the checker.</p>",
+      "resolution": "<p>A record problem. The certified track ranks by a rigorous upper bound on f<sub>B</sub>, not by the floating-point estimate, so a record cannot be an artefact of quadrature.</p>",
+      "checker_label": "Checker being built",
+      "why_not": "The checker is being built. It bounds the field error and the coil distances rigorously, with interval arithmetic, and is not pinned yet. The coil count and the three engineering limits are not fixed yet.",
+      "to_open": "Pin the checker, fix one value of the coil count and of each limit from the CoilStellaration ranges in statement 1.0, and certify the bounds on published coil sets.",
+      "refs": [
+        [
+          "CoilStellaration (Ewers et al. 2026)",
+          "https://arxiv.org/abs/2611.12689"
+        ],
+        [
+          "SIMSOPT",
+          "https://github.com/hiddenSymmetries/simsopt"
+        ]
+      ]
+    },
+    {
+      "id": "P5",
+      "title": "Power exhaust",
+      "question": "Which divertor geometry keeps the peak heat flux on the wall below what materials survive?",
+      "status": "draft",
+      "version": "0.5 draft",
+      "statement": "\n<p>Given the magnetic field of a P1 boundary and its coils (P4), and target plates described as surfaces in a fixed\nformat, minimise the peak steady-state heat flux q<sub>peak</sub> on the plates for an exhaust power P<sub>sep</sub>\ncrossing the last closed flux surface, subject to a minimum distance between plates and plasma.</p>\n<p>The transport model (field-line diffusion or a fluid edge code), P<sub>sep</sub> and the plate format are fixed with\nthe checker.</p>",
+      "resolution": "<p>A record problem.</p>",
+      "checker_label": "No checker chosen",
+      "why_not": "No checker is chosen. Edge transport codes are weakly validated, and the choice between field-line diffusion and a fluid edge code is not made.",
+      "to_open": "Choose the transport model, fix the exhaust power and the plate format, and pin the code.",
+      "refs": [
+        [
+          "Stellarator island divertor shape optimisation",
+          "https://arxiv.org/abs/2602.24049"
+        ]
+      ]
+    },
+    {
+      "id": "P6",
+      "title": "An operating scenario",
+      "question": "Which actuator programme takes a given tokamak to its highest fusion gain within its limits?",
+      "status": "draft",
+      "version": "0.9 draft",
+      "statement": "\n<p>For a fixed public machine description (geometry, field, heating systems and their limits), find time traces of\nheating power, plasma current and fuelling over a discharge that maximise the fusion gain Q at flat-top in the\ncore transport simulator, subject to the Greenwald density fraction, normalised beta and safety-factor limits at\nevery time step.</p>\n<p>The machine description, transport model and limits are fixed with the checker.</p>",
+      "resolution": "<p>A record problem.</p>",
+      "checker_label": "Checker chosen, not pinned",
+      "why_not": "The machine description, the transport model and the limits are not fixed yet.",
+      "to_open": "Pin TORAX at a version, publish the machine description and its limits, and reproduce a reference scenario.",
+      "refs": [
+        [
+          "TORAX",
+          "https://github.com/google-deepmind/torax"
+        ],
+        [
+          "T3D, transport for tokamaks and stellarators",
+          "https://t3d.readthedocs.io/en/latest/"
+        ]
+      ]
+    },
+    {
+      "id": "P7",
+      "title": "Plasma prediction",
+      "question": "Which model reconstructs and forecasts a tokamak plasma's state from its diagnostics?",
+      "status": "draft",
+      "version": "1.1 draft",
+      "statement": "\n<p>A submission is a model that reconstructs or forecasts MAST plasma signals. The tasks are those of TokaMark,\nversion 3 of the paper (11 June 2026): 14 tasks on 39 harmonised signals from 11,573 shots of the FAIR-MAST data,\neach scored by normalised root-mean-square error (NRMSE). Each task is a track.</p>\n<table class=\"formal\"><thead><tr><th>Task</th><th>Target</th><th>Kind</th></tr></thead><tbody>\n<tr><td>1-1</td><td>Shape parameters, current-density metrics</td><td>Reconstruction</td></tr>\n<tr><td>1-2</td><td>Plasma boundary</td><td>Reconstruction</td></tr>\n<tr><td>1-3</td><td>Flux map</td><td>Reconstruction</td></tr>\n<tr><td>2-1</td><td>Currents, current-density metrics, shape parameters</td><td>Forecast from control inputs</td></tr>\n<tr><td>2-2</td><td>Plasma boundary</td><td>Forecast from control inputs</td></tr>\n<tr><td>2-3</td><td>Flux map</td><td>Forecast from control inputs</td></tr>\n<tr><td>3-1</td><td>Thomson scattering</td><td>Autoregressive forecast</td></tr>\n<tr><td>3-2</td><td>Radiated power signals</td><td>Autoregressive forecast</td></tr>\n<tr><td>3-3</td><td>Thomson scattering, current-density metrics</td><td>Forecast from control inputs, with history</td></tr>\n<tr><td>4-1</td><td>Soft X-ray</td><td>Autoregressive forecast, with history</td></tr>\n<tr><td>4-2</td><td>Soft X-ray</td><td>Autoregressive forecast, with history</td></tr>\n<tr><td>4-3</td><td>Shape parameters</td><td>Forecast from control inputs, with history</td></tr>\n<tr><td>4-4</td><td>Plasma current</td><td>Autoregressive forecast, with history</td></tr>\n<tr><td>4-5</td><td>Mirnov coils</td><td>Autoregressive forecast, with history</td></tr>\n</tbody></table>\n<p>Not fixed yet: the commit of the evaluation code\n(<a href=\"https://github.com/UKAEA-IBM-STFC-Fusion-FMs/tokamark_baseline\" rel=\"noopener\">tokamark_baseline</a>), the\nrevision of the data, which of TokaMark's two test splits counts (a random 80/10/10 split of shots, or the last two\nexperimental campaigns held out), and how a task's NRMSE values over signals and shots form one score.</p>",
+      "resolution": "<p>A record problem. Each TokaMark task is a track with its own record, once the score of a track is fixed.</p>",
+      "checker_label": "Checker chosen, not pinned",
+      "why_not": "The statement adopts TokaMark's fourteen tasks but does not yet fix the code commit, the data revision, the test split or how one track's score is formed.",
+      "to_open": "Pin TokaMark's evaluation code at a commit and the data at a revision, choose the split, define each track's score, and release statement 1.2 with the checker.",
+      "refs": [
+        [
+          "TokaMark, version 3",
+          "https://arxiv.org/abs/2602.10132v3"
+        ]
+      ]
+    },
+    {
+      "id": "P8",
+      "title": "Tritium self-sufficiency",
+      "question": "Which blanket breeds more tritium than the plant burns, in the least space?",
+      "status": "draft",
+      "version": "0.9 draft",
+      "statement": "\n<p>Around a fixed D-T neutron source and first-wall geometry, choose blanket layers (materials from a fixed list,\nthicknesses and lithium-6 enrichment). Minimise the total radial thickness subject to a tritium breeding ratio\nTBR ≥ 1.10 with Monte Carlo standard error below 0.005, and a fast-neutron fluence on the magnet below a fixed\nlimit over the plant lifetime.</p>\n<p>Geometry, materials list, nuclear data library and the fluence limit are fixed with the checker.</p>",
+      "resolution": "<p>A record problem.</p>",
+      "checker_label": "Checker chosen, not pinned",
+      "why_not": "The geometry, the materials list, the nuclear data library and the fluence limit are not fixed yet.",
+      "to_open": "Pin OpenMC and a nuclear data library, publish the geometry and the materials, and reproduce a reference breeding ratio.",
+      "refs": [
+        [
+          "OpenMC",
+          "https://github.com/openmc-dev/openmc"
+        ]
+      ]
+    },
+    {
+      "id": "P9",
+      "title": "Materials under fusion neutrons",
+      "question": "Which structural material keeps its strength after years of 14 MeV neutrons?",
+      "status": "draft",
+      "version": null,
+      "statement": "<p>Not stated yet. No computational checker exists whose ranking of candidate alloys is trusted to agree with irradiation experiments. The problem is listed so the collection is complete.</p>",
+      "resolution": "<p>Not defined yet. It is fixed together with the statement.</p>",
+      "checker_label": "No checker chosen",
+      "why_not": "No computational checker exists whose ranking of alloys is trusted to agree with irradiation experiments.",
+      "to_open": "Find a property that a pinned code can compute and that experiments confirm for known alloys, then write the statement around it.",
+      "refs": []
+    },
+    {
+      "id": "P10",
+      "title": "The cost of electricity",
+      "question": "Which consistent plant design gives the lowest cost of electricity?",
+      "status": "draft",
+      "version": "0.9 draft",
+      "statement": "\n<p>In an open systems code at a pinned version, choose the free design variables of a power plant to minimise the\nlevelised cost of electricity subject to the code's physics and engineering limits and a net electric output of at\nleast 500 MW. Every input not chosen by the solver is fixed in the checker release.</p>",
+      "resolution": "<p>A record problem; the cost model is a convention, so records compare designs, not forecasts.</p>",
+      "checker_label": "No checker chosen",
+      "why_not": "No systems code is chosen yet, and its fixed inputs are not written.",
+      "to_open": "Choose and pin an open systems code (the candidate is PROCESS), publish every fixed input, and reproduce a published design point.",
+      "refs": []
+    },
+    {
+      "id": "P11",
+      "title": "Grad's conjecture at stellarator periods",
+      "question": "Do smooth equilibria with nested pressure surfaces and only N-fold symmetry exist for N = 2, …, 5?",
+      "status": "released",
+      "version": "1.1",
+      "statement": "\n<h3 id=\"part-a\">Part (a)</h3>\n<p>For N ∈ {2, 3, 4, 5}, decide whether there exist a solid torus T ⊂ ℝ³ with smooth boundary and a smooth vector\nfield B and a smooth non-constant function p on the closure of T such that</p>\n<p class=\"eq\">(∇ × B) × B = ∇p and ∇·B = 0 in T, &nbsp; B·n = 0 on ∂T,</p>\n<p>the level sets of p are nested tori that foliate T outside one closed curve, and the group of Euclidean\nisometries g with g(T) = T, g<sub>*</sub>B = B and p ∘ g = p is exactly the cyclic group generated by a rotation by\n2π/N about a fixed axis.</p>\n<p>This is part (a). Each value of N is a separate question. N = 2 to 5 are the periods of most optimised stellarator\ndesigns; a certified answer for any other N below the threshold of the known construction is recorded as well.</p>\n<h3 id=\"part-b\">Part (b)</h3>\n<p>The same question with, in addition, |B| &gt; 0 on the closure of T.</p>\n<h3 id=\"known-results\">Known results</h3>\n<p>Gómez-Serrano, Liehr and Taylor (2026) prove existence for every N above a threshold N<sub>0</sub>, with a Lean 4\ncertificate; the proof does not compute N<sub>0</sub>. In their construction B vanishes on a circular axis, so it does not\nanswer part (b).</p>\n<p>Landreman (2026) gives two families of exact, closed-form, smooth equilibria with two field periods, nested toroidal\nflux surfaces and a pressure whose gradient vanishes only on the magnetic axis; the field does not vanish. They are\nstellarator symmetric, but stellarator symmetry reverses B, so it is not one of the isometries counted above. Issan,\nCitrin, Landreman and Tracey (2026) extend both families to break stellarator symmetry, still with two field periods.\nThe equations were checked by hand and against numerical equilibria; nothing is certified by computer. Ignition records\nN = 2 as answered by construction for parts (a) and (b). It counts as solved when a Lean certificate checks a\nconstruction against this statement, including its symmetry group. N = 3, 4 and 5 are unsolved.</p>",
+      "resolution": "<p>Decisive. Solved for a given N when a construction or an impossibility proof is certified in Lean 4 against the audited statement core, with no axioms beyond the language's three standard ones. Part (a) and part (b) are settled separately, and each N on its own. A published construction that is not certified is listed as answered by construction.</p>",
+      "checker_label": "Checker being built",
+      "why_not": "The statement is released, but its Lean statement core is still being written. People must audit it before any proof is accepted, so that a proof cannot settle a different question.",
+      "to_open": "Freeze the audited Lean statement and pin the Lean and Mathlib versions.",
+      "refs": [
+        [
+          "Gómez-Serrano, Liehr, Taylor 2026",
+          "https://arxiv.org/abs/2609.24739"
+        ],
+        [
+          "Landreman 2026",
+          "https://arxiv.org/abs/2609.26742"
+        ],
+        [
+          "Issan, Citrin, Landreman, Tracey 2026",
+          "https://arxiv.org/abs/2610.07304"
+        ],
+        [
+          "Grad 1967, Toroidal containment of a plasma",
+          "https://doi.org/10.1063/1.1761965"
+        ]
+      ]
+    },
+    {
+      "id": "P12",
+      "title": "Quasisymmetry in a volume",
+      "question": "Can a non-axisymmetric magnetohydrostatic equilibrium be exactly quasisymmetric on every surface?",
+      "status": "released",
+      "version": "1.1",
+      "statement": "\n<p>Decide whether there exist a solid torus T and a smooth solution (B, p) of (∇ × B) × B = ∇p, ∇·B = 0 in T with\nB·n = 0 on ∂T, with nested toroidal flux surfaces foliating T outside a magnetic axis and |B| &gt; 0, such that the\nsolution has no continuous Euclidean symmetry and |B| is quasisymmetric on every flux surface: in Boozer\ncoordinates (ψ, θ, φ), |B| = f(ψ, Mθ − Nφ) for fixed integers (M, N) ≠ (0, 0). This covers quasi-axisymmetry\n(N = 0), quasi-helical symmetry (M ≠ 0 and N ≠ 0) and quasi-poloidal symmetry (M = 0).</p>\n<p>Constant pressure (force-free or vacuum fields) counts. Approximate quasisymmetry, or exact\nquasisymmetry on a single surface, does not.</p>",
+      "resolution": "<p>Decisive. Solved by a construction or an impossibility proof, certified in Lean 4 against the audited statement core.</p>",
+      "checker_label": "Checker chosen, not pinned",
+      "why_not": "The statement is released, but its Lean statement core, including the definition of Boozer coordinates, is not written yet.",
+      "to_open": "Write and audit the Lean statement core, then pin the Lean and Mathlib versions.",
+      "refs": [
+        [
+          "Sengupta et al. 2023, Periodic Korteweg-de Vries soliton potentials generate quasisymmetric magnetic fields (arXiv:2302.13924v4)",
+          "https://arxiv.org/abs/2302.13924"
+        ],
+        [
+          "Garren and Boozer 1991, Existence of quasihelically symmetric stellarators, Phys. Fluids B 3, 2822",
+          "https://doi.org/10.1063/1.859916"
+        ]
+      ]
+    }
+  ],
+  "chain": [
+    {
+      "id": "P1",
+      "stage": 1,
+      "takes": [],
+      "io": "the plasma boundary (stellarator-boundary.v1)"
+    },
+    {
+      "id": "P2",
+      "stage": 2,
+      "takes": [
+        "P1"
+      ],
+      "io": "the alpha loss fraction"
+    },
+    {
+      "id": "P3",
+      "stage": 2,
+      "takes": [
+        "P1"
+      ],
+      "io": "the ion heat flux"
+    },
+    {
+      "id": "P4",
+      "stage": 2,
+      "takes": [
+        "P1"
+      ],
+      "io": "the coils (coil-set.v1)"
+    },
+    {
+      "id": "P5",
+      "stage": 3,
+      "takes": [
+        "P1",
+        "P4"
+      ],
+      "io": "the peak heat flux on the plates"
+    },
+    {
+      "id": "P8",
+      "stage": 3,
+      "takes": [
+        "P1",
+        "P4"
+      ],
+      "io": "the blanket, its tritium breeding ratio and the neutron spectrum at the wall"
+    },
+    {
+      "id": "P9",
+      "stage": 4,
+      "takes": [
+        "P8"
+      ],
+      "io": "the lifetime of the wall material"
+    },
+    {
+      "id": "P10",
+      "stage": 5,
+      "takes": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5",
+        "P8",
+        "P9"
+      ],
+      "io": "a plant design point and its cost of electricity (plant-point.v1)"
+    }
+  ]
+}

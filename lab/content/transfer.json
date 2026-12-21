@@ -1,0 +1,485 @@
+{
+  "samples": [
+    {
+      "id": "hf-9436ecc7489f",
+      "hash": "18bfd1633138c71d4eb2e5d09170ca69924dc392454a08590ee47299f47d741d",
+      "source": "submissions/s1-geometrical/2026/12/hf-9436ecc7489f/rerun/50597813385-000-016.json",
+      "time": 1797756488.0232773,
+      "elongation": 1.104724249887669,
+      "mirror": 0.5481074905489766
+    },
+    {
+      "id": "hf-db671453774e",
+      "hash": "b84f7dd2f5f67393c97e8c04014c9ef889f021fc4d242dd2239f87e43a5c8036",
+      "source": "submissions/s1-geometrical/2026/12/hf-db671453774e/rerun/50461221127-000-000.json",
+      "time": 1797666852.793185,
+      "elongation": 1.1047304554891781,
+      "mirror": 0.5388888670163914
+    },
+    {
+      "id": "hf-2f1215291a79",
+      "hash": "6a58ab2d74a6d691805529b1e256ccb5ab4dc6d587e79660aab271d085892cd0",
+      "source": "submissions/s1-geometrical/2026/12/hf-2f1215291a79/rerun/50597813385-000-057.json",
+      "time": 1797765625.9049835,
+      "elongation": 1.106809554385894,
+      "mirror": 0.5363714177632084
+    },
+    {
+      "id": "hf-2c23c02defee",
+      "hash": "82da7a3bcb8da163db50b7bcfc2444f6ef7a02ca1ddf6fb7737d64dec1a730db",
+      "source": "submissions/s1-geometrical/2026/12/hf-2c23c02defee/rerun/50250403417-000-000.json",
+      "time": 1797580292.1317668,
+      "elongation": 1.1109173583367082,
+      "mirror": 0.5420658671983313
+    },
+    {
+      "id": "hf-d825dfa023e8",
+      "hash": "178dce8f78b0eac4adbf2ac14fc6831584b2f67abe796bed21efb6d956361181",
+      "source": "submissions/s1-geometrical/2026/12/hf-d825dfa023e8/rerun/49746245734-000-002.json",
+      "time": 1797407941.585642,
+      "elongation": 1.11115675052941,
+      "mirror": 0.5419551851149705
+    },
+    {
+      "id": "hf-f68cf8766b93",
+      "hash": "fbe3b6d425f3a4157ca0589659e2880f51defdcd481370dbb29014829d82f65c",
+      "source": "submissions/s1-geometrical/2026/12/hf-f68cf8766b93/rerun/49746245734-000-000.json",
+      "time": 1797407375.920546,
+      "elongation": 1.1287917392513904,
+      "mirror": 0.4492330269940481
+    },
+    {
+      "id": "hf-9db745548eb9",
+      "hash": "da17154a132f84e43ab287dfadbb9a2eb9ee675c47550c75e2b4b38663d5559a",
+      "source": "submissions/s1-geometrical/2026/12/hf-9db745548eb9/rerun/50597813385-000-062.json",
+      "time": 1797767312.9420562,
+      "elongation": 1.1293715933139674,
+      "mirror": 0.30979777982808127
+    },
+    {
+      "id": "hf-801af05f4488",
+      "hash": "3c61af28bbf2f4a5126eb877836e8aa533ace0fdca6c1567b7cd73c047b0a404",
+      "source": "submissions/s1-geometrical/2026/12/hf-801af05f4488/rerun/49490974805-000-000.json",
+      "time": 1797321069.74001,
+      "elongation": 1.1695276134291979,
+      "mirror": 0.6278122675072684
+    },
+    {
+      "id": "hf-ace439211aa4",
+      "hash": "60fd1fbd21894db1881a27186dc7482ecd9b4bcd020c8b66ce5f671e5bf6c77e",
+      "source": "submissions/s1-geometrical/2026/11/hf-ace439211aa4/rerun/46239263790-000-040.json",
+      "time": 1796028818.181659,
+      "elongation": 1.172972060477785,
+      "mirror": 0.6458029200502725
+    },
+    {
+      "id": "hf-73a7c1cfb78c",
+      "hash": "a53cc8532fa0fe0f7a126cfcf3ab8e4e8c1188abce6cf819741bff991d36bf87",
+      "source": "submissions/s1-geometrical/2026/11/hf-73a7c1cfb78c/rerun/46239263790-000-037.json",
+      "time": 1796027702.4059415,
+      "elongation": 1.1729894969492953,
+      "mirror": 0.5683032381570964
+    },
+    {
+      "id": "hf-30e237b79b04",
+      "hash": "24dbe41a787e25bddf11aa6eff6691206a0f0b113c48afd6356f1b77fdb93858",
+      "source": "submissions/s1-geometrical/2026/12/hf-30e237b79b04/rerun/49238814792-000-000.json",
+      "time": 1797234996.7747777,
+      "elongation": 1.1755136987693924,
+      "mirror": 0.6200609541992873
+    },
+    {
+      "id": "hf-b21651f09df4",
+      "hash": "0319b98a5783e3bb6d213ce23ad0f81cb2f1cf765eeb329de9cd68db336370af",
+      "source": "submissions/s1-geometrical/2026/09/hf-b21651f09df4/rerun/46239263790-000-031.json",
+      "time": 1796026498.5854664,
+      "elongation": 1.1756487689141402,
+      "mirror": 0.5658572728768824
+    },
+    {
+      "id": "hf-460bbaad60e9",
+      "hash": "a7eeb85c71d972434d639e1d5241e85d9e35dd91479ce4f2d6b2bd613183509a",
+      "source": "submissions/s1-geometrical/2026/08/hf-460bbaad60e9/rerun/46239263790-000-030.json",
+      "time": 1796026208.382296,
+      "elongation": 1.1823460227415046,
+      "mirror": 0.5666393581237952
+    },
+    {
+      "id": "hf-eb47d264804d",
+      "hash": "b7e1f818be8ba51e1fdff07ca4b21c5b3f2cd6f7b94b223070482816d6530acc",
+      "source": "submissions/s1-geometrical/2026/08/hf-eb47d264804d/rerun/46239263790-000-029.json",
+      "time": 1796025936.3849645,
+      "elongation": 1.1835406183425663,
+      "mirror": 0.5613387916726944
+    },
+    {
+      "id": "hf-5ccafaabedf2",
+      "hash": "074cea25c0661f304366f279a7b8103a07993207dae15add530581162c7fc657",
+      "source": "submissions/s1-geometrical/2026/08/hf-5ccafaabedf2/rerun/46239263790-000-028.json",
+      "time": 1796025601.3913457,
+      "elongation": 1.185392386527176,
+      "mirror": 0.5633325286515973
+    },
+    {
+      "id": "hf-f705147f4306",
+      "hash": "c44f41786015351b48213aa1b0e43c085d318de96c692e7085f5f63898b5c141",
+      "source": "submissions/s1-geometrical/2026/08/hf-f705147f4306/rerun/46239263790-000-027.json",
+      "time": 1796025298.6922996,
+      "elongation": 1.1868899806464992,
+      "mirror": 0.5664695453588646
+    },
+    {
+      "id": "hf-9af1909df5ef",
+      "hash": "0dcc0fe688b288fceb5711ae147b3cb966d666a66ef3e1b74a8892f5d52c92e2",
+      "source": "submissions/s1-geometrical/2026/08/hf-9af1909df5ef/rerun/46239263790-000-026.json",
+      "time": 1796025024.105179,
+      "elongation": 1.1883873566377021,
+      "mirror": 0.5686329636967546
+    },
+    {
+      "id": "hf-490577fa64a5",
+      "hash": "7775f8e7105e6d2c214aa725aa3db3144aecca6783b0dc08da2534feffe739a9",
+      "source": "submissions/s1-geometrical/2026/10/hf-490577fa64a5/rerun/46212689060-000-091.json",
+      "time": 1795927192.3535635,
+      "elongation": 1.1889511277355622,
+      "mirror": 0.7064008677496749
+    },
+    {
+      "id": "hf-005848d1ec6f",
+      "hash": "1340ca31d0ec718c8bf005ae865ee95fdef8e6fb2f727440a8290f5fd75d8464",
+      "source": "submissions/s1-geometrical/2026/08/hf-005848d1ec6f/rerun/46239263790-000-025.json",
+      "time": 1796024692.1678271,
+      "elongation": 1.1899406268681294,
+      "mirror": 0.5538946287306618
+    },
+    {
+      "id": "hf-2695d0f0d32b",
+      "hash": "dbdcd66f03a0ce56b73a0bcadbdc7c7277f331ba1e8c745ebefcd79e9b0356bb",
+      "source": "submissions/s1-geometrical/2026/12/hf-2695d0f0d32b/rerun/50597813385-000-058.json",
+      "time": 1797765721.0971167,
+      "elongation": 1.1911294211042942,
+      "mirror": 0.7048065083175122
+    },
+    {
+      "id": "hf-f83ded05f115",
+      "hash": "47343616b9fb99cbe90fc2af8b811b2874cf363b0b9f162eb51e4f792dd5c3b1",
+      "source": "submissions/s1-geometrical/2026/08/hf-f83ded05f115/rerun/46239263790-000-024.json",
+      "time": 1796024392.5423331,
+      "elongation": 1.1914728593556252,
+      "mirror": 0.5706433074101077
+    },
+    {
+      "id": "hf-0e2a81d02e4b",
+      "hash": "0105218f9f0b9cc8bd425c7399a8cccfe9211c7d0cf81d11e5912ca637270ecf",
+      "source": "submissions/s1-geometrical/2026/08/hf-0e2a81d02e4b/rerun/46239263790-000-023.json",
+      "time": 1796024113.8898456,
+      "elongation": 1.1929668829115858,
+      "mirror": 0.5654327513373154
+    },
+    {
+      "id": "hf-4feaeef67762",
+      "hash": "28373c7e99dae009a59f7cda51d682e7244c534cebbdd035bd9db1426965af23",
+      "source": "submissions/s1-geometrical/2026/12/hf-4feaeef67762/rerun/50461221127-000-008.json",
+      "time": 1797667891.8648062,
+      "elongation": 1.1944980695919278,
+      "mirror": 0.5089193373432332
+    },
+    {
+      "id": "hf-9bcdf2388737",
+      "hash": "ce12bd55ef7c17e6eef2bb7cd1f8a92ad54ecb66966c17387ac269deb02466dd",
+      "source": "submissions/s1-geometrical/2026/08/hf-9bcdf2388737/rerun/46239263790-000-022.json",
+      "time": 1796023839.9113472,
+      "elongation": 1.1945333670006346,
+      "mirror": 0.560980650444835
+    },
+    {
+      "id": "hf-fc430cbd7554",
+      "hash": "f59aa055c967959edbeedd535f8e4654233a72c3acbc3747aaeecf548911f525",
+      "source": "submissions/s1-geometrical/2026/08/hf-fc430cbd7554/rerun/46239263790-000-021.json",
+      "time": 1796023606.7863302,
+      "elongation": 1.195943442763641,
+      "mirror": 0.5665327544680426
+    },
+    {
+      "id": "hf-28209977a8ff",
+      "hash": "8f5e1348c755f05190b8ba383ba16f682c382fd0c473c7ca53da81d4db8fe5d4",
+      "source": "submissions/s1-geometrical/2026/08/hf-28209977a8ff/rerun/46239263790-000-020.json",
+      "time": 1796023354.1079311,
+      "elongation": 1.1966205115829973,
+      "mirror": 0.6549020691775489
+    },
+    {
+      "id": "hf-cb537abada5a",
+      "hash": "a72dcc35d5e8aee8e12fb48069bf901f3705eaafc297115cfaacbf6c69ca1009",
+      "source": "submissions/s1-geometrical/2026/07/hf-cb537abada5a/rerun/46239263790-000-019.json",
+      "time": 1796023211.3920805,
+      "elongation": 1.2026973756191621,
+      "mirror": 0.550021629126138
+    },
+    {
+      "id": "hf-516d6f82f86d",
+      "hash": "f7a70e34d02171680c5467d59f1f286d79c02b57e95d74c8385d311579624267",
+      "source": "submissions/s1-geometrical/2026/08/hf-516d6f82f86d/rerun/46239263790-000-078.json",
+      "time": 1796036600.9695518,
+      "elongation": 1.2047873554980517,
+      "mirror": 0.8003084356910373
+    },
+    {
+      "id": "hf-05243e91620f",
+      "hash": "b03b1527c4716ede8e10c128ecb5b04fdb1fcfb8b5accaa237ce0acbe160c877",
+      "source": "submissions/s1-geometrical/2026/07/hf-05243e91620f/rerun/46239263790-000-017.json",
+      "time": 1796022853.108206,
+      "elongation": 1.2057914064966375,
+      "mirror": 0.5545458561857146
+    },
+    {
+      "id": "hf-d3c4e9b49518",
+      "hash": "14af2c5472dbcfb59c91afb662a88ec8d6e8c2f90afad736de124ebfd072024b",
+      "source": "submissions/s1-geometrical/2026/08/hf-d3c4e9b49518/rerun/46239263790-000-074.json",
+      "time": 1796035872.2424037,
+      "elongation": 1.2066355121547012,
+      "mirror": 0.6460694007108208
+    },
+    {
+      "id": "hf-2402305b3d06",
+      "hash": "a69bb0a44b991338a4464ce32c78c2da3626eda5441c936e0fff869556397467",
+      "source": "submissions/s1-geometrical/2026/07/hf-2402305b3d06/rerun/46239263790-000-016.json",
+      "time": 1796022720.539085,
+      "elongation": 1.2113133987662785,
+      "mirror": 0.5391848541362964
+    },
+    {
+      "id": "hf-65031ebb00e5",
+      "hash": "dbd906b9f260c27f1a1593569ff21248424674164927824aeb43d452ec4f3319",
+      "source": "submissions/s1-geometrical/2026/08/hf-65031ebb00e5/rerun/46239263790-000-077.json",
+      "time": 1796036279.6743274,
+      "elongation": 1.216761201538262,
+      "mirror": 0.8205055888687852
+    },
+    {
+      "id": "hf-d95be6ad5fb8",
+      "hash": "849e75322d1a97964799d9d33b4340e4a88819a974511d3f73d944bdf259c0f6",
+      "source": "submissions/s1-geometrical/2026/09/hf-d95be6ad5fb8/rerun/46239263790-000-081.json",
+      "time": 1796037068.3544464,
+      "elongation": 1.2229984581073414,
+      "mirror": 0.7988420385975782
+    },
+    {
+      "id": "hf-96ca90748966",
+      "hash": "2f7f2edba55154f067086f9e95442fc3c542ab0545cae5dbc05c21b5ff3b30a7",
+      "source": "submissions/s1-geometrical/2026/05/hf-96ca90748966/rerun/46239263790-000-015.json",
+      "time": 1796022599.3636205,
+      "elongation": 1.2304350470169707,
+      "mirror": 0.561033449896148
+    },
+    {
+      "id": "hf-b44588e06ded",
+      "hash": "299dad24b14c54e531893cf9327dc921573b1e3634726d2932ddb058ecf27314",
+      "source": "submissions/s1-geometrical/2026/08/hf-b44588e06ded/rerun/46239263790-000-076.json",
+      "time": 1796036121.6943858,
+      "elongation": 1.231461196859531,
+      "mirror": 0.8217714719150234
+    },
+    {
+      "id": "hf-481410754fe3",
+      "hash": "9914536df2c55bdd1a9deec266291fcf13deb98e8ab13db9f71b210cdc092872",
+      "source": "submissions/s1-geometrical/2026/12/hf-481410754fe3/rerun/50597813385-000-027.json",
+      "time": 1797758862.8384597,
+      "elongation": 1.2478173205746932,
+      "mirror": 0.5516091172702073
+    },
+    {
+      "id": "hf-c1ce930e86ef",
+      "hash": "e1368d8b15ced44830ae02a674abdd244190d778e3e796d84b37d6be54b1f772",
+      "source": "submissions/s1-geometrical/2026/05/hf-c1ce930e86ef/rerun/46239263790-000-014.json",
+      "time": 1796022479.9548602,
+      "elongation": 1.2507889349415837,
+      "mirror": 0.558325236793486
+    },
+    {
+      "id": "hf-75bcbb76d892",
+      "hash": "cd8675b1393e1a88794afab5cd02ad3d026f77296b30364abdec9e05adcb2f03",
+      "source": "submissions/s1-geometrical/2026/05/hf-75bcbb76d892/rerun/46239263790-000-013.json",
+      "time": 1796022401.5077312,
+      "elongation": 1.251748434674069,
+      "mirror": 0.5584135063926385
+    },
+    {
+      "id": "hf-c422d8e33b70",
+      "hash": "86abe8648c7ecdc00fdf420208c6d33d336d45e0d22db7cf355427330b217fb3",
+      "source": "submissions/s1-geometrical/2026/05/hf-c422d8e33b70/rerun/46239263790-000-011.json",
+      "time": 1796022176.0720372,
+      "elongation": 1.2521157251142532,
+      "mirror": 0.5580920917353012
+    },
+    {
+      "id": "hf-18646a4a8c53",
+      "hash": "8aaca37742bb90a35d3c12c104564ce0090ed02df6c521b95d012dd98baf1b1f",
+      "source": "submissions/s1-geometrical/2026/05/hf-18646a4a8c53/rerun/46239263790-000-010.json",
+      "time": 1796022097.6936986,
+      "elongation": 1.2539944334467477,
+      "mirror": 0.5584826221740576
+    },
+    {
+      "id": "hf-b63554225df4",
+      "hash": "ece391bdd1df8daa009c52055e54b30a1b3b6c013c0a8a9f31bf679269e9655e",
+      "source": "submissions/s1-geometrical/2026/05/hf-b63554225df4/rerun/46239263790-000-008.json",
+      "time": 1796021875.7738814,
+      "elongation": 1.2566139364662468,
+      "mirror": 0.5618727946765113
+    },
+    {
+      "id": "hf-64b35142ff64",
+      "hash": "6ba0265bca05fc347de375c32b0aea9f201c00f1e469c71f3caf49caa88ba7ba",
+      "source": "submissions/s1-geometrical/2026/08/hf-64b35142ff64/rerun/46239263790-000-075.json",
+      "time": 1796036001.4729297,
+      "elongation": 1.2571907410012695,
+      "mirror": 0.7366374499985002
+    },
+    {
+      "id": "hf-3b83df27943a",
+      "hash": "6441d5b75e5fce6f63307ecb3d7158cd0f6623de0cf6978b333b9a3cf4c99d5d",
+      "source": "submissions/s1-geometrical/2026/01/hf-3b83df27943a/rerun/46239263790-000-004.json",
+      "time": 1796021324.9845364,
+      "elongation": 1.2687313742268544,
+      "mirror": 0.5547472775204451
+    },
+    {
+      "id": "hf-201cccaef53c",
+      "hash": "a9afbd218d30949791b8b25dc4feccda0166919c9c5e8ecc74bc34fd45670aae",
+      "source": "submissions/s1-geometrical/2026/12/hf-201cccaef53c/rerun/50461221127-000-002.json",
+      "time": 1797667096.2988324,
+      "elongation": 1.272188656328894,
+      "mirror": 0.5447755783443934
+    },
+    {
+      "id": "hf-06fd34619f76",
+      "hash": "87094af71a765d1c1507a6adb4899a61c4ff9b8186c6e29ed0afe84ab9145f6a",
+      "source": "submissions/s1-geometrical/2025/07/hf-06fd34619f76/rerun/46239263790-000-001.json",
+      "time": 1796020897.8905046,
+      "elongation": 1.2748834077098663,
+      "mirror": 0.550504020055249
+    },
+    {
+      "id": "hf-30cfb0252cc4",
+      "hash": "559ae2c5bc43e5a51c1ab322278cc1ed604a2c852817848ca2a6f1835e4e23ba",
+      "source": "submissions/s1-geometrical/2026/08/hf-30cfb0252cc4/rerun/46239263790-000-073.json",
+      "time": 1796035750.897399,
+      "elongation": 1.2752221611859718,
+      "mirror": 0.5793135738066515
+    },
+    {
+      "id": "hf-a893e03d0a8d",
+      "hash": "d6ea8e89a67d950f8dd00a75b492e8a12ae15ad521c5248c45c287662fbf62f4",
+      "source": "submissions/s1-geometrical/2026/08/hf-a893e03d0a8d/rerun/46239263790-000-072.json",
+      "time": 1796035664.496778,
+      "elongation": 1.2943848093726231,
+      "mirror": 0.534506159894648
+    },
+    {
+      "id": "hf-f5b7c677243a",
+      "hash": "9953ecbf3039c599cf3da185bc7975281c5c6f21a4fe634c4ca6066f8f2e97a5",
+      "source": "submissions/s1-geometrical/2026/05/hf-f5b7c677243a/rerun/46239263790-000-065.json",
+      "time": 1796034365.7957482,
+      "elongation": 1.2952174771657858,
+      "mirror": 0.5836799172446753
+    },
+    {
+      "id": "hf-19c2d81d594a",
+      "hash": "54e2d58d0016ae6d080a3ecb838ae44f5797d93bf55356b35c867de8ff90561b",
+      "source": "submissions/s1-geometrical/2026/10/hf-19c2d81d594a/rerun/46212689060-000-098.json",
+      "time": 1795928223.5780225,
+      "elongation": 1.298059948640441,
+      "mirror": 0.6573223960324325
+    },
+    {
+      "id": "hf-ebf6e2da355a",
+      "hash": "2b2de0e523334f2a85f0ca6b7d4053102737ef8837308da5ce36ca5bbd18ca27",
+      "source": "submissions/s1-geometrical/2026/05/hf-ebf6e2da355a/rerun/46239263790-000-064.json",
+      "time": 1796034268.6054041,
+      "elongation": 1.3045825907803072,
+      "mirror": 0.5887138450780764
+    },
+    {
+      "id": "hf-a498dea9a46f",
+      "hash": "604d0319caa7d09fb469b28069d1cb36042fc15c5c26a04a6b9e3064e298260a",
+      "source": "submissions/s1-geometrical/2026/10/hf-a498dea9a46f/rerun/46212689060-000-096.json",
+      "time": 1795928006.8960223,
+      "elongation": 1.3249644131427034,
+      "mirror": 0.6512310486650349
+    },
+    {
+      "id": "hf-8c40ecfe74dd",
+      "hash": "53b3defb403e916cdb1829e263a0c85b3a81e9d059a378b66f3130847b255d0e",
+      "source": "submissions/s1-geometrical/2026/04/hf-8c40ecfe74dd/rerun/46239263790-000-063.json",
+      "time": 1796034175.6339285,
+      "elongation": 1.4932137645075247,
+      "mirror": 0.7089778557003544
+    },
+    {
+      "id": "hf-ecaf842794a5",
+      "hash": "036252f61e3842a9d50dc64bdf1518e718aefd49a575c2b5f0b8843ecb0af451",
+      "source": "submissions/s1-geometrical/2026/04/hf-ecaf842794a5/rerun/46239263790-000-062.json",
+      "time": 1796034032.1461065,
+      "elongation": 1.5040001718188656,
+      "mirror": 0.6835383642582594
+    },
+    {
+      "id": "hf-cd833a51420b",
+      "hash": "269bf32c5bb84e894e3b3cd8b0effc7a8a59623a6dff3473ea3e7032811542c2",
+      "source": "submissions/s1-geometrical/2026/04/hf-cd833a51420b/rerun/46239263790-000-060.json",
+      "time": 1796033464.763111,
+      "elongation": 1.7583397835728947,
+      "mirror": 0.5835286689446975
+    },
+    {
+      "id": "hf-cb3fb2163bc1",
+      "hash": "ca6df8b2e2a9a08f20c0f1ff4f363e80b69f4af3f20fe65eee0fe201958cc0c3",
+      "source": "submissions/s1-geometrical/2026/10/hf-cb3fb2163bc1/rerun/46212689060-000-090.json",
+      "time": 1795927124.143508,
+      "elongation": 1.8322310730508802,
+      "mirror": 0.7179775513145213
+    },
+    {
+      "id": "hf-32b043bb7131",
+      "hash": "475d025f9ed882745d82407a53616d9cae27118fdf61485f2df29e40291cccc2",
+      "source": "submissions/s1-geometrical/2026/09/hf-32b043bb7131/rerun/46212689060-000-086.json",
+      "time": 1795926517.5756054,
+      "elongation": 1.920815759358952,
+      "mirror": 0.6120301616174768
+    },
+    {
+      "id": "hf-cdda00207890",
+      "hash": "b40d1af3cee6e2fbd7e25304c69b52006558d52e69986dfce5543e46dc5d5304",
+      "source": "submissions/s1-geometrical/2026/09/hf-cdda00207890/rerun/46239263790-000-085.json",
+      "time": 1796037696.5539658,
+      "elongation": 2.097561944188845,
+      "mirror": 0.6229402008788637
+    },
+    {
+      "id": "hf-b27d5ec855b1",
+      "hash": "35af3cf21c1819b19236654ba5ca843343f0d1aa032e366ac54b41fa05b4b1a0",
+      "source": "submissions/s1-geometrical/2026/12/hf-b27d5ec855b1/rerun/50461221127-000-007.json",
+      "time": 1797667749.519369,
+      "elongation": 2.2953856512333988,
+      "mirror": 0.6962562091007961
+    },
+    {
+      "id": "hf-46dce872ab80",
+      "hash": "eb86af3b5fbb2797bed9498cc4d321d3bb77aaa2517cb077b570c0adaabdc4ed",
+      "source": "submissions/s1-geometrical/2026/02/hf-46dce872ab80/rerun/46239263790-000-056.json",
+      "time": 1796032792.824043,
+      "elongation": 2.9823773737797326,
+      "mirror": 0.8256668004291392
+    },
+    {
+      "id": "hf-761e03657626",
+      "hash": "298a00ef1e21548e98dedcaf1daf36888be96e2c7f39457ca233e4a52b311065",
+      "source": "submissions/s1-geometrical/2026/08/hf-761e03657626/rerun/46239263790-000-071.json",
+      "time": 1796035581.8351908,
+      "elongation": 3.885348295501568,
+      "mirror": 0.4275064428808816
+    }
+  ],
+  "passed": 0
+}

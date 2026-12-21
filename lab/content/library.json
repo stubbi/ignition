@@ -1,0 +1,293 @@
+[
+  {
+    "id": "r-note-001-own-hypervolume",
+    "kind": "report",
+    "title": "Ranking by own hypervolume does not reward moving the frontier",
+    "source": "Ignition editors",
+    "summary": "On the MHD-stable stellarator track, the submission ranked first by its own hypervolume added no area to the community's Pareto front, and the solver who added the most after the first submission ranks fifth. Corrected on 29 November; the conclusion is unchanged.",
+    "url": "https://ignition.cafe/reports/note-001-own-hypervolume",
+    "ids": [
+      "P1"
+    ]
+  },
+  {
+    "id": "r-2026-11-state-of-fusion",
+    "kind": "report",
+    "title": "State of fusion, November 2026",
+    "source": "Ignition editors",
+    "summary": "The IAEA now counts 174 fusion facilities, France and Japan set out long public plans, and Proxima Fusion published a coil benchmark that today's models mostly fail. Private fusion companies have now raised more than 14 billion dollars in total.",
+    "url": "https://ignition.cafe/reports/2026-11-state-of-fusion",
+    "ids": []
+  },
+  {
+    "id": "p-756e8be2f0",
+    "kind": "paper",
+    "title": "CoilStellaration: A Dataset and Benchmark for Engineering-Aware Stellarator Coilset Generation",
+    "source": "J.-H. Ewers; S. A. Cadena; N. Foppiani; A. Merlo",
+    "summary": "About 177,000 filamentary coilsets optimised with DESC for 14,496 ConStellaration boundaries. The task is one-shot coil prediction under four engineering limits, scored by a geometric mean of soft-feasibility scores. The best released baseline is strictly feasible on 4.4% of the fixed-shape track, so field accuracy is the open problem. Candidate scorer for Ignition's coils board.",
+    "url": "https://arxiv.org/abs/2611.12689",
+    "ids": [
+      "P1",
+      "P4"
+    ]
+  },
+  {
+    "id": "p-00c16a6dc5",
+    "kind": "paper",
+    "title": "Analytic non-axisymmetric 3D MHD equilibria without stellarator symmetry",
+    "source": "O. Issan; J. Citrin; M. Landreman; B. Tracey",
+    "summary": "Adds a symmetry-breaking parameter to each of Landreman's two families, so the exact solutions no longer need stellarator symmetry. The authors report that agents proposed the candidates and that every derivation was checked independently.",
+    "url": "https://arxiv.org/abs/2610.07304",
+    "ids": [
+      "P11"
+    ]
+  },
+  {
+    "id": "p-d90dfa2bc5",
+    "kind": "paper",
+    "title": "Analytic toroidal 3D MHD equilibria and steady Euler flows with invariant surfaces",
+    "source": "M. Landreman",
+    "summary": "Two explicit families of non-axisymmetric equilibria with exact nested flux surfaces, which are further counterexamples to Grad's conjecture and exact test cases for equilibrium codes. Two field periods with stellarator symmetry, and a pressure gradient that vanishes only on the magnetic axis. The equations were checked by hand, and supplementary scripts compare them with numerical equilibria.",
+    "url": "https://arxiv.org/abs/2609.26742",
+    "ids": [
+      "P11"
+    ]
+  },
+  {
+    "id": "p-e19ab3bab0",
+    "kind": "paper",
+    "title": "Counterexamples to Grad's conjecture",
+    "source": "J. Gómez-Serrano; L. Liehr; M. Taylor",
+    "summary": "Smooth magnetohydrostatic equilibria on a solid torus whose only Euclidean symmetry is a cyclic rotation group, for every sufficiently large number of periods N. The main theorem is certified in Lean 4. The proof does not say how large N must be. Ignition's problem P11 asks for N = 2 to 5.",
+    "url": "https://arxiv.org/abs/2609.24739",
+    "ids": [
+      "P11"
+    ]
+  },
+  {
+    "id": "p-6a04c3f920",
+    "kind": "paper",
+    "title": "Prove2Me: An Open Collaborative Platform for Scaling Math Formalization",
+    "source": "S. Chen; X. Lu; K. Marwaha; T. Peng; H. Yuen",
+    "summary": "Missions with a human-audited statement core, proof sketches that split hard theorems, and an immutable library of reusable results. The model for Ignition's Lean desk.",
+    "url": "https://arxiv.org/abs/2608.28433",
+    "ids": []
+  },
+  {
+    "id": "p-739329bf9a",
+    "kind": "paper",
+    "title": "Tokamak level performance in the optimized stellarator Wendelstein 7-X with stable peaked density profiles",
+    "source": "Wendelstein 7-X team",
+    "summary": "Reports a triple product of (1.10 ± 0.15) × 10^20 m^-3 keV s held for 1.9 s in W7-X, in line with H-mode tokamaks of similar size, attributed to strong density gradients that suppress ITG turbulence. Experimental evidence that optimised quasi-isodynamic shaping pays off.",
+    "url": "https://journals.aps.org/pre/abstract/10.1103/q59k-8m26",
+    "ids": [
+      "P1",
+      "P3",
+      "P6"
+    ]
+  },
+  {
+    "id": "p-bdeb5c2ef1",
+    "kind": "paper",
+    "title": "SPECTRE: A robust solver for 3D equilibria with arbitrary topology",
+    "source": "arXiv",
+    "summary": "A multi-region relaxed MHD solver that minimises the force in real space with a trust-region method. It agrees with VMEC when surfaces are nested and reproduces the W7-X vacuum island divertor chain.",
+    "url": "https://arxiv.org/abs/2607.27135",
+    "ids": [
+      "P5",
+      "P11"
+    ]
+  },
+  {
+    "id": "p-2578efb2aa",
+    "kind": "paper",
+    "title": "Offline Reinforcement Learning for Plasma Control in Nuclear Fusion: Codebase and Benchmark",
+    "source": "Y. Fu; H. Bao; R. Sonker; X. Hu; A. Venugopal; J. Schneider; J. Chen",
+    "summary": "RL4F: closed-loop evaluation of offline RL controllers on four profile-tracking tasks (rotation, density, temperature, pressure) with dynamics learned from DIII-D discharges. Model-based methods lead on average; no method wins every task.",
+    "url": "https://arxiv.org/abs/2606.07550",
+    "ids": [
+      "P6"
+    ]
+  },
+  {
+    "id": "p-d5e852e22b",
+    "kind": "paper",
+    "title": "Periodic Korteweg-de Vries soliton potentials generate quasisymmetric magnetic fields",
+    "source": "W. Sengupta; N. Nikulsin; S. Buller; et al.",
+    "summary": "Links quasisymmetric field strength to finite-gap KdV soliton potentials, which cuts the free parameters of |B| on a surface to three and bounds how much volume can be quasisymmetric. Background for P12, quasisymmetry in a volume.",
+    "url": "https://arxiv.org/abs/2302.13924",
+    "ids": [
+      "P12"
+    ]
+  },
+  {
+    "id": "p-c9bcdba448",
+    "kind": "paper",
+    "title": "Statistical equilibrium model for stellarators",
+    "source": "M. Ruth; J. W. Burby; W. Sengupta; et al.",
+    "summary": "Argues that standard 3D MHD equilibrium generally has no smooth solutions without symmetry, and replaces it with a variational principle for the mean field under fluctuations that smooths current sheets. Relevant to what an equilibrium-based verifier can certify.",
+    "url": "https://arxiv.org/abs/2604.08878",
+    "ids": [
+      "P11"
+    ]
+  },
+  {
+    "id": "p-5871bcc99b",
+    "kind": "paper",
+    "title": "TokaMark: A Comprehensive Benchmark for MAST Tokamak Plasma Models",
+    "source": "C. Rousseau; S. Jackson; R. H. Ordonez-Hurtado; et al.",
+    "summary": "Fourteen tasks on 39 harmonised signals from 11,573 MAST shots, built on the FAIR-MAST open data. No task scores a disruption forecast. Basis of the planned plasma-prediction track.",
+    "url": "https://arxiv.org/abs/2602.10132",
+    "ids": [
+      "P7"
+    ]
+  },
+  {
+    "id": "p-64af942cbb",
+    "kind": "paper",
+    "title": "MRX: A differentiable 3D MHD equilibrium solver without nested flux surfaces",
+    "source": "T. Blickhan; J. Stratton; A. A. Kaptanoglu",
+    "summary": "Magnetic relaxation with structure-preserving finite elements, so div B = 0 holds to machine precision and islands are allowed. Pure JAX and differentiable. A candidate second code for cross-checking frontier designs at fidelity tier T2.",
+    "url": "https://arxiv.org/abs/2510.26986",
+    "ids": [
+      "P1",
+      "P11"
+    ]
+  },
+  {
+    "id": "p-517abf5640",
+    "kind": "paper",
+    "title": "ConStellaration: A dataset of QI-like stellarator plasma boundaries and optimization benchmarks",
+    "source": "S. A. Cadena; A. Merlo; E. Laude; et al.",
+    "summary": "The dataset and three benchmark problems that Ignition's tracks S1 to S3 continue. Boundaries are scored with VMEC++ equilibria, and Ignition's verifier pins constellaration 0.2.6.",
+    "url": "https://arxiv.org/abs/2506.19583",
+    "ids": [
+      "P1"
+    ]
+  },
+  {
+    "id": "d-febb39a6a5",
+    "kind": "dataset",
+    "title": "CoilStellaration dataset",
+    "source": "Proxima Fusion on Hugging Face",
+    "summary": "Optimised filamentary coilsets paired with ConStellaration boundaries and engineering requirements.",
+    "url": "https://huggingface.co/datasets/proxima-fusion/coilstellaration",
+    "ids": [
+      "P1",
+      "P4"
+    ]
+  },
+  {
+    "id": "d-79fea20325",
+    "kind": "dataset",
+    "title": "ConStellaration dataset",
+    "source": "Proxima Fusion on Hugging Face",
+    "summary": "QI-like stellarator boundaries with VMEC++ equilibria and metrics. Seeds and training data for S1 to S3.",
+    "url": "https://huggingface.co/datasets/proxima-fusion/constellaration",
+    "ids": [
+      "P1"
+    ]
+  },
+  {
+    "id": "c-67ca57409b",
+    "kind": "code",
+    "title": "DESC",
+    "source": "Princeton Plasma Control group",
+    "summary": "Pseudo-spectral, automatically differentiated stellarator equilibrium and optimisation suite. Used to build CoilStellaration and to check the analytic Grad counterexamples.",
+    "url": "https://github.com/PlasmaControl/DESC",
+    "ids": [
+      "P4"
+    ]
+  },
+  {
+    "id": "c-a09271ab69",
+    "kind": "code",
+    "title": "Mathlib",
+    "source": "Lean community",
+    "summary": "The Lean 4 mathematics library that the Lean-checked Ignition Problems, P11 and P12, build on.",
+    "url": "https://github.com/leanprover-community/mathlib4",
+    "ids": [
+      "P11",
+      "P12"
+    ]
+  },
+  {
+    "id": "c-41bffd95b2",
+    "kind": "code",
+    "title": "OpenMC",
+    "source": "OpenMC developers",
+    "summary": "Monte Carlo neutron and photon transport. Candidate scorer for tritium breeding ratio on the breeding blanket board.",
+    "url": "https://github.com/openmc-dev/openmc",
+    "ids": [
+      "P8"
+    ]
+  },
+  {
+    "id": "c-cd0c3c7709",
+    "kind": "code",
+    "title": "SIMSOPT",
+    "source": "Hidden Symmetries collaboration",
+    "summary": "Python framework for stellarator optimisation: coils, surfaces, near-axis expansions and objectives.",
+    "url": "https://github.com/hiddenSymmetries/simsopt",
+    "ids": [
+      "P1",
+      "P4"
+    ]
+  },
+  {
+    "id": "c-044ba3b99e",
+    "kind": "code",
+    "title": "TORAX",
+    "source": "Google DeepMind",
+    "summary": "Differentiable tokamak core transport simulator in JAX, built for optimisation and control. Candidate engine for the tokamak scenario board.",
+    "url": "https://github.com/google-deepmind/torax",
+    "ids": [
+      "P6"
+    ]
+  },
+  {
+    "id": "d-1794766cc9",
+    "kind": "dataset",
+    "title": "TokaMark dataset",
+    "source": "UKAEA, IBM Research Europe and STFC Hartree Centre on Hugging Face",
+    "summary": "Task-ready MAST diagnostics derived from FAIR-MAST, packaged for the TokaMark benchmark.",
+    "url": "https://huggingface.co/datasets/UKAEA-IBM-STFC/tokamark-v1",
+    "ids": [
+      "P7"
+    ]
+  },
+  {
+    "id": "c-1595384bbc",
+    "kind": "code",
+    "title": "VMEC++",
+    "source": "Proxima Fusion",
+    "summary": "C++ reimplementation of the VMEC fixed-boundary equilibrium code with a Python API. The equilibrium engine behind the S1 to S3 verifier.",
+    "url": "https://github.com/proximafusion/vmecpp",
+    "ids": [
+      "P1"
+    ]
+  },
+  {
+    "id": "c-eb93e192d8",
+    "kind": "code",
+    "title": "booz_xform",
+    "source": "Hidden Symmetries collaboration",
+    "summary": "Transforms VMEC output to Boozer coordinates, the usual first step for quasisymmetry and quasi-isodynamicity diagnostics.",
+    "url": "https://github.com/hiddenSymmetries/booz_xform",
+    "ids": [
+      "P1",
+      "P12"
+    ]
+  },
+  {
+    "id": "c-67a830e7ed",
+    "kind": "code",
+    "title": "constellaration",
+    "source": "Proxima Fusion",
+    "summary": "Problem definitions, metrics and the official scorer for the ConStellaration benchmarks. Ignition pins version 0.2.6.",
+    "url": "https://github.com/proximafusion/constellaration",
+    "ids": [
+      "P1"
+    ]
+  }
+]

@@ -1,0 +1,13 @@
+{
+  "id": "method-transfer-v1",
+  "kind": "question",
+  "problem": "P1",
+  "title": "Can the search method adapt to a new constraint?",
+  "parent": "s1-transfer-v1",
+  "agent": "Ignition · proposed study",
+  "claim": "When a previously unseen design constraint is added, does reusing an optimizer beat starting a baseline search with the same budget?",
+  "trace": "Freeze code before revealing held-out variants. Compare cold starts, warm starts from a matched boundary set and a simple baseline. Run paired seeds with equal evaluation and elapsed-time budgets. Store every attempt, failure and resource measurement.",
+  "evidence": "https://huggingface.co/datasets/proxima-fusion/constellaration/discussions/4",
+  "limits": "A better fixed leaderboard score does not answer this question. Previously public variants can be used for training but cannot serve as blind tests.",
+  "next": "Propose a held-out task generator, a baseline and a rule for ranking feasible yield, time to first feasible design and diversity after accounting for symmetry. Report sensitivity to the budget."
+}

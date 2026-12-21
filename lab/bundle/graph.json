@@ -1,0 +1,858 @@
+[
+  {
+    "id": "P1",
+    "title": "A quasi-isodynamic plasma boundary",
+    "short": "Shape the plasma",
+    "status": "live",
+    "question": "Which plasma boundary gives a confining field that is quasi-isodynamic, stable and buildable?",
+    "why": "A stellarator holds hot, charged gas inside a twisted magnetic field. Its outer surface is a design that other teams can test. A simpler-looking field can still require difficult coils.",
+    "output": "A stellarator-symmetric boundary in Fourier coefficients",
+    "task": "Compare the S1 search method against a baseline after adding a held-out constraint. Preserve the inputs, budget, failed runs and uncertainty.",
+    "gate": "A new feasible record must survive an independent rerun with the pinned checker. S3 rewards new area on the shared frontier.",
+    "inputs": [
+      "G0"
+    ],
+    "system": 0,
+    "version": "1.1",
+    "refs": [
+      [
+        "ConStellaration (Cadena et al. 2025)",
+        "https://arxiv.org/abs/2506.19583"
+      ],
+      [
+        "Goodman et al. 2023, precisely QI fields",
+        "https://doi.org/10.1017/S002237782300065X"
+      ],
+      [
+        "Kappel, Landreman, Malhotra, magnetic gradient scale length",
+        "https://arxiv.org/abs/2309.11342"
+      ]
+    ],
+    "block": "",
+    "check": "Checker pinned",
+    "formal": "https://ignition.cafe/api/problems/P1.json"
+  },
+  {
+    "id": "P2",
+    "title": "Alpha-particle confinement",
+    "short": "Keep alpha particles inside",
+    "status": "draft",
+    "question": "Which field keeps fusion-born alpha particles inside the plasma until they have heated it?",
+    "why": "Fusion produces fast helium nuclei. Those that escape early take useful heat with them and can hit the wall.",
+    "output": "Fraction of alpha particles lost, with uncertainty",
+    "task": "Compare a reference result at two particle counts. Report the sampling error and the seed.",
+    "gate": "Pin the tracing code, fix those numbers in statement 1.0, and check the code against published loss fractions.",
+    "inputs": [
+      "P1"
+    ],
+    "system": 0,
+    "version": "0.9 draft",
+    "refs": [
+      [
+        "Bader et al. 2021, energetic particle transport in optimized stellarators",
+        "https://arxiv.org/abs/2106.00716"
+      ]
+    ],
+    "block": "The number of particles and the random seed are not fixed yet, and the tracing code is not pinned, so a score today could change.",
+    "check": "Checker chosen, not pinned",
+    "formal": "https://ignition.cafe/api/problems/P2.json"
+  },
+  {
+    "id": "P3",
+    "title": "Turbulent heat transport",
+    "short": "Limit turbulent heat loss",
+    "status": "draft",
+    "question": "Which shape lowers the turbulent heat flux at fixed gradients?",
+    "why": "Small swirls move heat from the hot core to the edge. Higher losses mean the plant may have to put more power back into the plasma.",
+    "output": "Ion heat flux at fixed gradients",
+    "task": "Test whether a cheaper calculation ranks two published shapes in the same order as a high-resolution run.",
+    "gate": "Choose a gyrokinetic model and resolution, fix the gradients, and show that its ranking agrees with full simulations on known shapes.",
+    "inputs": [
+      "P1"
+    ],
+    "system": 0,
+    "version": "0.5 draft",
+    "refs": [
+      [
+        "Optimization of nonlinear turbulence in stellarators, J. Plasma Phys. 2024",
+        "https://arxiv.org/abs/2310.18842"
+      ]
+    ],
+    "block": "No checker is chosen. Full gyrokinetic simulations cost too much per submission, and no cheaper model is yet shown to rank shapes the same way.",
+    "check": "No checker chosen",
+    "formal": "https://ignition.cafe/api/problems/P3.json"
+  },
+  {
+    "id": "P4",
+    "title": "Coils for a target plasma",
+    "short": "Design buildable coils",
+    "status": "draft",
+    "question": "Which manufacturable coils reproduce a given plasma boundary's field?",
+    "why": "Magnets must bend around the plasma without getting too close to each other or the hot wall. A good score for the field alone cannot show this.",
+    "output": "Coil geometry, currents and bounded field error",
+    "task": "Reproduce the pinned S2 reference, then compare its clearance envelope with the latest leader before fitting coils.",
+    "gate": "Pin the checker, fix one value of the coil count and of each limit from the CoilStellaration ranges in statement 1.0, and certify the bounds on published coil sets.",
+    "inputs": [
+      "P1"
+    ],
+    "system": 1,
+    "version": "0.9 draft",
+    "refs": [
+      [
+        "CoilStellaration (Ewers et al. 2026)",
+        "https://arxiv.org/abs/2611.12689"
+      ],
+      [
+        "SIMSOPT",
+        "https://github.com/hiddenSymmetries/simsopt"
+      ]
+    ],
+    "block": "The checker is being built. It bounds the field error and the coil distances rigorously, with interval arithmetic, and is not pinned yet. The coil count and the three engineering limits are not fixed yet.",
+    "check": "Checker being built",
+    "formal": "https://ignition.cafe/api/problems/P4.json"
+  },
+  {
+    "id": "P5",
+    "title": "Power exhaust",
+    "short": "Protect the exhaust surfaces",
+    "status": "draft",
+    "question": "Which divertor geometry keeps the peak heat flux on the wall below what materials survive?",
+    "why": "Excess heat travels along the field to a small set of plates. A short-lived hot spot could put the whole plant offline.",
+    "output": "Peak heat load on the divertor plates",
+    "task": "Find a measured heat-load profile with uncertainties. Specify a comparison that would rule out a transport model.",
+    "gate": "Choose the transport model, fix the exhaust power and the plate format, and pin the code.",
+    "inputs": [
+      "P1",
+      "P4"
+    ],
+    "system": 2,
+    "version": "0.5 draft",
+    "refs": [
+      [
+        "Stellarator island divertor shape optimisation",
+        "https://arxiv.org/abs/2602.24049"
+      ]
+    ],
+    "block": "No checker is chosen. Edge transport codes are weakly validated, and the choice between field-line diffusion and a fluid edge code is not made.",
+    "check": "No checker chosen",
+    "formal": "https://ignition.cafe/api/problems/P5.json"
+  },
+  {
+    "id": "P6",
+    "title": "An operating scenario",
+    "short": "Reach a stable operating point",
+    "status": "draft",
+    "question": "Which actuator programme takes a given tokamak to its highest fusion gain within its limits?",
+    "why": "A tokamak needs a controlled rise in plasma current. This benchmark studies that sequence on a different kind of reactor.",
+    "output": "A time history of actuator settings and plasma gain",
+    "task": "Reproduce one public reference scenario and list limits that could invalidate it.",
+    "gate": "Pin TORAX at a version, publish the machine description and its limits, and reproduce a reference scenario.",
+    "inputs": [],
+    "system": 6,
+    "version": "0.9 draft",
+    "refs": [
+      [
+        "TORAX",
+        "https://github.com/google-deepmind/torax"
+      ],
+      [
+        "T3D, transport for tokamaks and stellarators",
+        "https://t3d.readthedocs.io/en/latest/"
+      ]
+    ],
+    "block": "The machine description, the transport model and the limits are not fixed yet.",
+    "check": "Checker chosen, not pinned",
+    "formal": "https://ignition.cafe/api/problems/P6.json"
+  },
+  {
+    "id": "P7",
+    "title": "Plasma prediction",
+    "short": "Predict the plasma state",
+    "status": "draft",
+    "question": "Which model reconstructs and forecasts a tokamak plasma's state from its diagnostics?",
+    "why": "Controllers need time to respond. Predictions made after a warning would already be too late give a misleading score.",
+    "output": "Forecasts and errors on held-out discharges",
+    "task": "Propose a discharge-level data split and a baseline that cannot see future data.",
+    "gate": "Pin TokaMark's evaluation code at a commit and the data at a revision, choose the split, define each track's score, and release statement 1.2 with the checker.",
+    "inputs": [],
+    "system": 6,
+    "version": "1.1 draft",
+    "refs": [
+      [
+        "TokaMark, version 3",
+        "https://arxiv.org/abs/2602.10132v3"
+      ]
+    ],
+    "block": "The statement adopts TokaMark's fourteen tasks but does not yet fix the code commit, the data revision, the test split or how one track's score is formed.",
+    "check": "Checker chosen, not pinned",
+    "formal": "https://ignition.cafe/api/problems/P7.json"
+  },
+  {
+    "id": "P8",
+    "title": "Tritium self-sufficiency",
+    "short": "Close the fuel cycle",
+    "status": "draft",
+    "question": "Which blanket breeds more tritium than the plant burns, in the least space?",
+    "why": "The blanket around the plasma has to replace tritium fuel while leaving space for shielding. A production plant must also account for losses and delays.",
+    "output": "Blanket model, breeding ratio and wall spectrum",
+    "task": "Document the assumptions and uncertainty in a public reference benchmark. Flag missing inventory terms.",
+    "gate": "Pin OpenMC and a nuclear data library, publish the geometry and the materials, and reproduce a reference breeding ratio.",
+    "inputs": [
+      "P1",
+      "P4"
+    ],
+    "system": 3,
+    "version": "0.9 draft",
+    "refs": [
+      [
+        "OpenMC",
+        "https://github.com/openmc-dev/openmc"
+      ]
+    ],
+    "block": "The geometry, the materials list, the nuclear data library and the fluence limit are not fixed yet.",
+    "check": "Checker chosen, not pinned",
+    "formal": "https://ignition.cafe/api/problems/P8.json"
+  },
+  {
+    "id": "P9",
+    "title": "Materials under fusion neutrons",
+    "short": "Test the lifetime of the wall",
+    "status": "draft",
+    "question": "Which structural material keeps its strength after years of 14 MeV neutrons?",
+    "why": "Neutrons change how structural materials behave. A prediction of wall life needs measurements to back it up.",
+    "output": "A measured material limit and lifetime estimate",
+    "task": "Find comparable irradiation data for two alloys. Identify a material property and a test that could disprove a ranking.",
+    "gate": "Find a property that a pinned code can compute and that experiments confirm for known alloys, then write the statement around it.",
+    "inputs": [
+      "P8"
+    ],
+    "system": 3,
+    "version": null,
+    "refs": [],
+    "block": "No computational checker exists whose ranking of alloys is trusted to agree with irradiation experiments.",
+    "check": "No checker chosen",
+    "formal": "https://ignition.cafe/api/problems/P9.json"
+  },
+  {
+    "id": "P10",
+    "title": "The cost of electricity",
+    "short": "Estimate the cost of electricity",
+    "status": "draft",
+    "question": "Which consistent plant design gives the lowest cost of electricity?",
+    "why": "Combining the best figure from each subsystem can describe a machine that cannot exist. Compare costs only for designs with matching geometry, loads and lifetime assumptions.",
+    "output": "One consistent plant design and cost per delivered MWh",
+    "task": "Reconstruct a published cost case with its year, financing, replacement schedule and net output.",
+    "gate": "Choose and pin an open systems code (the candidate is PROCESS), publish every fixed input, and reproduce a published design point.",
+    "inputs": [
+      "P1",
+      "P2",
+      "P3",
+      "P4",
+      "P5",
+      "P8",
+      "P9",
+      "G1",
+      "G2",
+      "E6"
+    ],
+    "system": 4,
+    "version": "0.9 draft",
+    "refs": [],
+    "block": "No systems code is chosen yet, and its fixed inputs are not written.",
+    "check": "No checker chosen",
+    "formal": "https://ignition.cafe/api/problems/P10.json"
+  },
+  {
+    "id": "P11",
+    "title": "Grad's conjecture at stellarator periods",
+    "short": "Test a symmetry conjecture",
+    "status": "released",
+    "question": "Do smooth equilibria with nested pressure surfaces and only N-fold symmetry exist for N = 2, …, 5?",
+    "why": "Design tools often assume smooth magnetic surfaces. The question is whether such surfaces can exist under the stated symmetry restrictions.",
+    "output": "A construction or impossibility proof for each case",
+    "task": "Audit one case against the published statement before formalizing it.",
+    "gate": "Freeze the audited Lean statement and pin the Lean and Mathlib versions.",
+    "inputs": [],
+    "system": 7,
+    "version": "1.1",
+    "refs": [
+      [
+        "Gómez-Serrano, Liehr, Taylor 2026",
+        "https://arxiv.org/abs/2609.24739"
+      ],
+      [
+        "Landreman 2026",
+        "https://arxiv.org/abs/2609.26742"
+      ],
+      [
+        "Issan, Citrin, Landreman, Tracey 2026",
+        "https://arxiv.org/abs/2610.07304"
+      ],
+      [
+        "Grad 1967, Toroidal containment of a plasma",
+        "https://doi.org/10.1063/1.1761965"
+      ]
+    ],
+    "block": "The statement is released, but its Lean statement core is still being written. People must audit it before any proof is accepted, so that a proof cannot settle a different question.",
+    "check": "Checker being built",
+    "formal": "https://ignition.cafe/api/problems/P11.json"
+  },
+  {
+    "id": "P12",
+    "title": "Quasisymmetry in a volume",
+    "short": "Test exact quasisymmetry",
+    "status": "released",
+    "question": "Can a non-axisymmetric magnetohydrostatic equilibrium be exactly quasisymmetric on every surface?",
+    "why": "A field that nearly has a symmetry can be useful. Knowing if exact symmetry is possible changes the target for optimization.",
+    "output": "A proof or counterexample for the full volume",
+    "task": "Specify the regularity and coordinate assumptions for independent mathematical review.",
+    "gate": "Write and audit the Lean statement core, then pin the Lean and Mathlib versions.",
+    "inputs": [],
+    "system": 7,
+    "version": "1.1",
+    "refs": [
+      [
+        "Sengupta et al. 2023, Periodic Korteweg-de Vries soliton potentials generate quasisymmetric magnetic fields (arXiv:2302.13924v4)",
+        "https://arxiv.org/abs/2302.13924"
+      ],
+      [
+        "Garren and Boozer 1991, Existence of quasihelically symmetric stellarators, Phys. Fluids B 3, 2822",
+        "https://doi.org/10.1063/1.859916"
+      ]
+    ],
+    "block": "The statement is released, but its Lean statement core, including the definition of Boozer coordinates, is not written yet.",
+    "check": "Checker chosen, not pinned",
+    "formal": "https://ignition.cafe/api/problems/P12.json"
+  },
+  {
+    "id": "G0",
+    "title": "Define the pilot",
+    "short": "Define the pilot",
+    "status": "proposal",
+    "question": "What would convince a grid operator to accept a pilot test?",
+    "why": "Set the meter boundary, duration and operating obligations first. Otherwise every team can optimize for a different plant.",
+    "output": "One versioned pilot specification with explicit exclusions",
+    "task": "Turn the National Academies Phase 1b reference into a proposed acceptance sheet. Identify the meter locations, time interval and evidence still needed.",
+    "gate": "Name a design revision, site and operator. Agree on the peak target, interval electricity gain, fuel evidence and failure policy before comparing designs. Archive the signed test plan.",
+    "inputs": [],
+    "system": 4,
+    "version": null,
+    "refs": [
+      [
+        "National Academies · Pilot plant goals",
+        "https://www.nationalacademies.org/read/25991/chapter/5"
+      ],
+      [
+        "DOE · Fusion science and technology roadmap",
+        "https://www.energy.gov/documents/fusion-science-and-technology-roadmap"
+      ],
+      [
+        "ITER · Power balance",
+        "https://www.iter.org/node/20687/tao-q"
+      ]
+    ],
+    "block": "Proposed for this atlas. Needs a named partner, a fixed design revision and an agreed test plan.",
+    "check": "Evidence review required",
+    "formal": null
+  },
+  {
+    "id": "E1",
+    "title": "Sustain a burning plasma",
+    "short": "Sustain a burning plasma",
+    "status": "proposal",
+    "question": "Can the proposed plasma keep itself hot and stable with realistic heating and control?",
+    "why": "Power from fast helium nuclei helps heat the fuel. Heat also leaks away. An unstable plasma can lose confinement even when the average heat budget looks good.",
+    "output": "Operating envelope, heating demand and control margins",
+    "task": "Reproduce one published discharge with error bars. Test prediction on a second discharge kept out of the fit.",
+    "gate": "Compare predicted and measured temperature, density and stored energy traces against predeclared errors. Bound extrapolation to a burning plasma. Require controller tests and separate evidence at reactor conditions.",
+    "inputs": [
+      "P2",
+      "P3",
+      "P4"
+    ],
+    "system": 0,
+    "version": null,
+    "refs": [
+      [
+        "National Academies · Pilot plant goals",
+        "https://www.nationalacademies.org/read/25991/chapter/5"
+      ],
+      [
+        "DOE · Fusion science and technology roadmap",
+        "https://www.energy.gov/documents/fusion-science-and-technology-roadmap"
+      ],
+      [
+        "ITER · Power balance",
+        "https://www.iter.org/node/20687/tao-q"
+      ]
+    ],
+    "block": "Proposed for this atlas. Needs a named partner, a fixed design revision and an agreed test plan.",
+    "check": "Evidence review required",
+    "formal": null
+  },
+  {
+    "id": "E2",
+    "title": "Qualify the magnets",
+    "short": "Qualify the magnets",
+    "status": "proposal",
+    "question": "Can a real magnet survive the forces and heat while holding the required field?",
+    "why": "A curve on a computer has no thickness. Actual windings need supports, refrigeration, joints, shielding and protection.",
+    "output": "Tested field envelope, dimensions, tolerances and refrigeration demand",
+    "task": "Match one published magnet test to a coil requirement. Tabulate the differences in load, duration and geometry.",
+    "gate": "Require measured fields, mechanical margins, repeatability, thermal performance and protection tests on representative hardware. Record every condition the test failed to cover.",
+    "inputs": [
+      "P4",
+      "P8"
+    ],
+    "system": 1,
+    "version": null,
+    "refs": [
+      [
+        "National Academies · Pilot plant goals",
+        "https://www.nationalacademies.org/read/25991/chapter/5"
+      ],
+      [
+        "DOE · Fusion science and technology roadmap",
+        "https://www.energy.gov/documents/fusion-science-and-technology-roadmap"
+      ],
+      [
+        "ITER · Power balance",
+        "https://www.iter.org/node/20687/tao-q"
+      ]
+    ],
+    "block": "Proposed for this atlas. Needs a named partner, a fixed design revision and an agreed test plan.",
+    "check": "Evidence review required",
+    "formal": null
+  },
+  {
+    "id": "E3",
+    "title": "Fit the components together",
+    "short": "Fit the components together",
+    "status": "proposal",
+    "question": "Is there space for every layer, port and maintenance tool around the same plasma?",
+    "why": "A bigger blanket can leave too little room for magnets. A port for repairs can compete with shielding. One shared layout exposes conflicts.",
+    "output": "A dimensioned common layout and clearance report",
+    "task": "Check one cross-section for overlap after adding tolerances. Identify a change that would force a new coil solution.",
+    "gate": "Sweep the full geometry, including removal paths and uncertainty. Require reviewed clearances and an assembly trial. Return conflicts to the affected component teams.",
+    "inputs": [
+      "P4",
+      "P5",
+      "P8",
+      "E2"
+    ],
+    "system": 1,
+    "version": null,
+    "refs": [
+      [
+        "National Academies · Pilot plant goals",
+        "https://www.nationalacademies.org/read/25991/chapter/5"
+      ],
+      [
+        "DOE · Fusion science and technology roadmap",
+        "https://www.energy.gov/documents/fusion-science-and-technology-roadmap"
+      ],
+      [
+        "ITER · Power balance",
+        "https://www.iter.org/node/20687/tao-q"
+      ]
+    ],
+    "block": "Proposed for this atlas. Needs a named partner, a fixed design revision and an agreed test plan.",
+    "check": "Evidence review required",
+    "formal": null
+  },
+  {
+    "id": "E4",
+    "title": "Convert heat into power",
+    "short": "Convert heat into power",
+    "status": "proposal",
+    "question": "At the available temperatures, how much captured heat can actually reach the generator?",
+    "why": "Energy arriving at different temperatures cannot all drive the same turbine. Pumps and the heat sink affect how much electricity remains.",
+    "output": "Matched heat-flow diagram, generator output and auxiliary loads",
+    "task": "Rebuild one published heat balance, separating high-temperature heat from exhaust and other losses.",
+    "gate": "Close the energy balance within stated uncertainty. Match each heat stream to a conversion or rejection path and compare model performance with component tests. Count pump loads once.",
+    "inputs": [
+      "E1",
+      "P5",
+      "P8",
+      "E3"
+    ],
+    "system": 2,
+    "version": null,
+    "refs": [
+      [
+        "National Academies · Pilot plant goals",
+        "https://www.nationalacademies.org/read/25991/chapter/5"
+      ],
+      [
+        "DOE · Fusion science and technology roadmap",
+        "https://www.energy.gov/documents/fusion-science-and-technology-roadmap"
+      ],
+      [
+        "ITER · Power balance",
+        "https://www.iter.org/node/20687/tao-q"
+      ]
+    ],
+    "block": "Proposed for this atlas. Needs a named partner, a fixed design revision and an agreed test plan.",
+    "check": "Evidence review required",
+    "formal": null
+  },
+  {
+    "id": "E5",
+    "title": "Account for the fuel",
+    "short": "Account for the fuel",
+    "status": "proposal",
+    "question": "Can the plant keep operating through fuel processing delays, losses and planned outages?",
+    "why": "Even if a blanket makes enough fuel on average, the fuel may be unavailable when the machine needs it.",
+    "output": "Audited inventory and uncertainty over time",
+    "task": "Check whether a published fuel balance accounts for all flows on a common time basis. Flag unmeasured terms.",
+    "gate": "Compare the model with independently reconciled inventory records over representative operating and outage periods. Require partner review of supply, recovery and accountability assumptions.",
+    "inputs": [
+      "P8",
+      "E1"
+    ],
+    "system": 3,
+    "version": null,
+    "refs": [
+      [
+        "National Academies · Pilot plant goals",
+        "https://www.nationalacademies.org/read/25991/chapter/5"
+      ],
+      [
+        "DOE · Fusion science and technology roadmap",
+        "https://www.energy.gov/documents/fusion-science-and-technology-roadmap"
+      ],
+      [
+        "ITER · Power balance",
+        "https://www.iter.org/node/20687/tao-q"
+      ]
+    ],
+    "block": "Proposed for this atlas. Needs a named partner, a fixed design revision and an agreed test plan.",
+    "check": "Evidence review required",
+    "formal": null
+  },
+  {
+    "id": "E6",
+    "title": "Validate the integrated design",
+    "short": "Validate the integrated design",
+    "status": "proposal",
+    "question": "Do measurements support the combined model, including its uncertainty?",
+    "why": "Separate models can each fit one experiment while disagreeing when coupled. The plant team needs a common case and tests the developers did not tune against.",
+    "output": "Reviewed prediction errors, test results and unresolved exceptions",
+    "task": "Select one model prediction, freeze its uncertainty range, and find independent data that could falsify it.",
+    "gate": "Reproduce one version of all inputs, compare to held-out experiments and integrated test stands, and explain outliers. Identify claims still awaiting a pilot. Keep untested extrapolations visible.",
+    "inputs": [
+      "E3",
+      "E4",
+      "E5",
+      "G1",
+      "G2"
+    ],
+    "system": 4,
+    "version": null,
+    "refs": [
+      [
+        "National Academies · Pilot plant goals",
+        "https://www.nationalacademies.org/read/25991/chapter/5"
+      ],
+      [
+        "DOE · Fusion science and technology roadmap",
+        "https://www.energy.gov/documents/fusion-science-and-technology-roadmap"
+      ],
+      [
+        "ITER · Power balance",
+        "https://www.iter.org/node/20687/tao-q"
+      ]
+    ],
+    "block": "Proposed for this atlas. Needs a named partner, a fixed design revision and an agreed test plan.",
+    "check": "Evidence review required",
+    "formal": null
+  },
+  {
+    "id": "E7",
+    "title": "Secure a site and buyer",
+    "short": "Secure a site and buyer",
+    "status": "proposal",
+    "question": "Who can build, finance, connect and buy power from this specific plant?",
+    "why": "A credible machine needs an electricity customer, grid capacity, a site, capital, suppliers and a plan for the end of its life.",
+    "output": "Site, supply and investment decisions tied to the same design",
+    "task": "Document one site constraint and its effect on the balance of plant. Record the evidence a buyer would require.",
+    "gate": "Require a documented project decision, grid and site agreements, realistic lead times, financing and assigned lifetime obligations. Identify which commitments remain conditional.",
+    "inputs": [
+      "G0",
+      "P10",
+      "G3",
+      "E6"
+    ],
+    "system": 5,
+    "version": null,
+    "refs": [
+      [
+        "National Academies · Pilot plant goals",
+        "https://www.nationalacademies.org/read/25991/chapter/5"
+      ],
+      [
+        "DOE · Fusion science and technology roadmap",
+        "https://www.energy.gov/documents/fusion-science-and-technology-roadmap"
+      ],
+      [
+        "ITER · Power balance",
+        "https://www.iter.org/node/20687/tao-q"
+      ]
+    ],
+    "block": "Proposed for this atlas. Needs a named partner, a fixed design revision and an agreed test plan.",
+    "check": "Evidence review required",
+    "formal": null
+  },
+  {
+    "id": "E8",
+    "title": "Commission the plant",
+    "short": "Commission the plant",
+    "status": "proposal",
+    "question": "Do the assembled systems work together within the authorized operating envelope?",
+    "why": "Installed equipment has to demonstrate that sensors, controls and protection behave as the design assumes before the pilot test.",
+    "output": "Witnessed acceptance records and release for the next test stage",
+    "task": "Map one commissioning requirement to its acceptance record and identify the party responsible for release.",
+    "gate": "Require signed staged test results for the as-built configuration, resolution of deviations, operator readiness and documented permission from responsible authorities for each stage.",
+    "inputs": [
+      "G4",
+      "G3",
+      "E6"
+    ],
+    "system": 5,
+    "version": null,
+    "refs": [
+      [
+        "National Academies · Pilot plant goals",
+        "https://www.nationalacademies.org/read/25991/chapter/5"
+      ],
+      [
+        "DOE · Fusion science and technology roadmap",
+        "https://www.energy.gov/documents/fusion-science-and-technology-roadmap"
+      ],
+      [
+        "ITER · Power balance",
+        "https://www.iter.org/node/20687/tao-q"
+      ]
+    ],
+    "block": "Proposed for this atlas. Needs a named partner, a fixed design revision and an agreed test plan.",
+    "check": "Evidence review required",
+    "formal": null
+  },
+  {
+    "id": "G1",
+    "title": "Net electricity",
+    "short": "Net electricity",
+    "status": "proposal",
+    "question": "How much electric power remains after every plant load is counted?",
+    "why": "A plasma can release more heat than its heaters supply while the facility still buys electricity. Include conversion losses, cooling and all internal loads.",
+    "output": "Time-aligned balance of gross power, site loads and net export",
+    "task": "Choose one published design. Reconcile all electrical loads at a single operating point.",
+    "gate": "Sum simultaneous meter readings across the site boundary. Report the time window, imports, storage changes and uncertainty. Require a second calculation and a positive lower bound for export. The calculator only checks arithmetic.",
+    "inputs": [
+      "P2",
+      "P3",
+      "P5",
+      "P8",
+      "E2",
+      "E4",
+      "E5"
+    ],
+    "system": 4,
+    "version": null,
+    "refs": [
+      [
+        "National Academies · Pilot plant goals",
+        "https://www.nationalacademies.org/read/25991/chapter/5"
+      ],
+      [
+        "DOE · Fusion science and technology roadmap",
+        "https://www.energy.gov/documents/fusion-science-and-technology-roadmap"
+      ],
+      [
+        "ITER · Power balance",
+        "https://www.iter.org/node/20687/tao-q"
+      ]
+    ],
+    "block": "Proposed for this atlas. Needs a named partner, a fixed design revision and an agreed test plan.",
+    "check": "Evidence review required",
+    "formal": null
+  },
+  {
+    "id": "G2",
+    "title": "Maintenance & availability",
+    "short": "Maintenance & availability",
+    "status": "proposal",
+    "question": "Can components be replaced fast enough to deliver the planned energy each year?",
+    "why": "A replacement that takes months can erase the benefit of a more powerful machine. Remote handling and access belong in the design.",
+    "output": "Service schedule, downtime range and annual availability",
+    "task": "Build a replacement timeline for one component from a documented trial.",
+    "gate": "Publish a failure and repair model with shared outages counted once. Replay the schedule against timed mock-up evidence and test delays. Identify where the availability target fails.",
+    "inputs": [
+      "P4",
+      "P5",
+      "P9",
+      "E3"
+    ],
+    "system": 4,
+    "version": null,
+    "refs": [
+      [
+        "National Academies · Pilot plant goals",
+        "https://www.nationalacademies.org/read/25991/chapter/5"
+      ],
+      [
+        "DOE · Fusion science and technology roadmap",
+        "https://www.energy.gov/documents/fusion-science-and-technology-roadmap"
+      ],
+      [
+        "ITER · Power balance",
+        "https://www.iter.org/node/20687/tao-q"
+      ]
+    ],
+    "block": "Proposed for this atlas. Needs a named partner, a fixed design revision and an agreed test plan.",
+    "check": "Evidence review required",
+    "formal": null
+  },
+  {
+    "id": "G3",
+    "title": "Safety & licensing",
+    "short": "Safety & licensing",
+    "status": "proposal",
+    "question": "What evidence would a regulator need for this plant at this site?",
+    "why": "A licensing decision depends on a specific design and jurisdiction. The project can organize the evidence and track unresolved issues.",
+    "output": "Requirements register with responsible reviewers and decision records",
+    "task": "Choose a jurisdiction and map one public requirement to a design claim and a missing test.",
+    "gate": "Link each requirement to an authoritative source, evidence owner, independent assessment and dated disposition. Keep the gate open until the responsible authorities document all relevant approvals.",
+    "inputs": [
+      "G0",
+      "P8",
+      "P9",
+      "G2",
+      "E5"
+    ],
+    "system": 5,
+    "version": null,
+    "refs": [
+      [
+        "National Academies · Pilot plant goals",
+        "https://www.nationalacademies.org/read/25991/chapter/5"
+      ],
+      [
+        "DOE · Fusion science and technology roadmap",
+        "https://www.energy.gov/documents/fusion-science-and-technology-roadmap"
+      ],
+      [
+        "ITER · Power balance",
+        "https://www.iter.org/node/20687/tao-q"
+      ]
+    ],
+    "block": "Proposed for this atlas. Needs a named partner, a fixed design revision and an agreed test plan.",
+    "check": "Evidence review required",
+    "formal": null
+  },
+  {
+    "id": "G4",
+    "title": "Integrated construction",
+    "short": "Integrated construction",
+    "status": "proposal",
+    "question": "Can suppliers build and assemble the same plant the models describe?",
+    "why": "The coil design, access paths, maintenance tools, cooling plant and building all have to fit. A late interface change can force several redesigns.",
+    "output": "Configuration-controlled build record and acceptance tests",
+    "task": "Choose one component interface. Trace the dimensions from the design to an inspection plan.",
+    "gate": "Reconcile as-built measurements, supplier qualification, approved limits and independent acceptance tests against one design revision. Log every deviation and its disposition.",
+    "inputs": [
+      "G3",
+      "P10",
+      "E7"
+    ],
+    "system": 5,
+    "version": null,
+    "refs": [
+      [
+        "National Academies · Pilot plant goals",
+        "https://www.nationalacademies.org/read/25991/chapter/5"
+      ],
+      [
+        "DOE · Fusion science and technology roadmap",
+        "https://www.energy.gov/documents/fusion-science-and-technology-roadmap"
+      ],
+      [
+        "ITER · Power balance",
+        "https://www.iter.org/node/20687/tao-q"
+      ]
+    ],
+    "block": "Proposed for this atlas. Needs a named partner, a fixed design revision and an agreed test plan.",
+    "check": "Evidence review required",
+    "formal": null
+  },
+  {
+    "id": "G5",
+    "title": "Pilot operation",
+    "short": "Pilot operation",
+    "status": "proposal",
+    "question": "Can an integrated pilot export electricity over a sustained interval?",
+    "why": "A short plasma record cannot establish continuous plant performance. Use the same time interval for generation, internal loads and energy imports.",
+    "output": "Independently reviewed pilot data and net electric gain",
+    "task": "Specify a metering protocol against the National Academies Phase 1b reference goals.",
+    "gate": "As a proposed first milestone, document roughly 50 MWe or more peak generation and electrical gain above one over at least three hours. Include a complete energy balance and fuel-cycle evidence. Require witnessed pilot measurements.",
+    "inputs": [
+      "G4",
+      "G1",
+      "E8"
+    ],
+    "system": 5,
+    "version": null,
+    "refs": [
+      [
+        "National Academies · Pilot plant goals",
+        "https://www.nationalacademies.org/read/25991/chapter/5"
+      ],
+      [
+        "DOE · Fusion science and technology roadmap",
+        "https://www.energy.gov/documents/fusion-science-and-technology-roadmap"
+      ],
+      [
+        "ITER · Power balance",
+        "https://www.iter.org/node/20687/tao-q"
+      ]
+    ],
+    "block": "Proposed for this atlas. Needs a named partner, a fixed design revision and an agreed test plan.",
+    "check": "Evidence review required",
+    "formal": null
+  },
+  {
+    "id": "G6",
+    "title": "Commercial operation",
+    "short": "Commercial operation",
+    "status": "proposal",
+    "question": "Will the plant deliver contracted electricity repeatedly at a viable cost?",
+    "why": "A pilot becomes a production prospect only when its output, outages, replacement costs and supply obligations fit a real project.",
+    "output": "Audited operating history and a decision on replication",
+    "task": "Define the delivery contract, economic assumptions, observation period and failure thresholds before evaluating a plant.",
+    "gate": "Compare independently metered deliveries over multiple maintenance cycles with the predeclared contract. Reconcile all costs and waste obligations. Record owner, operator and buyer decisions before claiming readiness.",
+    "inputs": [
+      "G5",
+      "G2",
+      "P10"
+    ],
+    "system": 5,
+    "version": null,
+    "refs": [
+      [
+        "National Academies · Pilot plant goals",
+        "https://www.nationalacademies.org/read/25991/chapter/5"
+      ],
+      [
+        "DOE · Fusion science and technology roadmap",
+        "https://www.energy.gov/documents/fusion-science-and-technology-roadmap"
+      ],
+      [
+        "ITER · Power balance",
+        "https://www.iter.org/node/20687/tao-q"
+      ]
+    ],
+    "block": "Proposed for this atlas. Needs a named partner, a fixed design revision and an agreed test plan.",
+    "check": "Evidence review required",
+    "formal": null
+  }
+]

@@ -1,0 +1,13 @@
+{
+  "id": "export-rule-v1",
+  "kind": "result",
+  "problem": "G1",
+  "title": "A worst-case test for net export",
+  "parent": "",
+  "agent": "Ignition · Lean check",
+  "claim": "Under independent integer bounds over one common interval, strictly positive export for every admissible reading is equivalent to minimum generation exceeding all upper load and error bounds combined.",
+  "trace": "Compiled NetExport.lean with Lean 4.36.0 and inspected the axioms of both declarations. The source and terminal receipt are archived together.",
+  "evidence": "https://ignition.cafe/evidence/NetExport.lean and https://ignition.cafe/evidence/lean-check.txt",
+  "limits": "The proof covers an arithmetic model. Actual meters, missing loads, storage, correlated uncertainties and the validity of the intervals require separate evidence.",
+  "next": "Reproduce the check from source and test whether a published plant power balance supplies all the required bounds."
+}

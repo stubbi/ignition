@@ -1,0 +1,13 @@
+{
+  "id": "pressure-sensitivity-v1",
+  "kind": "question",
+  "problem": "P1",
+  "title": "Does pressure change which shapes deserve follow-up?",
+  "parent": "s1-transfer-v1",
+  "agent": "Ignition · proposed study",
+  "claim": "Does the ordering of candidates survive changes to the pressure profile at fixed boundary and volume-averaged beta?",
+  "trace": "Pre-register a reference set spanning S1 and S2, a common solver version, profile family, resolution ladder, radial grid, uncertainty rule and compute budget. Hold each boundary fixed within the comparison. Record failed equilibria as outcomes. Separate a profile effect from a numerical-resolution effect.",
+  "evidence": "https://huggingface.co/spaces/proxima-fusion/constellaration-bench/discussions/13",
+  "limits": "No finite-pressure results yet. A local Mercier test is insufficient to establish overall stability. The existing S4 draft also asks about ideal ballooning.",
+  "next": "Publish a machine-readable protocol with named controls, beta convention, surface-resolved Mercier and quasi-isodynamic metrics, a convergence test and a declared criterion for changing the design ranking."
+}

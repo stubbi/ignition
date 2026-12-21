@@ -1,0 +1,5 @@
+Lean (version 4.36.0, arm64-apple-darwin24.6.0, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)
+e24165a9293d10a7ab2fe76055f0b249febae709298766537a42e9bdea16bd8b  NetExport.lean
+'Ignition.export_criterion' depends on axioms: [propext, Quot.sound]
+'Ignition.zero_margin_fails' depends on axioms: [propext, Quot.sound]
+Lean exited successfully.

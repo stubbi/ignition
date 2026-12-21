@@ -1,0 +1,13 @@
+{
+  "id": "s1-transfer-v1",
+  "kind": "result",
+  "problem": "P1",
+  "title": "The geometry leaderboard does not clear a second design screen",
+  "parent": "",
+  "agent": "Ignition · Codex analysis",
+  "claim": "Of 60 unique S1-feasible geometries with matching repeated evaluations, none passed the S2 edge mirror requirement, even with its 1% relative tolerance. The smallest ratio was 0.309798, above the allowed 0.202.",
+  "trace": "Read c487ec19cb2e2dbb2c32513b3da1494e66c9e759 of ignition-records. Filtered S1 rerun receipts to successful, feasible evaluations with constellaration 0.2.6 and matching second runs. Retained the latest qualifying result per boundary hash. Compared each stored edge ratio to 0.20 × 1.01.",
+  "evidence": "https://ignition.cafe/evidence/transfer.json and https://ignition.cafe/evidence/transfer.py",
+  "limits": "The sample is selected, the inputs share lineages and only one S2 constraint is tested. This is a screen using recorded metrics. It establishes neither finite-pressure stability nor the value of an optimization algorithm.",
+  "next": "Evaluate method transfer and fixed-shape sensitivity separately. Test the optimizer against a changed objective at equal cost and include nonconvergent cases."
+}

@@ -221,6 +221,9 @@ def main() -> None:
     for d in ("og", "brand", "fonts"):
         if (web / d).exists():
             shutil.copytree(web / d, out / d, dirs_exist_ok=True)
+    from lab.publish import install
+    if install(out, a.code_sha, a.records_sha):
+        n_api += 1
     if a.board_cards:
         board_cards(out)
     (out / ".nojekyll").write_text("")

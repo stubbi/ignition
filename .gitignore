@@ -8,5 +8,6 @@ dist/
 _site/
 .ignition/
 records/
+!lab/records/
 qa/
 .pytest_cache/
