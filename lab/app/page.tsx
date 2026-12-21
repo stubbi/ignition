@@ -18,6 +18,7 @@ import {
   Modal,
   ProblemTable,
   ProblemRows,
+  workingNode,
   Dependencies,
   SmallLink,
   date,
@@ -450,6 +451,8 @@ export default function App() {
           </div>
         ) : page === "problem" && find(id) ? (
           <Detail p={find(id)} show={show} />
+        ) : page === "problem" && workingNode(id)?.origin ? (
+          <Discovery id={workingNode(id)?.origin} />
         ) : page === "discovery" ? (
           <Discovery id={id} />
         ) : page === "runs" ? (

@@ -18,8 +18,8 @@ function measure(body, params) {
   try {
     const source = [
       '"use strict"; delete globalThis.Date; delete Math.random;',
-      'const calc = Function("x", "designs", ' + JSON.stringify('"use strict";\n'+body) + ');',
-      'calc(' + JSON.stringify(params) + ',JSON.parse(' + JSON.stringify(designs) + '));',
+      'const calc = Function("x", "designs", ' + (input.tcv ? '"tcv", ' : '') + JSON.stringify('"use strict";\n'+body) + ');',
+      'calc(' + JSON.stringify(params) + ',JSON.parse(' + JSON.stringify(designs) + ')' + (input.tcv ? ',' + JSON.stringify(input.tcv) : '') + ');',
     ].join("\n");
     const result = vm.evalCode(source, "trial.js", { type: "global" });
     if (result.error) {

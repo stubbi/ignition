@@ -19,14 +19,17 @@ BAD = (OSError,ValueError,TypeError,KeyError,RecursionError,OverflowError)
 ERRORS = ("Time limit exceeded", "Program error", "Expected a number", "Invalid number", "Worker limit")
 
 
-def execute(code, inputs):
+def execute(code, inputs, measured=False):
+    request = dict(code=code,cases=inputs)
+    if measured:
+        request["tcv"] = {name:field["rows"] for name,field in transport.measurements()["fields"].items()}
     # No shell, working tree, credentials, workflow files or environment passed to the guest.
     node=shutil.which("node")
     require(node, "Install Node first")
     with tempfile.TemporaryDirectory() as work:
         try:
             job=subprocess.run([node, "--max-old-space-size=160", str(agenda.HERE/"guest.mjs")],
-                cwd=work, env={},input=json.dumps(dict(code=code,cases=inputs),allow_nan=False),
+                cwd=work, env={},input=json.dumps(request,allow_nan=False),
                 text=True,capture_output=True,timeout=22,check=False)
         except subprocess.TimeoutExpired:
             return [{"error":"Worker limit"}]
@@ -111,6 +114,8 @@ def verify(report):
         table=[]
     else:
         require("evidence" not in report,"Unexpected evidence")
+        if a["model"]=="tcv-analysis":
+            require(report["profileSha"]==transport.SHA,"Unknown measurement revision")
         state,note,table=assess(a,b,report["traces"])
     require((state,note,table)==(report["status"],report["reason"],report["rows"]),"Finding disagrees with traces")
     return report
@@ -125,9 +130,11 @@ def run_trial(a,b,run,code,revision):
         table=[]
     elif b["verdict"]=="test":
         params=[c["x"] for c in [a["control"],*a["cases"],b["stress"]]]
-        traces=[execute(p["code"],params) for p in (a,a,b,b)]
+        traces=[execute(p["code"],params,a["model"]=="tcv-analysis") for p in (a,a,b,b)]
     if not evidence:
         state,note,table=assess(a,b,traces)
+    if a["model"]=="tcv-analysis":
+        evidence["profileSha"]=transport.SHA
     return verify(dict(**evidence,schema="ignition.finding/1",id=a["id"],idea=a,check=b,status=state,
                  reason=note,rows=table,traces=traces,code=code,revision=revision,run=run,
                  at=datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")))

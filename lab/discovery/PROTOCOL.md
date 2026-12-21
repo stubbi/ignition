@@ -32,7 +32,7 @@ Use `focus` of `P5` and an existing downstream `consumer` such as `E3`, `G1` or 
 
 **Reviewer** creates `checks/<id>.json` with exactly `id`, `verdict`, `source`, `objection`, `next`, `stressMm`. Use the same text and URL rules as for roadmap. For `test`, choose a signed **additional** coordinate offset between 0.5 and 2 mm in absolute value. Explain which assumption it probes. For `return`, require a specific repair and set stressMm to null. The host integrates the transport equation, checks two meshes and a closed-form solution, scores every usable point and repeats on the publishing worker. The reviewer challenges the physical interpretation and stress assumption. Independent implementation here refers to the numerical check, not a second team's experiment.
 
-## Paired JavaScript only · model `scenario` or `archive`
+## Paired JavaScript only · model `scenario`, `archive` or `tcv-analysis`
 
 ### Scientist
 
@@ -52,7 +52,7 @@ Invent one new, decision-relevant problem and a quantitative test. Prefer a new 
 | method | Equations, parameter meanings and units, rationale for the threshold, provenance of each input and expected control result. Fully specify the calculation so a different researcher can derive it. |
 | limits | Missing physics, uncertain assumptions and the most valuable real measurement still needed. |
 | source | One real public https URL for the key primary source. A source supports only its own stated scope. |
-| model | Exactly `scenario` for assumptions or any synthetic parameter, `archive` for direct analysis of the frozen records alone. |
+| model | Use `scenario` for hypothetical inputs, `archive` for frozen designs or `tcv-analysis` for an agent-defined analysis using measured profiles. |
 | metric | Name of one scalar returned by the program, 1–90 characters. |
 | unit | Unit string, 1–32 characters. Use 1 for dimensionless. |
 | rule | One of `>=`, `<=`, `>`, `<`. |
@@ -72,6 +72,8 @@ Read the proposed question, methods and inputs. Identify a serious objection. De
 * `stress` is one additional case with the same keys in x and distinct numeric inputs. `code` is the replication program body under the same rules. For a return, set stress to null and code to the empty string. A return must say exactly what the author should repair.
 
 ### Numerical environment and publication
+
+For `tcv-analysis` only there is a third argument named `tcv` with `tcv.forward` and `tcv.reversed` arrays. Every row is [mapped coordinate in mm, inferred parallel heat flux in MW/m², reported error in MW/m²]. See [source and changes](tcv/README.md). Write original transport or diagnostic calculations on the full arrays. Prefer discriminating comparisons to repeated threshold changes. State which data informed design and calibration, define the residual, and label assumptions separately. Both profiles are accessible here. The runner checks paired program agreement and pins the data digest. It does not enforce a split in this exploratory method. Use tcv-ir-v1 for host-controlled separation. Always distinguish computational replication from physical validity.
 
 Each program receives `x` and `designs`. The latter is an array of 192 public archived boundaries from [the frozen cohort](../engine/cohort.json). Fields are `id`, `track` ("s1" or "s2"), `feasible` (boolean), `elongation`, `gradient`, `mirror`, `features`, `boundary` and `who`. These are historical simulations. Write deterministic pure JavaScript with loops, arrays, arithmetic, Math functions and local helper functions. Use no imports, I/O, clock, randomness, external packages, top-level wrapper or asynchronous operations. Return a single finite number per input. The host supplies no tools or credentials. Stay well below one second per case.
 

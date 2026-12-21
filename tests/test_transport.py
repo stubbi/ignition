@@ -135,3 +135,16 @@ def test_contract_blocks_spoofing():
     for patch in (dict(stressMm=0),dict(stressMm=True),dict(verdict="adopt"),dict(source="javascript:void(0)")):
         with pytest.raises(ValueError):
             contract.check(dict(b,**patch),a)
+
+
+def test_paired_agent_code_can_use_measured_profiles_without_host_access():
+    from tests.test_discovery import pair as scalar_pair
+    a,b=scalar_pair()
+    a.update(model="tcv-analysis",code="return x.load===4 ? 0 : Math.max(...tcv.reversed.map(r=>r[1]));")
+    b.update(code="if(x.load===4) return 0; let v=0; for(const [x,y,e] of tcv.reversed) v=Math.max(v,y); return v;")
+    result=runner.run_trial(a,b,"23541",SHA,SHA)
+    assert result["rows"][1]["scientist"]==pytest.approx(5.56886,abs=.00001)
+    assert result["profileSha"]==transport.SHA
+    assert runner.execute("return typeof tcv==='undefined' ? 1:0;",[{}])==[{"v":1}]
+    with pytest.raises(ValueError):
+        runner.verify(dict(result,profileSha="untrusted"))

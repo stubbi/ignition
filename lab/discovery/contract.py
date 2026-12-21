@@ -63,7 +63,7 @@ def idea(d, name, *, check_route=True):
     for field, a,b in (("title",6,110),("code",10,8000),("metric",1,90),("unit",1,32)):
         string(d,field,a,b)
     reference(d)
-    require(d["model"] in ("archive","scenario") and d["rule"] in RULES and number(d["threshold"]),
+    require(d["model"] in ("archive","scenario","tcv-analysis") and d["rule"] in RULES and number(d["threshold"]),
             "Check model, rule and threshold")
     require(isinstance(d["cases"],list) and 3<=len(d["cases"])<=12,"Expected 3 to 12 cases")
     seen=[]

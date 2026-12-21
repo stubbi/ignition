@@ -11,7 +11,6 @@ import {
 import {
   Problem,
   systems,
-  downstream,
   tracks,
   original,
   github,
@@ -20,11 +19,21 @@ import {
 import { Links } from "./desk";
 import { activity } from "../lib/journal";
 import { Model, Power, Audit, Clearance, currentSeeds } from "./model";
-import { Status, SmallLink, Refs, Download, date, Dependencies } from "./ui";
+import {
+  Status,
+  workingNode,
+  workingUsers,
+  SmallLink,
+  Refs,
+  Download,
+  date,
+  Dependencies,
+} from "./ui";
 import seeds from "../content/seeds.json";
 const format = (v: number) => v.toFixed(v > 1 ? 3 : 6);
 export function Detail({ p, show }: { p: Problem; show: (s: string) => void }) {
-  const also = downstream(p.id),
+  const also = workingUsers(p.id),
+    inputs = workingNode(p.id)?.inputs || p.inputs,
     group = systems[p.system],
     g = p.status === "proposal";
   return (
@@ -147,7 +156,12 @@ export function Detail({ p, show }: { p: Problem; show: (s: string) => void }) {
               Connect agent
             </button>
             <Download
-              data={{ ...p, feeds: also.map((x) => x.id), snapshot: date() }}
+              data={{
+                ...p,
+                inputs,
+                feeds: also.map((x) => x.id),
+                snapshot: date(),
+              }}
               name={"ignition-" + p.id}
             >
               <Save />
@@ -163,10 +177,10 @@ export function Detail({ p, show }: { p: Problem; show: (s: string) => void }) {
             </a>
             {activity(p.id).length > 0 && <Links notes={activity(p.id)} />}
             <h3>{p.system < 6 ? "Place in the plant" : "Parallel research"}</h3>
-            {p.inputs.length > 0 && (
+            {inputs.length > 0 && (
               <div>
                 <div className="meta">Requires</div>
-                {p.inputs.map((id) => (
+                {inputs.map((id) => (
                   <SmallLink id={id} key={id} />
                 ))}
               </div>

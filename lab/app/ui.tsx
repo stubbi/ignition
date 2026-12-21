@@ -119,10 +119,24 @@ export function Status({ p }: { p: Problem }) {
     </span>
   );
 }
+const nodes = lab.discovery?.roadmap.nodes;
+const candidates = nodes?.filter((n) => n.origin) || [];
+export const workingNode = (id: string) => nodes?.find((n) => n.id === id);
+export const workingUsers = (id: string) =>
+  nodes?.filter((n) => n.inputs.includes(id)) || downstream(id);
+
 export function SmallLink({ id }: { id: string }) {
-  const p = find(id);
+  const p = workingNode(id) || find(id);
+  if (!p) return null;
   return (
-    <a href={"#problem/" + p.id} className="smalllink">
+    <a
+      href={
+        "origin" in p && p.origin
+          ? "#discovery/" + p.origin
+          : "#problem/" + p.id
+      }
+      className="smalllink"
+    >
       <span className="code">{p.id}</span>
       {p.short}
       <ChevronRight />
@@ -162,6 +176,12 @@ export function ProblemTable({
     [group, choose] = useState(initial),
     [state, setState] = useState("");
   const query = q.toLowerCase().trim();
+  const newNodes =
+    group === -1 && (!state || state === "proposal")
+      ? candidates.filter((n) =>
+          [n.id, n.short, n.gate].join(" ").toLowerCase().includes(query),
+        )
+      : [];
   const hits =
     searchOnly && query
       ? [
@@ -225,6 +245,8 @@ export function ProblemTable({
             onKeyDown={(e) => {
               if (e.key === "Enter" && items.length)
                 nav("problem/" + items[0].id);
+              else if (e.key === "Enter" && newNodes.length)
+                nav("discovery/" + newNodes[0].origin);
             }}
           />
         </label>
@@ -260,7 +282,7 @@ export function ProblemTable({
       {!searchOnly && (
         <div className="inline spread small">
           <span>
-            {label(items.length)}
+            {label(items.length + newNodes.length)}
             {group >= 0 ? " · " + systems[group].desc : ""}
           </span>
           {(group !== -1 || q || state) && (
@@ -276,7 +298,17 @@ export function ProblemTable({
           )}
         </div>
       )}
-      {(items.length > 0 || !hits.length) && <ProblemRows items={items} />}
+      {!!newNodes.length && (
+        <div className="panel stack">
+          <span className="meta">Agent-proposed prerequisites</span>
+          {newNodes.map((n) => (
+            <SmallLink id={n.id} key={n.id} />
+          ))}
+        </div>
+      )}
+      {(items.length > 0 || (!hits.length && !newNodes.length)) && (
+        <ProblemRows items={items} />
+      )}
       {hits.length > 0 && (
         <div className="stack">
           <h3>Research matches</h3>
@@ -294,7 +326,7 @@ export function ProblemTable({
 }
 export function Dependencies() {
   const [active, set] = useState("P4");
-  const p = find(active);
+  const p = workingNode(active) || find(active);
   return (
     <div className="panel deps">
       <div>
@@ -303,13 +335,14 @@ export function Dependencies() {
           {systems
             .slice(0, 6)
             .flatMap((s) => s.ids)
+            .concat(candidates.map((n) => n.id))
             .map((id) => (
               <button
                 key={id}
                 onClick={() => set(id)}
                 className={active === id ? "on" : ""}
                 aria-pressed={id === active}
-                title={find(id).short}
+                title={workingNode(id)?.short || find(id).short}
               >
                 {id}
               </button>
@@ -327,14 +360,18 @@ export function Dependencies() {
         <div>
           <h4>Produces</h4>
           <SmallLink id={p.id} />
-          <p>{p.output}</p>
+          <p>
+            {"gate" in p && p.gate && !find(active)
+              ? p.gate
+              : find(active)?.output}
+          </p>
         </div>
         <div>
           <h4>Feeds into</h4>
-          {downstream(p.id).map((t) => (
+          {workingUsers(p.id).map((t) => (
             <SmallLink id={t.id} key={t.id} />
           ))}
-          {!downstream(p.id).length && (
+          {!workingUsers(p.id).length && (
             <p>Decision on commercial replication</p>
           )}
         </div>

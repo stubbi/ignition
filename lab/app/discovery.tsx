@@ -137,13 +137,15 @@ const statuses: Record<string, string> = {
 const url = (id: string) => "#discovery/" + id;
 const status = (s: string) => statuses[s] || s;
 const model = (s: string) =>
-  s === "tcv-ir-v1"
-    ? "TCV-X21 · Experiment comparison"
-    : s === "roadmap"
-      ? "Roadmap challenge"
-      : s === "archive"
-        ? "Archive analysis"
-        : "Illustrative model";
+  s === "tcv-analysis"
+    ? "TCV-X21 · Exploratory analysis"
+    : s === "tcv-ir-v1"
+      ? "TCV-X21 · Experiment comparison"
+      : s === "roadmap"
+        ? "Roadmap challenge"
+        : s === "archive"
+          ? "Archive analysis"
+          : "Illustrative model";
 const fmt = (n: number) => String(Number(n.toPrecision(7)));
 const workflow = repo + "/actions/workflows/discovery.yml";
 
@@ -717,6 +719,29 @@ function Report({ s, t }: { s: Summary; t: Trial }) {
           </section>
           <section className="panel stack">
             <h3>Evidence and provenance</h3>
+            {a.model === "tcv-analysis" && (
+              <>
+                <p>
+                  Both public TCV profiles were available to these programs. The
+                  author defines the comparison. The runner checks numerical
+                  agreement.
+                </p>
+                <a className="link" href="/api/tcv-profiles.json">
+                  Measurements and reported errors
+                </a>
+                <a
+                  className="link"
+                  href={
+                    repo +
+                    "/blob/" +
+                    (t.code || d?.code) +
+                    "/lab/discovery/tcv/README.md"
+                  }
+                >
+                  TCV-X21 data credits and method
+                </a>
+              </>
+            )}
             <p className="small">
               Computational agreement tests the specified model. It cannot
               establish physical feasibility or award an official score. The
