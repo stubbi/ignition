@@ -22,3 +22,17 @@ Does learning from S1 elongation help a sequential search find feasible S2 candi
 ## Publication rule
 
 Rebuild all policy traces and paired statistics. For pressure cases, repeat the solver calls in fresh processes and check beta, surface locations, Mercier decomposition, QI, and the decision independently of the reported conclusion. Log failed attempts and unresolved cases. Refuse mismatched replays. Every publication identifies its source revision, selected trial, prior evidence and limits. Challenges can prioritize another test, never change the protocol or promote a record into a scored submission.
+
+## Exploratory forecasts added after runs 50743039878 and 50744512618
+
+The mirror-ratio comparison changed sign after author exclusion. Starting with the next run we test whether past effects can predict when to reuse the S1 prior. This is a separate, prospective diagnostic. It cannot change the policies, budget or verdict above.
+
+Before evaluating the task, emit two predictions of the 16-call difference. The investigator fits past primary effects. The challenger fits effects after author exclusion. Each uses the latest 48 completed studies, a Gaussian kernel on thresholds of the same axis with bandwidth one quarter of that axis's registered range, weight 0.05 on other axes, and one unit-weight zero observation for shrinkage. Recommend transfer only when both estimates are positive. Compare the recommendation with the realized primary difference and the two forecasts with their respective outcomes. Report mean absolute error, primary zero-prediction error, and mean hits forgone relative to the better of transfer and cold on each trial.
+
+The record starts when the predictions first run. There is no retrospective fitting of earlier predictions. The pool is public and the selected thresholds overlap. These are sequential forecasts within an archive, with no inference to other populations.
+
+## Author sensitivity requested in the first written review
+
+The [investigator](https://github.com/stubbi/ignition/blob/5cffa95fba4cb212e56b391a509e604aa1f02e99/reviews/50744512618-investigator.json) requested an exhaustive control on the mirror case. For a transfer review that prioritizes its own axis, run one follow-up per parent, oldest waiting request first. Use the reviewed run ID, constraint and threshold. Remove each target submitter in turn. Refit the kernel on the remaining pool, run the four policies for the same 24 seeds and 16 calls, and recompute paired bootstrap differences. Store the excluded candidate IDs, seed-level transfer-minus-cold differences and each interval. Recompute in a second process. Require agreement with the published largest-group exclusion.
+
+Count strictly positive and strictly negative intervals and report the full range of mean effects. A positive effect survives this diagnostic only if **all** the lower bounds exceed zero. This is a descriptive sensitivity analysis, with overlapping pools and pointwise intervals. Pool size, normalization and seeded starting designs can all change when an author is removed. A sign reversal does not isolate a causal author effect. The original study already failed the largest-group check. This follow-up asks how widespread that sensitivity is. It cannot reverse the original verdict.
