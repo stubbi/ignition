@@ -1,0 +1,7 @@
+{
+  "id": "heat-direction-repair",
+  "verdict": "test",
+  "objection": "The law is suitable for a sealed test, not yet validated. Its halo-dependent trust factors and geometry-to-parallel-diffusivity and loss constants are constitutive assumptions rather than independently measured closures; the unchanged halo and transfer from exposed low-density development may fail at high density. However, the stated mechanism addresses the documented X21 transfer omission without using the held-out profile, uses only protocol-authorized forward-fit and development-mean inputs, contains no target identifiers or lookup values, and explicitly clamps all six outputs to their declared bounds.",
+  "next": "Before opening the held-out file, freeze the solver revision, recipe, audit, source pins, forward fit, development selector scores, numerical checks, and baseline and repair curves on the prescribed grid. The hosted runner may then perform the single high-density evaluation with no fitting or tuning, report every required metric and failure mode, and require both improvement criteria and both absolute screens. Any later repair must use a new ID.",
+  "source": "https://doi.org/10.1088/1361-6587/ae6a69"
+}
