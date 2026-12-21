@@ -4,7 +4,7 @@ import re
 
 HASH=re.compile(r"[0-9a-f]{64}")
 from .contract import HERE, TRAIN, CREDIT, LICENCE, VERSION, read, encode, require
-from .record import history, observations, failures
+from .record import history, samples, failures
 from .scout import reserved, SOURCE
 from lab.discovery.contract import directory
 
@@ -30,13 +30,19 @@ def report(lock,s,revision):
         methods=["original","persistence","repair"]
         if "incumbent" in rows[0]["stats"]:
             methods.extend(["incumbent","challenger"])
-            from lab.validation.protocol import verdict
-            entry["beatPrior"]=sum(verdict(r["stats"]["incumbent"],r["stats"]["repair"])["improves"]
-                                   for r in rows)
-        stats={k:dict(peak=median(abs(r["stats"][k]["peakError"]) for r in rows),
-                      rmse=median(r["stats"][k]["rmse"] for r in rows),
-                      scaled=median(r["stats"][k]["weightedRms"] for r in rows))
-               for k in methods}
+            def beat(r):
+                base,forecast=r["stats"]["incumbent"],r["stats"]["repair"]
+                return (forecast["peakError"] is not None and
+                    abs(forecast["peakError"])<abs(base["peakError"]) and forecast["rmse"]<base["rmse"])
+            entry["beatPrior"]=sum(beat(r) for r in rows)
+        def aggregate(method,metric):
+            values=[r["stats"][method][metric] for r in rows]
+            if None in values:return None
+            return median(map(abs,values))
+        stats={k:dict(peak=aggregate(k,"peakError"),rmse=aggregate(k,"rmse"),
+                      scaled=aggregate(k,"weightedRms")) for k in methods}
+        invalid=[r["shot"] for r in rows if r["status"]=="unscorable"]
+        if invalid:entry["unscorable"]=invalid
         entry.update(passed=s["passed"],beats=sum(r["beatsPersistence"] for r in rows),
                      within=sum(r["within"] for r in rows),improved=sum(r["improves"] for r in rows),
                      status="passed" if s["passed"]==n else "incomplete",medians=stats)
@@ -48,7 +54,7 @@ def report(lock,s,revision):
             pulse["native"]=p["native"]
         if s:
             raw=s["raw"][i]
-            pulse.update(rows=observations(p["x"],raw),times=raw["times"],**s["results"][i])
+            pulse.update(rows=samples(p["x"],raw),times=raw["times"],**s["results"][i])
         pulses.append(pulse)
     detail={k:lock[k] for k in ("id","code","plan","audit","engines","model","credit","license")}
     if "plugin" in lock:detail["plugin"]=lock["plugin"]

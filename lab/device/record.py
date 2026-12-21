@@ -6,13 +6,37 @@ from lab.validation.protocol import verdict
 from .contract import require, number, digest, SHA, keys
 
 
-def observations(x,raw):
+def samples(x,raw):
     f=raw["frames"]
     require(len(f)==10 and all(len(row)==len(x) and all(number(v) for v in row) for row in f),
             "Need ten complete frames")
-    rows=[[r,statistics.mean(y),statistics.stdev(y)] for r,y in zip(x,zip(*f))]
+    return [[r,statistics.mean(y),statistics.stdev(y)] for r,y in zip(x,zip(*f))]
+
+
+def observations(x,raw):
+    rows=samples(x,raw)
     require(max(y for _,y,_ in rows)>0 and all(e>0 for _,_,e in rows),"Invalid peak or zero scatter")
     return rows
+
+
+def incomplete(p,rows,methods):
+    """Report defined metrics without discarding channels or changing the gate."""
+    peak=max(y for _,y,_ in rows)
+    zeros=[i for i,(_,_,e) in enumerate(rows) if e==0]
+    require(peak>0 and zeros,"Invalid peak or missing scatter issue")
+    def available(pred):
+        residuals=[v-y for v,(_,y,_) in zip(pred,rows,strict=True)]
+        rmse=math.sqrt(math.fsum(v*v for v in residuals)/len(rows))
+        return describe(dict(n=len(rows),rmse=rmse,weightedRms=None,peakMeasured=peak,
+            peakPredicted=max(pred),peakError=max(pred)/peak-1,within=None))
+    stats={k:available(p[k]) for k in methods}
+    a,b=stats["repair"],stats["original"]
+    def improves(ref):
+        return abs(a["peakError"])<abs(ref["peakError"]) and a["rmse"]<ref["rmse"]
+    return dict(shot=p["shot"],stats=stats,status="unscorable",within=False,improves=improves(b),
+        peakGain=round(abs(b["peakError"])-abs(a["peakError"]),9),
+        rmseGain=round(b["rmse"]-a["rmse"],9),beatsPersistence=improves(stats["persistence"]),
+        zeroScatterBins=zeros)
 
 
 def metrics(x,curves,raw):
@@ -30,6 +54,10 @@ def evaluate(lock,raw,rev,run):
         methods=["original","persistence","repair"]
         if "incumbent" in p:
             methods.extend(["incumbent","challenger"])
+        rows=samples(p["x"],r)
+        if any(e==0 for _,_,e in rows):
+            results.append(incomplete(p,rows,methods))
+            continue
         stats=metrics(p["x"],{k:p[k] for k in methods},r)
         decision=verdict(stats["original"],stats["repair"])
         results.append(dict(shot=n,stats=stats,**decision,

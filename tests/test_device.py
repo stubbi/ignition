@@ -225,3 +225,24 @@ def test_peak_investigation_uses_only_exposed_camera_windows():
     assert sum(r["hot"]>5 for r in d["rows"][:24])==20
     assert sum(r["fluxPeak"]==124 for r in d["rows"][:24])==9
     assert all(r["study"]=="mast-air-thermal" for r in d["rows"][24:])
+
+
+def test_constant_channels_are_preserved_without_imputing_a_variance():
+    from lab.device import public
+    p=dict(shot=29600,x=list(range(24)),end=31,dt=1,indices=list(range(32)),checks={},
+           original=[1.0]*24,repair=[1.5]*24,persistence=[1.55]*24,incumbent=[1.5]*24,challenger=[1.5]*24)
+    raw=dict(shot=p["shot"],times=list(range(32,42)),indices=list(range(32,42)),
+             frames=[[1.5+.1*(-1)**i]*22+[0.,1.5] for i in range(10)])
+    lock=dict(id=NAME,plan=A,pulses=[p],model=dict(winner="coherent"),run="1234",audit=B,
+              code="a"*40,engines={},credit=c.CREDIT,license=c.LICENCE)
+    score=record.evaluate(lock,[raw],"b"*40,"12345")
+    entry,doc=public.report(lock,score,"c"*40)
+    assert entry["passed"]==0 and entry["unscorable"]==[29600]
+    assert entry["medians"]["repair"]["scaled"] is None
+    r=score["results"][0]
+    assert r["zeroScatterBins"]==[22,23] and r["status"]=="unscorable" and not r["within"]
+    assert all(v["weightedRms"] is None and v["n"]==24 for v in r["stats"].values())
+    assert r["stats"]["repair"]["rmse"]==pytest.approx(1.5/24**.5)
+    assert doc["pulses"][0]["rows"][-2:]==[[22,0,0],[23,1.5,0]]
+    with pytest.raises(ValueError):
+        record.metrics(p["x"],{"test":p["repair"]},raw)

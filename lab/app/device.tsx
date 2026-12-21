@@ -5,13 +5,14 @@ import { lab, repo } from "../lib/journal";
 
 type Method = "original" | "persistence" | "repair";
 type Control = Method | "incumbent" | "challenger";
-type Values = { peak: number; rmse: number; scaled: number };
+type Values = { peak: number; rmse: number; scaled: number | null };
 type Entry = {
   id: string;
   title: string;
   status: string;
   total: number;
   passed?: number;
+  unscorable?: number[];
   within?: number;
   improved?: number;
   beats?: number;
@@ -44,6 +45,7 @@ type Pulse = {
   incumbent?: number[];
   challenger?: number[];
   beatsPersistence?: boolean;
+  zeroScatterBins?: number[];
   status?: string;
   stats?: Record<
     Control,
@@ -51,7 +53,7 @@ type Pulse = {
       peakMeasured: number;
       peakError: number;
       rmse: number;
-      weightedRms: number;
+      weightedRms: number | null;
     }
   >;
 } & Record<Method, number[]>;
@@ -221,7 +223,7 @@ function Table({
             <th scope="row">{names[k]}</th>
             <td>{pct(data[k].peak)}</td>
             <td>{fmt(data[k].rmse)}</td>
-            <td>{data[k].scaled.toFixed(2)}</td>
+            <td>{data[k].scaled?.toFixed(2) ?? "—"}</td>
           </tr>
         ))}
       </tbody>
@@ -553,7 +555,11 @@ function Outcome({ p }: { p: Pulse }) {
       "the 1D peak estimate was at least as accurate",
     r.rmse >= b.rmse && "the 1D profile had equal or lower RMSE",
     Math.abs(r.peakError) > 0.2 && "the peak error exceeded 20%",
-    r.weightedRms > 2 && "scaled RMS exceeded 2",
+    r.weightedRms === null
+      ? "scaled RMS is undefined at " +
+        p.zeroScatterBins?.length +
+        " radii with zero temporal variation"
+      : r.weightedRms > 2 && "scaled RMS exceeded 2",
   ].filter(Boolean);
   const peak = Math.abs(r.peakError) < Math.abs(c.peakError),
     shape = r.rmse < c.rmse;
@@ -732,6 +738,14 @@ function Study({ r }: { r: Report }) {
             </p>
             <Chart key={i} p={p} />
             <Outcome p={p} />
+            {p.zeroScatterBins && (
+              <p className="small">
+                All ten frames agree at{" "}
+                {p.zeroScatterBins.map((j) => p.x[j].toFixed(2)).join(", ")} mm.
+                These channels remain in every profile and in the RMSE. The
+                discharge cannot pass.
+              </p>
+            )}
             <p className="small">
               Peak error is signed. RMSE uses MW/m² at every radius. The shaded
               band shows one sample standard deviation over the next ten frames.
@@ -758,6 +772,14 @@ function Study({ r }: { r: Report }) {
                 ))}
               </div>
               <Table data={a.medians} absolute />
+              {a.unscorable && (
+                <p>
+                  Scaled RMS is undefined for {a.unscorable.join(", ")} because
+                  some channels have zero variation. This prevents a cohort
+                  pass. The dash marks an unavailable metric. All discharges
+                  remain in the comparison.
+                </p>
+              )}
               {a.beatPrior !== undefined && (
                 <p>
                   The selected forecast beat{" "}
@@ -1047,7 +1069,9 @@ function Study({ r }: { r: Report }) {
                     </span>
                     <span>{q.stats ? pct(q.stats.repair.peakError) : "—"}</span>
                     <span>
-                      {q.stats ? q.stats.repair.weightedRms.toFixed(2) : "—"}
+                      {q.stats
+                        ? (q.stats.repair.weightedRms?.toFixed(2) ?? "—")
+                        : "—"}
                     </span>
                   </button>
                 ),
