@@ -3,6 +3,7 @@ from . import agenda,runner,roadmap,transport
 
 
 def export(api,ledger,code,revision):
+    from lab.validation import public as validation
     found, pending, issues = runner.load(ledger) if ledger else ({}, [], [])
     board = runner.frontier(ledger,code,found,pending,issues) if ledger else dict(ranking=agenda.rank([],[]))
     graph,changes=roadmap.build(found)
@@ -27,5 +28,6 @@ def export(api,ledger,code,revision):
               profiles=transport.measurements(),profileSha=transport.SHA,
               studies=summaries,latest=records[:6],issues=issues[-24:],total=len(found),waiting=len(pending),
               protocol="https://github.com/stubbi/ignition/blob/main/lab/discovery/PROTOCOL.md")
+    data["validation"]=validation.export(api,ledger,revision)
     (api/"discovery.json").write_text(runner.encode(data))
     return data

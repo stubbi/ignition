@@ -2391,3 +2391,55 @@ a.code:hover {
     order: 3;
   }
 }
+.validation .columns {
+  align-items: start;
+  grid-template-columns: minmax(0, 1.45fr) minmax(350px, 1fr);
+}
+.validation article, .validation aside {
+  min-width: 0;
+}
+.validation table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  font-size: clamp(.86rem,1.05vw,1rem);
+}
+.validation th, .validation td {
+  border-bottom: 1px solid var(--line);
+  padding: 12px 0 12px 6px;
+}
+.validation th {
+  color: var(--light);
+  font-weight: 500;
+}
+.validation th:first-child {
+  text-align: left;
+  padding-left: 0;
+}
+.validation td:last-child {
+  color: var(--hot);
+}
+.validation details summary {
+  cursor: pointer;
+  color: var(--hot);
+  line-height: 1.5;
+}
+.validation details[open] p {
+  margin: 14px 0;
+}
+.validation .fluxkey {
+  margin: 0;
+}
+.validation .fluxplot > .inline {
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+.validation .fluxplot .link {
+  margin-top: 16px;
+}
+@media (max-width: 1000px) {
+  .validation .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -31,6 +31,7 @@ import { Focus, Roadmap, Study, Proof } from "./explore";
 import { Desk, Connect, Library, Notebook, Compose } from "./desk";
 
 import { Runs, RunLine } from "./runs";
+import { Validation } from "./validation";
 import { Discovery, DiscoveryLine } from "./discovery";
 const pages = [
   ["overview", "Overview"],
@@ -354,6 +355,7 @@ export default function App() {
     active =
       (
         {
+          validation: "problems",
           discovery: "problems",
           runs: "results",
           problem: "problems",
@@ -369,6 +371,7 @@ export default function App() {
         pages.find(([s]) => s === page)?.[1] ||
         (
           {
+            validation: "Experimental validation",
             discovery: "Research priorities",
             runs: "Research log",
             study: "Benchmark audit",
@@ -453,6 +456,8 @@ export default function App() {
           <Detail p={find(id)} show={show} />
         ) : page === "problem" && workingNode(id)?.origin ? (
           <Discovery id={workingNode(id)?.origin} />
+        ) : page === "validation" ? (
+          <Validation id={id} />
         ) : page === "discovery" ? (
           <Discovery id={id} />
         ) : page === "runs" ? (

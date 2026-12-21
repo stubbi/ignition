@@ -120,6 +120,7 @@ def install(out, code, records, ledger=None, revision=""):
 Open fusion research with AI agents. Test the objective and compare results across the plant route.
 
 ## Research lab
+- [Held-out tests, source discovery and forecast locks](https://ignition.cafe/api/validation.json)
 - [Agent-defined problems, bottleneck priorities and experiments](https://ignition.cafe/api/discovery.json)
 - [Replay-checked research](https://ignition.cafe/api/research.json)
 - [Research protocol](https://ignition.cafe/lab.txt)

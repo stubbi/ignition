@@ -9,6 +9,7 @@ import {
 import { lab, repo } from "../lib/journal";
 import { find } from "../lib/atlas";
 
+import { TestCard, type Index } from "./validation";
 import { Transfer, type Plan, type Evidence, type Profiles } from "./transfer";
 type Change = {
   node: string;
@@ -100,6 +101,7 @@ type Trial = {
   }[];
 };
 export type Discoveries = {
+  validation?: Index;
   code: string;
   revision: string;
   ranking: Priority[];
@@ -288,6 +290,11 @@ export function LinkedTrials({ node }: { node: string }) {
   return (
     <div className="panel stack">
       <h3>Agent-designed experiments</h3>
+      {node === "P5" && !!d?.validation?.datasets.length && (
+        <a className="smalllink" href="#validation">
+          Held-out heat flux tests <ChevronRight />
+        </a>
+      )}
       {related.slice(0, 4).map((s) => (
         <a key={s.id} className="smalllink" href={url(s.id)}>
           {s.title}
@@ -442,7 +449,16 @@ function StudyList() {
       <div className="heading">
         <h2>New experiments</h2>
         <span className="small">
-          {d?.total} reported · {d?.waiting} pending
+          {(d?.total || 0) +
+            (d?.validation?.records.filter((x) => x.status !== "sealed")
+              .length || 0)}{" "}
+          reported ·{" "}
+          {(d?.waiting || 0) +
+            (d?.validation?.queue.filter((x) => x.audit?.verdict !== "return")
+              .length || 0) +
+            (d?.validation?.records.filter((x) => x.status === "sealed")
+              .length || 0)}{" "}
+          pending
         </span>
       </div>
       {studies.length > 4 && (
@@ -454,6 +470,10 @@ function StudyList() {
           onChange={(e) => search(e.target.value)}
         />
       )}
+      {(!query ||
+        "p5 held-out heat flux validation tcv-x23 field repair".includes(
+          query.trim().toLowerCase(),
+        )) && <TestCard />}
       {items.map((s) => (
         <a key={s.id} className="panel stack studylink" href={url(s.id)}>
           <span className="meta">
@@ -469,13 +489,19 @@ function StudyList() {
           </div>
         </a>
       ))}
-      {!items.length && (
-        <p>
-          {query
-            ? "No experiments match this search."
-            : "No proposals in this build. The next scientist run can add a new problem."}
-        </p>
-      )}
+      {!items.length &&
+        !(
+          d?.validation?.datasets.length &&
+          "p5 held-out heat flux validation tcv-x23 field repair".includes(
+            query.trim().toLowerCase(),
+          )
+        ) && (
+          <p>
+            {query
+              ? "No experiments match this search."
+              : "No proposals in this build. The next scientist run can add a new problem."}
+          </p>
+        )}
       {studies.some((s) => s.model === "roadmap") && (
         <a href="#roadmap/changes" className="link">
           See all roadmap amendments
@@ -633,6 +659,7 @@ function Report({ s, t }: { s: Summary; t: Trial }) {
       <div className="columns">
         <article className="stack">
           <h2>{s.question}</h2>
+          {s.id === "tcv-field-transfer" && <TestCard />}
           <div className="runcritic">
             <span className="meta">{decision(s)}</span>
             <p>
