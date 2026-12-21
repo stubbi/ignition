@@ -88,13 +88,31 @@ def coherent(q,lag,trend,trust,scatter):
     return shape*(1+ratio*energy**4)+velocity*confidence*np.maximum(0,low(lag))
 
 
+def thermal(h,adaptive,solved):
+    """Use the native diffusion response to separate persistent local structure from motion."""
+    recent=h[-6:].mean(0)
+    lag=h[-16:].mean(0)
+    delta=lag-h[:16].mean(0)
+    gain=np.sum(delta*lag)/(np.sum(lag**2)+1.e-12)
+    footprint=gaussian_filter1d(recent,2.)
+    core=np.clip(2*footprint/(max(abs(recent))+1.e-10),0.,1.)
+    coherence=np.sum(footprint**2)/(np.sum(recent**2)+1.e-12)
+    sharp=recent-solved
+    variance=h[-12:].var(0)
+    stability=sharp**2/(sharp**2+variance+1.e-12)
+    change=.5*np.clip(gain,-.16,.16)*np.exp(-abs(gain)*2)
+    rapid=h[-3:].mean(0)
+    activity=(solved-gaussian_filter1d(h[-12:-6].mean(0),1))**2
+    weight=coherence**2*(1-stability)*(1-core)*activity/(activity+variance+1.e-12)
+    fast=h[-4:].mean(0)-h[-12:-4].mean(0)
+    evidence=fast**2/(fast**2+variance+1.e-12)
+    return (adaptive+.8*weight*(rapid-adaptive)+change*core*np.maximum(recent,0)*coherence
+            +coherence*stability*evidence*fast)
+
+
 def forecast(block,body,beta):
     x,t,q,dt=history(block)
     baseline,prior,checks=profiles(x,q)
-    custom=execute(body,dict(radiusMm=x.tolist(),history=q.tolist(),dt=dt,horizon=N,
-                             original=baseline.tolist(),transport=prior.tolist()))
-    require(isinstance(custom,list) and len(custom)==len(x) and
-            all(type(v) in (float,int) and abs(v)<=10000 for v in custom),"Invalid observer output")
     smooth=lambda a:gaussian_filter1d(a,1.15,mode="nearest")
     recent=q[-N:].mean(0)
     # Assimilate the local discrepancy, including signed background offsets.
@@ -112,11 +130,21 @@ def forecast(block,body,beta):
     trust=trend**2/(trend**2+scatter**2+1.e-12)
     residual=lag-prior
     gain=1/(1+.08*scatter**2/(residual**2+scatter**2+1.e-12))
+    adaptive=coherent(q,lag,trend,trust,scatter)
+    additional={}
+    if "native" in block:
+        additional=dict(native=block["native"],nativeTau=block["nativeTau"],adaptive=adaptive.tolist())
+    custom=execute(body,dict(radiusMm=x.tolist(),history=q.tolist(),dt=dt,horizon=N,
+                             original=baseline.tolist(),transport=prior.tolist(),**additional))
+    require(isinstance(custom,list) and len(custom)==len(x) and
+            all(type(v) in (float,int) and abs(v)<=10000 for v in custom),"Invalid observer output")
     preds=dict(original=baseline,persistence=recent,transport=prior,agent=np.array(custom),
                observer=spatial,local=local,damped=spatial+.35*velocity,learned=learned,
                memory=.55*learned+.45*spatial,lag16=lag,trend16=lag+.25*trend,
                assimilation=prior+gain*residual+.5*trust*trend,
-               coherent=coherent(q,lag,trend,trust,scatter))
+               coherent=adaptive)
+    if "native" in block:
+        preds["thermal"]=thermal(q,adaptive,np.asarray(block["native"]))
     return {k:v.round(9).tolist() for k,v in preds.items()},checks
 
 
@@ -138,7 +166,8 @@ def select(blocks,body):
         rows=[z["stats"][k] for z in results]
         return round(float(np.mean([abs(v["peakError"])+v["rmse"]/v["peakMeasured"] for v in rows])),9)
     losses={k:loss(k) for k in results[0]["stats"]}
-    winner=min(NAMES,key=lambda k:(losses[k],k))
+    labels=NAMES+(("thermal",) if "thermal" in losses else ())
+    winner=min(labels,key=lambda k:(losses[k],k))
     return dict(folds=results,losses=losses,winner=winner,coefficients=weights(list(grams.values())).tolist())
 
 
@@ -150,4 +179,5 @@ def lock_one(block,observer,model):
                 checks=checks,metadata=block["metadata"],hashes=block["hashes"],
                 layout=block["layout"],future=block["future"],original=curves["original"],
                 persistence=curves["persistence"],repair=curves[model["winner"]],
-                incumbent=curves["assimilation"],challenger=curves["agent"])
+                incumbent=curves["coherent" if "native" in block else "assimilation"],
+                challenger=curves["agent"],**({"native":block["native"]} if "native" in block else {}))

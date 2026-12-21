@@ -13,6 +13,7 @@ TRAIN=(29550,29552,29554,29556,29557,29558,29559,29560)
 EXPOSED=set(TRAIN)|{25893,25898,28416,28584}
 FIRST=list(range(29561,29577))
 SECOND=[29578,29580,29581,29582,29583,29584,29585,29586]
+THIRD=[29593,29609,29610,29615,29616,29617,29619,29625]
 DEVICES=("freegs","process")
 BASE="https://s3.echo.stfc.ac.uk/mast/level1/shots/"
 CREDIT="UKAEA FAIR-MAST, Level 1 AIR analysed outer strike point heat flux. Adapted by Ignition."
@@ -23,7 +24,12 @@ def keys(obj,s):
 
 
 def plan(a,key):
-    keys(a,"id title hypothesis limitations source shots adapter engines observer")
+    native=isinstance(a,dict) and "native" in a
+    keys(a,"id title hypothesis limitations source shots adapter engines observer"+(" base native" if native else ""))
+    if native:
+        from .native import manifest
+        require(ID.fullmatch(a["base"]) and a["base"]!=key,"Invalid parent")
+        manifest(a["native"])
     require(ID.fullmatch(key) and a["id"]==key,"Incorrect identifier")
     reference(a)
     for k in ("hypothesis","limitations"):
@@ -36,6 +42,7 @@ def plan(a,key):
             and shots==sorted(set(shots)),"Exposed or invalid pulses")
     require(key!="mast-air-transfer" or shots==FIRST,"Changed initial cohort")
     require(key!="mast-air-memory" or shots==SECOND,"Changed follow-up cohort")
+    require(key!="mast-air-thermal" or native and shots==THIRD and a["base"]=="mast-air-memory","Changed third cohort")
     keys(a["adapter"],"layout decode")
     for k in ("layout","decode"):
         string(a["adapter"],k,10,4500)

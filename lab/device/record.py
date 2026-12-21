@@ -45,6 +45,9 @@ def verify(lock):
     require(audit(lock["audit"],key)["verdict"]=="test" and lock["schema"]==VERSION and
             SHA.fullmatch(lock["code"]) and SHA.fullmatch(lock["ledger"]) and lock["run"].isdigit(),
             "Invalid device lock")
+    if "native" in a:
+        from .native import verify as check_native
+        check_native(lock)
     model=lock["model"]
     require([d["shot"] for d in model["folds"]]==list(TRAIN),"Missing development cases")
     for k,value in model["losses"].items():
@@ -76,7 +79,7 @@ def failure(data,k,a,b):
     require(b and b["verdict"]=="test" and data["id"]==k and data["run"].isdigit()
             and SHA.fullmatch(data["code"]) and SHA.fullmatch(data["ledger"]) and
             data["proposal"]==digest([a,b]) and data["stage"]=="forecast" and
-            data["reason"] in ("adapter","solver","observer","input"),"Invalid failure record")
+            data["reason"] in ("adapter","solver","observer","input","native"),"Invalid failure record")
     return data
 
 
@@ -105,7 +108,13 @@ def history(root):
     for k,path in files(root,"plans").items():
         if k in locks:continue
         try:
-            a=plan(read(path),k)
+            raw=read(path)
+            if isinstance(raw,dict) and "native" in raw:
+                require("adapter" not in raw and "engines" not in raw and raw["base"] in scores,
+                        "Use a scored base and a compact native proposal")
+                parent=locks[raw["base"]]["plan"]
+                raw=dict(raw,adapter=parent["adapter"],engines=parent["engines"])
+            a=plan(raw,k)
             b=audit(read(votes[k]),k) if k in votes else None
             require(not seen.intersection(a["shots"]),"Consumed pulse")
             pending.append((a,b))

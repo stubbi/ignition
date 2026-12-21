@@ -154,6 +154,7 @@ def build(api: Api) -> MCPServer:
                     return dict(entry=doc["entry"],pulse=p,credit=doc["credit"],license=doc["license"])
             raise ToolError("Unknown pulse")
         return dict(entry=doc["entry"],audit=doc["audit"],plan=doc["plan"],
+                    plugin=doc.get("plugin"),
                     diagnostics={k:v["diagnostics"] for k,v in doc["engines"].items()},
                     results=[{k:v for k,v in p.items() if k in ("shot","status","stats","beatsPersistence")}
                              for p in doc["pulses"]],credit=doc["credit"],license=doc["license"])

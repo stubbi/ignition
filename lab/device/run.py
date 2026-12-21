@@ -42,17 +42,29 @@ def train(root,out,run,code,revision,cache,deck):
     adapter=a["adapter"]
     print("Running checked device bindings",flush=True)
     native=engines.run(a["engines"],deck)
+    extra={}
+    if "native" in a:
+        from lab.device import native as plugin
+        m=a["native"]
+        parts=plugin.source(m)
+        print("Fetched pinned numerical sources",flush=True)
     print("Reading development blocks",flush=True)
     with ThreadPoolExecutor(6) as pool:
         exposed=dict(zip(TRAIN,pool.map(lambda n:development(n,adapter,cache),TRAIN)))
+        if "native" in a:
+            training=plugin.batch(m,parts,[v[0] for v in exposed.values()])
+            print("Passed native development checks",training["maxError"],flush=True)
         model=forecast.select(exposed,a["observer"])
         print("Development selection",model["winner"],model["losses"],flush=True)
         for row,(first,second) in zip(model["folds"],exposed.values()):
             row["source"]=dict(metadata=first["metadata"],hashes=first["hashes"]|second["hashes"])
-        blocks=pool.map(lambda n:mast.read_block(n,adapter,cache,0),a["shots"])
+        blocks=list(pool.map(lambda n:mast.read_block(n,adapter,cache,0),a["shots"]))
+        if "native" in a:
+            prediction=plugin.batch(m,parts,blocks)
+            extra["plugin"]=plugin.provenance(m,parts,training,prediction)
         pulses=[forecast.lock_one(block,a["observer"],model) for block in blocks]
     lock=record.verify(dict(id=a["id"],plan=a,audit=b,run=run,code=code,ledger=revision,
-                    schema=VERSION,model=model,engines=native,pulses=pulses,credit=CREDIT,license=LICENCE))
+                    schema=VERSION,model=model,engines=native,pulses=pulses,credit=CREDIT,license=LICENCE,**extra))
     write(out/"locks",a["id"],lock)
     print("Predictions",len(pulses),"No measurements from the test blocks acquired.")
 
@@ -70,7 +82,7 @@ def attempt(root,out,run,code,rev,cache,deck):
         import traceback
         trace=traceback.extract_tb(exc.__traceback__)
         frames={Path(v.filename).stem for v in trace}
-        reason=("solver" if "engines" in frames else "adapter" if "mast" in frames else
+        reason=("native" if "native" in frames else "solver" if "engines" in frames else "adapter" if "mast" in frames else
                 "observer" if "forecast" in frames else "input")
         traceback.print_exc()
         doc=dict(id=a["id"],stage="forecast",reason=reason,run=run,code=code,ledger=rev,

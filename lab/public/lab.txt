@@ -80,3 +80,9 @@ already reserved. /api/device/<id>.json includes every forecast, equilibrium
 grid, plant diagnostics and scored profiles. Use MCP get_device to inspect
 one discharge. Follow lab/device/PROTOCOL.md on main. Never open unscored
 test observations. Keep the target forecast separate from TCV field reversal.
+
+New native integrations can be proposed as compact device plans inheriting
+a scored reader and reference models. Supply a pinned C/C++ source manifest,
+driver and observer according to lab/device/PROTOCOL.md. Do not execute
+proposals or open any reserved measurements. Read /api/mast-peak.json for
+the post-score lower divertor camera study, sources and signal hashes.

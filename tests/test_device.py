@@ -153,3 +153,63 @@ def test_bad_proposal_gets_a_trace_without_stalling_queue(tmp_path,monkeypatch):
     with pytest.raises(TimeoutError):
         run.attempt(*args,None,None)
     assert run.state(root)[0]=="forecast"
+
+
+def test_native_solver_reference_and_failure_modes():
+    import math
+    from lab.device import native
+    for name in ("heat-neumann","leak-neumann"):
+        leak=.2 if name=="leak-neumann" else 0
+        m={"equation":name}
+        cases=native.controls()+[([.5,-1.,2.,.5,.4,.3,-1.,2.],1.6)]
+        results=[]
+        for j,(v,t) in enumerate(cases):
+            if 3<=j<6:
+                rate=4*math.sin(math.pi/(2*len(v)))**2
+                y=[x*math.exp(-(rate+leak)*t) for x in v]
+            else:
+                y=native.exact(v,t,leak)
+            results.append(y)
+        proof=native.assess(m,cases,results)
+        assert proof["balance"]<1e-10
+        assert proof["grids"][2]["error"]<.07*proof["grids"][0]["error"]
+        for k in (0,1,2,4,6):
+            bad=deepcopy(results)
+            bad[k][0]+=.001
+            with pytest.raises(ValueError):
+                native.assess(m,cases,bad)
+        with pytest.raises(ValueError):
+            native.assess(m,cases,[v for v,t in cases])
+
+
+def test_native_plan_import_and_engine_isolation(tmp_path):
+    from lab.device import native
+    m=dict(name="thermal-solver",repo="example/solver",revision="3"*40,language="c",
+           files=["src/core.c","include/solver.h"],tau=.4,equation="heat-neumann",
+           license="MIT",notice="LICENSE",driver="/* example */"*20)
+    assert c.plan(dict(A,base="other-study",native=m),NAME)["native"]==m
+    command=native.command(m,tmp_path,"test")
+    assert "--network=none" in command and "--read-only" in command and "--cap-drop=ALL" in command
+    assert "--user=65534:65534" in command and native.IMAGE in command
+    for change in (dict(revision="main"),dict(files=["../other.c"]),dict(files=["-Ievil.c"]),
+                   dict(repo="host/repo/sub"),dict(tau=-.2),dict(language="shell"),
+                   dict(notice="../LICENSE"),dict(files=["tmp/a.c","Makefile"]),dict(steps=["extra"])):
+        with pytest.raises(ValueError):
+            native.manifest(dict(m,**change))
+    with pytest.raises(ValueError):
+        c.plan(dict(A,id="mast-air-thermal",native=m,base="mast-air-memory"),"mast-air-thermal")
+
+
+def test_peak_investigation_uses_only_exposed_camera_windows():
+    d=c.read(c.HERE/"peak.json",200000)
+    assert [r["shot"] for r in d["rows"]]==c.FIRST+c.SECOND
+    for v in d["rows"]:
+        assert v["last"]<0<v["start"]<v["end"] and len(v["local"])==13
+        assert abs(v["radius"]-998.65)<.01
+        for key,j in [("flux",1),("hot",2),("baseline",3)]:
+            x=v["local"]
+            assert v[key]==pytest.approx(x[6][j]-.5*(x[5][j]+x[7][j]))
+        if v["shot"] in c.SECOND:
+            assert v["z"]<0<v["otherZ"]
+    assert sum(r["hot"]>5 for r in d["rows"])==20
+    assert sum(r["fluxPeak"]==124 for r in d["rows"])==9
