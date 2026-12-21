@@ -1,0 +1,19 @@
+{
+  "id": "fuel-cycle-dynamic-tbr-headroom",
+  "verdict": "test",
+  "objection": "The mass-balance arithmetic is suitable to test, but the problem choice and proposed G5 decision are less secure than the ranking implies. P8 depends on P4, so an assumed achievable TBR is not independent of coil clearance and blanket volume; P5 can also set availability before fuel-cycle headroom matters. In addition, requiring production of a successor plant's full start-up inventory within the doubling time is a fleet-growth objective, not necessarily a G5 pilot-operability requirement, so failure could reject a pilot that is self-sufficient but does not expand the fleet. The added stress case is a counterexample to the hypothesis even at TBR 1.10: low availability, high held inventory, and a two-year doubling target make the annual obligations exceed breeding. That result would demonstrate sensitivity to scenario policy, not establish that the blanket or pilot is infeasible.",
+  "next": "Run a time-stepped 13-subsystem inventory experiment that compares two predeclared decisions on the same inputs: pilot self-sufficiency without successor inventory and fleet doubling with successor inventory. Sweep an independently sourced outage schedule and geometry-conditioned TBR uncertainty, and report the minimum reserve inventory and first stockout time for each decision.",
+  "stress": {
+    "label": "Low-availability rapid-doubling counterexample",
+    "x": {
+      "achievable_tbr": 1.1,
+      "availability": 0.2,
+      "full_power_burn_kgyr": 168,
+      "loss_fraction": 0.02,
+      "startup_inventory_kg": 15,
+      "doubling_time_yr": 2,
+      "half_life_yr": 12.32
+    }
+  },
+  "code": "const annualBurn = x.availability * x.full_power_burn_kgyr;\nconst bredMass = x.achievable_tbr * annualBurn;\nconst replacementMass = (1 + x.loss_fraction) * annualBurn;\nconst inventoryDemand = x.startup_inventory_kg * (Math.LN2 / x.half_life_yr + 1 / x.doubling_time_yr);\nconst annualSurplus = bredMass - replacementMass - inventoryDemand;\nreturn annualSurplus / annualBurn;"
+}
