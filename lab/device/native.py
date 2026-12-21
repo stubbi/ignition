@@ -73,7 +73,7 @@ def command(m,folder,name):
         "--ulimit","fsize=33554432:33554432","--log-driver=none",
         "--tmpfs","/tmp:rw,exec,nosuid,nodev,size=160m,mode=1777","-w","/tmp",
         "--mount","type=bind,src="+str(folder)+",dst=/src,readonly",IMAGE,
-        "sh","-ec",'"$@" -lm -o /tmp/model </dev/null >/dev/null && exec /tmp/model',
+        "sh","-ec",'"$@" -lm -o /tmp/model </dev/null >/dev/null && /tmp/model 2>/tmp/diagnostics && test ! -s /tmp/diagnostics',
         "build",cc,std,"-O2","-DNDEBUG","-D_DEFAULT_SOURCE",*["-I"+k for k in dirs],
         "/src/bind"+ext,*[k for k in inputs if k.endswith((".c",".cpp",".cc",".cxx"))]]
 
