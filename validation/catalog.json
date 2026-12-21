@@ -1,0 +1,40 @@
+{
+  "issues": [],
+  "pairs": {
+    "tcvx23-highdens": {
+      "credit": "D. Mancini et al., SPCData, TCV-X23 experimental dataset (2026).",
+      "format": "tcv-mat",
+      "id": "tcvx23-highdens",
+      "license": "https://creativecommons.org/licenses/by/4.0/",
+      "repo": "SPCData/TCV-X23",
+      "revision": "6c09ebb2663220d90a2f3f01e31db5d782e4e6cf",
+      "source": "https://doi.org/10.1088/1361-6587/ae6a69",
+      "test": {
+        "blob": "b0f7b55933556f8ede35ff1555f416d4b2c1a28a",
+        "url": "https://raw.githubusercontent.com/SPCData/TCV-X23/6c09ebb2663220d90a2f3f01e31db5d782e4e6cf/experimental_data/TCVX23_REV_HIGHDENS/dataset.mat"
+      },
+      "train": {
+        "blob": "884f60023ea253941dc7e9b1effdcd19ac411fd2",
+        "url": "https://raw.githubusercontent.com/SPCData/TCV-X23/6c09ebb2663220d90a2f3f01e31db5d782e4e6cf/experimental_data/TCVX23_FWD_HIGHDENS/dataset.mat"
+      }
+    },
+    "tcvx23-lowdens": {
+      "credit": "D. Mancini et al., SPCData, TCV-X23 experimental dataset (2026).",
+      "format": "tcv-mat",
+      "id": "tcvx23-lowdens",
+      "license": "https://creativecommons.org/licenses/by/4.0/",
+      "repo": "SPCData/TCV-X23",
+      "revision": "6c09ebb2663220d90a2f3f01e31db5d782e4e6cf",
+      "source": "https://doi.org/10.1088/1361-6587/ae6a69",
+      "test": {
+        "blob": "cb7120cda4086017eba21df999d2414b6038d9f3",
+        "url": "https://raw.githubusercontent.com/SPCData/TCV-X23/6c09ebb2663220d90a2f3f01e31db5d782e4e6cf/experimental_data/TCVX23_REV_LOWDENS/dataset.mat"
+      },
+      "train": {
+        "blob": "a58ced7805b6c71c600985a674ac693e6060d534",
+        "url": "https://raw.githubusercontent.com/SPCData/TCV-X23/6c09ebb2663220d90a2f3f01e31db5d782e4e6cf/experimental_data/TCVX23_FWD_LOWDENS/dataset.mat"
+      }
+    }
+  },
+  "schema": "ignition.catalog/1"
+}
