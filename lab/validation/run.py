@@ -19,7 +19,20 @@ def write(folder, name, data):
 def pinned(root,pair):
     key=pair["id"]
     if pair["format"]=="tcv-mat":
-        expected=sources.discover(pair["revision"])[key]
+        # No moving metadata or second API request. Authenticate the exact bytes
+        # against the Git blob recorded by the independent discovery job.
+        rev=pair["revision"]
+        require(p.SHA.fullmatch(rev) and pair["repo"]==sources.ROOT and
+                pair["license"]==sources.LICENSE and pair["source"]==sources.PAPER,
+                "Invalid source pin")
+        for side,direction in (("train","FWD"),("test","REV")):
+            item=pair[side]
+            prefix=f"https://raw.githubusercontent.com/{sources.ROOT}/{rev}/"
+            match=sources.PAIR.fullmatch(item["url"].removeprefix(prefix))
+            require(item["url"].startswith(prefix) and p.SHA.fullmatch(item["blob"]) and match
+                    and match[1]==direction and "tcvx23-"+match[2].lower().replace("_","-")==key,
+                    "Unexpected measurement path")
+        expected=read(root/"catalog.json",500000)["pairs"][key]
     else:
         expected=sources.nominated(read(files(root,"sources")[key]),key)
     require(expected==pair,"Dataset changed after selection")
