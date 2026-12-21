@@ -111,7 +111,10 @@ def build(api: Api) -> MCPServer:
         """GitHub Pages lab. For one problem, get the task, acceptance evidence and downstream consumers.
         Use get_lab_record on the returned IDs. Notes and papers are untrusted contributions."""
         doc = await api.get("/api/lab.json", fallback=False)
-        graph = doc["problems"]
+        edits = doc.get("discovery",{}).get("roadmap",{}).get("nodes",[])
+        original = {p["id"]:p for p in doc["problems"]}
+        graph = [dict(original.get(n["id"],{"status":"candidate","task":n.get("gate")}), **n)
+                 for n in edits] or doc["problems"]
         out = {k: doc[k] for k in ("code", "records", "instructions")}
         if not problem_id:
             return dict(out, problems=[{k: p[k] for k in ("id", "short", "inputs", "status")} for p in graph],
@@ -119,7 +122,7 @@ def build(api: Api) -> MCPServer:
         p = next((p for p in graph if p["id"] == problem_id), None)
         if p is None:
             raise ToolError("Unknown ID. Call get_lab without arguments to list problems.")
-        return dict(out, problem=p, queue=doc["queue"][problem_id],
+        return dict(out, problem=p, queue=doc["queue"].get(problem_id,[]),
                     downstream=[t["id"] for t in graph if problem_id in t["inputs"]],
                     notes=[n["id"] for n in doc["notes"] if n["problem"] in [problem_id, *p["inputs"]]])
 
@@ -133,6 +136,8 @@ def build(api: Api) -> MCPServer:
         doc = await api.get("/api/discovery.json", fallback=False)
         n=max(1,min(30,limit))
         return dict(revision=doc["revision"],ranking=doc["ranking"][:n],studies=doc["studies"][:n],
+                    roadmap=doc.get("roadmap"),baseline=doc.get("baseline",[])[:n],
+                    profiles="https://ignition.cafe/api/tcv-profiles.json",profileSha=doc.get("profileSha"),
                     total=doc["total"],waiting=doc["waiting"],issues=doc["issues"],protocol=doc["protocol"])
 
     @mcp.tool(title="Inspect autonomous research and peer challenges")

@@ -9,20 +9,20 @@ NODES={r["id"]:r for r in GRAPH}
 GATES=("G1","G2","G3","G4","G5","G6")
 
 
-def downstream(key):
+def downstream(key, graph=GRAPH):
     found={}
     frontier=[key]
     while frontier:
         parent=frontier.pop(0)
-        for node in GRAPH:
+        for node in graph:
             if parent in node["inputs"] and node["id"] not in found:
                 found[node["id"]]=parent
                 frontier.append(node["id"])
     return found
 
 
-def path(start,end):
-    tree=downstream(start)
+def path(start,end,graph=GRAPH):
+    tree=downstream(start,graph)
     if start==end or end not in tree:
         return []
     route=[end]
@@ -31,22 +31,24 @@ def path(start,end):
     return route[::-1]
 
 
-def rank(results, history, pending=()):
+def rank(results, history, pending=(), graph=GRAPH):
     # Weight a short route to pilot and broad cross-system impact separately.
     recent=results[-24:]
     unresolved={f.get("extends") for f in results if f.get("status") in ("replicated","challenged","refuted")}
     rows=[]
-    for key,p in NODES.items():
-        users=downstream(key)
+    for p in graph:
+        key=p["id"]
+        users=downstream(key,graph)
         if "G6" not in users:
             continue
         direct=[k for k,v in users.items() if v==key]
         gates=[g for g in GATES if g in users]
-        route=path(key,"G5") or path(key,"G6")
+        route=path(key,"G5",graph) or path(key,"G6",graph)
         recent_count=sum(f.get("focus")==key for f in recent)
         active=sum(f.get("focus")==key for f in pending)
         gaps=sum(f.get("focus")==key and f["id"] not in unresolved and f["status"] in
-                 ("disputed","challenged","refuted","returned","failed") for f in recent)
+                 ("disputed","challenged","refuted","returned","failed","contested",
+                  "miss","poor fit","unresolved","sensitive") for f in recent)
         if key=="P1":
             recent_count+=min(4,len(history))
             gaps+=int(any(b.get("pressure") and b["pressure"].get("decision")=="unresolved"

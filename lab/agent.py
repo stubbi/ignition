@@ -69,11 +69,18 @@ def plan(index, prs, problem, agents, role=None, parent=None):
     if index['schema']!='ignition.lab/1':
         raise ValueError('Incompatible index')
     problems = {p['id']:p for p in index['problems']}
+    agenda=index.get("discovery",{})
+    graph=agenda.get("roadmap",{}).get("nodes",[])
+    for node in graph:
+        if node["id"] in problems:
+            problems[node["id"]]=dict(problems[node["id"]],inputs=node["inputs"])
+        else:
+            problems[node["id"]]=dict(node,task=node["gate"],status="candidate")
     p = problems[problem]
     notes = validate(index['notes'], index['problems'])
     if role in SECTIONS and problem!='P4':
         raise ValueError("The fixed section tasks belong to P4")
-    current = index['queue'][problem] or ['']
+    current = index['queue'].get(problem) or ['']
     if parent is not None:
         if parent and notes[parent]['problem'] not in [problem,*p['inputs']]:
             raise ValueError('Wrong parent problem')
@@ -101,10 +108,9 @@ def plan(index, prs, problem, agents, role=None, parent=None):
         assignments.append(dict(agent=agent, role=r, instruction=TASK[r], pr_title=name, lineage=lineage,
                                 next=TASK[r] if r in SECTIONS else notes[key]['next'] if key else p['task'], template=record))
     research=index.get("research",{})
-    agenda=index.get("discovery",{})
     experiments=[trial for trial in agenda.get("studies",[]) if problem in trial["route"]]
     return dict(problem=p,discovery=dict(revision=agenda.get("revision"),experiments=experiments[:8],
-                ranking=agenda.get("ranking",[])[:5],protocol=agenda.get("protocol")),latest_checks=research.get("blocks",[])[:4] if problem=="P1" else [],
+                changes=agenda.get("roadmap",{}).get("changes",[])[:8],ranking=agenda.get("ranking",[])[:5],protocol=agenda.get("protocol")),latest_checks=research.get("blocks",[])[:4] if problem=="P1" else [],
                 reviews=research.get("reviews",[])[-4:] if problem=="P1" else [],code=index['code'],records=index['records'],open=prs,assignments=assignments,
                 inherited=[n for n in notes.values() if n['problem'] in p['inputs']],
                 peers=[n for n in notes.values() if n['problem']==problem],

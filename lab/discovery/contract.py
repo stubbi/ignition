@@ -48,20 +48,21 @@ def case(d, keys, seen, control=False):
     return set(x)
 
 
-def idea(d, name):
+def idea(d, name, *, check_route=True):
+    if isinstance(d,dict) and d.get("model") in ("tcv-ir-v1","roadmap"):
+        return research(d,name)
     require(isinstance(d, dict) and set(d)==FIELDS and ID.fullmatch(name) and d["id"]==name,
             "Check idea fields, slug and filename")
     require(isinstance(d["extends"],str) and (not d["extends"] or ID.fullmatch(d["extends"])), "Invalid parent")
-    require(d["focus"] in NODES and d["consumer"] in NODES and path(d["focus"],d["consumer"]),
+    from .roadmap import node_id
+    require(node_id(d["focus"]) and node_id(d["consumer"]) and d["focus"]!=d["consumer"] and
+            (not check_route or d["focus"] not in NODES or d["consumer"] not in NODES or path(d["focus"],d["consumer"])),
             "Consumer must depend on focus")
     for field in ("bottleneck","question","hypothesis","decision","method","limits"):
         string(d,field)
     for field, a,b in (("title",6,110),("code",10,8000),("metric",1,90),("unit",1,32)):
         string(d,field,a,b)
-    url = string(d,"source",8,1000)
-    parsed=urlparse(url)
-    require(url.startswith("https://") and parsed.hostname and not parsed.username and not parsed.password
-            and not re.search(r"[\s\\]",url), "Expected one HTTPS source")
+    reference(d)
     require(d["model"] in ("archive","scenario") and d["rule"] in RULES and number(d["threshold"]),
             "Check model, rule and threshold")
     require(isinstance(d["cases"],list) and 3<=len(d["cases"])<=12,"Expected 3 to 12 cases")
@@ -73,6 +74,8 @@ def idea(d, name):
 
 
 def check(d, a):
+    if a["model"] in ("tcv-ir-v1","roadmap"):
+        return review(d,a)
     require(isinstance(d,dict) and set(d)=={"id","verdict","stress","code","objection","next"}
             and d["id"]==a["id"], "Check replication fields and id")
     string(d,"objection")
@@ -109,3 +112,64 @@ def files(root, name):
         if ID.fullmatch(file.stem):
             valid[file.stem]=file
     return valid
+
+
+def reference(d):
+    url = string(d,"source",8,1000)
+    parsed=urlparse(url)
+    require(url.startswith("https://") and parsed.hostname and not parsed.username and not parsed.password
+            and not re.search(r"[\s\\]",url), "Expected one HTTPS source")
+
+
+def research(d, name):
+    from .roadmap import node_id
+    experiment = d["model"]=="tcv-ir-v1"
+    required = set("id focus consumer extends title bottleneck question hypothesis decision method limits source model".split())
+    require(set(d)==required|{"plan" if experiment else "change"} and ID.fullmatch(name) and d["id"]==name,
+            "Check study fields, slug and filename")
+    require(isinstance(d["extends"],str) and (not d["extends"] or ID.fullmatch(d["extends"])), "Invalid parent")
+    require(node_id(d["focus"]) and node_id(d["consumer"]) and d["focus"]!=d["consumer"],"Invalid study links")
+    string(d,"title",6,110)
+    for k in ("bottleneck","question","hypothesis","decision","method","limits"):
+        string(d,k)
+    reference(d)
+    if experiment:
+        p = d["plan"]
+        require(d["focus"]=="P5" and isinstance(p,dict) and set(p)=={"train","fit","shiftMm","decayRatio","spreadRatio"}
+                and p["train"] in ("forward","reversed") and p["fit"] in ("uniform","uncertainty"),
+                "Choose a TCV calibration profile and fitting objective for P5")
+        for k,lo,hi in (("shiftMm",-3,3),("spreadRatio",.75,1.5),("decayRatio",.75,1.5)):
+            require(number(p[k]) and lo<=p[k]<=hi,"Invalid "+k)
+    else:
+        c = d["change"]
+        require(isinstance(c,dict) and set(c)=={"action","node","to","inputs","name","gate"}
+                and c["action"] in ("add","link","unlink") and node_id(c["node"]) and node_id(c["to"]),
+                "Invalid amendment")
+        require(isinstance(c["inputs"],list) and len(c["inputs"])<=6 and all(map(node_id,c["inputs"]))
+                and len(set(c["inputs"]))==len(c["inputs"]),"Invalid prerequisites")
+        if c["action"]=="add":
+            require(c["node"].startswith("X"),"New problems use an X number")
+            string(c,"name",5,70)
+        else:
+            require(c["inputs"]==[] and c["name"]=="","Existing edges take no new name or inputs")
+        string(c,"gate",16,900)
+    return d
+
+
+def review(d,a):
+    experiment = a["model"]=="tcv-ir-v1"
+    fields = {"id","verdict","source","objection","next"}
+    if experiment:
+        fields.add("stressMm")
+    require(isinstance(d,dict) and set(d)==fields and d["id"]==a["id"],"Check review fields and id")
+    string(d,"objection")
+    string(d,"next")
+    reference(d)
+    if experiment:
+        require(d["verdict"] in ("test","return"),"Choose test or return")
+        require((d["verdict"]=="return" and d["stressMm"] is None) or
+                (d["verdict"]=="test" and number(d["stressMm"]) and .5<=abs(d["stressMm"])<=2),
+                "Specify a signed position stress in mm")
+    else:
+        require(d["verdict"] in ("adopt","contest","return"),"Choose adopt, contest or return")
+    return d

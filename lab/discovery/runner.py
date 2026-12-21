@@ -11,7 +11,7 @@ import sys
 import tempfile
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]))
-from lab.discovery import agenda, contract
+from lab.discovery import agenda, contract, roadmap, transport
 from lab.discovery.contract import require, number
 
 OPS = {">=":operator.ge, "<=":operator.le, ">":operator.gt, "<":operator.lt}
@@ -85,33 +85,57 @@ def assess(a, b, results):
     return "replicated","Both programs agreed and the rule held on all tested inputs, including the reviewer's case.",rows
 
 
+def native(a,b):
+    if b["verdict"]=="return":
+        return "returned","The reviewer requested a revision before execution.",None
+    if a["model"]=="roadmap":
+        if b["verdict"]=="adopt":
+            return "endorsed","The reviewer supports the change. The graph must also pass structural checks.",None
+        return "contested","The reviewer disputes this change. The working graph stays unchanged.",None
+    result=transport.evaluate(a["plan"],b["stressMm"])
+    state,note=transport.decide(result)
+    return state,note,result
+
+
 def verify(report):
     name=report["id"]
-    a=contract.idea(report["idea"], name)
+    a=contract.idea(report["idea"], name, check_route=False)
     b=contract.check(report["check"],a)
     require(report["schema"]=="ignition.finding/1" and contract.SHA.fullmatch(report["code"])
             and contract.SHA.fullmatch(report["revision"]) and re.fullmatch("[0-9]{5,20}",report["run"]),
             "Unexpected finding version")
     datetime.datetime.fromisoformat(report["at"])
-    state,note,table=assess(a,b,report["traces"])
+    if a["model"] in ("roadmap",transport.MODEL):
+        state,note,expected=native(a,b)
+        require(encode(expected)==encode(report["evidence"]) and report["traces"]==[],"Native replay failed")
+        table=[]
+    else:
+        require("evidence" not in report,"Unexpected evidence")
+        state,note,table=assess(a,b,report["traces"])
     require((state,note,table)==(report["status"],report["reason"],report["rows"]),"Finding disagrees with traces")
     return report
 
 
 def run_trial(a,b,run,code,revision):
     traces=[]
-    if b["verdict"]=="test":
+    evidence={}
+    if a["model"] in ("roadmap",transport.MODEL):
+        state,note,proof=native(a,b)
+        evidence["evidence"]=proof
+        table=[]
+    elif b["verdict"]=="test":
         params=[c["x"] for c in [a["control"],*a["cases"],b["stress"]]]
         traces=[execute(p["code"],params) for p in (a,a,b,b)]
-    state,note,table=assess(a,b,traces)
-    return verify(dict(schema="ignition.finding/1",id=a["id"],idea=a,check=b,status=state,
+    if not evidence:
+        state,note,table=assess(a,b,traces)
+    return verify(dict(**evidence,schema="ignition.finding/1",id=a["id"],idea=a,check=b,status=state,
                  reason=note,rows=table,traces=traces,code=code,revision=revision,run=run,
                  at=datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")))
 
 
 def summary(report):
     a=report["idea"]
-    return dict(id=a["id"],title=a["title"],focus=a["focus"],consumer=a["consumer"],
+    return dict(id=a["id"],model=a["model"],title=a["title"],focus=a["focus"],consumer=a["consumer"],
                 extends=a["extends"],status=report["status"],at=report["at"],
                 reason=report["reason"],next=report["check"]["next"])
 
@@ -130,12 +154,19 @@ def load(root):
             published[slug]=report
         except BAD as e:
             issue(slug,"finding",e)
+    graph,_=roadmap.build(published)
+    ids={p["id"] for p in graph}
     checks=contract.files(root,"checks")
     for slug,file in contract.files(root,"ideas").items():
         if slug in published:
             continue
         try:
-            a=contract.idea(contract.read(file),slug)
+            a=contract.idea(contract.read(file),slug,check_route=False)
+            require(a["focus"] in ids and a["consumer"] in ids,"Unrecognized working dependency")
+            if a["model"]=="roadmap":
+                roadmap.amend(graph,a["change"],slug)
+            else:
+                require(agenda.path(a["focus"],a["consumer"],graph),"No route in working graph")
             require(not a["extends"] or a["extends"] in published,"Parent finding unavailable")
         except BAD as e:
             issue(slug,"idea",e)
@@ -156,12 +187,14 @@ def frontier(root,code,published,waiting,issues):
     reports=sorted((summary(r) for r in published.values()),key=lambda r:(r["at"],r["id"]))
     todo=[dict(id=r["idea"]["id"],focus=r["idea"]["focus"],title=r["idea"]["title"],
                state="queued" if r["check"] else "needs review") for r in waiting]
-    return dict(schema="ignition.frontier/1",runner=code,ranking=agenda.rank(reports,history,todo),
+    graph,changes=roadmap.build(published)
+    return dict(schema="ignition.frontier/1",runner=code,ranking=agenda.rank(reports,history,todo,graph),
+                baseline=agenda.rank(reports,history,todo),roadmap=roadmap.project(graph,changes),
                 total=len(reports),recent=reports[-24:][::-1],waiting=todo[:40],issues=issues[-24:])
 
 
 def encode(data):
-    return json.dumps(data,ensure_ascii=True,separators=(",",":"),allow_nan=False)+"\n"
+    return json.dumps(data,sort_keys=True,ensure_ascii=True,separators=(",",":"),allow_nan=False)+"\n"
 
 
 def process(root,dest,run,code,revision):
@@ -172,8 +205,9 @@ def process(root,dest,run,code,revision):
     priorities={r["id"]:r["score"] for r in frontier(root,code,published,waiting,issues)["ranking"]}
     if pending:
         # A broken dependency must fail the workflow, never masquerade as an experimental result.
-        require(execute("return 2*x.a;",[{"a":3}])==[{"v":6}],"QuickJS health check failed")
         selected=max(pending,key=lambda r:priorities.get(r["idea"]["focus"],0))
+        if selected["idea"]["model"] not in ("roadmap",transport.MODEL):
+            require(execute("return 2*x.a;",[{"a":3}])==[{"v":6}],"QuickJS health check failed")
         report=run_trial(selected["idea"],selected["check"],run,code,revision)
         require(not (root/"findings"/(report["id"]+".json")).exists(),"Finding already exists")
         published[report["id"]]=report
