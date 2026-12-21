@@ -137,6 +137,14 @@ type Report = {
 const index = lab.discovery?.device;
 const pct = (x: number) => (x * 100).toFixed(1) + "%";
 const fmt = (x: number) => x.toFixed(3);
+const scaled = (x: number | null) =>
+  x === null
+    ? "—"
+    : x > 2 && x < 2.005
+      ? x < 2.0005
+        ? ">2.000"
+        : x.toFixed(3)
+      : x.toFixed(2);
 const names = {
   incumbent: "Prior model",
   challenger: "Agent",
@@ -223,7 +231,7 @@ function Table({
             <th scope="row">{names[k]}</th>
             <td>{pct(data[k].peak)}</td>
             <td>{fmt(data[k].rmse)}</td>
-            <td>{data[k].scaled?.toFixed(2) ?? "—"}</td>
+            <td>{scaled(data[k].scaled)}</td>
           </tr>
         ))}
       </tbody>
@@ -780,6 +788,42 @@ function Study({ r }: { r: Report }) {
                   remain in the comparison.
                 </p>
               )}
+              {r.id === "mast-air-recurrence" &&
+                r.pulses.every(
+                  (q) =>
+                    q.incumbent &&
+                    q.challenger &&
+                    q.incumbent.every((v, j) => v === q.challenger![j]),
+                ) && (
+                  <>
+                    <h2>The correction left every forecast unchanged</h2>
+                    <p>
+                      The proposed observer and the prior model returned the
+                      same values at all{" "}
+                      {r.pulses
+                        .reduce((n, q) => n + q.x.length, 0)
+                        .toLocaleString("en-US")}{" "}
+                      positions. The replay on the earlier shots did not
+                      transfer.
+                    </p>
+                    <p>
+                      The largest location errors came in 29639 and 29640. The
+                      forecast placed the peak near 870–875 mm. Both measured
+                      profiles peaked at 907.33 mm, over 30 mm farther out. A
+                      future study could compare these shifts with an
+                      independently reconstructed strike point.
+                    </p>
+                    <p>
+                      Four channels in 29641 had a constant value across all ten
+                      frames. That discharge also missed the peak limit. In
+                      29642 the scaled RMS was 2.002, just over the limit of 2.
+                      This concludes the planned test series.
+                    </p>
+                    <a className="smalllink" href={repo + "/commit/aade3df"}>
+                      How zero variation was handled ↗
+                    </a>
+                  </>
+                )}
               {a.beatPrior !== undefined && (
                 <p>
                   The selected forecast beat{" "}
@@ -1069,9 +1113,7 @@ function Study({ r }: { r: Report }) {
                     </span>
                     <span>{q.stats ? pct(q.stats.repair.peakError) : "—"}</span>
                     <span>
-                      {q.stats
-                        ? (q.stats.repair.weightedRms?.toFixed(2) ?? "—")
-                        : "—"}
+                      {q.stats ? scaled(q.stats.repair.weightedRms) : "—"}
                     </span>
                   </button>
                 ),
