@@ -9,7 +9,7 @@ on:
     - cron: "*/10 * * * *"
   workflow_dispatch:
   workflow_run:
-    workflows: ["Research checks", "Discovery lab"]
+    workflows: ["Research checks", "Discovery lab", "Validation lab"]
     types: [completed]
     branches: [main]
   repository_dispatch:
@@ -52,6 +52,7 @@ jobs:
             ideas
             checks
             findings
+            validation
           sparse-checkout-cone-mode: false
       - id: rev
         name: Compare with the live build

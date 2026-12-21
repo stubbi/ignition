@@ -1,5 +1,4 @@
 """Conservative reduced x/parallel transport. No observations of the test direction here."""
-from functools import lru_cache
 import numpy as np
 from scipy import sparse
 from scipy.optimize import least_squares
