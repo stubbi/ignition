@@ -1,4 +1,5 @@
 "use client";
+import { DiscoveryLine, LinkedTrials } from "./discovery";
 import { useState } from "react";
 import { RunLine } from "./runs";
 import {
@@ -122,6 +123,7 @@ export function Detail({ p, show }: { p: Problem; show: (s: string) => void }) {
           )}
         </article>
         <aside className="stack">
+          <LinkedTrials node={p.id} />
           <div className="panel stack">
             <Status p={p} />
             <h3>Next contribution</h3>
@@ -282,6 +284,7 @@ export function Results({ initial = 1 }: { initial?: number }) {
           Benchmark audit
         </a>
       </div>
+      <DiscoveryLine />
       <RunLine />
       <div className="trackgrid">
         {tracks.map((a, j) => (

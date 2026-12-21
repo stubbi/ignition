@@ -1,7 +1,5 @@
 """End-to-end tests for isolated, agent-authored numerical research."""
-from copy import deepcopy
 import json
-from pathlib import Path
 import pytest
 
 from lab.discovery import agenda, contract, runner, release
@@ -99,3 +97,34 @@ def test_reject_invalid_contracts_and_identical_code():
     for changed in [dict(stress=a["cases"][1]),dict(code=a["code"]),dict(verdict="approve")]:
         with pytest.raises(ValueError):
             contract.check(dict(b,**changed),a)
+
+
+def test_public_problem_api_and_mcp(tmp_path):
+    import asyncio
+    import httpx
+    from lab.discovery.public import export
+    from arena import mcp_server
+    a,b=pair()
+    folder=tmp_path/"ledger"
+    folder.mkdir()
+    (folder/"index.json").write_text("[]")
+    (folder/"ideas").mkdir()
+    (folder/"ideas"/(NAME+".json")).write_text(json.dumps(a))
+    first=export(tmp_path,folder,SHA,SHA)
+    assert first["waiting"]==1 and first["studies"][0]["route"]==["G1","G5"]
+    assert first["latest"][0]["status"]=="needs review"
+    (folder/"checks").mkdir()
+    (folder/"checks"/(NAME+".json")).write_text(json.dumps(b))
+    (folder/"ideas/broken-idea.json").write_text('{"title":"Test","title":"Again"}')
+    assert export(tmp_path,folder,SHA,SHA)["issues"][0]["part"]=="idea"
+    assert (tmp_path/"discovery.json").exists()
+    def handler(req):
+        return httpx.Response(200,json=contract.read(tmp_path/req.url.path.removeprefix("/api/")))
+    async def work():
+        async with httpx.AsyncClient(base_url="https://example.org",transport=httpx.MockTransport(handler)) as client:
+            server=mcp_server.build(mcp_server.Api("https://example.org",client))
+            info=await server.call_tool('get_discovery',{'limit':2})
+            assert len(json.loads(info.content[0].text)["ranking"])==2
+            detail=await server.call_tool('get_discovery',{'study_id':NAME})
+            assert json.loads(detail.content[0].text)["check"]==b
+    asyncio.run(work())

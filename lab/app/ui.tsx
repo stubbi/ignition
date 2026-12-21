@@ -165,6 +165,12 @@ export function ProblemTable({
   const hits =
     searchOnly && query
       ? [
+          ...(lab.discovery?.studies || []).map((s) => ({
+            title: s.title,
+            url: "#discovery/" + s.id,
+            kind: "experiment",
+            scope: s.question + " " + s.focus + " " + s.consumer,
+          })),
           ...lab.notes.map((n) => ({
             title: n.title,
             url: "#note/" + n.id,

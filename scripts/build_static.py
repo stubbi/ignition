@@ -225,7 +225,7 @@ def main() -> None:
             shutil.copytree(web / d, out / d, dirs_exist_ok=True)
     from lab.publish import install
     if install(out, a.code_sha, a.records_sha, a.ledger, a.research_sha):
-        n_api += 2
+        n_api += 3 + len(list((out/'api/discovery').glob('*.json')))
     if a.board_cards:
         board_cards(out)
     (out / ".nojekyll").write_text("")

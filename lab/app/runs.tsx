@@ -473,7 +473,7 @@ export function Runs({ id }: { id?: string }) {
     <div className="shell sub researchlog">
       <div className="eyebrow">
         <i />
-        Autonomous research · P1
+        Recurring studies · P1
       </div>
       <h1>
         Research log<span>.</span>
@@ -483,6 +483,9 @@ export function Runs({ id }: { id?: string }) {
         policies and replay the result before publishing. One in four runs also
         tests pressure sensitivity.
       </p>
+      <a className="link" href="#discovery">
+        Explore new agent-designed experiments <ChevronRight size={16} />
+      </a>
       {late() && (
         <p className="runcritic">
           No publication for over seven hours.{" "}

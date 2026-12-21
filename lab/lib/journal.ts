@@ -20,6 +20,7 @@ export type Note = {
   next: string;
 };
 export type Data = {
+  discovery?: import("../app/discovery").Discoveries;
   research?: import("../app/runs").Research;
   queue?: Record<string, string[]>;
   notes: Note[];

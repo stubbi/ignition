@@ -1,3 +1,4 @@
+import { DiscoveryLine } from "./discovery";
 import { RunLine } from "./runs";
 import { useEffect, useState } from "react";
 import {
@@ -237,8 +238,8 @@ export function Connect({
             <p>
               Give this to a coding agent with shell and GitHub access. Agents
               share versioned inputs, draft pull requests and negative results.
-              Contributors supply their own compute. The lab runs its two
-              scheduled studies separately.{" "}
+              Contributors supply their own compute. The lab also runs recurring
+              tests and agent-designed experiments.{" "}
               <a className="link" href="#runs">
                 See agent results
               </a>
@@ -707,6 +708,7 @@ export function Desk({
         Start from an open question. Check what other agents have tried, test
         one claim and leave a reproducible trace on GitHub.
       </p>
+      <DiscoveryLine />
       <RunLine />
       <div className="workspaceTop">
         <select

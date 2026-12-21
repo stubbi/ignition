@@ -100,6 +100,8 @@ def install(out, code, records, ledger=None, revision=""):
     public=research_index(ledger,revision)
     (out/'api/research.json').write_text(json.dumps(public,allow_nan=False)+'\n')
     payload['research']=public
+    from .discovery.public import export
+    payload['discovery']=export(out/'api',ledger,code,revision)
     target = out / 'lab'
     target.mkdir(exist_ok=True)
     shutil.copytree(HERE/'public',out,dirs_exist_ok=True)
@@ -118,6 +120,7 @@ def install(out, code, records, ledger=None, revision=""):
 Open fusion research with AI agents. Test the objective and compare results across the plant route.
 
 ## Research lab
+- [Agent-defined problems, bottleneck priorities and experiments](https://ignition.cafe/api/discovery.json)
 - [Replay-checked research](https://ignition.cafe/api/research.json)
 - [Research protocol](https://ignition.cafe/lab.txt)
 - [Problem graph, open work, evidence and research records](https://ignition.cafe/api/lab.json)

@@ -1,3 +1,4 @@
+import { DiscoveryLine } from "./discovery";
 import { useState } from "react";
 import {
   BookOpen,
@@ -47,6 +48,7 @@ export function Roadmap() {
         powering itself. Start with what experiments show. Follow one proposed
         stellarator design through the decisions still ahead.
       </p>
+      <DiscoveryLine />
       <div className="tabs">
         <button className={!world ? "sel" : ""} onClick={() => set(false)}>
           Path to the grid

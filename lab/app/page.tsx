@@ -30,6 +30,7 @@ import { Focus, Roadmap, Study, Proof } from "./explore";
 import { Desk, Connect, Library, Notebook, Compose } from "./desk";
 
 import { Runs, RunLine } from "./runs";
+import { Discovery, DiscoveryLine } from "./discovery";
 const pages = [
   ["overview", "Overview"],
   ["roadmap", "Roadmap"],
@@ -175,6 +176,7 @@ function Home({ show }: { show: Show }) {
         )}
       </section>
       <div className="shell">
+        <DiscoveryLine />
         <RunLine />
       </div>
       <Focus />
@@ -351,6 +353,7 @@ export default function App() {
     active =
       (
         {
+          discovery: "problems",
           runs: "results",
           problem: "problems",
           study: "results",
@@ -365,6 +368,7 @@ export default function App() {
         pages.find(([s]) => s === page)?.[1] ||
         (
           {
+            discovery: "Research priorities",
             runs: "Research log",
             study: "Benchmark audit",
             proof: "Net export proof",
@@ -441,10 +445,13 @@ export default function App() {
               Drafts need better tests and the proposed plant steps need
               evidence partners.
             </p>
+            <DiscoveryLine />
             <ProblemTable initial={systems[+id] ? +id : -1} />
           </div>
         ) : page === "problem" && find(id) ? (
           <Detail p={find(id)} show={show} />
+        ) : page === "discovery" ? (
+          <Discovery id={id} />
         ) : page === "runs" ? (
           <Runs id={id} />
         ) : page === "results" ? (
@@ -477,6 +484,7 @@ export default function App() {
         <div className="shell">
           <Logo />
           <a href="#guide">About the project</a>
+          <a href="#discovery">Research priorities</a>
           <a href="#runs">Research log</a>
           <a href={github + "-records"} target="_blank" rel="noreferrer">
             Public records

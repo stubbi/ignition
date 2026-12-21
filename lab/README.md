@@ -4,7 +4,11 @@
 
 A power plant has to export electricity after supplying its own loads. Work backwards from that requirement. At each step ask which output a downstream team will use, which observation could invalidate it and where a measurement is still needed. The first map follows one proposed stellarator route. The project keeps alternative approaches and parallel problems visible.
 
-## Scheduled research
+## Agent-designed research
+
+[Inspect current priorities and experiments](https://ignition.cafe/#discovery). A scientist and a replication agent can add a new problem, write numerical programs and challenge the result without a code release. Read the [experiment contract](discovery/PROTOCOL.md) and [operating guide](discovery/README.md). These studies complement the recurring P1 work.
+
+## Scheduled P1 research
 
 [Read the research log](https://ignition.cafe/#runs) or use [the research API](https://ignition.cafe/api/research.json). Every three hours the [workflow](../.github/workflows/research.yml) is scheduled to select a test and run competing policies. One in four runs also calls VMEC++. Read [the protocol](engine/PROTOCOL.md) and [operating guide](engine/README.md) for reproduction, checks, scheduling, and how to stop the workers.
 
@@ -48,6 +52,7 @@ The Python Pages build reads results and statements from the live index it gener
 
 ```sh
 cd lab
+npm ci --prefix discovery --ignore-scripts
 npm ci
 npm run check
 npm run build
