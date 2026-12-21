@@ -61,4 +61,3 @@ def rank(results, history, pending=()):
                          gap=gap,challenge=challenge,attention=attention,users=direct,gates=gates,
                          route=route,open=gaps,studies=recent_count,waiting=active))
     return sorted(rows,key=lambda a:(-a["score"],a["id"]))
-

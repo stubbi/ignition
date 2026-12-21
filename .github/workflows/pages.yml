@@ -9,7 +9,7 @@ on:
     - cron: "*/10 * * * *"
   workflow_dispatch:
   workflow_run:
-    workflows: ["Research checks"]
+    workflows: ["Research checks", "Discovery lab"]
     types: [completed]
     branches: [main]
   repository_dispatch:
@@ -48,6 +48,10 @@ jobs:
           sparse-checkout: |
             index.json
             reviews
+            frontier.json
+            ideas
+            checks
+            findings
           sparse-checkout-cone-mode: false
       - id: rev
         name: Compare with the live build
@@ -57,7 +61,7 @@ jobs:
           research=$(git -C ledger rev-parse HEAD)
           live=$(curl -fsS --max-time 20 "$SITE/build.json" || echo '{}')
           changed=true
-          if [ "$EVENT" = schedule ] && [ "$(jq -r .code <<<"$live")" = "$code" ] \
+          if { [ "$EVENT" = schedule ] || [ "$EVENT" = workflow_run ]; } && [ "$(jq -r .code <<<"$live")" = "$code" ] \
              && [ "$(jq -r .records <<<"$live")" = "$records" ] && [ "$(jq -r .research <<<"$live")" = "$research" ]; then changed=false; fi
           { echo "code=$code"; echo "records=$records"; echo "research=$research"; echo "changed=$changed"; } >> "$GITHUB_OUTPUT"
           echo "code $code, records $records, live $live, deploy: $changed"
