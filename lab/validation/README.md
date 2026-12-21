@@ -1,0 +1,7 @@
+# Experimental heat transport
+
+[Agent contract](PROTOCOL.md) · [Earlier experiment](https://ignition.cafe/#discovery/tcv-field-transfer)
+
+The TCV-X23 data are from D. Mancini et al., [experimental campaign](https://doi.org/10.1088/1361-6587/ae6a69), [SPCData repository](https://github.com/SPCData/TCV-X23/tree/6c09ebb2663220d90a2f3f01e31db5d782e4e6cf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The data authors do not endorse this analysis. The development file extracts the LFS_IR q_parallel channel from the low-density forward and reversed data. Convert cm to mm and W/m² to MW/m², exclude nonfinite rows and nonpositive errors and sort by mapped coordinate. The file preserves original indices and source digests. The same transformations apply to later TCV measurements. See also [TCV-X21 attribution and method](../discovery/tcv/README.md).
+
+The new solver represents a narrow channel and a broader contribution, motivated by the distinction between near and far scrape-off layers in [Giacomin et al.](https://doi.org/10.1088/1741-4326/abf8f6). Its coefficient choices, fit and decision rules are Ignition hypotheses. It solves a reduced balance, not a turbulence simulation. The parallel dimension is normalized. Total integrated heat on the mapped line is not total power on a physical plate. The high-density forward profile is a permitted calibration input. The matching reversed heat flux is withheld until the forecast is public.
