@@ -1,3 +1,4 @@
+import { Peak, PeakLink } from "./peak";
 import { useEffect, useMemo, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { lab, repo } from "../lib/journal";
@@ -68,7 +69,31 @@ type GS = {
   diagnostics: { volumeChange: number };
   grid: number[][];
 };
+type Extension = {
+  name: string;
+  repo: string;
+  revision: string;
+  license: string;
+  notice: string;
+  language: string;
+  tau: number;
+  equation: string;
+  driver: string;
+};
+type Check = {
+  count: number;
+  maxError: number;
+  balance: number;
+  grids: { n: number; error: number }[];
+};
+type Plugin = {
+  image: string;
+  files: Record<string, string>;
+  development: Check;
+  forecast: Check;
+};
 type Report = {
+  plugin?: Plugin;
   id: string;
   code: string;
   sealed: string;
@@ -79,6 +104,7 @@ type Report = {
   credit: string;
   license: string;
   plan: {
+    native?: Extension;
     hypothesis: string;
     limitations: string;
     source: string;
@@ -108,7 +134,7 @@ const index = lab.discovery?.device;
 const pct = (x: number) => (x * 100).toFixed(1) + "%";
 const fmt = (x: number) => x.toFixed(3);
 const names = {
-  incumbent: "First winner",
+  incumbent: "Prior model",
   challenger: "Agent",
   repair: "Forecast",
   original: "1D model",
@@ -126,6 +152,7 @@ const models: Record<string, string> = {
   agent: "Agent proposal",
   assimilation: "Residual assimilation",
   coherent: "Adaptive memory",
+  thermal: "Thermal response",
   trend16: "16-frame trend",
   learned: "Ridge regression",
   memory: "Blended memory",
@@ -496,6 +523,88 @@ function Outcome({ p }: { p: Pulse }) {
   );
 }
 
+function Native({ m, proof }: { m: Extension; proof: Plugin }) {
+  const url = "https://github.com/" + m.repo;
+  const stages = [proof.development, proof.forecast];
+  const worst = Math.max(...stages.map((s) => s.maxError)),
+    balance = Math.max(...stages.map((s) => s.balance));
+  return (
+    <section className="panel stack">
+      <span className="meta">
+        Native integration · {m.language === "cpp" ? "C++" : "C"}
+      </span>
+      <h2>{m.name}</h2>
+      <p>
+        The scientist supplied a driver and a pinned set of source files. The
+        runner compiled them twice in isolated, offline containers for each
+        batch. Both runs produced identical numerical results.
+      </p>
+      <p>
+        The solver diffuses the six-frame mean across neighbouring radial
+        samples with reflecting boundaries
+        {m.equation === "leak-neumann" ? " and uniform loss" : ""}. The
+        integration time is {m.tau} in grid units. This calculation separates a
+        smooth footprint from sharp local features. It has no calibrated
+        material transport coefficient.
+      </p>
+      <div className="fluxstats">
+        <div>
+          <b>{stages.reduce((n, x) => n + x.count, 0)}</b>
+          <span>Profiles</span>
+        </div>
+        <div>
+          <b>{worst.toExponential(1)}</b>
+          <span>Max error</span>
+        </div>
+        <div>
+          <b>{balance.toExponential(1)}</b>
+          <span>Balance error</span>
+        </div>
+      </div>
+      <p>
+        The host checks each output against an independent solution of the same
+        discretised equation. It tests a constant profile, a rapidly alternating
+        signal, an edge impulse and a cosine mode on three grids.
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>Grid points</th>
+            <th>Cosine mode error</th>
+          </tr>
+        </thead>
+        <tbody>
+          {proof.forecast.grids.map((x) => (
+            <tr key={x.n}>
+              <th>{x.n}</th>
+              <td>{x.error.toExponential(3)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <details>
+        <summary>Driver and build provenance</summary>
+        <pre>{m.driver}</pre>
+        <pre>
+          {proof.image +
+            "\n\n" +
+            Object.entries(proof.files)
+              .map(([k, v]) => k + "  " + v)
+              .join("\n")}
+        </pre>
+      </details>
+      <a className="smalllink" href={url + "/tree/" + m.revision}>
+        {m.repo} · {m.revision.slice(0, 8)} ↗
+      </a>
+      <a
+        className="smalllink"
+        href={url + "/blob/" + m.revision + "/" + m.notice}
+      >
+        Source licence · {m.license} ↗
+      </a>
+    </section>
+  );
+}
 function Study({ r }: { r: Report }) {
   const [i, choose] = useState(0),
     p = r.pulses[i],
@@ -599,9 +708,10 @@ function Study({ r }: { r: Report }) {
               <Table data={a.medians} absolute />
               {a.beatPrior !== undefined && (
                 <p>
-                  The selected forecast beat the first study’s winner on both
-                  metrics in {a.beatPrior} of {a.total} shots. The final two
-                  rows show that earlier method and the agent’s proposal on
+                  The selected forecast beat{" "}
+                  {r.plugin ? "adaptive memory" : "the first study’s winner"} on
+                  both metrics in {a.beatPrior} of {a.total} shots. The final
+                  two rows show that earlier method and the agent’s proposal on
                   these same shots. The lab froze both before opening any test
                   frames.
                 </p>
@@ -630,6 +740,15 @@ function Study({ r }: { r: Report }) {
               model also accounts for conduction and losses. Both use a surface
               coordinate calibrated on past frames.
             </p>
+            {a.winner === "thermal" && (
+              <p>
+                The winning method estimates how much of a sharp local signal
+                survives diffusion. It uses the difference between the observed
+                and diffused profiles to decide where to follow a short-term
+                trend. The broader heat footprint starts from the
+                adaptive-memory estimate.
+              </p>
+            )}
             {a.winner === "coherent" && (
               <p>
                 The winning statistical forecast uses the last six frames to
@@ -700,6 +819,9 @@ function Study({ r }: { r: Report }) {
               <pre>{r.plan.observer}</pre>
             </details>
           </section>
+          {r.plugin && r.plan.native && (
+            <Native m={r.plan.native} proof={r.plugin} />
+          )}
           <Equilibrium g={gs} />
           <section className="panel stack">
             <span className="meta">UKAEA PROCESS · Reference plant</span>
@@ -807,6 +929,7 @@ function Study({ r }: { r: Report }) {
               </div>
             )}
           </section>
+          <PeakLink />
           {index && index.records.length > 1 && (
             <section className="panel stack">
               <h2>Compare cohorts</h2>
@@ -849,7 +972,10 @@ function Study({ r }: { r: Report }) {
               {r.credit} The runner converts radius to millimetres and averages
               target frames. Derived profiles share the source licence.
             </p>
-            <a className="smalllink" href={r.plan.source}>
+            <a
+              className="smalllink"
+              href="https://ukaea.github.io/fair-mast/index.html"
+            >
               FAIR-MAST archive ↗
             </a>
             <a className="smalllink" href={r.license}>
@@ -932,7 +1058,9 @@ export function Device({ id }: { id?: string }) {
         <ChevronRight size={16} />
         <a href="#device">Device lab</a>
       </div>
-      {a ? (
+      {id === "peak" ? (
+        <Peak />
+      ) : a ? (
         <Load key={a.id} a={a} />
       ) : (
         <>
@@ -960,6 +1088,7 @@ export function Device({ id }: { id?: string }) {
                   </strong>
                 </a>
               ))}
+              <PeakLink />
               {index?.queue.map((q) => (
                 <a
                   className="panel stack studylink"
