@@ -1,0 +1,92 @@
+"""Recompute the evidence in a standard-library-only process."""
+import math
+import statistics
+from lab.discovery.transport import score,describe
+from lab.validation.protocol import verdict
+from .contract import require, number, digest
+
+
+def observations(x,raw):
+    f=raw["frames"]
+    require(len(f)==10 and all(len(row)==len(x) and all(number(v) for v in row) for row in f),
+            "Need ten complete frames")
+    rows=[[r,statistics.mean(y),statistics.stdev(y)] for r,y in zip(x,zip(*f))]
+    require(max(y for _,y,_ in rows)>0 and all(e>0 for _,_,e in rows),"Invalid peak or zero scatter")
+    return rows
+
+
+def metrics(x,curves,raw):
+    rows=observations(x,raw)
+    return {k:describe(score(rows,values)) for k,values in curves.items()}
+
+
+def evaluate(lock,raw,rev,run):
+    require(len(lock["pulses"])==len(raw)==len(lock["plan"]["shots"]),"Incomplete evaluation")
+    results=[]
+    for p,r,n in zip(lock["pulses"],raw,lock["plan"]["shots"]):
+        require(n==p["shot"]==r["shot"] and min(r["indices"])>max(p["indices"]) and
+                len(r["times"])==len(r["indices"])==10 and
+                all(abs((b-a)/p["dt"]-1)<.01 for a,b in zip([p["end"]]+r["times"],r["times"])),"Invalid time split")
+        stats=metrics(p["x"],{k:p[k] for k in ("original","persistence","repair")},r)
+        decision=verdict(stats["original"],stats["repair"])
+        results.append(dict(shot=n,stats=stats,**decision,
+            beatsPersistence=verdict(stats["persistence"],stats["repair"])["improves"]))
+    return dict(id=lock["id"],sealed=rev,run=run,digest=digest(lock),raw=raw,results=results,
+                passed=sum(v["status"]=="passed" for v in results))
+
+
+def verify(lock):
+    from .contract import VERSION, audit, plan, SHA, TRAIN, DEVICES
+    key=lock["id"]
+    a=plan(lock["plan"],key)
+    require(audit(lock["audit"],key)["verdict"]=="test" and lock["schema"]==VERSION and
+            SHA.fullmatch(lock["code"]) and SHA.fullmatch(lock["ledger"]) and lock["run"].isdigit(),
+            "Invalid device lock")
+    model=lock["model"]
+    require([d["shot"] for d in model["folds"]]==list(TRAIN),"Missing development cases")
+    for k,value in model["losses"].items():
+        ms=[v["stats"][k] for v in model["folds"]]
+        calculated=statistics.mean(abs(d["peakError"])+d["rmse"]/d["peakMeasured"] for d in ms)
+        require(abs(value-calculated)<1.e-8,"Incorrect training loss")
+    candidates=set(model["losses"])-{"original","persistence"}
+    require(min(candidates,key=lambda k:(model["losses"][k],k))==model["winner"],"Unexpected selection")
+    require(sorted(lock["engines"])==list(DEVICES),"Missing solver")
+    require(a["shots"]==[p["shot"] for p in lock["pulses"]],"Missing pulse")
+    for p in lock["pulses"]:
+        x=p["x"]
+        require(20<=len(x)<=512 and all(number(v) for v in x) and all(j>i for i,j in zip(x,x[1:]))
+                and all(len(p[k])==len(x) and all(number(v) for v in p[k])
+                        for k in ("original","persistence","repair")),"Invalid grid")
+        require(len(p["history"])==len(p["indices"])==len(p["times"])==32 and
+                all(len(v)==len(x) for v in p["history"]) and
+                not set(p["hashes"]).intersection(p["future"]),"History invalid or exposed")
+        require(p["checks"]["original"]["ok"] and p["checks"]["transport"]["mesh"]<.01,
+                "Unresolved forecast")
+    return lock
+
+
+def history(root):
+    from .contract import files,read,plan,audit,encode
+    locks,scores,pending,issues,seen={},{},[],[],set()
+    for k,path in files(root,"locks").items():
+        lock=verify(read(path,15_000_000))
+        shots=lock["plan"]["shots"]
+        require(lock["id"]==k and not seen.intersection(shots),"Duplicate test")
+        seen.update(shots)
+        locks[k]=lock
+    for k,path in files(root,"scores").items():
+        s=read(path,6_000_000)
+        expected=evaluate(locks[k],s["raw"],s["sealed"],s["run"])
+        require(encode(expected)==encode(s),"Mismatch in public score")
+        scores[k]=s
+    votes=files(root,"audits")
+    for k,path in files(root,"plans").items():
+        if k in locks:continue
+        try:
+            a=plan(read(path),k)
+            b=audit(read(votes[k]),k) if k in votes else None
+            require(not seen.intersection(a["shots"]),"Consumed pulse")
+            pending.append((a,b))
+        except (ValueError,TypeError,KeyError,RecursionError,OverflowError):
+            issues.append(k)
+    return locks,scores,pending,issues

@@ -1,0 +1,176 @@
+name: Device lab
+on:
+  schedule:
+    - cron: "53 * * * *"
+  workflow_dispatch:
+
+permissions: {contents: read}
+concurrency:
+  group: research-checks
+  cancel-in-progress: false
+
+jobs:
+  forecast:
+    if: github.ref == 'refs/heads/main' && vars.LAB_PAUSED != 'true' && vars.DEVICE_PAUSED != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    outputs:
+      revision: ${{ steps.run.outputs.revision }}
+      changed: ${{ steps.run.outputs.changed }}
+      ready: ${{ steps.run.outputs.ready }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: {persist-credentials: false}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: lab-publications
+          path: ledger
+          sparse-checkout: device
+          persist-credentials: false
+      - id: find
+        run: |
+          mode=$(python -I lab/device/run.py state ledger outgoing "$GITHUB_RUN_ID" "$GITHUB_SHA" "$(git -C ledger rev-parse HEAD)")
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+      - if: steps.find.outputs.mode == 'forecast'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with: {python-version: "3.12"}
+      - if: steps.find.outputs.mode == 'forecast'
+        run: python -I -m pip install numpy==2.2.6 scipy==1.14.1 numcodecs==0.17.1
+      - if: steps.find.outputs.mode == 'forecast'
+        run: npm ci --ignore-scripts --no-audit --no-fund --prefix lab/discovery
+      - if: steps.find.outputs.mode == 'forecast'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ukaea/PROCESS
+          ref: 649b844f09b164eedbab4230195de2399168a644
+          persist-credentials: false
+          path: process-src
+      - if: steps.find.outputs.mode == 'forecast'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: freegs-plasma/freegs
+          ref: 5b41fe5565ff8077bf8139051c80c69416fc9b86
+          persist-credentials: false
+          path: freegs-src
+      - if: steps.find.outputs.mode == 'forecast'
+        run: python -I -m pip install ./process-src ./freegs-src numpy==2.2.6 scipy==1.14.1
+      - id: run
+        name: Run both device solvers, select on development and seal the cohort
+        env: {NUMBA_DISABLE_JIT: "1", OPENBLAS_NUM_THREADS: "1", MPLBACKEND: Agg}
+        run: |
+          revision=$(git -C ledger rev-parse HEAD)
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+          case "${{ steps.find.outputs.mode }}" in
+            forecast)
+              python -I lab/device/run.py forecast ledger outgoing "$GITHUB_RUN_ID" "$GITHUB_SHA" "$revision"
+              echo 'changed=true' >> "$GITHUB_OUTPUT"
+              echo 'ready=true' >> "$GITHUB_OUTPUT"
+              ;;
+            score) echo 'ready=true' >> "$GITHUB_OUTPUT" ;;
+            idle) echo 'No unprocessed peer-reviewed device studies' ;;
+            *) exit 1 ;;
+          esac
+      - if: steps.run.outputs.changed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: forecast
+          path: outgoing/
+          retention-days: 7
+          if-no-files-found: error
+
+  publish-forecast:
+    needs: forecast
+    if: always() && needs.forecast.result == 'success' && needs.forecast.outputs.changed == 'true' && github.ref == 'refs/heads/main' && vars.LAB_PAUSED != 'true' && vars.DEVICE_PAUSED != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {contents: write}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: {persist-credentials: false}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: lab-publications
+          path: ledger
+          sparse-checkout: device
+          persist-credentials: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with: {name: forecast, path: incoming}
+      - name: Commit forecasts before evaluation
+        env:
+          REVISION: ${{ needs.forecast.outputs.revision }}
+        run: |
+          test "$(git -C ledger rev-parse HEAD)" = "$REVISION"
+          python -I lab/device/run.py publish-forecast ledger incoming "$GITHUB_RUN_ID" "$GITHUB_SHA" "$REVISION"
+          cd ledger
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- device
+          git commit -m "Seal device forecasts before evaluation for run $GITHUB_RUN_ID"
+          git push origin HEAD:lab-publications
+
+  score:
+    needs: [forecast, publish-forecast]
+    if: always() && needs.forecast.outputs.ready == 'true' && needs.forecast.result == 'success' && (needs.publish-forecast.result == 'success' || needs.publish-forecast.result == 'skipped') && github.ref == 'refs/heads/main' && vars.LAB_PAUSED != 'true' && vars.DEVICE_PAUSED != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    outputs:
+      revision: ${{ steps.run.outputs.revision }}
+      changed: ${{ steps.run.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: {persist-credentials: false}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: lab-publications
+          path: ledger
+          sparse-checkout: device
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with: {python-version: "3.12"}
+      - run: python -I -m pip install numpy==2.2.6 scipy==1.14.1 numcodecs==0.17.1
+      - run: npm ci --ignore-scripts --no-audit --no-fund --prefix lab/discovery
+      - id: run
+        name: Check the public forecast before opening the held-out measurements
+        run: |
+          revision=$(git -C ledger rev-parse HEAD)
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+          python -I lab/device/run.py score ledger outgoing "$GITHUB_RUN_ID" "$GITHUB_SHA" "$revision" | tee status.log
+          if test -d outgoing; then echo 'changed=true' >> "$GITHUB_OUTPUT"; fi
+        shell: bash
+      - if: steps.run.outputs.changed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: score
+          path: outgoing/
+          retention-days: 7
+          if-no-files-found: error
+
+  publish-score:
+    needs: score
+    if: always() && needs.score.result == 'success' && needs.score.outputs.changed == 'true' && github.ref == 'refs/heads/main' && vars.LAB_PAUSED != 'true' && vars.DEVICE_PAUSED != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {contents: write}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: {persist-credentials: false}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: lab-publications
+          path: ledger
+          sparse-checkout: device
+          persist-credentials: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with: {name: score, path: incoming}
+      - name: Recalculate and commit all metrics including failures
+        env:
+          REVISION: ${{ needs.score.outputs.revision }}
+        run: |
+          test "$(git -C ledger rev-parse HEAD)" = "$REVISION"
+          python -I lab/device/run.py publish-score ledger incoming "$GITHUB_RUN_ID" "$GITHUB_SHA" "$REVISION"
+          cd ledger
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- device
+          git commit -m "Publish all held-out MAST results for run $GITHUB_RUN_ID"
+          git push origin HEAD:lab-publications
