@@ -1,0 +1,8 @@
+{
+  "id": "tcv-field-transfer",
+  "verdict": "test",
+  "source": "https://arxiv.org/abs/2109.01618",
+  "objection": "The primary TCV-X21 experiment supports a two-field-direction comparison, but it does not establish that the fitted origin or reduced diffusion kernel is direction-invariant. The IR system has 2.5 mm spatial resolution; the reconstructed strike-point motion broadens fixed-camera profiles by up to about 2.5 mm peak-to-peak forward and 1.5 mm reversed, while the reported q_parallel uncertainty comes from frame variation and includes spatial-calibration effects. Nearby samples are correlated, so uniform fitting can overstate the effective information. I therefore add +1.5 mm in the outward mapped R−Rsep direction, matching the reported reversed-field motion scale and remaining below one IR resolution element. This stress probes coordinate registration, not drift, neutral, sheath, input-power, or geometry invariance; any pass remains retrospective and device-specific.",
+  "next": "Repeat the transfer prospectively on new matched forward and reversed discharges: preregister the training direction and thresholds, obtain an independent equilibrium and IR spatial calibration for each shot, preserve time-resolved strike-point motion, and hold out the opposite direction until the frozen model is published. Compare origin-offset sensitivity separately from changes in decay and spreading so the measurement can distinguish registration error from field-dependent transport.",
+  "stressMm": 1.5
+}
