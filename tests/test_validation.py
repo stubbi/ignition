@@ -150,3 +150,23 @@ def test_development_is_separate_and_excludes_each_profile(tmp_path,monkeypatch)
     bad["folds"][0]["fit"].append(bad["folds"][0]["pair"])
     with pytest.raises(ValueError):
         p.check_development(bad)
+
+
+def test_invalid_law_returns_without_claiming_pair(tmp_path,monkeypatch):
+    base=tmp_path/"validation"
+    run.write(base/"recipes",KEY,dict(A,code="return 999999;"))
+    run.write(base/"audits",KEY,B)
+    catalog=dict(schema="ignition.catalog/1",pairs={PAIR["id"]:PAIR},issues=[])
+    monkeypatch.setattr(sources,"scan",lambda root:catalog)
+    calls=[]
+    def mock(pair,side):
+        calls.append(side)
+        return p.HISTORY["train"]
+    monkeypatch.setattr(sources,"acquire",mock)
+    out=tmp_path/"draft"
+    assert not run.forecast(base,out,RUN,SHA,SHA)
+    run.release(base,out,RUN,SHA,SHA,"forecast")
+    assert p.read(base/"returns"/(KEY+".json"))["reason"]=="Invalid transport coefficients"
+    assert p.history(base)==({},{})
+    assert not run.forecast(base,tmp_path/"next",RUN,SHA,SHA)
+    assert calls==["train"]

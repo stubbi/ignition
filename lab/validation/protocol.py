@@ -140,9 +140,10 @@ def queue(base,catalog,locks,scores):
     issues=[]
     votes=files(base,"audits")
     existing=developments(base)
+    returned=files(base,"returns")
     used={d["parent"] for d in existing.values()}
     for key,path in files(base,"recipes").items():
-        if key in locks or key in existing:
+        if key in locks or key in existing or key in returned:
             continue
         try:
             a=recipe(read(path),key)

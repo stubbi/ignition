@@ -13,6 +13,10 @@ def export(api,ledger,revision):
         pending,issues=p.queue(root,catalog,locks,scores)
     folder=api/"validation"
     folder.mkdir(exist_ok=True)
+    returns=[]
+    for key,path in (p.files(root,"returns").items() if root else ()):
+        d=read(path)
+        returns.append(dict(id=key,reason=p.string(d,"reason",8,144)))
     records=[]
     learning=p.developments(root) if root else {}
     for key,trial in learning.items():
@@ -39,7 +43,7 @@ def export(api,ledger,revision):
         datasets.append(dict(id=key,state=state,source=pair["source"],credit=pair["credit"],
                              revision=pair["revision"],format=pair["format"]))
     result=dict(schema="ignition.validation/1",revision=revision,rule=p.RULE,records=records,
-                datasets=datasets,development=experiments,issues=issues+catalog["issues"],
+                datasets=datasets,development=experiments,returns=returns,issues=issues+catalog["issues"],
                 queue=[dict(recipe=a,audit=b) for a,b in pending],
                 protocol="https://github.com/stubbi/ignition/blob/main/lab/validation/PROTOCOL.md")
     (api/"validation.json").write_text(p.encode(result))

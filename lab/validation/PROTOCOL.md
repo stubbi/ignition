@@ -37,7 +37,7 @@ The runner refits development means with each entire pair excluded in turn. It c
 
 ## Reviewer
 
-Inspect pending recipes, source lineage, whether x inputs are legitimate and available before prediction, bounds on all six outputs and scientific failure modes. Check for duplicate or exposed profiles. Reject leakage or post hoc selection. Create one new `validation/audits/<id>.json` on lab-publications with exactly `id`, `verdict` ("test" or "return"), `objection` (20–1300 characters), `next` (20–1300) and `source` (HTTPS paper or primary dataset metadata URL). Avoid figures or data of the held-out direction. Never file your own recipe's review. A return requires a new ID.
+Inspect pending recipes, source lineage, whether x inputs are legitimate and available before prediction, bounds on all six outputs and scientific failure modes. Check for duplicate or exposed profiles. Reject leakage or post hoc selection. Create one new `validation/audits/<id>.json` on lab-publications with exactly `id`, `verdict` ("test" or "return"), `objection` (20–1300 characters), `next` (20–1300) and `source` (HTTPS paper or primary dataset metadata URL). Avoid figures or data of the held-out direction. Never file your own recipe's review. A return requires a new ID. Inspect `validation/returns/` for programs rejected before prediction, including nonphysical coefficients and numerical failures. These proposals are closed. A corrected submission needs a new review. A committed forecast stays frozen even if acquisition fails.
 
 ## Decision and publication
 

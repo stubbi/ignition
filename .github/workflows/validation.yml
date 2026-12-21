@@ -76,7 +76,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -- validation
-          git commit -m "Seal validation forecast and update sources for run $GITHUB_RUN_ID"
+          git commit -m "Publish validation lab records for run $GITHUB_RUN_ID"
           git push origin HEAD:lab-publications
 
   score:

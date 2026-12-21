@@ -1,4 +1,5 @@
 """One reviewed test per cycle, in two processes with a remote Git commit in between."""
+import csv
 import json
 from pathlib import Path
 import subprocess
@@ -61,17 +62,33 @@ def forecast(root,out,run,code,revision):
         if not b or b["verdict"]!="test":
             continue
         from lab.validation.learn import prepare,develop
-        if a["pair"]==p.DEVELOP:
-            result=develop(a,b,locks,scores,run,code,revision)
-            write(out/"development",a["id"],result)
-            print("Exploratory comparison only",a["id"],result["losses"])
+        try:
+            if a["pair"]==p.DEVELOP:
+                result=develop(a,b,locks,scores,run,code,revision)
+                write(out/"development",a["id"],result)
+                print("Exploratory comparison only",a["id"],result["losses"])
+                return False
+            pair=catalog["pairs"][a["pair"]]
+            inp=sources.acquire(pair,"train")
+            lock=prepare(a,b,pair,inp,locks,scores,run,code,revision)
+            write(out/"locks",a["id"],lock)
+            print("Freeze",a["id"],lock["winner"],lock["checks"])
+            return True
+        except (ValueError,ArithmeticError,csv.Error) as err:
+            # Only deterministic pre-forecast failures are returned. Network errors
+            # retry, and a committed forecast must never be replaced after exposure.
+            reasons=("Invalid transport coefficients","Constitutive law failed replay",
+                     "Spatial transport program failed replay","Invalid coefficient field",
+                     "Heat balance, non-negativity or residual check failed",
+                     "Numerics outside limits","Unresolved spatial model",
+                     "Forward inversion did not converge","Baseline failed its numerical check",
+                     "Incomplete, nonphysical or out-of-domain profile","Missing or ambiguous units",
+                     "Inconsistent data columns","Bad forecast")
+            reason=str(err) if str(err) in reasons else "Input or solver failed pre-forecast validation"
+            write(out/"returns",a["id"],dict(id=a["id"],recipe=a,audit=b,reason=reason,
+                  run=run,code=code,ledger=revision))
+            print("Returned before sealing",a["id"],reason)
             return False
-        pair=catalog["pairs"][a["pair"]]
-        inp=sources.acquire(pair,"train")
-        lock=prepare(a,b,pair,inp,locks,scores,run,code,revision)
-        write(out/"locks",a["id"],lock)
-        print("Freeze",a["id"],lock["winner"],lock["checks"])
-        return True
     return False
 
 
@@ -96,7 +113,14 @@ def release(root,incoming,run,code,revision,stage):
         pending,_=p.queue(root,catalog,locks,scores)
         drafts=files(incoming,"locks")
         exploratory=files(incoming,"development")
-        require(len(drafts)+len(exploratory)<=1 and locks.keys()==scores.keys(),"Score previous forecasts first")
+        returned=files(incoming,"returns")
+        require(len(drafts)+len(exploratory)+len(returned)<=1 and locks.keys()==scores.keys(),"Score previous forecasts first")
+        for key,path in returned.items():
+            doc=read(path,50000)
+            p.string(doc,"reason",8,144)
+            require(key==doc["id"] and (doc["recipe"],doc["audit"]) in pending and
+                    (doc["run"],doc["code"],doc["ledger"])==(run,code,revision),"Return mismatch")
+            write(directory(root,"returns"),key,doc)
         for key,path in exploratory.items():
             doc=p.check_development(read(path,200000))
             require(key==doc["id"] and (doc["recipe"],doc["audit"]) in pending and

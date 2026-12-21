@@ -40,6 +40,7 @@ export type Index = {
   records: Entry[];
   protocol: string;
   issues: string[];
+  returns?: { id: string; reason: string }[];
   queue: { recipe: Recipe; audit: Audit | null }[];
   datasets: { id: string; source: string; credit: string; state: string }[];
 };
@@ -393,6 +394,11 @@ function Catalog() {
           </a>
           <span className="meta">{d.state}</span>
         </div>
+      ))}
+      {v?.returns?.map((r) => (
+        <p key={r.id}>
+          Returned before prediction · {r.id} · {r.reason}
+        </p>
       ))}
       {!!v?.issues.length && <p>Requires review · {v.issues.join(", ")}</p>}
       <a className="link" href="/api/validation.json">
