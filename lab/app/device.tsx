@@ -57,6 +57,7 @@ type Mesh = {
 };
 type GS = {
   native: { coarse: Mesh; fine: Mesh };
+  value: { observable: string; value: number; reference: number };
   revision: string;
   diagnostics: { volumeChange: number };
   grid: number[][];
@@ -92,6 +93,7 @@ type Report = {
     process: {
       revision: string;
       native: { netMW: number; grossMW: number; recircMW: number };
+      value: { observable: string; value: number; reference: number };
       diagnostics: { errors: number; messages: string[]; numeric: string[] };
     };
   };
@@ -444,6 +446,13 @@ function Equilibrium({ g }: { g: GS }) {
           ))}
         </tbody>
       </table>
+      {g.value.observable === "betaP" && (
+        <p>
+          The agent checked poloidal beta, the ratio of plasma pressure to
+          poloidal magnetic pressure. It changed by{" "}
+          {pct(Math.abs(g.value.value / g.value.reference - 1))} between grids.
+        </p>
+      )}
       <a
         className="link"
         href={"https://github.com/freegs-plasma/freegs/tree/" + g.revision}
@@ -453,6 +462,34 @@ function Equilibrium({ g }: { g: GS }) {
     </section>
   );
 }
+function Outcome({ p }: { p: Pulse }) {
+  if (!p.stats) return null;
+  const { original: b, repair: r, persistence: c } = p.stats;
+  const failures = [
+    Math.abs(r.peakError) >= Math.abs(b.peakError) &&
+      "the 1D peak estimate was at least as accurate",
+    r.rmse >= b.rmse && "the 1D profile had equal or lower RMSE",
+    Math.abs(r.peakError) > 0.2 && "the peak error exceeded 20%",
+    r.weightedRms > 2 && "scaled RMS exceeded 2",
+  ].filter(Boolean);
+  const peak = Math.abs(r.peakError) < Math.abs(c.peakError),
+    shape = r.rmse < c.rmse;
+  return (
+    <p className="small">
+      {p.status === "passed"
+        ? "This discharge passed all four checks."
+        : "This discharge missed because " + failures.join(" and ") + ". "}{" "}
+      {peak && shape
+        ? "The forecast also beat the no-change baseline on both measures."
+        : peak
+          ? "The forecast beat the no-change baseline only on peak error."
+          : shape
+            ? "The forecast beat the no-change baseline only on profile RMSE."
+            : "Repeating the previous profile did as well or better on both measures."}
+    </p>
+  );
+}
+
 function Study({ r }: { r: Report }) {
   const [i, choose] = useState(0),
     p = r.pulses[i],
@@ -525,14 +562,9 @@ function Study({ r }: { r: Report }) {
                   " to " +
                   (1000 * p.times[9]).toFixed(2) +
                   " ms."}{" "}
-              {p.status &&
-                (p.status === "passed" ? "Passed. " : "Did not pass. ")}
-              {p.stats &&
-                (p.beatsPersistence
-                  ? "Beat no change on both measures."
-                  : "Did not beat no change on both measures.")}
             </p>
             <Chart key={i} p={p} />
+            <Outcome p={p} />
             <p className="small">
               Peak error is signed. RMSE uses MW/m² at every radius. The shaded
               band shows one sample standard deviation over the next ten frames.
@@ -575,10 +607,10 @@ function Study({ r }: { r: Report }) {
                 cohort pass.
               </p>
               <p>
-                The harder comparison repeats the preceding ten-frame mean. It
-                tests how much the model adds when the target is already being
-                observed. Beating this baseline on both metrics is reported
-                separately.
+                The no-change comparison repeats the preceding ten-frame mean.
+                It tests how much the model adds when the target is already
+                being observed. Beating this baseline on both metrics is
+                reported separately.
               </p>
             </section>
           )}
@@ -684,6 +716,13 @@ function Study({ r }: { r: Report }) {
                 </div>
               ))}
             </div>
+            {plant.value.observable === "fraction" && (
+              <p>
+                The agent calculated a recirculated fraction of{" "}
+                {pct(plant.value.value)}. Dividing internal demand by gross
+                power agrees with subtracting the net fraction from one.
+              </p>
+            )}
             <details>
               <summary>Read solver diagnostics</summary>
               <pre>
