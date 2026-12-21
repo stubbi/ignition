@@ -1,0 +1,23 @@
+{
+  "id": "pilot-gap-audit",
+  "focus": "P8",
+  "consumer": "G5",
+  "extends": "",
+  "title": "Integral validation gate for blanket tritium-production predictions",
+  "bottleneck": "The roadmap lacks an experimental dependency between P8's pinned neutronics calculation and its use in a G5 fuel-cycle decision. This is not the existing P8 reproducibility gate, which can reproduce the same transport model and nuclear data without testing their bias, nor E5 inventory reconciliation, which starts from an assumed breeding input. Two other important alternatives were considered: helium-ash and particle-exhaust validation before E1, and long-fluence erosion, deposition, and fuel-retention evidence before P5. Both are genuine gaps, but the integral blanket test is selected because P8 is the highest-ranked unresolved node, its only current gate is computational, and the completed fuel-cycle scenario shows that downstream conclusions can change with breeding headroom while providing no measurement of that headroom.",
+  "question": "For the frozen blanket geometry, assayed materials, source spectrum, and nuclear-data revision proposed for P8, do independently measured local and integral tritium-production rates under D-T neutron irradiation agree with preregistered transport predictions closely enough that the bounded prediction bias does not consume the design's declared TBR headroom?",
+  "hypothesis": "Across every preregistered detector location and the integral response, calculation-to-experiment residuals are consistent with the combined measurement and model uncertainty, and the one-sided 95% upper bound on systematic tritium-production bias is smaller than the P8 design's predeclared TBR headroom.",
+  "decision": "If the hypothesis fails, the affected blanket prediction cannot satisfy P8 or support G5 fuel-cycle evidence until geometry, material composition, source normalization, nuclear data, or model discrepancy is repaired and a new held-out integral test passes. If it survives, X1 closes only this design-specific neutronics-validation dependency; transient extraction, inventory, availability, component lifetime, licensing, and plant safety remain separate open gates.",
+  "method": "Add a new experimental dependency X1 before P8. Freeze the candidate blanket revision, material assays, detector positions, D-T source spectrum and normalization method, transport code, and nuclear-data library before irradiation. Use a representative mock-up and 14.1 MeV-class D-T source. Measure spatial and integral tritium production with two independently calibrated techniques and measure spectral reaction rates with activation foils. Propagate source, assay, detector, positioning, counting, and transport uncertainties; estimate a common systematic calculation-to-experiment bias and compare its one-sided 95% bound with the design's predeclared TBR headroom. The cited primary experiment demonstrates that design-specific D-T mock-up comparisons can use redundant tritium-production and activation measurements; its reported agreement is evidence for that method, not evidence that another blanket passes.",
+  "limits": "A mock-up cannot reproduce full reactor size, burnup, temperature, magnetic field, coolant chemistry, extraction dynamics, structural evolution, penetrations, or operating transients. Scaling and model discrepancy must remain explicit, and a successful test of one blanket concept does not validate another. The gate does not establish tritium self-sufficiency, availability, component qualification, licensing, safety, or pilot viability. Full-scale component tests, time-resolved extraction and inventory measurements, and independent review remain necessary.",
+  "source": "https://doi.org/10.1088/1741-4326/ae5d54",
+  "model": "roadmap",
+  "change": {
+    "action": "add",
+    "node": "X1",
+    "to": "P8",
+    "inputs": [],
+    "name": "Integral blanket breeding validation",
+    "gate": "Freeze a representative blanket revision, assays, D-T source, detector map, transport code and nuclear data; measure local and integral tritium production with two calibrated methods plus activation foils. Rule out the P8 prediction if any preregistered response is inconsistent with combined uncertainty or the one-sided 95% bound on systematic production bias equals or exceeds the design's predeclared TBR headroom."
+  }
+}
