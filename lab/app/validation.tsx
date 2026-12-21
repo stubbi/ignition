@@ -59,6 +59,7 @@ type Lock = {
     loss: number;
     development: (Stats & { pair: string })[];
   }[];
+  old: (Stats & { pair: string })[];
   oldLoss: number;
   checks: {
     mesh: number;
@@ -560,6 +561,43 @@ function Report({
                   <th>Original baseline</th>
                   <td>{l.oldLoss.toFixed(4)}</td>
                 </tr>
+              </tbody>
+            </table>
+            <h3>What changed on the original miss?</h3>
+            <p>
+              The table compares peak errors on the exposed profiles that helped
+              choose the repair. These are development results on the coarser
+              mesh.
+            </p>
+            <table>
+              <thead>
+                <tr>
+                  <th>Profile</th>
+                  <th>Original</th>
+                  <th>Repair</th>
+                </tr>
+              </thead>
+              <tbody>
+                {l.old.map((d, i) => (
+                  <tr key={d.pair}>
+                    <th>
+                      {d.pair === "tcv-x21" ? (
+                        "TCV-X21"
+                      ) : d.pair === "tcvx23-lowdens" ? (
+                        "TCV-X23 · low density"
+                      ) : (
+                        <a className="link" href={link(d.pair)}>
+                          {pair(
+                            v?.records.find((k) => k.id === d.pair)?.pair ||
+                              d.pair,
+                          )}
+                        </a>
+                      )}
+                    </th>
+                    <td>{pct(d.peakError)}</td>
+                    <td>{pct(l.trials[0].development[i].peakError)}</td>
+                  </tr>
+                ))}
               </tbody>
             </table>
             <details>
