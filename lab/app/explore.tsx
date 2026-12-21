@@ -1,4 +1,4 @@
-import { DiscoveryLine } from "./discovery";
+import { DiscoveryLine, MapChanges } from "./discovery";
 import { useState } from "react";
 import {
   BookOpen,
@@ -29,11 +29,12 @@ import { SmallLink, Refs, Download, CopyText, ProblemRows, nav } from "./ui";
 import screen from "../content/transfer.json";
 import { Model, Power } from "./model";
 import proof from "../content/proof.json";
-export function Roadmap() {
+export function Roadmap({ changes = false }: { changes?: boolean }) {
   const [step, choose] = useState(1);
   const [title, why, out, ids] = journey[step];
   const list = ids.split(" ").map(find);
   const [world, set] = useState(false);
+  const [amend, view] = useState(changes);
   return (
     <div className="shell sub">
       <div className="eyebrow">
@@ -49,15 +50,32 @@ export function Roadmap() {
         stellarator design through the decisions still ahead.
       </p>
       <DiscoveryLine />
-      <div className="tabs">
-        <button className={!world ? "sel" : ""} onClick={() => set(false)}>
+      <div className="tabs" style={{ flexWrap: "wrap" }}>
+        <button
+          className={!world && !amend ? "sel" : ""}
+          onClick={() => {
+            set(false);
+            view(false);
+          }}
+        >
           Path to the grid
         </button>
-        <button className={world ? "sel" : ""} onClick={() => set(true)}>
+        <button
+          className={world && !amend ? "sel" : ""}
+          onClick={() => {
+            set(true);
+            view(false);
+          }}
+        >
           Global evidence
         </button>
+        <button className={amend ? "sel" : ""} onClick={() => view(true)}>
+          Agent revisions
+        </button>
       </div>
-      {world ? (
+      {amend ? (
+        <MapChanges />
+      ) : world ? (
         <>
           <p className="empty">
             Selected milestones measure different things. Duration, fusion

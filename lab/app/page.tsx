@@ -463,7 +463,7 @@ export default function App() {
             task={route.split("/")[2]}
           />
         ) : page === "roadmap" ? (
-          <Roadmap />
+          <Roadmap changes={id === "changes"} />
         ) : page === "study" ? (
           <Study />
         ) : page === "proof" ? (

@@ -119,7 +119,7 @@
     "question": "Which divertor geometry keeps the peak heat flux on the wall below what materials survive?",
     "why": "Excess heat travels along the field to a small set of plates. A short-lived hot spot could put the whole plant offline.",
     "output": "Peak heat load on the divertor plates",
-    "task": "Find a measured heat-load profile with uncertainties. Specify a comparison that would rule out a transport model.",
+    "task": "Check whether the TCV-X21 heat profile transfers between field directions. Identify the stellarator measurements needed to test transfer across geometries.",
     "gate": "Choose the transport model, fix the exhaust power and the plate format, and pin the code.",
     "inputs": [
       "P1",

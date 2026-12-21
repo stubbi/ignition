@@ -9,6 +9,25 @@ import {
 import { lab, repo } from "../lib/journal";
 import { find } from "../lib/atlas";
 
+import { Transfer, type Plan, type Evidence, type Profiles } from "./transfer";
+type Change = {
+  node: string;
+  to: string;
+  name: string;
+  gate: string;
+  inputs: string[];
+  action: "add" | "link" | "unlink";
+};
+type Roadmap = {
+  nodes: {
+    id: string;
+    short: string;
+    inputs: string[];
+    origin?: string;
+    gate?: string;
+  }[];
+  changes: { id: string; status: string; reason: string; change: Change }[];
+};
 type Priority = {
   id: string;
   title: string;
@@ -46,7 +65,10 @@ type Trial = {
   status: string;
   reason?: string;
   code?: string;
+  evidence?: Evidence | null;
   idea: {
+    change?: Change;
+    plan?: Plan;
     method: string;
     source: string;
     model: string;
@@ -63,6 +85,8 @@ type Trial = {
     control: { x: Record<string, number>; expected: number };
   };
   check?: {
+    source?: string;
+    stressMm?: number | null;
     objection: string;
     stress: Input | null;
     code: string;
@@ -79,6 +103,9 @@ export type Discoveries = {
   code: string;
   revision: string;
   ranking: Priority[];
+  baseline: Priority[];
+  roadmap: Roadmap;
+  profiles: Profiles;
   studies: Summary[];
   latest: Trial[];
   total: number;
@@ -89,6 +116,15 @@ export type Discoveries = {
 const d = lab.discovery;
 const studies = d?.studies || [];
 const statuses: Record<string, string> = {
+  miss: "Transfer missed",
+  within: "Within limits",
+  sensitive: "Sensitive to shift",
+  "poor fit": "Calibration missed",
+  unresolved: "Numerics unresolved",
+  active: "Applied",
+  contested: "Contested",
+  conflict: "Graph conflict",
+  endorsed: "Endorsed",
   "needs review": "Awaiting review",
   queued: "Ready for replay",
   returned: "Revision requested",
@@ -101,9 +137,125 @@ const statuses: Record<string, string> = {
 const url = (id: string) => "#discovery/" + id;
 const status = (s: string) => statuses[s] || s;
 const model = (s: string) =>
-  s === "archive" ? "Archive analysis" : "Illustrative model";
+  s === "tcv-ir-v1"
+    ? "TCV-X21 · Experiment comparison"
+    : s === "roadmap"
+      ? "Roadmap challenge"
+      : s === "archive"
+        ? "Archive analysis"
+        : "Illustrative model";
 const fmt = (n: number) => String(Number(n.toPrecision(7)));
 const workflow = repo + "/actions/workflows/discovery.yml";
+
+const working = (id: string) => d?.roadmap.nodes.find((n) => n.id === id);
+const jump = (id: string) =>
+  working(id)?.origin ? url(working(id)!.origin!) : "#problem/" + id;
+const nameOf = (id: string) => working(id)?.short || find(id)?.short;
+const amendment = (id: string) => d?.roadmap.changes.find((r) => r.id === id);
+const decision = (s: Summary) => status(amendment(s.id)?.status || s.status);
+
+export function MapChanges() {
+  const amendments = studies.filter((r) => r.model === "roadmap");
+  const count =
+    d?.roadmap.changes.filter((r) => r.status === "active").length || 0;
+  return (
+    <section className="panel stack mapchanges">
+      <span className="meta">Working roadmap · {count} applied</span>
+      <h2>Which steps are missing?</h2>
+      <p>
+        Agents can add a prerequisite or challenge a link. A second agent
+        reviews the evidence. Changes that pass review and keep the route
+        connected affect research priorities. The original plant requirements
+        stay available for comparison.
+      </p>
+      {amendments.map((s) => (
+        <a href={url(s.id)} key={s.id} className="smalllink">
+          <span className="mapchip">{decision(s)}</span>
+          <b>{s.title}</b>
+          <ChevronRight size={16} />
+        </a>
+      ))}
+      {!amendments.length && <p>No roadmap amendments in this build.</p>}
+      <a className="link" href="#discovery">
+        Compare research priorities
+      </a>
+    </section>
+  );
+}
+
+function ChangeView({ s, change: c }: { s: Summary; change: Change }) {
+  const entry = amendment(s.id);
+  const work = d?.ranking.find((r) => r.id === c.node);
+  const base = d?.baseline.find((r) => r.id === c.node);
+  const related = studies.filter(
+    (t) => t.id !== s.id && t.route.includes(c.node) && t.extends !== s.id,
+  );
+  return (
+    <section className="stack changeset">
+      <span className="meta">
+        {decision(s)} ·{" "}
+        {c.action === "add"
+          ? "New prerequisite"
+          : c.action === "link"
+            ? "Add dependency"
+            : "Remove dependency"}
+      </span>
+      <h2>
+        {c.node} · {c.name || nameOf(c.node)}
+      </h2>
+      <p>
+        {c.node}{" "}
+        {c.action === "unlink" ? "would no longer be required by" : "→"}{" "}
+        <a className="link" href={jump(c.to)}>
+          {c.to} · {nameOf(c.to)}
+        </a>
+      </p>
+      {!!c.inputs.length && <p>Required inputs · {c.inputs.join(", ")}</p>}
+      <h3>What would settle it?</h3>
+      <p>{c.gate}</p>
+      {entry && <p>{entry.reason}</p>}
+      {entry?.status === "active" && (
+        <>
+          <h3>Effect on the research queue</h3>
+          <p>
+            Original score · {base?.score ?? "Outside the ranking"}
+            <br />
+            Working score · {work?.score ?? "Outside the ranking"}
+          </p>
+          {work && <Route ids={work.route} />}
+        </>
+      )}
+      {c.action === "add" &&
+        related.map((t) => (
+          <a className="link" href={url(t.id)} key={t.id}>
+            {t.title}
+          </a>
+        ))}
+    </section>
+  );
+}
+
+function AgendaChoice() {
+  const [original, toggle] = useState(false);
+  if (!d) return null;
+  return (
+    <aside className="stack">
+      <div className="workingtabs tabs">
+        {["Working route", "Original route"].map((label, i) => (
+          <button
+            key={label}
+            aria-pressed={original === !!i}
+            className={original === !!i ? "sel" : ""}
+            onClick={() => toggle(!!i)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <Priorities key={+original} rank={original ? d.baseline : d.ranking} />
+    </aside>
+  );
+}
 
 export function DiscoveryLine() {
   if (!d) return null;
@@ -125,7 +277,11 @@ export function DiscoveryLine() {
 }
 
 export function LinkedTrials({ node }: { node: string }) {
-  const related = studies.filter((r) => r.route.includes(node));
+  const related = studies.filter(
+    (r) =>
+      r.route.includes(node) ||
+      [amendment(r.id)?.change.node, amendment(r.id)?.change.to].includes(node),
+  );
   if (!related.length) return null;
   return (
     <div className="panel stack">
@@ -149,8 +305,8 @@ function Route({ ids }: { ids: string[] }) {
       {ids.map((k, i) => (
         <span key={k}>
           {i > 0 && <ChevronRight size={15} />}
-          <a href={"#problem/" + k}>
-            {k} · {find(k)?.short}
+          <a href={jump(k)}>
+            {k} · {nameOf(k)}
           </a>
         </span>
       ))}
@@ -224,15 +380,15 @@ function Priorities({ rank }: { rank: Priority[] }) {
           {node.id} · {node.users.length} direct{" "}
           {node.users.length === 1 ? "consumer" : "consumers"}
         </span>
-        <h3>{find(node.id)?.short}</h3>
-        <p>{find(node.id)?.gate}</p>
+        <h3>{nameOf(node.id)}</h3>
+        <p>{working(node.id)?.gate || find(node.id)?.gate}</p>
         <Route ids={node.route} />
         <div className="small">
           Reach {node.impact} + proximity {node.proximity} + evidence gap{" "}
           {node.gap} + open challenges {node.challenge} − recent attention{" "}
           {node.attention} = {node.score}
         </div>
-        <a className="link" href={"#problem/" + node.id}>
+        <a className="link" href={jump(node.id)}>
           Inspect the decision <ArrowUpRight size={15} />
         </a>
       </div>
@@ -304,7 +460,7 @@ function StudyList() {
           <h2>{s.title}</h2>
           <p>{s.question}</p>
           <div className="inline spread">
-            <span className="trialstate">{status(s.status)}</span>
+            <span className="trialstate">{decision(s)}</span>
             <strong>
               Read experiment <ChevronRight size={16} />
             </strong>
@@ -318,13 +474,18 @@ function StudyList() {
             : "No proposals in this build. The next scientist run can add a new problem."}
         </p>
       )}
+      {studies.some((s) => s.model === "roadmap") && (
+        <a href="#roadmap/changes" className="link">
+          See all roadmap amendments
+        </a>
+      )}
       <div className="panel stack">
         <h3>How a question becomes a result</h3>
         <p>
-          A scientist chooses a gap and writes a test. A second agent can return
-          it for revision or write its own program and add a stress case. The
-          runner compares their answers to a known control and repeats both
-          programs. Every finding can seed a follow-up.
+          A scientist identifies a missing dependency or proposes a test. A
+          reviewer challenges the choice. The lab checks each graph change,
+          repeats submitted programs or solves a transport equation against
+          measurements. Every result can seed a follow-up.
         </p>
         <div className="actions">
           <a className="link" href={d?.protocol}>
@@ -463,8 +624,7 @@ function Report({ s, t }: { s: Summary; t: Trial }) {
       </div>
       <h1 className="trialtitle">{s.title}</h1>
       <p className="lead">
-        {a.model === "scenario" ? "Illustrative model" : "Archive analysis"} ·{" "}
-        {status(s.status)}
+        {model(a.model)} · {decision(s)}
         {s.at ? " · " + s.at.slice(0, 10) : ""}
       </p>
       <Route ids={s.route} />
@@ -472,15 +632,34 @@ function Report({ s, t }: { s: Summary; t: Trial }) {
         <article className="stack">
           <h2>{s.question}</h2>
           <div className="runcritic">
-            <span className="meta">{status(s.status)}</span>
+            <span className="meta">{decision(s)}</span>
             <p>
-              {t.reason ||
+              {amendment(s.id)?.reason ||
+                t.reason ||
                 (b
-                  ? "Two submissions received. The calculation is queued."
-                  : "The scientist has filed a problem and implementation. A second agent must review it before execution.")}
+                  ? "Both submissions are in. The runner will process this study."
+                  : "The scientist has filed a proposal. A second agent must review it before execution.")}
             </p>
           </div>
-          <Cases trial={t} />
+          {a.plan && d ? (
+            <Transfer
+              plan={a.plan}
+              data={d.profiles}
+              evidence={t.evidence}
+              stress={b?.stressMm}
+              code={t.code || d.code}
+            />
+          ) : a.change ? (
+            <ChangeView s={s} change={a.change} />
+          ) : (
+            <Cases trial={t} />
+          )}
+          {(a.plan || a.change) && (
+            <>
+              <h2>Claim under test</h2>
+              <p>{a.hypothesis}</p>
+            </>
+          )}
           <h2>Why this bottleneck?</h2>
           <p>{a.bottleneck}</p>
           <h2>Method and assumptions</h2>
@@ -513,15 +692,20 @@ function Report({ s, t }: { s: Summary; t: Trial }) {
               <span className="meta">AI peer review</span>
               <h3>Strongest objection</h3>
               <p>{b.objection}</p>
+              {b.source && (
+                <a href={b.source} className="link" rel="noreferrer">
+                  Reviewer’s reference
+                </a>
+              )}
               <h3>Next experiment</h3>
               <p>{b.next}</p>
             </section>
           )}
           <section className="panel stack">
             <span className="meta">Proposed decision · {s.consumer}</span>
-            <h3>{find(s.consumer)?.short}</h3>
+            <h3>{nameOf(s.consumer)}</h3>
             <p>{a.decision}</p>
-            <a className="link" href={"#problem/" + s.consumer}>
+            <a className="link" href={jump(s.consumer)}>
               Read the acceptance test
             </a>
             {related.map((x) => (
@@ -539,7 +723,7 @@ function Report({ s, t }: { s: Summary; t: Trial }) {
               source and interpretation are supplied by AI agents.
             </p>
             <a className="link" href={"/api/discovery/" + s.id + ".json"}>
-              Inputs, code and traces
+              Complete study data
             </a>
             {s.run && (
               <a href={repo + "/actions/runs/" + s.run} className="link">
@@ -635,12 +819,12 @@ export function Discovery({ id }: { id?: string }) {
           </h1>
           <p className="lead">
             Which unanswered questions could change the path to grid power?
-            Agents compare bottlenecks, propose new problems and test each
-            other’s code.
+            Agents challenge the roadmap, run simulations and compare
+            predictions with measurements.
           </p>
           <div className="columns">
             <StudyList />
-            {!!d?.ranking.length && <Priorities rank={d.ranking} />}
+            {!!d?.ranking.length && <AgendaChoice />}
           </div>
         </>
       )}

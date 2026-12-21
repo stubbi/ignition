@@ -2283,3 +2283,111 @@ a.code:hover {
     padding: 16px;
   }
 }
+
+.flux .tabs,
+.workingtabs.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0;
+  width: 100%;
+}
+.flux .tabs button,
+.workingtabs.tabs button {
+  flex: 1 0 auto;
+  padding: 10px 8px;
+  font-size: 0.86rem;
+}
+.fluxplot svg {
+  width: 100%;
+  display: block;
+  touch-action: pan-y;
+}
+.fluxplot svg text {
+  fill: var(--light);
+  font:
+    16px Inter,
+    sans-serif;
+}
+.fluxplot input {
+  width: 100%;
+  accent-color: var(--hot);
+  cursor: ew-resize;
+  margin: 10px 0 20px;
+}
+.fluxplot .inputpanel .link {
+  margin-top: 10px;
+  font-size: 0.85rem;
+}
+.fluxkey {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin: 6px 0 16px;
+}
+.fluxkey span:first-child {
+  color: var(--green);
+}
+.fluxkey span:last-child,
+.mapchip {
+  color: var(--hot);
+}
+.fluxstats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  border-block: 1px solid var(--line);
+  padding: 16px 0;
+}
+.fluxstats span {
+  display: block;
+  color: var(--light);
+  font-size: 0.85rem;
+}
+.fluxstats b {
+  font-weight: 500;
+  letter-spacing: -0.04em;
+  font-size: clamp(1.25rem, 2vw, 1.8rem);
+}
+.mapchanges {
+  margin: 28px 0 38px;
+}
+.mapchanges .smalllink {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.mapchanges .smalllink span {
+  flex-shrink: 0;
+}
+.mapchanges .smalllink b {
+  margin-right: auto;
+  font-weight: 500;
+}
+.changeset {
+  border-left: 2px solid var(--hot);
+  padding-left: 22px;
+}
+@media (max-width: 640px) {
+  .flux .tabs button {
+    flex-basis: 45%;
+  }
+  .fluxstats span,
+  .fluxkey {
+    font-size: 0.74rem;
+  }
+  .fluxplot .inputpanel code {
+    font-size: 0.76rem;
+  }
+  .fluxplot svg text {
+    font-size: 20px;
+  }
+  .mapchanges .smalllink {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .mapchanges .smalllink b {
+    width: 100%;
+    order: 3;
+  }
+}

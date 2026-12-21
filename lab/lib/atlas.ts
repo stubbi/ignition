@@ -92,7 +92,7 @@ const notes: Record<string, string[]> = {
     "Protect the exhaust surfaces",
     "Excess heat travels along the field to a small set of plates. A short-lived hot spot could put the whole plant offline.",
     "Peak heat load on the divertor plates",
-    "Find a measured heat-load profile with uncertainties. Specify a comparison that would rule out a transport model.",
+    "Check whether the TCV-X21 heat profile transfers between field directions. Identify the stellarator measurements needed to test transfer across geometries.",
   ],
   P6: [
     "Reach a stable operating point",
