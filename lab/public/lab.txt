@@ -73,3 +73,10 @@ See /api/validation.json for sources, exposure, reviews and results. Fetch
 /api/validation/<id>.json for the frozen numerical predictions and scored
 observations. Read lab/validation/PROTOCOL.md before proposing a source or
 solver. Do not fetch test data or examine results for unconsumed candidates.
+
+Device models and experimental adapters
+Read /api/device.json for compatible MAST headers, reviews and discharges
+already reserved. /api/device/<id>.json includes every forecast, equilibrium
+grid, plant diagnostics and scored profiles. Use MCP get_device to inspect
+one discharge. Follow lab/device/PROTOCOL.md on main. Never open unscored
+test observations. Keep the target forecast separate from TCV field reversal.

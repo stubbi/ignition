@@ -1,0 +1,926 @@
+import { useEffect, useMemo, useState } from "react";
+import { ChevronRight } from "lucide-react";
+import { lab, repo } from "../lib/journal";
+
+type Method = "original" | "persistence" | "repair";
+type Values = { peak: number; rmse: number; scaled: number };
+type Entry = {
+  id: string;
+  title: string;
+  status: string;
+  total: number;
+  passed?: number;
+  within?: number;
+  improved?: number;
+  beats?: number;
+  winner: string;
+  run: string;
+  medians?: Record<Method, Values>;
+};
+export type DeviceIndex = {
+  revision: string;
+  records: Entry[];
+  available: number;
+  protocol: string;
+  issues: string[];
+  queue: { id: string; title: string; verdict: string; shots: number[] }[];
+};
+type Pulse = {
+  shot: number;
+  end: number;
+  dt: number;
+  x: number[];
+  rows?: number[][];
+  times?: number[];
+  beatsPersistence?: boolean;
+  status?: string;
+  stats?: Record<
+    Method,
+    {
+      peakMeasured: number;
+      peakError: number;
+      rmse: number;
+      weightedRms: number;
+    }
+  >;
+} & Record<Method, number[]>;
+type Mesh = {
+  mesh: number;
+  volumeM3: number;
+  axis: number;
+  edge: number;
+  iterations: number;
+  relativeChange: number;
+  betaP: number;
+};
+type GS = {
+  native: { coarse: Mesh; fine: Mesh };
+  revision: string;
+  diagnostics: { volumeChange: number };
+  grid: number[][];
+};
+type Report = {
+  id: string;
+  code: string;
+  sealed: string;
+  revision: string;
+  scoreRun?: string;
+  entry: Entry;
+  pulses: Pulse[];
+  credit: string;
+  license: string;
+  plan: {
+    hypothesis: string;
+    limitations: string;
+    source: string;
+    observer: string;
+    adapter: { layout: string; decode: string };
+    engines: {
+      name: string;
+      configure: string;
+      reduce: string;
+      quantity: string;
+      unit: string;
+    }[];
+  };
+  audit: { objection: string; next: string };
+  model: { losses: Record<string, number>; folds: { shot: number }[] };
+  engines: {
+    freegs: GS;
+    process: {
+      revision: string;
+      native: { netMW: number; grossMW: number; recircMW: number };
+      diagnostics: { errors: number; messages: string[]; numeric: string[] };
+    };
+  };
+};
+const index = lab.discovery?.device;
+const pct = (x: number) => (x * 100).toFixed(1) + "%";
+const fmt = (x: number) => x.toFixed(3);
+const names = {
+  repair: "Forecast",
+  original: "1D model",
+  persistence: "No change",
+};
+const methods: Method[] = ["original", "persistence", "repair"];
+const href = (id: string) => "#device/" + id;
+const status = (a: Entry) =>
+  a.status === "sealed"
+    ? "Forecast sealed"
+    : a.passed + " of " + a.total + " passed";
+const models: Record<string, string> = {
+  agent: "Agent proposal",
+  assimilation: "Residual assimilation",
+  trend16: "16-frame trend",
+  learned: "Ridge regression",
+  memory: "Blended memory",
+  lag16: "16-frame mean",
+  local: "Recent average",
+  transport: "2D transport",
+  observer: "Local residual",
+  damped: "Damped trend",
+  ...names,
+};
+
+export function DeviceCard() {
+  const a = index?.records[0];
+  if (!a) return null;
+  return (
+    <a className="panel stack studylink" href={href(a.id)}>
+      <span className="meta">P5 · MAST · Target heat flux</span>
+      <h2>Can we forecast the next ten frames?</h2>
+      <p>
+        {a.medians
+          ? "Across " +
+            a.total +
+            " discharges, median absolute peak error went from " +
+            pct(a.medians.original.peak) +
+            " to " +
+            pct(a.medians.repair.peak) +
+            ". The forecast beat a no-change prediction on both metrics in " +
+            a.beats +
+            " cases."
+          : "The lab committed forecasts for " +
+            a.total +
+            " discharges before opening the next measurements."}
+      </p>
+      <div className="inline spread">
+        <span className="trialstate">{status(a)}</span>
+        <strong>
+          Inspect the shots <ChevronRight size={16} />
+        </strong>
+      </div>
+    </a>
+  );
+}
+
+function Table({
+  data,
+  absolute,
+}: {
+  data: Record<Method, Values>;
+  absolute?: boolean;
+}) {
+  return (
+    <table>
+      <thead>
+        <tr>
+          <th>Model</th>
+          <th>{absolute ? "|Peak|" : "Peak"} error</th>
+          <th>RMSE</th>
+          <th>Scaled RMS</th>
+        </tr>
+      </thead>
+      <tbody>
+        {methods.map((k) => (
+          <tr key={k}>
+            <th scope="row">{names[k]}</th>
+            <td>{pct(data[k].peak)}</td>
+            <td>{fmt(data[k].rmse)}</td>
+            <td>{data[k].scaled.toFixed(2)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function Chart({ p }: { p: Pulse }) {
+  const [base, compare] = useState<"original" | "persistence" | "both">("both");
+  const [point, pick] = useState(p.repair.indexOf(Math.max(...p.repair)));
+  const x = p.x,
+    rows = p.rows || [],
+    means = rows.map((r) => r[1]),
+    hi = rows.map((r) => r[1] + r[2]),
+    lo = rows.map((r) => r[1] - r[2]);
+  const top = Math.max(
+      ...hi,
+      ...p.repair,
+      ...p.original,
+      ...p.persistence,
+      0.001,
+    ),
+    bottom = Math.min(0, ...lo, ...p.repair, ...p.original, ...p.persistence);
+  const X = (i: number) =>
+      70 + (518 * (x[i] - x[0])) / (x[x.length - 1] - x[0]),
+    Y = (v: number) => 255 - (220 * (v - bottom)) / (top - bottom);
+  const path = (a: number[]) =>
+    a.map((v, i) => X(i).toFixed(2) + "," + Y(v).toFixed(2));
+  return (
+    <div className="fluxplot">
+      <div className="small fluxkey">
+        <span>━ Measured ± SD</span>
+        <span>┄ 1D model</span>
+        <span style={{ color: "#a798ff" }}>┄ No change</span>
+        <span>━ Forecast</span>
+      </div>
+      <svg
+        viewBox="0 0 640 314"
+        role="img"
+        aria-label={
+          "Target heat flux in megawatts per square metre for discharge " +
+          p.shot
+        }
+        onPointerMove={(e) => {
+          const box = e.currentTarget.getBoundingClientRect();
+          const pos = ((e.clientX - box.left) * 640) / box.width;
+          pick(
+            x.reduce(
+              (i, _, j) =>
+                Math.abs(X(j) - pos) < Math.abs(X(i) - pos) ? j : i,
+              0,
+            ),
+          );
+        }}
+      >
+        <text x="69" y="19">
+          MW/m²
+        </text>
+        {[0, 0.25, 0.5, 0.75, 1].map((t) => {
+          const v = bottom + (top - bottom) * t,
+            i = Math.round(t * (x.length - 1));
+          return (
+            <g key={t}>
+              <path d={"M70 " + Y(v) + "H588"} stroke="var(--line)" />
+              <text x="59" y={Y(v) + 6} textAnchor="end">
+                {v.toFixed(2)}
+              </text>
+              <text x={X(i)} y="279" textAnchor="middle">
+                {x[i].toFixed(0)}
+              </text>
+            </g>
+          );
+        })}
+        <text x="329" y="309" textAnchor="middle">
+          Target radius (mm)
+        </text>
+        {rows.length > 0 && (
+          <polygon
+            points={[...path(hi), ...path(lo).reverse()].join(" ")}
+            fill="var(--green)"
+            opacity=".15"
+          />
+        )}
+        {[
+          ["original", p.original, "var(--light)"],
+          ["persistence", p.persistence, "#a798ff"],
+          ["measured", means, "var(--green)"],
+          ["repair", p.repair, "var(--hot)"],
+        ].map(
+          ([key, v, color]) =>
+            (key === base ||
+              base === "both" ||
+              key === "repair" ||
+              key === "measured") && (
+              <polyline
+                key={key as string}
+                points={path(v as number[]).join(" ")}
+                fill="none"
+                stroke={color as string}
+                strokeWidth={key === "repair" ? 2.7 : 2}
+                strokeDasharray={
+                  key === "original"
+                    ? "7 4"
+                    : key === "persistence"
+                      ? "3 3"
+                      : undefined
+                }
+              />
+            ),
+        )}
+        <path
+          d={"M" + X(point) + " 34V255"}
+          stroke="var(--light)"
+          opacity=".65"
+        />
+        <circle cx={X(point)} cy={Y(p.repair[point])} r="5" fill="var(--hot)" />
+      </svg>
+      <input
+        type="range"
+        min={0}
+        max={x.length - 1}
+        aria-label="Target radius"
+        value={point}
+        onChange={(e) => pick(+e.currentTarget.value)}
+      />
+      <div className="small">
+        {x[point].toFixed(1)} mm · Forecast {fmt(p.repair[point])}
+        {means.length > 0 && " · Measured " + fmt(means[point])} MW/m²
+      </div>
+      <div className="tabs">
+        {(["both", "original", "persistence"] as const).map((k) => (
+          <button
+            key={k}
+            className={base === k ? "sel" : ""}
+            aria-pressed={base === k}
+            onClick={() => compare(k)}
+          >
+            {k === "both" ? "Both baselines" : names[k]}
+          </button>
+        ))}
+      </div>
+      {p.stats && (
+        <Table
+          data={
+            Object.fromEntries(
+              methods.map((k) => [
+                k,
+                {
+                  peak: p.stats![k].peakError,
+                  rmse: p.stats![k].rmse,
+                  scaled: p.stats![k].weightedRms,
+                },
+              ]),
+            ) as Record<Method, Values>
+          }
+        />
+      )}
+    </div>
+  );
+}
+
+// Interpolate the actual free-boundary solver grid in R and Z.
+function Equilibrium({ g }: { g: GS }) {
+  const { coarse: c, fine: f } = g.native;
+  const paths = useMemo(() => {
+    const a = g.grid,
+      n = a.length - 1;
+    return Array.from({ length: 13 }, (_, i) => {
+      const h = f.edge + ((f.axis - f.edge) * (i - 2)) / 11;
+      let d = "";
+      for (let u = 0; u < n; u++)
+        for (let v = 0; v < n; v++) {
+          const vertices = [
+            [u, v],
+            [u + 1, v],
+            [u + 1, v + 1],
+            [u, v + 1],
+          ];
+          const hits: string[] = [];
+          vertices.forEach(([x, y], j) => {
+            const [s, t] = vertices[(j + 1) % 4],
+              b = a[x][y],
+              e = a[s][t];
+            if (b < h !== e < h) {
+              const w = (h - b) / (e - b);
+              hits.push(
+                (((x + w * (s - x)) * 190) / n).toFixed(2) +
+                  "," +
+                  (((n - y - w * (t - y)) * 400) / n).toFixed(2),
+              );
+            }
+          });
+          if (
+            hits.length === 4 &&
+            vertices.reduce((sum, [x, y]) => sum + a[x][y], 0) / 4 < h ===
+              a[u][v] < h
+          )
+            hits.push(hits.shift()!);
+          for (let i = 1; i < hits.length; i += 2)
+            d += "M" + hits[i - 1] + "L" + hits[i];
+        }
+      return d;
+    });
+  }, [g, f]);
+  return (
+    <section className="panel stack">
+      <span className="meta">FreeGS · Reference equilibrium</span>
+      <h2>Where does the plasma sit?</h2>
+      <div className="devicegrid">
+        <svg
+          viewBox="0 0 190 400"
+          role="img"
+          aria-label="Poloidal magnetic flux contours on the fine MAST equilibrium grid"
+        >
+          {paths.map((d, i) => (
+            <path
+              key={i}
+              d={d}
+              fill="none"
+              stroke={i === 2 ? "var(--hot)" : "var(--green)"}
+              opacity={i < 2 ? 0.32 : i === 2 ? 1 : 0.76}
+              strokeWidth={i === 2 ? 2.8 : 1.55}
+            />
+          ))}
+        </svg>
+        <div className="stack">
+          <p>
+            The orange contour follows the boundary flux in a free-boundary MAST
+            reference calculation. Green lines trace other surfaces of equal
+            magnetic flux.
+          </p>
+          <p>
+            The enclosed volume changed by{" "}
+            <b>{pct(g.diagnostics.volumeChange)}</b> between grids. This checks
+            the calculation at finer resolution. It does not reconstruct the
+            selected discharge.
+          </p>
+        </div>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Grid</th>
+            <th>Volume</th>
+            <th>Poloidal β</th>
+            <th>Iterations</th>
+          </tr>
+        </thead>
+        <tbody>
+          {[c, f].map((m) => (
+            <tr key={m.mesh}>
+              <th>{m.mesh}²</th>
+              <td>{fmt(m.volumeM3)} m³</td>
+              <td>{m.betaP.toFixed(4)}</td>
+              <td>{m.iterations}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <a
+        className="link"
+        href={"https://github.com/freegs-plasma/freegs/tree/" + g.revision}
+      >
+        FreeGS source ↗
+      </a>
+    </section>
+  );
+}
+function Study({ r }: { r: Report }) {
+  const [i, choose] = useState(0),
+    p = r.pulses[i],
+    a = r.entry,
+    gs = r.engines.freegs,
+    plant = r.engines.process,
+    h = plant.native,
+    d = plant.diagnostics;
+  const records = (rev: string, folder: string) =>
+    "https://raw.githubusercontent.com/stubbi/ignition/" +
+    rev +
+    "/device/" +
+    folder +
+    "/" +
+    r.id +
+    ".json";
+  const [filtered, filter] = useState(false);
+  const failed = r.pulses.filter((x) => x.status && x.status !== "passed");
+  const label =
+    a.status === "sealed"
+      ? "Awaiting measurements"
+      : a.status === "passed"
+        ? "All discharges passed"
+        : "Cohort did not pass";
+  return (
+    <>
+      <div className="eyebrow">
+        <i />
+        MAST · {label}
+      </div>
+      <h1 className="trialtitle">Can we forecast the next ten frames?</h1>
+      <p className="lead">
+        {a.medians
+          ? "The forecast passed " +
+            a.passed +
+            " of " +
+            a.total +
+            " unseen discharges. Median absolute peak error fell from " +
+            pct(a.medians.original.peak) +
+            " to " +
+            pct(a.medians.repair.peak) +
+            "."
+          : "Predictions are public. The independent job will compare them with the next ten infrared frames."}{" "}
+        This test uses recent observations of the same pulse to predict heat
+        arriving at the outer divertor target.
+      </p>
+      <div className="columns">
+        <article className="stack">
+          <section className="panel stack flux" id="device-pulse">
+            <div className="inline spread">
+              <span className="meta">Outer strike point · AIR</span>
+              <select
+                aria-label="Select discharge"
+                value={i}
+                onChange={(e) => choose(+e.target.value)}
+              >
+                {r.pulses.map((q, j) => (
+                  <option value={j} key={q.shot}>
+                    MAST {q.shot}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <h2>Discharge {p.shot}</h2>
+            <p>
+              History ends at {(p.end * 1000).toFixed(2)} ms.
+              {p.times &&
+                " The target is the mean from " +
+                  (1000 * p.times[0]).toFixed(2) +
+                  " to " +
+                  (1000 * p.times[9]).toFixed(2) +
+                  " ms."}{" "}
+              {p.status &&
+                (p.status === "passed" ? "Passed. " : "Did not pass. ")}
+              {p.stats &&
+                (p.beatsPersistence
+                  ? "Beat no change on both measures."
+                  : "Did not beat no change on both measures.")}
+            </p>
+            <Chart key={i} p={p} />
+            <p className="small">
+              Peak error is signed. RMSE uses MW/m² at every radius. The shaded
+              band shows one sample standard deviation over the next ten frames.
+              Scaled RMS divides each residual by that local variation, which
+              includes changes in the plasma as well as measurement noise.
+            </p>
+          </section>
+          {a.medians && (
+            <section className="panel stack">
+              <span className="meta">All {a.total} discharges · Medians</span>
+              <h2>{label}</h2>
+              <div className="fluxstats">
+                {[
+                  [a.passed, "Passed"],
+                  [a.improved, "Beat 1D"],
+                  [a.beats, "Beat no change"],
+                ].map(([value, name]) => (
+                  <div key={name}>
+                    <b>
+                      {value} / {a.total}
+                    </b>
+                    <span>{name}</span>
+                  </div>
+                ))}
+              </div>
+              <Table data={a.medians} absolute />
+              <p>
+                To pass, a forecast must beat the 1D model on both absolute peak
+                error and profile RMSE, stay within 20% of the measured peak and
+                have scaled RMS at most 2. Every discharge must pass for a
+                cohort pass.
+              </p>
+              <p>
+                The harder comparison repeats the preceding ten-frame mean. It
+                tests how much the model adds when the target is already being
+                observed. Beating this baseline on both metrics is reported
+                separately.
+              </p>
+            </section>
+          )}
+          <section className="panel stack">
+            <span className="meta">
+              Development · {r.model.folds.length} discharges
+            </span>
+            <h2>{models[a.winner]} won on development data</h2>
+            <p>
+              The calibrated 1D model spreads heat from a fitted source. The 2D
+              model also accounts for conduction and losses. Both use a surface
+              coordinate calibrated on past frames.
+            </p>
+            {a.winner === "assimilation" && (
+              <p>
+                The winning method corrects the 2D profile using the average
+                discrepancy over 16 frames. A short-term trend carries more
+                weight where it rises above recent fluctuations. Most of the
+                signal comes from recent observations.
+              </p>
+            )}
+            <p>
+              Each candidate had access to 32 past frames. The selection loss
+              adds absolute fractional peak error to profile RMSE divided by the
+              measured peak, averaged over development shots. Lower is better.
+              Baselines are listed for comparison.
+            </p>
+            <details>
+              <summary>Compare candidate losses</summary>
+              <table>
+                <tbody>
+                  {Object.entries(r.model.losses)
+                    .sort((a, b) => a[1] - b[1])
+                    .map(([k, v]) => (
+                      <tr key={k}>
+                        <th scope="row">{models[k]}</th>
+                        <td>{v.toFixed(4)}</td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+              <p>
+                Development only · {r.model.folds.map((f) => f.shot).join(", ")}
+              </p>
+            </details>
+            <details>
+              <summary>Agent hypothesis and review</summary>
+              <p>{r.plan.hypothesis}</p>
+              <p>{r.plan.limitations}</p>
+              <h3>Reviewer’s challenge</h3>
+              <p>{r.audit.objection}</p>
+              <p>{r.audit.next}</p>
+            </details>
+            <details>
+              <summary>Inspect the agent’s adapter and bindings</summary>
+              {Object.entries(r.plan.adapter).map(([k, v]) => (
+                <div key={k}>
+                  <p>AIR · {k}</p>
+                  <pre>{v}</pre>
+                </div>
+              ))}
+              {r.plan.engines.map((e) => (
+                <div key={e.name}>
+                  <p>
+                    {e.name} · {e.quantity} ({e.unit})
+                  </p>
+                  <pre>{e.configure}</pre>
+                  <pre>{e.reduce}</pre>
+                </div>
+              ))}
+              <p>Candidate forecast</p>
+              <pre>{r.plan.observer}</pre>
+            </details>
+          </section>
+          <Equilibrium g={gs} />
+          <section className="panel stack">
+            <span className="meta">UKAEA PROCESS · Reference plant</span>
+            <h2>How much power stays in the plant?</h2>
+            <p>
+              The integrated systems model evaluated a published large tokamak
+              example once. The electrical balance closes arithmetically. The
+              model logged <b>{d.errors} errors</b>. This run cannot establish a
+              viable design or predict the performance of MAST.
+            </p>
+            <div className="fluxstats">
+              {[
+                [h.grossMW, "Gross"],
+                [h.recircMW, "Recirculated"],
+                [h.netMW, "Net"],
+              ].map(([v, k]) => (
+                <div key={k}>
+                  <b>{Number(v).toFixed(1)}</b>
+                  <span>{k} MW</span>
+                </div>
+              ))}
+            </div>
+            <details>
+              <summary>Read solver diagnostics</summary>
+              <pre>
+                {[...d.messages, ...d.numeric].join("\n\n") ||
+                  "No native warnings recorded."}
+              </pre>
+            </details>
+            <a
+              className="link"
+              href={"https://github.com/ukaea/PROCESS/tree/" + plant.revision}
+            >
+              PROCESS source ↗
+            </a>
+          </section>
+        </article>
+        <aside className="stack">
+          <section className="panel stack">
+            <div className="inline spread">
+              <h2>Discharge log</h2>
+              {failed.length > 0 && (
+                <button
+                  className="link"
+                  aria-pressed={filtered}
+                  onClick={() => filter(!filtered)}
+                >
+                  {filtered ? "Show all" : "Only misses"}
+                </button>
+              )}
+            </div>
+            <div className="pulse-list">
+              <div>
+                <span>Shot</span>
+                <span>Peak error</span>
+                <span>Scaled RMS</span>
+              </div>
+              {r.pulses.map((q, j) =>
+                filtered && q.status === "passed" ? null : (
+                  <button
+                    key={q.shot}
+                    aria-pressed={i === j}
+                    aria-label={
+                      "Show discharge " + q.shot + ", " + (q.status || "sealed")
+                    }
+                    onClick={() => {
+                      choose(j);
+                      document
+                        .getElementById("device-pulse")
+                        ?.scrollIntoView({ block: "start" });
+                    }}
+                  >
+                    <span>
+                      <i
+                        className={
+                          q.status === "passed"
+                            ? "pass"
+                            : q.status
+                              ? "miss"
+                              : ""
+                        }
+                      />
+                      {q.shot}
+                    </span>
+                    <span>{q.stats ? pct(q.stats.repair.peakError) : "—"}</span>
+                    <span>
+                      {q.stats ? q.stats.repair.weightedRms.toFixed(2) : "—"}
+                    </span>
+                  </button>
+                ),
+              )}
+            </div>
+            {a.medians && (
+              <div className="small">
+                <i className="pass" />
+                Pass &nbsp; <i className="miss" />
+                Miss · Select a row to compare profiles
+              </div>
+            )}
+          </section>
+          <section className="panel stack">
+            <h2>What this tests</h2>
+            <p>
+              Each discharge comes from an experimental archive. The lab
+              committed its forecasts to GitHub before retrieving the next time
+              block. The test measures short-term prediction with access to the
+              pulse history.
+            </p>
+            <p>
+              FreeGS and PROCESS run as separate reference calculations. Neither
+              supplies the heat forecast. The original 37% miss on TCV involved
+              a different quantity, parallel heat flux after magnetic field
+              reversal. That question remains open.
+            </p>
+            <a className="smalllink" href="#validation">
+              TCV field reversal <ChevronRight />
+            </a>
+            <a className="smalllink" href="#problem/P5">
+              P5 · Exhaust heat <ChevronRight />
+            </a>
+          </section>
+          <section className="panel stack">
+            <h2>Reproduce the study</h2>
+            <p>
+              {r.credit} The runner converts radius to millimetres and averages
+              target frames. Derived profiles share the source licence.
+            </p>
+            <a className="smalllink" href={r.plan.source}>
+              FAIR-MAST archive ↗
+            </a>
+            <a className="smalllink" href={r.license}>
+              CC BY-SA 4.0 ↗
+            </a>
+            <a
+              className="smalllink"
+              href={repo + "/tree/" + r.code + "/lab/device"}
+            >
+              Study code and protocol ↗
+            </a>
+            <a className="smalllink" href={records(r.sealed, "locks")}>
+              Frozen predictions · JSON ↗
+            </a>
+            {r.scoreRun && (
+              <a className="smalllink" href={records(r.revision, "scores")}>
+                Observations and scores · JSON ↗
+              </a>
+            )}
+            <a className="smalllink" href={repo + "/actions/runs/" + a.run}>
+              Forecast run ↗
+            </a>
+            {r.scoreRun && r.scoreRun !== a.run && (
+              <a
+                className="smalllink"
+                href={repo + "/actions/runs/" + r.scoreRun}
+              >
+                Scoring run ↗
+              </a>
+            )}
+            <a className="smalllink" href={"/api/device/" + r.id + ".json"}>
+              Report data · JSON ↗
+            </a>
+          </section>
+        </aside>
+      </div>
+    </>
+  );
+}
+function Load({ a }: { a: Entry }) {
+  const [record, show] = useState<Report>(),
+    [error, fail] = useState(false);
+  useEffect(() => {
+    const ctrl = new AbortController();
+    fetch("/api/device/" + a.id + ".json?rev=" + index?.revision, {
+      signal: ctrl.signal,
+    })
+      .then((response) => {
+        if (!response.ok) throw Error();
+        return response.json();
+      })
+      .then((data) => {
+        if (data.id !== a.id || data.entry.status !== a.status) throw Error();
+        show(data);
+      })
+      .catch(() => {
+        if (!ctrl.signal.aborted) fail(true);
+      });
+    return () => ctrl.abort();
+  }, [a]);
+  return record ? (
+    <Study r={record} />
+  ) : error ? (
+    <p>
+      Unable to load the report.{" "}
+      <a className="link" href={repo + "/tree/lab-publications/device"}>
+        View evidence on GitHub ↗
+      </a>
+    </p>
+  ) : (
+    <p>Loading predictions and measurements…</p>
+  );
+}
+export function Device({ id }: { id?: string }) {
+  const a = index?.records.find((q) => q.id === id);
+  return (
+    <div className="shell sub discovery validation device">
+      <div className="crumb">
+        <a href="#discovery">Research priorities</a>
+        <ChevronRight size={16} />
+        <a href="#device">Device lab</a>
+      </div>
+      {a ? (
+        <Load key={a.id} a={a} />
+      ) : (
+        <>
+          <h1 className="trialtitle">
+            Device lab<span>.</span>
+          </h1>
+          <p className="lead">
+            Agents write data adapters and connect physics models. An
+            independent review comes before the run. The lab publishes the
+            forecasts before opening the test observations.
+          </p>
+          <div className="columns">
+            <article className="stack">
+              {id && <p>Unknown device study.</p>}
+              {index?.records.map((e) => (
+                <a
+                  className="panel stack studylink"
+                  key={e.id}
+                  href={href(e.id)}
+                >
+                  <span className="meta">MAST · {status(e)}</span>
+                  <h2>{e.title}</h2>
+                  <strong>
+                    Inspect study <ChevronRight />
+                  </strong>
+                </a>
+              ))}
+              {index?.queue.map((q) => (
+                <a
+                  className="panel stack studylink"
+                  key={q.id}
+                  href={
+                    repo +
+                    "/blob/lab-publications/device/plans/" +
+                    q.id +
+                    ".json"
+                  }
+                >
+                  <span className="meta">
+                    {q.verdict === "review"
+                      ? "Awaiting review"
+                      : q.verdict === "return"
+                        ? "Returned"
+                        : "Queued"}
+                  </span>
+                  <h2>{q.title}</h2>
+                  <p>{q.shots.length} discharges</p>
+                </a>
+              ))}
+            </article>
+            <aside className="panel stack">
+              <h2>{index?.available || 0} candidate discharges</h2>
+              <p>
+                The inventory uses UKAEA FAIR-MAST metadata only. The runner
+                checks measurements after a plan is approved. A compatible
+                header alone cannot guarantee usable data.
+              </p>
+              <a className="smalllink" href="/api/device.json">
+                Candidate metadata ↗
+              </a>
+              <a className="smalllink" href={index?.protocol}>
+                Study protocol ↗
+              </a>
+              <a
+                className="smalllink"
+                href={repo + "/actions/workflows/device.yml"}
+              >
+                Execution history ↗
+              </a>
+            </aside>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

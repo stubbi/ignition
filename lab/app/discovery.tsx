@@ -9,6 +9,7 @@ import {
 import { lab, repo } from "../lib/journal";
 import { find } from "../lib/atlas";
 
+import { DeviceCard, type DeviceIndex } from "./device";
 import { TestCard, type Index } from "./validation";
 import { Transfer, type Plan, type Evidence, type Profiles } from "./transfer";
 type Change = {
@@ -101,6 +102,7 @@ type Trial = {
   }[];
 };
 export type Discoveries = {
+  device?: DeviceIndex;
   validation?: Index;
   code: string;
   revision: string;
@@ -264,6 +266,7 @@ function AgendaChoice() {
 export function DiscoveryLine() {
   if (!d) return null;
   const s = studies[0];
+  const device = d.device?.records[0];
   return (
     <a className="labline discoveryline" href="#discovery">
       <span className="inline">
@@ -271,7 +274,11 @@ export function DiscoveryLine() {
         Research priorities
       </span>
       <span>
-        {s ? s.focus + " · " + s.title : "Which gaps block a working pilot?"}
+        {device && (!s?.run || +s.run < +device.run)
+          ? "P5 · Heat flux forecasts on " + device.total + " MAST discharges"
+          : s
+            ? s.focus + " · " + s.title
+            : "Which gaps block a working pilot?"}
       </span>
       <strong>
         Explore experiments <ChevronRight />
@@ -290,6 +297,11 @@ export function LinkedTrials({ node }: { node: string }) {
   return (
     <div className="panel stack">
       <h3>Agent-designed experiments</h3>
+      {node === "P5" && d?.device?.records[0] && (
+        <a className="smalllink" href={"#device/" + d.device.records[0].id}>
+          MAST heat forecasts <ChevronRight />
+        </a>
+      )}
       {node === "P5" && !!d?.validation?.datasets.length && (
         <a className="smalllink" href="#validation">
           Held-out heat flux tests <ChevronRight />
@@ -450,10 +462,16 @@ function StudyList() {
         <h2>New experiments</h2>
         <span className="small">
           {(d?.total || 0) +
+            (d?.device?.records.filter((x) => x.status !== "sealed").length ||
+              0) +
             (d?.validation?.records.filter((x) => x.status !== "sealed")
               .length || 0)}{" "}
           reported ·{" "}
           {(d?.waiting || 0) +
+            (d?.device?.queue.filter((x) => x.verdict !== "return").length ||
+              0) +
+            (d?.device?.records.filter((x) => x.status === "sealed").length ||
+              0) +
             (d?.validation?.queue.filter((x) => x.audit?.verdict !== "return")
               .length || 0) +
             (d?.validation?.records.filter((x) => x.status === "sealed")
@@ -470,6 +488,17 @@ function StudyList() {
           onChange={(e) => search(e.target.value)}
         />
       )}
+      {(!query ||
+        "p5 mast forecast pulse device held-out heat flux validation discharge process freegs".includes(
+          query.trim().toLowerCase(),
+        )) &&
+        (d?.device?.records.length ? (
+          <DeviceCard />
+        ) : (
+          <a className="smalllink" href="#device">
+            Device lab <ChevronRight />
+          </a>
+        ))}
       {(!query ||
         "p5 held-out heat flux validation tcv-x23 field repair".includes(
           query.trim().toLowerCase(),

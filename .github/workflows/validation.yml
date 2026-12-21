@@ -8,6 +8,7 @@ permissions: {contents: read}
 concurrency:
   group: research-checks
   cancel-in-progress: false
+  queue: max
 
 jobs:
   forecast:

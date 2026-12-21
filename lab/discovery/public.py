@@ -28,6 +28,8 @@ def export(api,ledger,code,revision):
               profiles=transport.measurements(),profileSha=transport.SHA,
               studies=summaries,latest=records[:6],issues=issues[-24:],total=len(found),waiting=len(pending),
               protocol="https://github.com/stubbi/ignition/blob/main/lab/discovery/PROTOCOL.md")
+    from lab.device import public as device
+    data["device"]=device.export(api,ledger,revision)
     data["validation"]=validation.export(api,ledger,revision)
     (api/"discovery.json").write_text(runner.encode(data))
     return data

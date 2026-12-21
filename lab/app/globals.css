@@ -2451,3 +2451,58 @@ a.code:hover {
   min-width: 0;
   padding-inline: 3px;
 }
+.device select {
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  padding: 9px 14px;
+  font: inherit;
+  font-size: .9rem;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.device .fluxplot .tabs {
+  margin: 20px 0 10px;
+}
+.device .fluxplot svg { margin-top: 20px; }
+.device .inline.spread {flex-wrap: wrap;}
+.pulse-list > * {
+  display:grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  align-items:center;
+  text-align:right;
+  font-variant-numeric:tabular-nums;
+  width:100%;
+  border-bottom:1px solid var(--line);
+  padding:11px 6px;
+  font-size:.91rem;
+}
+.pulse-list > div { color:var(--light); font-size:.79rem; }
+.pulse-list > * span:first-child {text-align:left}
+.pulse-list button[aria-pressed=true],.pulse-list button:hover {
+  background:#ff743611;
+  color:var(--hot);
+}
+.device i.pass,.device i.miss {
+  display:inline-block;
+  background:var(--green);
+  width:7px;
+  height:7px;
+  margin-right:9px;
+  border-radius:50%;
+  vertical-align:middle;
+}
+.device i.miss {background:var(--hot)}
+.devicegrid {display:grid;grid-template-columns:minmax(100px,32%) 1fr;gap:6%;align-items:center}
+.devicegrid svg{width:100%;max-height:335px;background:var(--bg);border:1px solid var(--line)}
+.device .panel b {color:var(--text);font-weight:550}
+.device table th[scope=row] {color:var(--text)}
+@media(max-width:550px){
+ .devicegrid{display:flex;flex-direction:column;gap:16px}
+ .devicegrid svg{max-height:270px}
+ .device table {font-size:.77rem}
+ .device .fluxplot .tabs button {font-size:.76rem}
+ .device .trialtitle {font-size:2rem}
+ .device .pulse-list>*{font-size:.82rem}
+ .device .pulse-list>div{font-size:.73rem}
+}

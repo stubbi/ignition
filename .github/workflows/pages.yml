@@ -9,7 +9,7 @@ on:
     - cron: "*/10 * * * *"
   workflow_dispatch:
   workflow_run:
-    workflows: ["Research checks", "Discovery lab", "Validation lab", "Device lab"]
+    workflows: ["Research checks", "Discovery lab", "Validation lab", "Device lab", "Device inventory"]
     types: [completed]
     branches: [main]
   repository_dispatch:

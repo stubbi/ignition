@@ -59,3 +59,50 @@ def test_temporal_scoring_on_all_points_and_no_overlap():
                     dict(frames=raw["frames"][:-1]),dict(frames=[[0.]*24]*10)):
         with pytest.raises(ValueError):
             score(dict(raw,**changes))
+
+
+def test_scout_and_public_index_exclude_reserved_shots(tmp_path):
+    import json
+    from lab.device import public
+    api=tmp_path/"api"
+    api.mkdir()
+    ledger=tmp_path/"ledger"
+    root=ledger/"device"
+    index=public.export(api,ledger,"a"*40)
+    raw=json.loads((api/"device.json").read_text())
+    ids=[v["shot"] for v in raw["candidates"]]
+    assert len(set(ids))==index["available"]>0
+    assert not set(ids)&(set(c.FIRST)|c.EXPOSED)
+    run.write(root/"plans",NAME,dict(A,shots=ids[:1]))
+    pending=public.export(api,ledger,"b"*40)
+    assert pending["available"]==len(ids)-1 and pending["queue"][0]["verdict"]=="review"
+    assert not list((api/"device").glob("*.json"))
+    run.write(root/"audits",NAME,dict(B,verdict="return"))
+    assert public.export(api,ledger,"c"*40)["available"]==len(ids)-1
+
+
+def test_device_report_preserves_negative_samples_and_sealed_state():
+    from lab.device import public
+    p=dict(shot=29600,x=list(range(24)),end=31,dt=1,indices=list(range(32)),checks={},
+           original=[1.0]*24,repair=[1.5]*24,persistence=[1.55]*24)
+    raw=dict(shot=p["shot"],times=list(range(32,42)),indices=list(range(32,42)),
+             frames=[[-.5+.1*(-1)**i]+[1.5+.1*(-1)**i]*23 for i in range(10)])
+    lock=dict(id=NAME,plan=A,pulses=[p],model=dict(winner="agent"),run="1234",audit=B,
+              code="a"*40,engines={},credit=c.CREDIT,license=c.LICENCE)
+    entry,doc=public.report(lock,None,"a"*40)
+    assert entry["status"]=="sealed" and "rows" not in doc["pulses"][0]
+    score=record.evaluate(lock,[raw],"b"*40,"12345")
+    entry,doc=public.report(lock,score,"c"*40)
+    assert doc["pulses"][0]["rows"][0][1]==-.5
+    assert entry["passed"]==0 and entry["status"]!="passed"
+    assert entry["medians"]["repair"]["scaled"]>2
+
+
+def test_scout_rejects_non_metadata_and_duplicate_or_oversized_headers():
+    from lab.device import inventory
+    catalog=c.read(c.HERE/"catalog.json",150000)
+    first=catalog["candidates"][0]
+    assert len(inventory.validate(catalog,{first["shot"]})["candidates"])==len(catalog["candidates"])-1
+    for bad in ([first,first],[dict(first,chunks=[1000000,1])],[dict(first,q=[4])]):
+        with pytest.raises(ValueError):
+            inventory.validate(dict(catalog,candidates=bad),set())

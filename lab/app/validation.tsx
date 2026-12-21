@@ -524,6 +524,22 @@ function Report({
           ) : (
             <p>The public forecast is awaiting comparison.</p>
           )}
+          {lab.discovery?.device?.records.length ? (
+            <a
+              className="panel stack studylink"
+              href={"#device/" + lab.discovery.device.records[0].id}
+            >
+              <span className="meta">Separate experiment · MAST</span>
+              <h2>Predict the next ten frames</h2>
+              <p>
+                The device lab tests a short-horizon surface heat forecast. The
+                reversal question remains open.
+              </p>
+              <strong>
+                Compare forecasts <ChevronRight />
+              </strong>
+            </a>
+          ) : null}
           <section className="panel stack">
             <span className="meta">Model selection · Development only</span>
             <h2>{label[l.winner]} won the comparison</h2>
