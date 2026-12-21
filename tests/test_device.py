@@ -164,8 +164,9 @@ def test_native_solver_reference_and_failure_modes():
         cases=native.controls()+[([.5,-1.,2.,.5,.4,.3,-1.,2.],1.6)]
         results=[]
         for j,(v,t) in enumerate(cases):
+            assert .05<=t<=3
             if 3<=j<6:
-                rate=4*math.sin(math.pi/(2*len(v)))**2
+                rate=4*math.sin(3*math.pi/(2*len(v)))**2
                 y=[x*math.exp(-(rate+leak)*t) for x in v]
             else:
                 y=native.exact(v,t,leak)

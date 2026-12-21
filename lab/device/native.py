@@ -135,9 +135,14 @@ def exact(u,tau,leak):
     return z
 
 
+# Fix the continuum time while respecting every driver call's 0.05 to 3.0 range.
+GRID_TIME=.0006
+MODE=3
+
+
 def controls():
     return [([2.5]*8,.3),([(-1.)**i for i in range(31)],2.1),
-            ([1.]+[0.]*47,1.3)]+[([math.cos(math.pi*(i+.5)/n) for i in range(n)],.03*n*n)
+            ([1.]+[0.]*47,1.3)]+[([math.cos(MODE*math.pi*(i+.5)/n) for i in range(n)],GRID_TIME*n*n)
                                     for n in (16,32,64)]
 
 
@@ -149,9 +154,9 @@ def assess(m,cases,values):
     for j,((v,tau),y) in enumerate(zip(cases,values)):
         require(len(y)==len(v) and all(number(u) for u in y),"Bad native profile")
         if 3<=j<6:
-            rate=4*math.sin(math.pi/(2*len(v)))**2
+            rate=4*math.sin(MODE*math.pi/(2*len(v)))**2
             target=[x*math.exp(-(rate+leak)*tau) for x in v]
-            error=max(abs(w-x*math.exp(-math.pi**2*.03-leak*tau)) for x,w in zip(v,y))
+            error=max(abs(w-x*math.exp(-(MODE*math.pi)**2*GRID_TIME-leak*tau)) for x,w in zip(v,y))
             grids.append(dict(n=len(v),error=error))
         else:
             target=exact(v,tau,leak)
