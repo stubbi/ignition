@@ -1,0 +1,82 @@
+{
+  "id": "fuel-cycle-dynamic-tbr-headroom",
+  "focus": "P8",
+  "consumer": "G5",
+  "extends": "",
+  "title": "Dynamic tritium-breeding headroom under inventory and availability constraints",
+  "bottleneck": "P8 outranks two credible alternatives for this experiment. P5 exhaust-surface survival can directly limit pulse length and availability, but its edge-transport model and plate geometry are not fixed, so a scalar scenario test would hide the dominant uncertainty. P4 buildable coils can force blanket and maintenance-space redesign, but its checker and engineering limits are also unsettled. P8 is selected because a blanket TBR above one can still fail to support sustained pilot operation when start-up inventory, plant availability, processing losses, radioactive decay, and inventory for a successor plant are coupled. That coupling can reverse a G5 decision even when the neutronics design appears adequate. The ranking is uncertain: if measured divertor lifetime makes the assumed availability impossible, P5 becomes the prior bottleneck; if coil clearances remove blanket volume, P4 sets achievable TBR first.",
+  "question": "For a steady annualized deuterium-tritium mass balance, does each declared combination of achievable TBR, availability, full-power burn rate, fractional non-decay loss, start-up inventory, doubling time, and tritium half-life retain nonnegative TBR headroom after replacing the plant inventory on schedule?",
+  "hypothesis": "Every declared case has dynamic TBR headroom greater than or equal to zero; equivalently, its assumed achievable TBR meets the annualized self-sufficiency, decay, loss, and fleet-doubling requirement.",
+  "decision": "If any case fails, G5 cannot treat a neutronics TBR target as sufficient fuel-cycle evidence: the pilot design must either reduce held inventory and losses, raise availability or achievable TBR, lengthen doubling time, or explicitly waive successor-plant inventory production. If all cases survive, these annualized constraints do not overturn the declared P8 designs, although transient processing and reserve-inventory tests remain required.",
+  "method": "Let A be availability (dimensionless), B the full-power tritium burn rate (kg/yr), L the non-decay loss per kg burned (dimensionless), I the start-up inventory to be reproduced (kg), D the allowed doubling time (yr), H the tritium half-life (yr), and T the achievable breeding ratio. The annual burn is A B. Breeding must cover burn, losses, decay of the held inventory, and production of one additional start-up inventory in D years. Therefore T_required = 1 + L + [(ln 2/H) I + I/D]/(A B), and the returned contrast is h = T - T_required. The threshold h = 0 is the exact mass-balance boundary. The control sets T=1, L=0, I=0, A=B=D=1, giving h=0 analytically. All case values are illustrative assumptions, not measurements. The 168 kg/yr full-power burn value is a rounded stoichiometric scale for 3 GW fusion power; the inventory, TBR, availability, loss, and doubling-time values are scenarios. The cited primary study is used only as evidence that a 13-subsystem residence-time model found 2.96 kg initial inventory and TBR 1.05 for its JA DEMO case, and that direct recycle changes inventory; those model outputs are not treated here as measured plant performance.",
+  "limits": "This annualized control-volume model omits transient subsystem holdup, reserve inventory during outages, batch extraction, direct internal recycle dynamics, processing capacity, commissioning ramps, permeation pathways, uncertainty correlations, and spatial neutronics. It assumes loss scales with burn and decay acts on the declared start-up inventory only. It also does not establish that an assumed achievable TBR is physically attainable in a coil-and-blanket geometry. The most valuable real evidence is a time-resolved, independently reconciled tritium inventory and flow balance across representative processing hardware, including measured residence times, recovery efficiency, losses, and outage recovery. Divertor-limited availability and coil-imposed blanket-volume measurements could overturn the bottleneck ranking.",
+  "source": "https://doi.org/10.1016/j.fusengdes.2026.115827",
+  "model": "scenario",
+  "metric": "dynamic TBR headroom",
+  "unit": "1",
+  "rule": ">=",
+  "threshold": 0,
+  "cases": [
+    {
+      "label": "Reference five-kilogram inventory",
+      "x": {
+        "achievable_tbr": 1.1,
+        "availability": 0.6,
+        "full_power_burn_kgyr": 168,
+        "loss_fraction": 0.01,
+        "startup_inventory_kg": 5,
+        "doubling_time_yr": 5,
+        "half_life_yr": 12.32
+      }
+    },
+    {
+      "label": "Inventory-heavy processing",
+      "x": {
+        "achievable_tbr": 1.1,
+        "availability": 0.6,
+        "full_power_burn_kgyr": 168,
+        "loss_fraction": 0.01,
+        "startup_inventory_kg": 11,
+        "doubling_time_yr": 5,
+        "half_life_yr": 12.32
+      }
+    },
+    {
+      "label": "Low-availability early plant",
+      "x": {
+        "achievable_tbr": 1.05,
+        "availability": 0.3,
+        "full_power_burn_kgyr": 168,
+        "loss_fraction": 0.02,
+        "startup_inventory_kg": 11,
+        "doubling_time_yr": 3,
+        "half_life_yr": 12.32
+      }
+    },
+    {
+      "label": "Low-inventory direct-recycle scenario",
+      "x": {
+        "achievable_tbr": 1.05,
+        "availability": 0.8,
+        "full_power_burn_kgyr": 168,
+        "loss_fraction": 0.005,
+        "startup_inventory_kg": 2.96,
+        "doubling_time_yr": 3,
+        "half_life_yr": 12.32
+      }
+    }
+  ],
+  "control": {
+    "x": {
+      "achievable_tbr": 1,
+      "availability": 1,
+      "full_power_burn_kgyr": 1,
+      "loss_fraction": 0,
+      "startup_inventory_kg": 0,
+      "doubling_time_yr": 1,
+      "half_life_yr": 12.32
+    },
+    "expected": 0
+  },
+  "code": "const lambda = Math.log(2) / x.half_life_yr;\nconst required = 1 + x.loss_fraction + (lambda * x.startup_inventory_kg + x.startup_inventory_kg / x.doubling_time_yr) / (x.availability * x.full_power_burn_kgyr);\nreturn x.achievable_tbr - required;"
+}
