@@ -27,6 +27,7 @@ type Recipe = {
   mechanism: string;
   limits: string;
   code: string;
+  fieldCode?: string;
 };
 type Audit = {
   objection: string;
@@ -80,7 +81,17 @@ type Score = {
   before: Stats;
   after: Stats;
 };
-type Detail = { lock: Lock; score: Score | null };
+type Development = {
+  id: string;
+  run: string;
+  recipe: Recipe;
+  audit: Audit;
+  winner: string;
+  losses: Record<string, number>;
+  folds: { pair: string }[];
+  diagnosis: { after: { peakOffsetMm: number; integralRatio: number } };
+};
+type Detail = { lock: Lock; score: Score | null; development?: Development[] };
 const v = lab.discovery?.validation;
 const link = (k: string) => "#validation/" + k;
 const n = (x: number) => x.toFixed(2),
@@ -93,6 +104,7 @@ const state: Record<string, string> = {
   sealed: "Forecast sealed",
 };
 const label: Record<string, string> = {
+  original: "Original baseline",
   agent: "Agent proposal",
   partial: "Half transfer",
   directional: "Full transfer",
@@ -334,7 +346,7 @@ function Outcome({ score: s }: { score: Score }) {
           {[
             ["Peak (MW/m²)", n(b.peakPredicted), n(a.peakPredicted)],
             ["Peak error", pct(b.peakError), pct(a.peakError)],
-            ["RMSE (MW/m²)", n(b.rmse), n(a.rmse)],
+            ["RMSE (MW/m²)", b.rmse.toFixed(3), a.rmse.toFixed(3)],
             ["Scaled RMS", n(b.weightedRms), n(a.weightedRms)],
             ["In error bars", b.within + " / " + b.n, a.within + " / " + a.n],
           ].map(([metric, x, y]) => (
@@ -350,6 +362,12 @@ function Outcome({ score: s }: { score: Score }) {
         To pass, the repair must reduce absolute peak error and whole-profile
         RMSE. Peak error must also be within ±20% and scaled RMS at most 2.
       </p>
+      {a.within < b.within && (
+        <p>
+          Coverage worsened. Fewer predicted points fell inside the measurement
+          error bars.
+        </p>
+      )}
       <p className="small">
         Scaled RMS divides each residual by its reported error before averaging
         the squares and taking the square root. Nearby positions may be
@@ -389,7 +407,88 @@ function Catalog() {
     </section>
   );
 }
-function Report({ data: { lock: l, score: s } }: { data: Detail }) {
+function Learning({ item: t }: { item: Development }) {
+  const ranked = Object.entries(t.losses).sort((a, b) => a[1] - b[1]);
+  const h = t.diagnosis.after;
+  return (
+    <section className="panel stack">
+      <span className="meta">After the miss · Development only</span>
+      <h2>{t.recipe.title}</h2>
+      <p>
+        The repair’s peak was {n(Math.abs(h.peakOffsetMm))} mm from the measured
+        peak on the sampled grid. Its integral across the mapped line was{" "}
+        {pct(h.integralRatio)} of the measured integral. That integral does not
+        measure total plate power.
+      </p>
+      <p>{t.recipe.mechanism}</p>
+      <h3>How the next model fared</h3>
+      <p>
+        Each of the {t.folds.length} exposed field pairs was left out of the fit
+        in turn. The scientist had already seen the results. This comparison
+        guides the next experiment and cannot change the validation above.
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>Model</th>
+            <th>Mean loss</th>
+          </tr>
+        </thead>
+        <tbody>
+          {ranked.map(([k, z]) => (
+            <tr key={k}>
+              <th>
+                {label[k]} {k === t.winner ? "✓" : ""}
+              </th>
+              <td>{z.toFixed(4)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p>
+        {t.winner === "agent"
+          ? "The new agent proposal ranked first on exposed profiles."
+          : "The new proposal did not beat " +
+            label[t.winner].toLowerCase() +
+            " on exposed profiles."}{" "}
+        A fresh, independently reviewed profile pair is needed for another
+        validation.
+      </p>
+      <details>
+        <summary>Inspect the new model and review</summary>
+        <p>{t.recipe.limits}</p>
+        <pre>{t.recipe.code}</pre>
+        {t.recipe.fieldCode && (
+          <>
+            <h3>Spatial transport law</h3>
+            <pre>{t.recipe.fieldCode}</pre>
+          </>
+        )}
+        <h3>Reviewer’s objection</h3>
+        <p>{t.audit.objection}</p>
+        <h3>Next measurement</h3>
+        <p>{t.audit.next}</p>
+        <a className="link" href={t.audit.source}>
+          Reviewer’s reference
+        </a>
+      </details>
+      <div className="inline spread">
+        <a className="link" href={"/api/validation/" + t.id + ".json"}>
+          All folds and refit parameters
+        </a>
+        <a className="link" href={repo + "/actions/runs/" + t.run}>
+          Development run
+        </a>
+      </div>
+    </section>
+  );
+}
+
+function Report({
+  data: { lock: l, score: s, development },
+}: {
+  data: Detail;
+}) {
   const a = l.recipe,
     c = l.checks;
   const parent = a.parent === first ? "#discovery/" + first : link(a.parent);
@@ -483,6 +582,12 @@ function Report({ data: { lock: l, score: s } }: { data: Detail }) {
               <summary>Read the proposed law and its limits</summary>
               <p>{a.limits}</p>
               <pre>{a.code}</pre>
+              {a.fieldCode && (
+                <>
+                  <h3>Spatial transport law</h3>
+                  <pre>{a.fieldCode}</pre>
+                </>
+              )}
             </details>
             <h3>Reviewer’s objection</h3>
             <p>{l.audit.objection}</p>
@@ -492,6 +597,9 @@ function Report({ data: { lock: l, score: s } }: { data: Detail }) {
               Reviewer’s reference
             </a>
           </section>
+          {development?.map((t) => (
+            <Learning item={t} key={t.id} />
+          ))}
         </article>
         <aside className="stack">
           {s && <Outcome score={s} />}
@@ -522,6 +630,11 @@ function Report({ data: { lock: l, score: s } }: { data: Detail }) {
             <a className="link" href={repo + "/actions/runs/" + l.run}>
               Forecast run
             </a>
+            {s && s.run !== l.run && (
+              <a className="link" href={repo + "/actions/runs/" + s.run}>
+                Scoring run
+              </a>
+            )}
             {s && (
               <a
                 className="link"

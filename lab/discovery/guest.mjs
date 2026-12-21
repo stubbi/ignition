@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { getQuickJS } from "quickjs-emscripten";
 
 const input = JSON.parse(readFileSync(0, "utf8"));
-const designs = readFileSync(new URL("../engine/cohort.json", import.meta.url), "utf8");
+const designs = input.noDesigns ? "[]" : readFileSync(new URL("../engine/cohort.json", import.meta.url), "utf8");
 const Q = await getQuickJS();
 
 function measure(body, params) {

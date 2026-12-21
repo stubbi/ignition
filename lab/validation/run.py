@@ -34,7 +34,7 @@ def pinned(root,pair):
                     "Unexpected measurement path")
         expected=read(root/"catalog.json",500000)["pairs"][key]
     else:
-        expected=sources.nominated(read(files(root,"sources")[key]),key)
+        expected=sources.nominated(read(files(root,"sources")[key]),key,pins=pair)
     require(expected==pair,"Dataset changed after selection")
 
 
@@ -60,7 +60,12 @@ def forecast(root,out,run,code,revision):
     for a,b in pending:
         if not b or b["verdict"]!="test":
             continue
-        from lab.validation.learn import prepare
+        from lab.validation.learn import prepare,develop
+        if a["pair"]==p.DEVELOP:
+            result=develop(a,b,locks,scores,run,code,revision)
+            write(out/"development",a["id"],result)
+            print("Exploratory comparison only",a["id"],result["losses"])
+            return False
         pair=catalog["pairs"][a["pair"]]
         inp=sources.acquire(pair,"train")
         lock=prepare(a,b,pair,inp,locks,scores,run,code,revision)
@@ -90,7 +95,13 @@ def release(root,incoming,run,code,revision,stage):
         require(catalog["schema"]=="ignition.catalog/1" and isinstance(catalog["pairs"],dict),"Bad catalog")
         pending,_=p.queue(root,catalog,locks,scores)
         drafts=files(incoming,"locks")
-        require(len(drafts)<=1 and locks.keys()==scores.keys(),"Score previous forecasts first")
+        exploratory=files(incoming,"development")
+        require(len(drafts)+len(exploratory)<=1 and locks.keys()==scores.keys(),"Score previous forecasts first")
+        for key,path in exploratory.items():
+            doc=p.check_development(read(path,200000))
+            require(key==doc["id"] and (doc["recipe"],doc["audit"]) in pending and
+                    (doc["run"],doc["code"],doc["ledger"])==(run,code,revision),"Development mismatch")
+            write(directory(root,"development"),key,doc)
         for key,path in drafts.items():
             lock=p.check_lock(read(path,600000))
             require(key==lock["id"] and (lock["recipe"],lock["audit"]) in pending and

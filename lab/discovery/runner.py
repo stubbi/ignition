@@ -19,8 +19,10 @@ BAD = (OSError,ValueError,TypeError,KeyError,RecursionError,OverflowError)
 ERRORS = ("Time limit exceeded", "Program error", "Expected a number", "Invalid number", "Worker limit")
 
 
-def execute(code, inputs, measured=False):
+def execute(code, inputs, measured=False, *, isolated=False):
     request = dict(code=code,cases=inputs)
+    if isolated:
+        request["noDesigns"]=True
     if measured:
         request["tcv"] = {name:field["rows"] for name,field in transport.measurements()["fields"].items()}
     # No shell, working tree, credentials, workflow files or environment passed to the guest.

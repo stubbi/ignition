@@ -91,3 +91,62 @@ def test_observation_requires_committed_forecast(tmp_path,monkeypatch):
     (base/"scores"/(KEY+".json")).write_text(p.encode(forged))
     with pytest.raises(ValueError):
         p.history(base)
+
+
+def test_spatial_plugin_reproduces_uniform_limit_and_conserves_heat():
+    import numpy as np
+    from lab.validation import fields
+    static="return [1,x.bulkDrift,x.bulkParallel,x.bulkLoss][x.term];"
+    law=dict(drift=.9,parallel=.06,loss=.03)
+    table=fields.construct(static,{},law)
+    args=(4.,2.,.9,.06,.03,1)
+    original=physics.march(*args)
+    assert np.allclose(original[1],physics.march(*args,table)[1],rtol=1e-10,atol=1e-11)
+    gradient="return [1+.4*x.s,x.bulkDrift/(1+x.r*x.r),.06,.02+.12*x.s][x.term];"
+    modified=fields.construct(gradient,{},law)
+    x,pred,stats=physics.march(*args,modified)
+    assert max(abs(original[1]-pred))>.005 and pred.min()>=0 and stats["balance"]<1e-9
+    with pytest.raises(ValueError):
+        fields.verify([[1,0,1.5,1.]]*45)
+
+
+def test_agent_source_mapping_and_units():
+    import hashlib
+    raw=("test\tx\te\tq\n"+"".join(f"0\t{i/10}\t50000\t2000000\n" for i in range(-10,10))).encode()
+    digest=hashlib.sha1(b"blob "+str(len(raw)).encode()+b"\x00"+raw).hexdigest()
+    d=dict(format="paired-csv",train=dict(blob=digest,url="example.tsv"),
+           columns=dict(radius="x",flux="q",error="e",radiusUnit="cm",fluxUnit="W/m^2"))
+    rows=sources.unpack(d,"train",raw)["rows"]
+    assert rows[-1]==pytest.approx([9.,2.,.05])
+    d["columns"]["error"]="q"
+    with pytest.raises(ValueError):
+        sources.unpack(d,"train",raw)
+
+
+def test_development_is_separate_and_excludes_each_profile(tmp_path,monkeypatch):
+    from lab.validation import public
+    base=tmp_path/"validation"
+    a=dict(A,id="variable-fit",pair=p.DEVELOP,parent=KEY,
+           fieldCode="return [1+x.s/3,x.bulkDrift,x.bulkParallel,x.bulkLoss][x.term];")
+    b=dict(B,id=a["id"])
+    run.write(base/"recipes",a["id"],a)
+    run.write(base/"audits",a["id"],b)
+    inp=p.HISTORY["train"]
+    lock=dict(input=inp,before=[1.]*1401,after=[1.2]*1401)
+    report=dict(run=RUN,status="mixed",test=p.HISTORY["test"])
+    cat=dict(schema="ignition.catalog/1",pairs={},issues=[])
+    run.write(base,"catalog",cat)
+    monkeypatch.setattr(p,"history",lambda root:({KEY:lock},{KEY:report}))
+    monkeypatch.setattr(sources,"scan",lambda root:cat)
+    monkeypatch.setattr(sources,"acquire",lambda *a:pytest.fail("Never open new data for development"))
+    out=tmp_path/"draft"
+    assert not run.forecast(base,out,RUN,SHA,SHA)
+    run.release(base,out,RUN,SHA,SHA,"forecast")
+    result=p.developments(base)[a["id"]]
+    assert len(result["folds"])==3 and "agent" in result["losses"]
+    assert not (base/"scores").exists() and not (base/"locks").exists()
+    assert not run.forecast(base,out,RUN,SHA,SHA)
+    bad=deepcopy(result)
+    bad["folds"][0]["fit"].append(bad["folds"][0]["pair"])
+    with pytest.raises(ValueError):
+        p.check_development(bad)

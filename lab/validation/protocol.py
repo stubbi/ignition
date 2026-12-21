@@ -12,6 +12,7 @@ MODEL = "field-balance/1"
 PREVIOUS = "tcv-field-transfer"
 HISTORY = read(ROOT/"development.json",250000)
 TRAINING = "tcvx23-lowdens"
+DEVELOP = "development-only"
 RULE = "Lower absolute peak error and RMSE. Also require peak error ≤20% and scaled RMS ≤2 to pass."
 KEYS = ["width","power","drift","spread","parallel","loss"]
 BOUNDS = [(.35,1.6),(.55,1.65),(-3,3),(.75,1.6),(.015,.3),(0,.6)]
@@ -26,12 +27,14 @@ def digest(obj):
 
 
 def recipe(d,key):
-    require(isinstance(d,dict) and set(d)==set("id parent pair title mechanism limits code".split())
+    require(isinstance(d,dict) and set(d)-{"fieldCode"}==set("id parent pair title mechanism limits code".split())
             and key==d["id"] and all(ID.fullmatch(d[k]) for k in ("id","parent","pair")),"Invalid repair fields")
     string(d,"title",8,100)
     for k in ("mechanism","limits"):
         string(d,k,30,1300)
     string(d,"code",10,4000)
+    if "fieldCode" in d:
+        string(d,"fieldCode",10,4000)
     require(d["pair"]!=TRAINING and d["parent"]!=key,"Invalid test or parent")
     return d
 
@@ -66,6 +69,10 @@ def check_lock(lock):
             and lock["rule"]==RULE and SHA.fullmatch(lock["code"]) and SHA.fullmatch(lock["ledger"])
             and re.fullmatch(r"[0-9]{5,20}",lock["run"]),"Missing lock pins")
     check_law([lock["law"][k] for k in KEYS])
+    if "field" in lock["law"]:
+        table=lock["law"]["field"]
+        require(lock["winner"]=="agent" and "fieldCode" in lock["recipe"] and len(table)==45 and
+                all(len(r)==4 and all(number(x) for x in r) for r in table),"Invalid spatial law")
     require(lock["winner"]==min(lock["trials"], key=lambda t:(t["loss"],t["name"]))["name"],"Selection mismatch")
     for name in ("before","after"):
         curve=lock[name]
@@ -132,13 +139,20 @@ def queue(base,catalog,locks,scores):
     pending=[]
     issues=[]
     votes=files(base,"audits")
+    existing=developments(base)
+    used={d["parent"] for d in existing.values()}
     for key,path in files(base,"recipes").items():
-        if key in locks:
+        if key in locks or key in existing:
             continue
         try:
             a=recipe(read(path),key)
             b=audit(read(votes[key]),key) if key in votes else None
             require(a["parent"]==PREVIOUS or a["parent"] in scores,"Unknown predecessor")
+            if a["pair"]==DEVELOP:
+                require(a["parent"] not in used and a["parent"] in scores and
+                        scores[a["parent"]]["status"]!="passed","No eligible failure")
+                pending.append((a,b))
+                continue
             pair=catalog["pairs"].get(a["pair"])
             require(pair and eligible(pair,locks),"Unknown or already consumed test")
             pending.append((a,b))
@@ -152,3 +166,44 @@ def independent(test,locks,scores):
            *(v["test"] for v in scores.values()), *transport.measurements()["fields"].values()]
     require(all(v.get("sha256")!=test["sha256"] and v["rows"]!=test["rows"] for v in known),
             "Reused development measurements")
+
+
+def check_development(item):
+    key=item["id"]
+    a=recipe(item["recipe"],key)
+    require(item["schema"]=="ignition.development/1" and a["pair"]==DEVELOP and
+            audit(item["audit"],key)["verdict"]=="test" and a["parent"]==item["parent"] and
+            SHA.fullmatch(item["code"]) and SHA.fullmatch(item["ledger"]) and
+            re.fullmatch(r"[0-9]{5,20}",item["run"]),"Invalid development record")
+    folds=item["folds"]
+    names={f["pair"] for f in folds}
+    require(3<=len(folds)<=9 and len(names)==len(folds) and item["parent"] in names,
+            "Missing diagnostic profile")
+    labels={"agent","conduction","directional","partial","dissipative","original"}
+    require(set(item["losses"])==labels,"Missing model")
+    for f in folds:
+        require(names-{f["pair"]}==set(f["fit"]) and set(f["methods"])==labels,
+                "Excluded profile leaked into calibration")
+    for label in labels:
+        loss=[]
+        for f in folds:
+            d=f["methods"][label]
+            require(all(number(d[k]) for k in ("peakError","rmse","peakMeasured","weightedRms")) and
+                    d["peakMeasured"]>0 and d["rmse"]>=0,"Nonphysical metrics")
+            if label!="original":
+                checks=d["checks"]
+                require(0<=checks["mesh"]<.01 and 0<=checks["balance"]<1e-8 and
+                        0<=checks["residual"]<1e-8,"Unresolved development result")
+            loss.append(abs(d["peakError"])+d["rmse"]/d["peakMeasured"])
+        require(abs(item["losses"][label]-math.fsum(loss)/len(loss))<1e-8,"Incorrect diagnostic loss")
+    require(min(item["losses"],key=lambda k:(item["losses"][k],k))==item["winner"],"Invalid ranking")
+    return item
+
+
+def developments(base):
+    results={}
+    for key,path in files(base,"development").items():
+        doc=check_development(read(path,200000))
+        require(doc["id"]==key,"Incorrect diagnostic name")
+        results[key]=doc
+    return results

@@ -43,7 +43,7 @@ def flux(n,h,d,v):
     return sparse.diags([-a,diag,-b],[-1,0,1],shape=(n,n),format='csc')/h
 
 
-def march(width, spread, drift, parallel, loss, resolution):
+def march(width, spread, drift, parallel, loss, resolution, table=None):
     """Steady 2D advection, parallel conduction, perpendicular diffusion and volumetric sink.
 
     In normalized parallel coordinate s, integral inlet flux is supplied at s=0,
@@ -54,17 +54,21 @@ def march(width, spread, drift, parallel, loss, resolution):
     edges = np.arange(nx+1)*h-80
     x = edges[:-1]+h/2
     source = -width*np.diff(np.exp(-np.maximum(edges,0)/width))/h
-    ax = flux(nx,h,spread**2/4,drift)
-    az = flux(nz,1/nz,parallel,1.)
-    az[-1,-1] += nz
-    operator = sparse.kronsum(ax,az,format="csc")
-    if loss:
-        operator += sparse.eye(nx*nz,format="csc")*loss
+    if table is not None:
+        from .fields import operator as spatial
+        operator,loss=spatial(table,x,width,spread,h,nz)
+    else:
+        ax = flux(nx,h,spread**2/4,drift)
+        az = flux(nz,1/nz,parallel,1.)
+        az[-1,-1] += nz
+        operator = sparse.kronsum(ax,az,format="csc")
+        if loss:
+            operator += sparse.eye(nx*nz,format="csc")*loss
     rhs = np.zeros(nx*nz)
     rhs[:nx] = source*nz
     u = spsolve(operator,rhs,permc_spec="COLAMD")
     pred = u[-nx:]
-    balance = abs((pred.sum()+loss*u.sum()/nz)/source.sum()-1)
+    balance = abs((pred.sum()+(loss*u).sum()/nz)/source.sum()-1)
     residual = np.max(abs(operator@u-rhs))/np.max(rhs)
     if (not np.isfinite(u).all() or u.min() < -1e-9 or balance>1e-8 or residual>1e-8):
         raise ValueError("Heat balance, non-negativity or residual check failed")
@@ -79,7 +83,7 @@ def forecast(p,law,resolution=1,grid=GRID):
     shift=law["drift"]*fraction
     amp=peak*(1+fraction*(law["power"]-1))/ratio
     x,u,tests=march(width*ratio,spread*law.get("spread",1),shift,
-                    law["parallel"],law["loss"]*fraction,resolution)
+                    law["parallel"],law["loss"]*fraction,resolution,law.get("field"))
     # The slowly varying contribution uses the analytic pure-diffusion limit.
     return floor+halo*kernel(r,60,10)+amp*np.interp(r,x,u),tests
 

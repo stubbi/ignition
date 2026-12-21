@@ -14,12 +14,17 @@ def export(api,ledger,revision):
     folder=api/"validation"
     folder.mkdir(exist_ok=True)
     records=[]
+    learning=p.developments(root) if root else {}
+    for key,trial in learning.items():
+        (folder/(key+".json")).write_text(p.encode(trial))
+    experiments=[dict(id=k,parent=d["parent"],title=d["recipe"]["title"],winner=d["winner"],
+                      run=d["run"],losses=d["losses"]) for k,d in learning.items()]
     for key in sorted(locks,key=lambda k:int(locks[k]["run"]),reverse=True):
         lock=locks[key]
         s=scores.get(key)
         reference(lock["pair"])
         require(lock["pair"]["license"]=="https://creativecommons.org/licenses/by/4.0/","Invalid attribution")
-        detail=dict(lock=lock,score=s,revision=revision)
+        detail=dict(lock=lock,score=s,revision=revision,development=[d for d in learning.values() if d["parent"]==key])
         (folder/(key+".json")).write_text(p.encode(detail))
         records.append(dict(id=key,pair=lock["pair"]["id"],parent=lock["recipe"]["parent"],
                             title=lock["recipe"]["title"],status=s["status"] if s else "sealed",
@@ -34,7 +39,7 @@ def export(api,ledger,revision):
         datasets.append(dict(id=key,state=state,source=pair["source"],credit=pair["credit"],
                              revision=pair["revision"],format=pair["format"]))
     result=dict(schema="ignition.validation/1",revision=revision,rule=p.RULE,records=records,
-                datasets=datasets,issues=issues+catalog["issues"],
+                datasets=datasets,development=experiments,issues=issues+catalog["issues"],
                 queue=[dict(recipe=a,audit=b) for a,b in pending],
                 protocol="https://github.com/stubbi/ignition/blob/main/lab/validation/PROTOCOL.md")
     (api/"validation.json").write_text(p.encode(result))

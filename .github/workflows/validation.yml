@@ -33,6 +33,7 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund --prefix lab/discovery
       - id: run
         name: Discover sources, select on development data and freeze both profiles
+        env: {CATALOG_READ_TOKEN: "${{ github.token }}"}
         run: |
           revision=$(git -C ledger rev-parse HEAD)
           echo "revision=$revision" >> "$GITHUB_OUTPUT"
