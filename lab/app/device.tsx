@@ -761,11 +761,17 @@ function Study({ r }: { r: Report }) {
               {a.beatPrior !== undefined && (
                 <p>
                   The selected forecast beat{" "}
-                  {r.plugin ? "adaptive memory" : "the first study’s winner"} on
-                  both metrics in {a.beatPrior} of {a.total} shots. The final
+                  {r.id === "mast-air-recurrence"
+                    ? "the previous thermal model"
+                    : r.plugin
+                      ? "adaptive memory"
+                      : "the first study’s winner"}{" "}
+                  on both metrics in {a.beatPrior} of {a.total} shots. The final
                   two rows show that earlier method and the agent’s proposal on
                   these same shots. The lab froze both before opening any test
-                  frames.
+                  frames.{" "}
+                  {a.winner === "agent" &&
+                    "The agent won on development data, so its row is identical to the forecast."}
                 </p>
               )}
               <p>
@@ -824,12 +830,48 @@ function Study({ r }: { r: Report }) {
             <span className="meta">
               Development · {r.model.folds.length} discharges
             </span>
-            <h2>{models[a.winner]} won on development data</h2>
+            <h2>
+              {r.id === "mast-air-recurrence" && a.winner === "agent"
+                ? "Background recurrence"
+                : models[a.winner]}{" "}
+              won on development data
+            </h2>
             <p>
               The calibrated 1D model spreads heat from a fitted source. The 2D
               model also accounts for conduction and losses. Both use a surface
               coordinate calibrated on past frames.
             </p>
+            {r.id === "mast-air-recurrence" && (
+              <>
+                <h2>Does the background repeat?</h2>
+                <p>
+                  In the previous test one peak moved outward and a second one
+                  faded. We tested whether some of the error came from the whole
+                  profile rising and falling together.
+                </p>
+                <p>
+                  The proposed correction looks for a repeating pattern in the
+                  median across all radii. It acts only when a delay of 21
+                  frames has strong support in recent readings. It also checks
+                  for a weak, stationary peak that is fading. Otherwise the
+                  forecast starts from the previous thermal model.
+                </p>
+                <p>
+                  This correction passed all eight previous discharges in replay
+                  after we saw their measurements. That result helped design the
+                  study. Only the next eight discharges count toward this test.
+                </p>
+                <a className="smalllink" href="#device/mast-air-thermal">
+                  Inspect the two original misses <ChevronRight />
+                </a>
+                <a
+                  className="smalllink"
+                  href={repo + "/blob/db0a4b1/lab/device/PROTOCOL.md"}
+                >
+                  Read the preregistered stopping rule ↗
+                </a>
+              </>
+            )}
             {a.winner === "thermal" && (
               <p>
                 The winning method estimates how much of a sharp local signal

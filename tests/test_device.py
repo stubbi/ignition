@@ -119,6 +119,8 @@ def test_followup_includes_locked_incumbent_without_replacing_primary():
     score=record.evaluate(lock,[raw],"b"*40,"12345")
     entry,doc=public.report(lock,score,"c"*40)
     assert entry["medians"]["challenger"]["peak"]==0 and entry["beatPrior"]==0
+    for name in ("incumbent","challenger"):
+        assert doc["pulses"][0][name]==p[name]
     assert entry["passed"]==0
 
 
@@ -189,6 +191,12 @@ def test_native_plan_import_and_engine_isolation(tmp_path):
            files=["src/core.c","include/solver.h"],tau=.4,equation="heat-neumann",
            license="MIT",notice="LICENSE",driver="/* example */"*20)
     assert c.plan(dict(A,base="other-study",native=m),NAME)["native"]==m
+    key="mast-air-recurrence"
+    fourth=dict(A,id=key,base="mast-air-thermal",native=m,shots=c.FOURTH)
+    assert c.plan(fourth,key)==fourth
+    for change in (dict(shots=c.THIRD),dict(shots=c.FOURTH[:-1]),dict(base="mast-air-memory")):
+        with pytest.raises(ValueError):
+            c.plan(dict(fourth,**change),key)
     command=native.command(m,tmp_path,"test")
     assert "--network=none" in command and "--read-only" in command and "--cap-drop=ALL" in command
     assert "--user=65534:65534" in command and native.IMAGE in command
