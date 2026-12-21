@@ -468,8 +468,9 @@ function StudyList() {
               .length || 0)}{" "}
           reported ·{" "}
           {(d?.waiting || 0) +
-            (d?.device?.queue.filter((x) => x.verdict !== "return").length ||
-              0) +
+            (d?.device?.queue.filter(
+              (x) => !x.failure && x.verdict !== "return",
+            ).length || 0) +
             (d?.device?.records.filter((x) => x.status === "sealed").length ||
               0) +
             (d?.validation?.queue.filter((x) => x.audit?.verdict !== "return")

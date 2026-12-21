@@ -65,7 +65,7 @@ jobs:
             forecast)
               python -I lab/device/run.py forecast ledger outgoing "$GITHUB_RUN_ID" "$GITHUB_SHA" "$revision"
               echo 'changed=true' >> "$GITHUB_OUTPUT"
-              echo 'ready=true' >> "$GITHUB_OUTPUT"
+              if test -d outgoing/locks; then echo 'ready=true' >> "$GITHUB_OUTPUT"; fi
               ;;
             score) echo 'ready=true' >> "$GITHUB_OUTPUT" ;;
             idle) echo 'No unprocessed peer-reviewed device studies' ;;
@@ -106,7 +106,11 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -- device
-          git commit -m "Seal device forecasts before evaluation for run $GITHUB_RUN_ID"
+          if test -d ../incoming/locks; then
+            git commit -m "Seal device forecasts before evaluation for run $GITHUB_RUN_ID"
+          else
+            git commit -m "Record rejected device forecast for run $GITHUB_RUN_ID"
+          fi
           git push origin HEAD:lab-publications
 
   score:

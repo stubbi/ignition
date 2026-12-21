@@ -120,3 +120,36 @@ def test_followup_includes_locked_incumbent_without_replacing_primary():
     entry,doc=public.report(lock,score,"c"*40)
     assert entry["medians"]["challenger"]["peak"]==0 and entry["beatPrior"]==0
     assert entry["passed"]==0
+
+
+def test_bad_proposal_gets_a_trace_without_stalling_queue(tmp_path,monkeypatch):
+    from lab.device import public
+    ledger=tmp_path/"ledger"
+    root=ledger/"device"
+    out=tmp_path/"out"
+    api=tmp_path/"api"
+    api.mkdir()
+    run.write(root/"plans",NAME,A)
+    run.write(root/"audits",NAME,B)
+    def invalid(*args):
+        raise ValueError("Invalid input from a proposal")
+    monkeypatch.setattr(run,"train",invalid)
+    args=(root,out,"12345","a"*40,"b"*40)
+    run.attempt(*args,None,None)
+    assert not (out/"locks").exists()
+    with pytest.raises(ValueError):
+        run.release(root,out,"0000","a"*40,"b"*40,"forecast")
+    run.release(*args,"forecast")
+    assert run.state(root)[0]=="idle"
+    entry=public.export(api,ledger,"b"*40)["queue"][0]
+    assert entry["verdict"]=="failed" and entry["failure"]["run"]=="12345"
+    other="other-study"
+    run.write(root/"plans",other,dict(A,id=other,shots=[29601]))
+    run.write(root/"audits",other,dict(B,id=other))
+    assert run.state(root)[1][0]["id"]==other
+    def transient(*args):
+        raise TimeoutError("Offline")
+    monkeypatch.setattr(run,"train",transient)
+    with pytest.raises(TimeoutError):
+        run.attempt(*args,None,None)
+    assert run.state(root)[0]=="forecast"

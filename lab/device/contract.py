@@ -12,6 +12,7 @@ HERE=Path(__file__).parent
 TRAIN=(29550,29552,29554,29556,29557,29558,29559,29560)
 EXPOSED=set(TRAIN)|{25893,25898,28416,28584}
 FIRST=list(range(29561,29577))
+SECOND=[29578,29580,29581,29582,29583,29584,29585,29586]
 DEVICES=("freegs","process")
 BASE="https://s3.echo.stfc.ac.uk/mast/level1/shots/"
 CREDIT="UKAEA FAIR-MAST, Level 1 AIR analysed outer strike point heat flux. Adapted by Ignition."
@@ -34,6 +35,7 @@ def plan(a,key):
             all(type(n)==int and 10000<=n<=31000 and n not in EXPOSED for n in shots)
             and shots==sorted(set(shots)),"Exposed or invalid pulses")
     require(key!="mast-air-transfer" or shots==FIRST,"Changed initial cohort")
+    require(key!="mast-air-memory" or shots==SECOND,"Changed follow-up cohort")
     keys(a["adapter"],"layout decode")
     for k in ("layout","decode"):
         string(a["adapter"],k,10,4500)

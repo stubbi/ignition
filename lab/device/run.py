@@ -17,8 +17,9 @@ def state(root):
     if open_keys:
         key,=open_keys
         return "score",locks[key]
+    failed=record.failures(root,pending)
     for a,b in pending:
-        if b and b["verdict"]=="test":
+        if b and b["verdict"]=="test" and a["id"] not in failed:
             return "forecast",(a,b)
     return "idle",None
 
@@ -56,6 +57,28 @@ def train(root,out,run,code,revision,cache,deck):
     print("Predictions",len(pulses),"No measurements from the test blocks acquired.")
 
 
+def attempt(root,out,run,code,rev,cache,deck):
+    mode,job=state(root)
+    require(mode=="forecast","Missing reviewed experiment")
+    a,b=job
+    try:
+        train(root,out,run,code,rev,cache,deck)
+    except (ValueError,TypeError,KeyError,OverflowError,IndexError,ZeroDivisionError) as exc:
+        # Only record data/program/solver rejections before a forecast is sealed.
+        # Service interruptions and job errors propagate and may retry. The full
+        # traceback stays in the hosted record, never in the published data.
+        import traceback
+        trace=traceback.extract_tb(exc.__traceback__)
+        frames={Path(v.filename).stem for v in trace}
+        reason=("solver" if "engines" in frames else "adapter" if "mast" in frames else
+                "observer" if "forecast" in frames else "input")
+        traceback.print_exc()
+        doc=dict(id=a["id"],stage="forecast",reason=reason,run=run,code=code,ledger=rev,
+                 proposal=record.digest([a,b]))
+        write(out/"failures",a["id"],doc)
+        print("Rejected before sealing",a["id"],reason,flush=True)
+
+
 def score(root,out,run,code,revision,cache):
     from lab.device import mast,forecast
     mode,lock=state(root)
@@ -82,6 +105,13 @@ def release(root,incoming,run,code,rev,stage):
     if mode=="forecast":
         a,b=work
         key=a["id"]
+        failed=files(incoming,"failures")
+        if key in failed:
+            require(not files(incoming,"locks"),"Conflicting forecast outputs")
+            doc=record.failure(read(failed[key]),key,a,b)
+            require((doc["run"],doc["code"],doc["ledger"])==(run,code,rev),"Stale failure")
+            write(directory(root,"failures"),key,doc)
+            return
         lock=record.verify(read(files(incoming,"locks")[key],15_000_000))
         require((lock["run"],lock["code"],lock["ledger"])==(run,code,rev) and
                 (lock["plan"],lock["audit"])==(a,b),"Stale forecast")
@@ -99,7 +129,7 @@ if __name__=="__main__":
     if stage=="state":
         print(state(args[0])[0])
     elif stage=="forecast":
-        train(*args,Path("measurements"),Path("process-src/examples/data/large_tokamak_eval_IN.DAT"))
+        attempt(*args,Path("measurements"),Path("process-src/examples/data/large_tokamak_eval_IN.DAT"))
     elif stage=="score":
         score(*args,Path("measurements"))
     else:

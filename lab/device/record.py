@@ -3,7 +3,7 @@ import math
 import statistics
 from lab.discovery.transport import score,describe
 from lab.validation.protocol import verdict
-from .contract import require, number, digest
+from .contract import require, number, digest, SHA, keys
 
 
 def observations(x,raw):
@@ -69,6 +69,22 @@ def verify(lock):
         require(p["checks"]["original"]["ok"] and p["checks"]["transport"]["mesh"]<.01,
                 "Unresolved forecast")
     return lock
+
+
+def failure(data,k,a,b):
+    keys(data,"id run code ledger stage reason proposal")
+    require(b and b["verdict"]=="test" and data["id"]==k and data["run"].isdigit()
+            and SHA.fullmatch(data["code"]) and SHA.fullmatch(data["ledger"]) and
+            data["proposal"]==digest([a,b]) and data["stage"]=="forecast" and
+            data["reason"] in ("adapter","solver","observer","input"),"Invalid failure record")
+    return data
+
+
+def failures(root,pending):
+    from .contract import files,read
+    paths=files(root,"failures")
+    return {a["id"]:failure(read(paths[a["id"]]),a["id"],a,b)
+            for a,b in pending if a["id"] in paths}
 
 
 def history(root):

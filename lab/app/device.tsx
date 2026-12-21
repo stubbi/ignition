@@ -25,7 +25,13 @@ export type DeviceIndex = {
   available: number;
   protocol: string;
   issues: string[];
-  queue: { id: string; title: string; verdict: string; shots: number[] }[];
+  queue: {
+    id: string;
+    title: string;
+    verdict: string;
+    failure?: { reason: string; run: string };
+    shots: number[];
+  }[];
 };
 type Pulse = {
   shot: number;
@@ -959,21 +965,28 @@ export function Device({ id }: { id?: string }) {
                   className="panel stack studylink"
                   key={q.id}
                   href={
-                    repo +
-                    "/blob/lab-publications/device/plans/" +
-                    q.id +
-                    ".json"
+                    q.failure
+                      ? repo + "/actions/runs/" + q.failure.run
+                      : repo +
+                        "/blob/lab-publications/device/plans/" +
+                        q.id +
+                        ".json"
                   }
                 >
                   <span className="meta">
-                    {q.verdict === "review"
-                      ? "Awaiting review"
-                      : q.verdict === "return"
-                        ? "Returned"
-                        : "Queued"}
+                    {q.failure
+                      ? "Forecast stopped · " + q.failure.reason
+                      : q.verdict === "review"
+                        ? "Awaiting review"
+                        : q.verdict === "return"
+                          ? "Returned"
+                          : "Queued"}
                   </span>
                   <h2>{q.title}</h2>
-                  <p>{q.shots.length} discharges</p>
+                  <p>
+                    {q.shots.length} discharges
+                    {q.failure ? " · Read the run log ↗" : ""}
+                  </p>
                 </a>
               ))}
             </article>

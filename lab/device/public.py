@@ -4,7 +4,7 @@ import re
 
 HASH=re.compile(r"[0-9a-f]{64}")
 from .contract import HERE, TRAIN, CREDIT, LICENCE, VERSION, read, encode, require
-from .record import history, observations
+from .record import history, observations, failures
 from .scout import reserved, SOURCE
 from lab.discovery.contract import directory
 
@@ -60,11 +60,13 @@ def export(api,ledger,revision):
         entry,detail=report(locks[k],scores.get(k),revision)
         (folder/(k+".json")).write_text(encode(detail))
         records.append(entry)
+    failed=failures(root,pending) if root else {}
     index=dict(schema=VERSION,revision=revision,records=records,issues=issues,
                credit=CREDIT,license=LICENCE,development=list(TRAIN),
                protocol="https://github.com/stubbi/ignition/blob/main/lab/device/PROTOCOL.md",
                queue=[dict(id=a["id"],title=a["title"],shots=a["shots"],
-                           verdict=b["verdict"] if b else "review") for a,b in pending])
+                           verdict="failed" if a["id"] in failed else b["verdict"] if b else "review",
+                           failure=failed.get(a["id"])) for a,b in pending])
     inventory=candidates(root,locks,pending)
     index["available"]=len(inventory)
     (api/"device.json").write_text(encode(dict(**index,source=SOURCE,candidates=inventory)))
