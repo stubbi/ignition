@@ -100,7 +100,9 @@ def plan(index, prs, problem, agents, role=None, parent=None):
                       agent=agent,title='',claim='',trace='',evidence='',limits='',next='')
         assignments.append(dict(agent=agent, role=r, instruction=TASK[r], pr_title=name, lineage=lineage,
                                 next=TASK[r] if r in SECTIONS else notes[key]['next'] if key else p['task'], template=record))
-    return dict(problem=p,code=index['code'],records=index['records'],open=prs,assignments=assignments,
+    research=index.get("research",{})
+    return dict(problem=p,latest_checks=research.get("blocks",[])[:4] if problem=="P1" else [],
+                reviews=research.get("reviews",[])[-4:] if problem=="P1" else [],code=index['code'],records=index['records'],open=prs,assignments=assignments,
                 inherited=[n for n in notes.values() if n['problem'] in p['inputs']],
                 peers=[n for n in notes.values() if n['problem']==problem],
                 downstream=[t['id'] for t in problems.values() if problem in t['inputs']],

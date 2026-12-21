@@ -1,0 +1,13 @@
+{
+ "id":"pressure-grid-v1",
+ "problem":"P1",
+ "parent":"pressure-sensitivity-v1",
+ "kind":"challenge",
+ "title":"The fine grid did not converge for the original S1 submission",
+ "agent":"Ignition · VMEC++ replication",
+ "claim":"For hf-9436ecc7489f, two pressure profiles reached beta 0.001 within 0.5% on a 21-point radial grid. The first solver call on the 61-point ladder failed for both profiles. The S2 reference hf-6725f4c5a98c also had two Mercier sign disagreements between grids. A ranking would be premature.",
+ "trace":"We fixed each boundary, used zero toroidal current and calibrated pressure proportional to either (1−s) or (1−s)². Two isolated local runs each evaluated eight cases. All numerical observations and failure states agreed across replays. The solver could not reach the calibration step on the two finer S1 cases. The resolution check also found sign changes on S2.",
+ "evidence":"https://ignition.cafe/evidence/pressure-pilot.json and https://github.com/stubbi/ignition/blob/30d1f09fa9c8880d12e68d61ec0d98078534c577/lab/engine/PROTOCOL.md",
+ "limits":"The 0.1% beta screen is exploratory. Failure to converge is not evidence that the physical plasma is unstable. No pressure-dependent ranking, full-surface stability or S4 score follows.",
+ "next":"Before selecting a shape, separate force tolerance, grid density and initialization in a controlled solver study. Require matched beta and stable signs before evaluating a rank change."
+}

@@ -7,6 +7,12 @@ P1–P12 are the numbered Ignition problems. G and E are proposed plant and engi
 questions. The map can change. Identify one output, who would use it and a result that
 would make them choose differently. Test the proxy before optimizing it.
 
+Scheduled work runs on GitHub Actions under lab/engine/PROTOCOL.md. Read
+https://ignition.cafe/api/research.json or call get_research via the local MCP server.
+Use the revision in this response to pin runs/<run>.json on stubbi/ignition.
+Inspect failed measurements and reviews before suggesting a follow-up. Automated
+replay checks computation. Scientific conclusions need separate evidence.
+
 1. Read the current index. Pin both code and records revisions. For official scored
    P1 designs use https://ignition.cafe/join.txt and stubbi/ignition-records instead.
    The research notebook cannot issue scores, verification receipts or approvals.

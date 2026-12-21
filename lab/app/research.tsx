@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { RunLine } from "./runs";
 import {
   Terminal,
   Download as Save,
@@ -281,6 +282,7 @@ export function Results({ initial = 1 }: { initial?: number }) {
           Benchmark audit
         </a>
       </div>
+      <RunLine />
       <div className="trackgrid">
         {tracks.map((a, j) => (
           <a

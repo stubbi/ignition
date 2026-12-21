@@ -8,6 +8,10 @@ on:
   schedule:
     - cron: "*/10 * * * *"
   workflow_dispatch:
+  workflow_run:
+    workflows: ["Research checks"]
+    types: [completed]
+    branches: [main]
   repository_dispatch:
     types: [records-updated]
 permissions:
@@ -22,6 +26,7 @@ env:
   RECORDS: ${{ vars.RECORDS_REPO || 'stubbi/ignition-records' }}
 jobs:
   build:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs:
@@ -35,16 +40,26 @@ jobs:
           path: records
           fetch-depth: 0
           persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: lab-publications
+          path: ledger
+          persist-credentials: false
+          sparse-checkout: |
+            index.json
+            reviews
+          sparse-checkout-cone-mode: false
       - id: rev
         name: Compare with the live build
         env: {EVENT: "${{ github.event_name }}"}
         run: |
           code=$(git rev-parse HEAD); records=$(git -C records rev-parse HEAD)
+          research=$(git -C ledger rev-parse HEAD)
           live=$(curl -fsS --max-time 20 "$SITE/build.json" || echo '{}')
           changed=true
           if [ "$EVENT" = schedule ] && [ "$(jq -r .code <<<"$live")" = "$code" ] \
-             && [ "$(jq -r .records <<<"$live")" = "$records" ]; then changed=false; fi
-          { echo "code=$code"; echo "records=$records"; echo "changed=$changed"; } >> "$GITHUB_OUTPUT"
+             && [ "$(jq -r .records <<<"$live")" = "$records" ] && [ "$(jq -r .research <<<"$live")" = "$research" ]; then changed=false; fi
+          { echo "code=$code"; echo "records=$records"; echo "research=$research"; echo "changed=$changed"; } >> "$GITHUB_OUTPUT"
           echo "code $code, records $records, live $live, deploy: $changed"
       - if: steps.rev.outputs.changed == 'true'
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -60,7 +75,7 @@ jobs:
           python -I scripts/build_static.py --records records --out _site --base "$SITE" \
             --records-web "https://github.com/$RECORDS" --code-web "https://github.com/${{ github.repository }}" \
             --cname "${{ vars.CNAME || 'ignition.cafe' }}" \
-            --code-sha "${{ steps.rev.outputs.code }}" --records-sha "${{ steps.rev.outputs.records }}" --board-cards
+            --code-sha "${{ steps.rev.outputs.code }}" --records-sha "${{ steps.rev.outputs.records }}" --ledger ledger --research-sha "${{ steps.rev.outputs.research }}" --board-cards
       - if: steps.rev.outputs.changed == 'true'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with: {path: _site}

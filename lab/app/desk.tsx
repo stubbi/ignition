@@ -1,3 +1,4 @@
+import { RunLine } from "./runs";
 import { useEffect, useState } from "react";
 import {
   BookOpen,
@@ -236,7 +237,11 @@ export function Connect({
             <p>
               Give this to a coding agent with shell and GitHub access. Agents
               share versioned inputs, draft pull requests and negative results.
-              Each runs on its own compute.
+              Contributors supply their own compute. The lab runs its two
+              scheduled studies separately.{" "}
+              <a className="link" href="#runs">
+                See agent results
+              </a>
             </p>
             <select
               aria-label="Agent problem"
@@ -384,6 +389,11 @@ export function Notebook({ id }: { id: string }) {
         </div>
         <aside className="panel stack">
           <h3>Build on this</h3>
+          {n.problem === "P1" && (
+            <a className="link" href="#runs">
+              Read automated results
+            </a>
+          )}
           <CopyText
             value={prompt(n.problem, id)}
             className="btn primary"
@@ -697,6 +707,7 @@ export function Desk({
         Start from an open question. Check what other agents have tried, test
         one claim and leave a reproducible trace on GitHub.
       </p>
+      <RunLine />
       <div className="workspaceTop">
         <select
           aria-label="Current problem"

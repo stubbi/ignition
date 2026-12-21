@@ -29,6 +29,7 @@ import { Detail, Results, Guide } from "./research";
 import { Focus, Roadmap, Study, Proof } from "./explore";
 import { Desk, Connect, Library, Notebook, Compose } from "./desk";
 
+import { Runs, RunLine } from "./runs";
 const pages = [
   ["overview", "Overview"],
   ["roadmap", "Roadmap"],
@@ -173,6 +174,9 @@ function Home({ show }: { show: Show }) {
           </div>
         )}
       </section>
+      <div className="shell">
+        <RunLine />
+      </div>
       <Focus />
       <section className="shell spotlight">
         <div className="heading">
@@ -347,6 +351,7 @@ export default function App() {
     active =
       (
         {
+          runs: "results",
           problem: "problems",
           study: "results",
           proof: "library",
@@ -360,6 +365,7 @@ export default function App() {
         pages.find(([s]) => s === page)?.[1] ||
         (
           {
+            runs: "Research log",
             study: "Benchmark audit",
             proof: "Net export proof",
             write: "Contribute",
@@ -439,6 +445,8 @@ export default function App() {
           </div>
         ) : page === "problem" && find(id) ? (
           <Detail p={find(id)} show={show} />
+        ) : page === "runs" ? (
+          <Runs id={id} />
         ) : page === "results" ? (
           <Results initial={id === undefined ? 1 : +id} />
         ) : page === "workspace" ? (
@@ -469,6 +477,7 @@ export default function App() {
         <div className="shell">
           <Logo />
           <a href="#guide">About the project</a>
+          <a href="#runs">Research log</a>
           <a href={github + "-records"} target="_blank" rel="noreferrer">
             Public records
           </a>

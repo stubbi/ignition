@@ -2,7 +2,6 @@
 import json
 import math
 import random
-import re
 from pathlib import Path
 from .experiment import FIRST,SECOND
 
@@ -39,7 +38,7 @@ def plan(history,seed,reviews):
     for axis in AXES:
         blocks=[d["transfer"] for d in recent if d["transfer"]["axis"]==axis]
         if not blocks:
-            weights[axis]=100-len(weights)
+            weights[axis]=100.
             continue
         reward=0.
         for b in blocks:
@@ -47,17 +46,22 @@ def plan(history,seed,reviews):
             reward+=.45*(low<=0<=high)+.35*(b["cold"]["mean"]*b["stress"]["mean"]<=0)+.20*min(1.,(high-low)/5)
         weights[axis]=round(reward/len(blocks)+math.sqrt(2*math.log(1+len(recent))/len(blocks)),4)
     seen={key for d in history for key in d["plan"].get("reviews",[])}
+    due=len(history)%4==0
     accepted=[]
+    priority_pressure=False
     for r in reviews:
         key=r["run"]+"-"+r["role"]
+        if r["priority"]=="pressure" and not due:
+            continue
         if key not in seen:
             accepted.append(key)
             if r['priority'] in weights:
-                weights[r["priority"]]+=.65
+                weights[r["priority"]]=round(weights[r["priority"]]+.65,4)
+            else:
+                priority_pressure=True
     axis=max(weights,key=weights.get)
-    due=not history or len(history)%4==0
     pressure=None
-    note="Test the most uncertain transfer constraint. Reserve the next pressure slot for the fourth block."
+    note=f"Test {axis}, the highest priority under the current selection rule. Next pressure check in {4-len(history)%4} run(s)."
     previous=[d for d in history if d.get("pressure")]
     if due:
         if not previous:
@@ -66,7 +70,7 @@ def plan(history,seed,reviews):
         else:
             last=previous[-1]
             prior=last['plan']['pressure']
-            if not prior["refine"] and last["pressure"]["decision"] in ("unresolved","reversal"):
+            if not prior["refine"] and (priority_pressure or last["pressure"]["decision"] in ("unresolved","reversal")):
                 pressure=dict(prior,refine=True)
                 note="The last pressure result needs a denser angular and QI grid before we move on."
             elif all(d['plan']['pressure']['pair']!=SECOND for d in previous):
@@ -80,7 +84,7 @@ def plan(history,seed,reviews):
                 beta=rng.choice([.0005,.001,.002,.005,.01])
                 pressure=dict(pair=pair,beta=beta,refine=False)
                 note="Test a fresh pair away from recent samples, at a prespecified beta level."
-            if any(r["priority"]=="pressure" and r["run"]+"-"+r["role"] in accepted for r in reviews):
+            if priority_pressure:
                 note+=" A peer review requested this check."
     return dict(seed=seed,axis=axis,weights=weights,pressure=pressure,reason=note,reviews=accepted,
                 previous=history[-1]["run"] if history else None)

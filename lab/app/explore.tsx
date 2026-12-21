@@ -179,8 +179,8 @@ export function Focus() {
           <h2>Are we optimizing the right thing?</h2>
           <p>
             We tested {screen.samples.length} plasma shapes against one extra
-            design constraint. None passed. See the data and help design the
-            next experiment.
+            design constraint. None passed. Inspect the data and follow the two
+            experiments now running.
           </p>
           <span className="link">Explore the result</span>
         </div>
@@ -343,14 +343,22 @@ export function Study() {
               rule out every possible design, a successful follow-up
               optimization or an effective search method.
             </p>
-            <h2>Run two different experiments</h2>
+            <h2>Two follow-up experiments</h2>
+            <p>
+              <a className="link" href="#runs">
+                Inspect the research log
+              </a>
+            </p>
             <p>
               <strong>Keep the geometry fixed.</strong> Compare pressure
               profiles at the same volume-averaged plasma beta, a measure of
               plasma pressure relative to magnetic pressure. Record stability
               and field quality across surfaces. Report solver failures,
-              resolution sensitivity and changes in rank. No such
-              finite-pressure solve was run for this note.
+              resolution sensitivity and changes in rank. The{" "}
+              <a className="link" href="#note/pressure-grid-v1">
+                follow-up on the original shape
+              </a>{" "}
+              found a fine-grid convergence failure.
             </p>
             <p>
               <strong>Keep the method fixed.</strong> Change the design

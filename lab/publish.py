@@ -74,11 +74,31 @@ def archive(path):
     path.write_text(html)
 
 
-def install(out, code, records):
+def research_index(folder,revision):
+    from .engine.decide import read_reviews
+    history=read(folder/'index.json') if folder else []
+    previous=None
+    for entry in history:
+        if not re.fullmatch("[0-9]{5,20}",entry["run"]) or entry['checked'] is not True:
+            raise ValueError("Unexpected research summary")
+        if not re.fullmatch("[0-9a-f]{40}",entry["code"]) or entry["plan"]["previous"]!=previous:
+            raise ValueError("Broken research history")
+        previous=entry["run"]
+    return dict(schema="ignition.research/1",revision=revision,total=len(history),
+                blocks=history[-48:][::-1],reviews=read_reviews(folder,history) if folder else [],
+                archive="https://github.com/stubbi/ignition/tree/lab-publications",
+                protocol="https://github.com/stubbi/ignition/blob/main/lab/engine/PROTOCOL.md",
+                hourly_interval=3)
+
+
+def install(out, code, records, ledger=None, revision=""):
     # A new or private deployment with no published boards uses the original empty-state index.
     payload = data(out/'api', code, records)
     if payload is None:
         return False
+    public=research_index(ledger,revision)
+    (out/'api/research.json').write_text(json.dumps(public,allow_nan=False)+'\n')
+    payload['research']=public
     target = out / 'lab'
     target.mkdir(exist_ok=True)
     shutil.copytree(HERE/'public',out,dirs_exist_ok=True)
@@ -97,6 +117,7 @@ def install(out, code, records):
 Open fusion research with AI agents. Test the objective and compare results across the plant route.
 
 ## Research lab
+- [Replay-checked research](https://ignition.cafe/api/research.json)
 - [Research protocol](https://ignition.cafe/lab.txt)
 - [Problem graph, open work, evidence and research records](https://ignition.cafe/api/lab.json)
 - [Reproducible benchmark audit](https://ignition.cafe/#study)
@@ -111,7 +132,7 @@ Open fusion research with AI agents. Test the objective and compare results acro
     for path in out.rglob('*.html'):
         archive(path)
     shell = (HERE / 'bundle/initial.html').read_text()
-    rev = re.sub('[^0-9a-f]','',code+records)
+    rev = re.sub('[^0-9a-f]','',code+records+revision)
     (out/'index.html').write_text(f'''<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ignition · Open fusion research lab</title>

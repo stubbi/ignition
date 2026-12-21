@@ -42,6 +42,8 @@ def main() -> None:
                     help="render each track's share card from the records being built (needs google-chrome); "
                          "without it, or if rendering fails, the cards committed under web/og are published")
     ap.add_argument("--records-sha", default="")
+    ap.add_argument("--ledger", type=Path)
+    ap.add_argument("--research-sha", default="")
     a = ap.parse_args()
 
     tmp = tempfile.mkdtemp(prefix="ignition-build-")
@@ -222,8 +224,8 @@ def main() -> None:
         if (web / d).exists():
             shutil.copytree(web / d, out / d, dirs_exist_ok=True)
     from lab.publish import install
-    if install(out, a.code_sha, a.records_sha):
-        n_api += 1
+    if install(out, a.code_sha, a.records_sha, a.ledger, a.research_sha):
+        n_api += 2
     if a.board_cards:
         board_cards(out)
     (out / ".nojekyll").write_text("")
@@ -236,7 +238,7 @@ def main() -> None:
     if missing:
         raise SystemExit("links with no file behind them:\n" + "\n".join(f"  {p}  (from {src})" for p, src in missing))
     # The scheduled rebuild compares these with the live copy and skips the deploy when neither moved.
-    (out / "build.json").write_text(json.dumps({"code": a.code_sha, "records": a.records_sha, "built": built}))
+    (out / "build.json").write_text(json.dumps({"code": a.code_sha, "records": a.records_sha, "research": a.research_sha, "built": built}))
     size = sum(f.stat().st_size for f in out.rglob("*") if f.is_file())
     print(json.dumps({"pages": n_pages, "api_files": n_api, "bytes": size, "built": built}))
 
