@@ -39,8 +39,10 @@ def train(root,out,run,code,revision,cache,deck):
     require(mode=="forecast","No approved experiment")
     a,b=job
     adapter=a["adapter"]
+    print("Running checked device bindings",flush=True)
     native=engines.run(a["engines"],deck)
-    with ThreadPoolExecutor(4) as pool:
+    print("Reading development blocks",flush=True)
+    with ThreadPoolExecutor(6) as pool:
         exposed=dict(zip(TRAIN,pool.map(lambda n:development(n,adapter,cache),TRAIN)))
         model=forecast.select(exposed,a["observer"])
         print("Development selection",model["winner"],model["losses"],flush=True)
@@ -67,7 +69,7 @@ def score(root,out,run,code,revision,cache):
     def acquire(p):
         block=mast.read_block(p["shot"],lock["plan"]["adapter"],cache,1,p)
         return dict(shot=p["shot"],**forecast.test_data(block))
-    with ThreadPoolExecutor(4) as pool:
+    with ThreadPoolExecutor(6) as pool:
         raw=list(pool.map(acquire,lock["pulses"]))
     s=record.evaluate(lock,raw,revision,run)
     write(out/"scores",key,s)

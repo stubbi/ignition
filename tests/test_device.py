@@ -106,3 +106,17 @@ def test_scout_rejects_non_metadata_and_duplicate_or_oversized_headers():
     for bad in ([first,first],[dict(first,chunks=[1000000,1])],[dict(first,q=[4])]):
         with pytest.raises(ValueError):
             inventory.validate(dict(catalog,candidates=bad),set())
+
+
+def test_followup_includes_locked_incumbent_without_replacing_primary():
+    from lab.device import public
+    p=dict(shot=29600,x=list(range(24)),end=31,dt=1,indices=list(range(32)),checks={},
+           original=[1.0]*24,repair=[1.1]*24,persistence=[1.55]*24,incumbent=[1.5]*24,challenger=[1.5]*24)
+    raw=dict(shot=p["shot"],times=list(range(32,42)),indices=list(range(32,42)),
+             frames=[[1.5+.1*(-1)**i]*24 for i in range(10)])
+    lock=dict(id=NAME,plan=A,pulses=[p],model=dict(winner="coherent"),run="1234",audit=B,
+              code="a"*40,engines={},credit=c.CREDIT,license=c.LICENCE)
+    score=record.evaluate(lock,[raw],"b"*40,"12345")
+    entry,doc=public.report(lock,score,"c"*40)
+    assert entry["medians"]["challenger"]["peak"]==0 and entry["beatPrior"]==0
+    assert entry["passed"]==0

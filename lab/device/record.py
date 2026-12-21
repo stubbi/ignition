@@ -27,7 +27,10 @@ def evaluate(lock,raw,rev,run):
         require(n==p["shot"]==r["shot"] and min(r["indices"])>max(p["indices"]) and
                 len(r["times"])==len(r["indices"])==10 and
                 all(abs((b-a)/p["dt"]-1)<.01 for a,b in zip([p["end"]]+r["times"],r["times"])),"Invalid time split")
-        stats=metrics(p["x"],{k:p[k] for k in ("original","persistence","repair")},r)
+        methods=["original","persistence","repair"]
+        if "incumbent" in p:
+            methods.extend(["incumbent","challenger"])
+        stats=metrics(p["x"],{k:p[k] for k in methods},r)
         decision=verdict(stats["original"],stats["repair"])
         results.append(dict(shot=n,stats=stats,**decision,
             beatsPersistence=verdict(stats["persistence"],stats["repair"])["improves"]))
@@ -54,6 +57,9 @@ def verify(lock):
     require(a["shots"]==[p["shot"] for p in lock["pulses"]],"Missing pulse")
     for p in lock["pulses"]:
         x=p["x"]
+        if "coherent" in model["losses"]:
+            require(all(len(p[k])==len(x) and all(number(v) for v in p[k])
+                        for k in ("incumbent","challenger")),"Missing matched controls")
         require(20<=len(x)<=512 and all(number(v) for v in x) and all(j>i for i,j in zip(x,x[1:]))
                 and all(len(p[k])==len(x) and all(number(v) for v in p[k])
                         for k in ("original","persistence","repair")),"Invalid grid")

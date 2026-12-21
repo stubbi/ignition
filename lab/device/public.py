@@ -25,10 +25,16 @@ def report(lock,s,revision):
     pulses=[]
     if s:
         rows=s["results"]
+        methods=["original","persistence","repair"]
+        if "incumbent" in rows[0]["stats"]:
+            methods.extend(["incumbent","challenger"])
+            from lab.validation.protocol import verdict
+            entry["beatPrior"]=sum(verdict(r["stats"]["incumbent"],r["stats"]["repair"])["improves"]
+                                   for r in rows)
         stats={k:dict(peak=median(abs(r["stats"][k]["peakError"]) for r in rows),
                       rmse=median(r["stats"][k]["rmse"] for r in rows),
                       scaled=median(r["stats"][k]["weightedRms"] for r in rows))
-               for k in ("original","persistence","repair")}
+               for k in methods}
         entry.update(passed=s["passed"],beats=sum(r["beatsPersistence"] for r in rows),
                      within=sum(r["within"] for r in rows),improved=sum(r["improves"] for r in rows),
                      status="passed" if s["passed"]==n else "incomplete",medians=stats)

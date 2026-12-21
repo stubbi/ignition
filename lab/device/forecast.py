@@ -7,7 +7,7 @@ from .contract import require, execute, TRAIN
 
 N=10
 M=32
-NAMES=("transport","agent","observer","local","damped","learned","memory","lag16","trend16","assimilation")
+NAMES=("transport","agent","observer","local","damped","learned","memory","lag16","trend16","assimilation","coherent")
 
 
 def history(block):
@@ -71,6 +71,23 @@ def weights(grams):
     return np.linalg.solve(g[:-1,:-1]+np.eye(len(g)-1)*.025,g[:-1,-1])
 
 
+def coherent(q,lag,trend,trust,scatter):
+    # Fast shape and slower amplitude. A noisy spatial trace cannot establish motion.
+    low=lambda u: gaussian_filter1d(u,2)
+    amplitude=max(1.e-10,float(max(abs(lag))))
+    core=low(lag)/amplitude
+    energy=np.linalg.norm(gaussian_filter1d(lag,3))/(np.linalg.norm(lag)+1.e-10)
+    moving=lag+.5*trust*trend
+    shape=moving+(q[-6:].mean(0)-moving)*energy**4
+    ratio=np.clip(max(q[-12:].mean(0))/max(1.e-10,max(shape)),.7,1.3)-1
+    # Carry forward only a limited, coherent source change across two windows.
+    delta=(max(low(lag))-max(low(q[-32:-16].mean(0))))/amplitude
+    velocity=np.clip(delta,-.2,.2)*max(0.,1-2*abs(delta))
+    noise=np.sqrt(np.mean(scatter[core>.5]**2))/amplitude if np.any(core>.5) else 1.
+    confidence=1/(1+(noise/.25)**4)
+    return shape*(1+ratio*energy**4)+velocity*confidence*np.maximum(0,low(lag))
+
+
 def forecast(block,body,beta):
     x,t,q,dt=history(block)
     baseline,prior,checks=profiles(x,q)
@@ -98,7 +115,8 @@ def forecast(block,body,beta):
     preds=dict(original=baseline,persistence=recent,transport=prior,agent=np.array(custom),
                observer=spatial,local=local,damped=spatial+.35*velocity,learned=learned,
                memory=.55*learned+.45*spatial,lag16=lag,trend16=lag+.25*trend,
-               assimilation=prior+gain*residual+.5*trust*trend)
+               assimilation=prior+gain*residual+.5*trust*trend,
+               coherent=coherent(q,lag,trend,trust,scatter))
     return {k:v.round(9).tolist() for k,v in preds.items()},checks
 
 
@@ -131,4 +149,5 @@ def lock_one(block,observer,model):
                 history=q.tolist(),indices=block["rawRows"][-M:].tolist(),
                 checks=checks,metadata=block["metadata"],hashes=block["hashes"],
                 layout=block["layout"],future=block["future"],original=curves["original"],
-                persistence=curves["persistence"],repair=curves[model["winner"]])
+                persistence=curves["persistence"],repair=curves[model["winner"]],
+                incumbent=curves["assimilation"],challenger=curves["agent"])

@@ -3,6 +3,7 @@ import { ChevronRight } from "lucide-react";
 import { lab, repo } from "../lib/journal";
 
 type Method = "original" | "persistence" | "repair";
+type Control = Method | "incumbent" | "challenger";
 type Values = { peak: number; rmse: number; scaled: number };
 type Entry = {
   id: string;
@@ -13,9 +14,10 @@ type Entry = {
   within?: number;
   improved?: number;
   beats?: number;
+  beatPrior?: number;
   winner: string;
   run: string;
-  medians?: Record<Method, Values>;
+  medians?: Record<Control, Values>;
 };
 export type DeviceIndex = {
   revision: string;
@@ -35,7 +37,7 @@ type Pulse = {
   beatsPersistence?: boolean;
   status?: string;
   stats?: Record<
-    Method,
+    Control,
     {
       peakMeasured: number;
       peakError: number;
@@ -98,11 +100,15 @@ const index = lab.discovery?.device;
 const pct = (x: number) => (x * 100).toFixed(1) + "%";
 const fmt = (x: number) => x.toFixed(3);
 const names = {
+  incumbent: "First winner",
+  challenger: "Agent",
   repair: "Forecast",
   original: "1D model",
   persistence: "No change",
 };
 const methods: Method[] = ["original", "persistence", "repair"];
+const comparisons = (d: Record<Control, unknown>): Control[] =>
+  d.incumbent ? [...methods, "incumbent", "challenger"] : methods;
 const href = (id: string) => "#device/" + id;
 const status = (a: Entry) =>
   a.status === "sealed"
@@ -111,6 +117,7 @@ const status = (a: Entry) =>
 const models: Record<string, string> = {
   agent: "Agent proposal",
   assimilation: "Residual assimilation",
+  coherent: "Adaptive memory",
   trend16: "16-frame trend",
   learned: "Ridge regression",
   memory: "Blended memory",
@@ -158,7 +165,7 @@ function Table({
   data,
   absolute,
 }: {
-  data: Record<Method, Values>;
+  data: Record<Control, Values>;
   absolute?: boolean;
 }) {
   return (
@@ -172,7 +179,7 @@ function Table({
         </tr>
       </thead>
       <tbody>
-        {methods.map((k) => (
+        {comparisons(data).map((k) => (
           <tr key={k}>
             <th scope="row">{names[k]}</th>
             <td>{pct(data[k].peak)}</td>
@@ -323,7 +330,7 @@ function Chart({ p }: { p: Pulse }) {
         <Table
           data={
             Object.fromEntries(
-              methods.map((k) => [
+              comparisons(p.stats).map((k) => [
                 k,
                 {
                   peak: p.stats![k].peakError,
@@ -331,7 +338,7 @@ function Chart({ p }: { p: Pulse }) {
                   scaled: p.stats![k].weightedRms,
                 },
               ]),
-            ) as Record<Method, Values>
+            ) as Record<Control, Values>
           }
         />
       )}
@@ -483,7 +490,7 @@ function Study({ r }: { r: Report }) {
             a.passed +
             " of " +
             a.total +
-            " unseen discharges. Median absolute peak error fell from " +
+            " unseen discharges. Median absolute peak error went from " +
             pct(a.medians.original.peak) +
             " to " +
             pct(a.medians.repair.peak) +
@@ -552,6 +559,15 @@ function Study({ r }: { r: Report }) {
                 ))}
               </div>
               <Table data={a.medians} absolute />
+              {a.beatPrior !== undefined && (
+                <p>
+                  The selected forecast beat the first study’s winner on both
+                  metrics in {a.beatPrior} of {a.total} shots. The final two
+                  rows show that earlier method and the agent’s proposal on
+                  these same shots. The lab froze both before opening any test
+                  frames.
+                </p>
+              )}
               <p>
                 To pass, a forecast must beat the 1D model on both absolute peak
                 error and profile RMSE, stay within 20% of the measured peak and
@@ -576,6 +592,15 @@ function Study({ r }: { r: Report }) {
               model also accounts for conduction and losses. Both use a surface
               coordinate calibrated on past frames.
             </p>
+            {a.winner === "coherent" && (
+              <p>
+                The winning statistical forecast uses the last six frames to
+                track a moving heat footprint and 12 frames to estimate its
+                peak. If nearby readings disagree, it places more weight on a
+                16-frame estimate. A large fluctuation near the peak reduces the
+                trend correction. This method uses the camera history directly.
+              </p>
+            )}
             {a.winner === "assimilation" && (
               <p>
                 The winning method corrects the 2D profile using the average
@@ -737,6 +762,21 @@ function Study({ r }: { r: Report }) {
               </div>
             )}
           </section>
+          {index && index.records.length > 1 && (
+            <section className="panel stack">
+              <h2>Compare cohorts</h2>
+              {index.records.map((e) => (
+                <a className="smalllink" key={e.id} href={href(e.id)}>
+                  {e.id === r.id ? "Current · " : ""}
+                  {models[e.winner]} · {status(e)} <ChevronRight />
+                </a>
+              ))}
+              <p>
+                Each cohort uses different discharges. Only comparisons on the
+                same measurements isolate a change in the model.
+              </p>
+            </section>
+          )}
           <section className="panel stack">
             <h2>What this tests</h2>
             <p>
