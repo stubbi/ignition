@@ -2011,3 +2011,11 @@ a.code:hover {
     font-size: 0.72rem;
   }
 }
+.labtable.exclusions > div {
+  grid-template-columns: minmax(0, 1fr) auto minmax(130px, 1fr);
+}
+@media (max-width: 500px) {
+  .labtable.exclusions > div {
+    grid-template-columns: minmax(0, 1fr) auto 111px;
+  }
+}

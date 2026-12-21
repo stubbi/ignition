@@ -61,7 +61,10 @@ def plan(history,seed,reviews):
                 priority_pressure=True
     axis=max(weights,key=weights.get)
     pressure=None
-    note=f"Test {axis}, the highest priority under the current selection rule. Next pressure check in {4-len(history)%4} run(s)."
+    remaining=4-len(history)%4
+    name=dict(gradient="minimum gradient length",mirror="edge mirror ratio",elongation="maximum elongation")
+    wait="on the next run" if remaining==1 else f"in {remaining} runs"
+    note=f"Test {name[axis]} under the current selection rule. The pressure check is due {wait}."
     previous=[d for d in history if d.get("pressure")]
     if due:
         if not previous:

@@ -91,3 +91,37 @@ def test_research_mcp():
             data=json.loads(info.content[0].text)
             assert len(data['blocks'])==1 and not data['reviews']
     asyncio.run(work())
+
+
+def test_forecast_is_prospective_and_challenger_can_veto():
+    from lab.engine import forecast
+    observation = dict(axis="gradient",threshold=12,cold=dict(mean=2),stress=dict(mean=-1))
+    history = [dict(transfer=observation)]
+    args = ("gradient", 12, (10,14))
+    guess = forecast.predict(history, *args)
+    assert guess['estimate']==1 and guess['challenge']==-0.5 and guess['choice']=='cold'
+    assert forecast.scorecard(history) is None
+    with pytest.raises(ValueError):
+        forecast.evaluate(guess,dict(observation,threshold=10))
+    score=forecast.evaluate(guess,observation)
+    assert score["regret"]==2 and score["absolute_error"]==1
+    later=dict(transfer=dict(observation,stress=dict(mean=3)),forecast_score=score)
+    assert forecast.predict([*history,later],*args)['choice']=='transfer'
+    assert forecast.scorecard([*history,later])==dict(count=1,**score)
+    assert forecast.predict([later]+history*48,*args)==forecast.predict(history*48,*args)
+    assert forecast.predict([], *args)["choice"]=="cold"
+
+
+def test_peer_followup_is_bounded_and_matches_largest_omission():
+    from lab.engine.influence import analyze, select
+    rec = dict(run="50744512618", transfer=summarize(transfer.run(50744512618, "mirror")))
+    wrong = dict(run=rec["run"], priority="pressure")
+    peer = dict(run=rec["run"], priority="mirror")
+    assert select([rec],[wrong]) is None
+    assert select([rec],[peer])==rec["run"]
+    result = analyze(rec)
+    summary = result["summary"]
+    assert summary["count"]==len(set(r["who"] for r in transfer.pools()[1]))
+    assert len({i for r in result["exclusions"] for i in r["excluded"]})==rec["transfer"]["size"]
+    assert result["exclusions"][0]["mean"]==rec["transfer"]["stress"]["mean"]
+    assert select([rec,dict(rec,run="50744512619",influence=summary)],[peer]) is None

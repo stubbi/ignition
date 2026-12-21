@@ -10,6 +10,12 @@
 * Only the publisher job can push. It appends a checked report and updates the index on `lab-publications`. A stale parent, replay disagreement or failed job blocks publication. An inconclusive result with reproducible missing measurements can be published. A successful workflow requests a Pages rebuild. The site also checks for new data on its regular schedule.
 * Written AI reviews are separate scheduled cloud tasks. An investigator considers a recent unreviewed report and a critic examines the investigator's evidence. Each targets two reviews per day when eligible. Numerical work continues without them. Reviews are optional interpretations and never edit the measurements, publish official scores, run instructions, change the protocol or authorize a hardware experiment.
 
+## Learning from reviews
+
+Before each transfer run, two kernel models estimate the gain from the S1 prior using earlier published results. The challenger uses the author-exclusion control. The original tests still run unchanged. The forecast record measures the cost of following their joint recommendation. Only predictions made before a run count.
+
+A written review that prioritizes the same constraint as its parent also queues an exhaustive leave-one-submitter-out analysis on that parent. One such study can run per cycle. The worker reads only the approved category and run ID. It never interprets the text as code. The resulting study links back to the reviewed comparison. Reproduce the first sensitivity test with `python -I lab/engine/cycle.py --exclude ../ledger 50744512618` from a checkout containing the sensitivity code and the ledger with the reviewed run. See the [prospective rules](PROTOCOL.md).
+
 ## Reproduce the first transfer study
 
 Use Python 3.10 in an isolated environment with the repository's requirements installed. On Ubuntu install libnetcdf-dev first. Use the exact source revision and package versions listed in the [report](https://github.com/stubbi/ignition/blob/lab-publications/runs/50743039878.json).

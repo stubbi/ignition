@@ -128,7 +128,7 @@ def build(api: Api) -> MCPServer:
         blocks = doc["blocks"][:max(1, min(12, limit))]
         keys = {x["run"] for x in blocks}
         return dict(revision=doc["revision"], protocol=doc["protocol"], archive=doc["archive"],
-                    blocks=blocks, reviews=[r for r in doc["reviews"] if r["run"] in keys])
+                    scorecard=doc.get("scorecard"), blocks=blocks, reviews=[r for r in doc["reviews"] if r["run"] in keys])
 
     @mcp.tool(title="Read a lab record and follow-ups")
     async def get_lab_record(record_id: str) -> dict:

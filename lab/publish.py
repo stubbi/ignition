@@ -76,6 +76,7 @@ def archive(path):
 
 def research_index(folder,revision):
     from .engine.decide import read_reviews
+    from .engine.forecast import scorecard
     history=read(folder/'index.json') if folder else []
     previous=None
     for entry in history:
@@ -84,7 +85,7 @@ def research_index(folder,revision):
         if not re.fullmatch("[0-9a-f]{40}",entry["code"]) or entry["plan"]["previous"]!=previous:
             raise ValueError("Broken research history")
         previous=entry["run"]
-    return dict(schema="ignition.research/1",revision=revision,total=len(history),
+    return dict(schema="ignition.research/1",revision=revision,total=len(history),scorecard=scorecard(history),
                 blocks=history[-48:][::-1],reviews=read_reviews(folder,history) if folder else [],
                 archive="https://github.com/stubbi/ignition/tree/lab-publications",
                 protocol="https://github.com/stubbi/ignition/blob/main/lab/engine/PROTOCOL.md",

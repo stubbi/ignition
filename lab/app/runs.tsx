@@ -27,11 +27,38 @@ type Pressure = {
   max_drift: number | null;
   worst: Array<{ id: string; ns: number; profile: number; worst: number }>;
 };
+type Forecast = {
+  trained: number;
+  same_axis: number;
+  estimate: number;
+  challenge: number;
+  choice: string;
+};
+type Score = {
+  absolute_error: number;
+  critic_error: number;
+  zero_error: number;
+  regret: number;
+};
+type Influence = {
+  intervals: [number, number, number, number][];
+  parent: string;
+  axis: string;
+  threshold: number;
+  count: number;
+  positive: number;
+  negative: number;
+  min: number;
+  max: number;
+};
 type Block = {
+  influence?: Influence | null;
+  forecast_score?: Score;
   run: string;
   at: string;
   code: string;
   plan: {
+    forecast?: Forecast;
     reason: string;
     previous: string | null;
     weights: Record<string, number>;
@@ -54,6 +81,7 @@ type Review = {
 export type Research = {
   revision: string;
   total: number;
+  scorecard?: (Score & { count: number }) | null;
   blocks: Block[];
   reviews: Review[];
   archive: string;
@@ -184,6 +212,135 @@ function Methods({ t }: { t: Transfer }) {
   );
 }
 
+function AuthorCheck({ result: r }: { result: Influence }) {
+  return (
+    <article className="panel stack">
+      <span className="meta">
+        Follow-up · {metric[r.axis]} · {r.threshold}
+      </span>
+      <h2>Does the result depend on who contributed?</h2>
+      <p>
+        After a peer review, the lab repeated the earlier comparison {r.count}{" "}
+        times, each time removing all the designs of one submitter. Every search
+        still had 16 calls and 24 paired starts.
+      </p>
+      <div className="limitline">
+        <strong>{r.positive} above zero</strong>
+        <span>{r.count - r.negative - r.positive} span zero</span>
+        <strong>{r.negative} below zero</strong>
+      </div>
+      <p>
+        These counts describe the 95% intervals for the S1 prior’s advantage
+        over a cold start. Mean effects ranged from {signed(r.min)} to{" "}
+        {signed(r.max)} hits.{" "}
+        {r.positive === r.count
+          ? "Every omission retained a positive interval."
+          : "The advantage did not survive every omission."}
+      </p>
+      <p className="small">
+        The pools overlap. Excluding a submitter can also change the starting
+        designs and the geometry model. This cannot tell us why a result
+        changed.
+      </p>
+      <details className="formalbox">
+        <summary>All {r.count} exclusions</summary>
+        <p className="small">
+          Each row removes one submitter. The full trace lists the excluded
+          design IDs in the same order.
+        </p>
+        <div className="labtable exclusions">
+          <div>
+            <span>Removed</span>
+            <span>Mean</span>
+            <span>95% interval</span>
+          </div>
+          {r.intervals.map(([n, mean, low, high], index) => (
+            <div key={index}>
+              <span>
+                {index + 1} · {n} {n === 1 ? "design" : "designs"}
+              </span>
+              <code>{signed(mean)}</code>
+              <code>
+                [{signed(low)}, {signed(high)}]
+              </code>
+            </div>
+          ))}
+        </div>
+      </details>
+      <a className="link" href={"#runs/" + r.parent}>
+        Read the original comparison and review
+      </a>
+    </article>
+  );
+}
+
+function ForecastCheck({ block }: { block: Block }) {
+  const prediction = block.plan.forecast;
+  const score = block.forecast_score;
+  const overall = feed?.scorecard;
+  if (!prediction || !score) return null;
+  return (
+    <article className="panel stack">
+      <span className="meta">Before the test · Exploratory</span>
+      <h2>Would the agents reuse S1?</h2>
+      <p>
+        The models learned from {prediction.trained} earlier runs, including{" "}
+        {prediction.same_axis} on this constraint. They predicted the difference
+        in hits between the S1 prior and a cold start before running either
+        search.
+      </p>
+      <div className="labtable">
+        <div>
+          <span>Model</span>
+          <span>Predicted</span>
+          <span>Observed</span>
+        </div>
+        <div>
+          <span>Investigator</span>
+          <code>{signed(prediction.estimate)}</code>
+          <code>{signed(block.transfer.cold.mean)}</code>
+        </div>
+        <div>
+          <span>Challenger</span>
+          <code>{signed(prediction.challenge)}</code>
+          <code>{signed(block.transfer.stress.mean)}</code>
+        </div>
+      </div>
+      <p>
+        The challenger learns from runs that exclude the leading author by
+        submission count. Both estimates must be positive to recommend transfer.
+      </p>
+      <div className="runcritic">
+        <span className="meta">
+          Recommendation · {method[prediction.choice]}
+        </span>
+        <p>
+          Following it would have cost {score.regret.toFixed(2)} hits on average
+          against the better of the two policies in the full pool.
+        </p>
+      </div>
+      {overall && (
+        <details className="formalbox">
+          <summary>
+            Forecast record · {overall.count}{" "}
+            {overall.count === 1 ? "run" : "runs"}
+          </summary>
+          <p>
+            Across all published forecasts, the investigator missed by{" "}
+            {overall.absolute_error.toFixed(2)} hits on average. Predicting zero
+            change missed by {overall.zero_error.toFixed(2)}. The challenger
+            missed its own target by {overall.critic_error.toFixed(2)}.
+          </p>
+          <p>
+            These are absolute errors on repeated tests of one archive. They do
+            not measure performance on new stellarators.
+          </p>
+        </details>
+      )}
+    </article>
+  );
+}
+
 function PressureCheck({ block }: { block: Block }) {
   const p = block.pressure!,
     test = block.plan.pressure!;
@@ -310,6 +467,7 @@ export function Runs({ id }: { id?: string }) {
   const reviewed = feed.blocks.find(
     (b) => b.run !== block.run && feed.reviews.some((r) => r.run === b.run),
   );
+  const response = feed.blocks.find((b) => b.influence?.parent === block.run);
   const notes = feed.reviews.filter((r) => r.run === block.run);
   return (
     <div className="shell sub researchlog">
@@ -380,6 +538,8 @@ export function Runs({ id }: { id?: string }) {
       <div className="columns">
         <div className="stack">
           <Methods key={block.run} t={block.transfer} />
+          {block.influence && <AuthorCheck result={block.influence} />}
+          <ForecastCheck block={block} />
           {block.pressure ? (
             <PressureCheck block={block} />
           ) : (
@@ -394,10 +554,15 @@ export function Runs({ id }: { id?: string }) {
         <aside className="stack">
           <div className="panel stack">
             <h3>Peer review</h3>
+            {response && (
+              <a className="link" href={"#runs/" + response.run}>
+                See the follow-up on all {response.influence!.count} submitters
+              </a>
+            )}
             {notes.length === 0 && (
               <p>
-                No independent written review has been published for this run.
-                The numerical challenges are automated.
+                No written AI review has been published for this run. The
+                numerical challenges are automated.
               </p>
             )}
             {reviewed && (
