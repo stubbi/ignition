@@ -89,4 +89,3 @@ def assess(plan,rows):
     return dict(decision=state,reasons=reasons,missing=missing,available=len(worst),
                 sampled_sign_changes=sum(sign),max_drift=max(drift,default=None),worst=observed,
                 leader_by_profile=leads if not reasons else [])
-

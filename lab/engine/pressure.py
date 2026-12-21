@@ -85,4 +85,3 @@ if __name__=="__main__":
         result=dict(status="unresolved",error=type(error).__name__,reason=str(error).splitlines()[0][:200])
         attempts=[a for a in attempts if all(math.isfinite(x) for x in [a['amplitude'],a.get('beta',0),*a.get('residuals',[])])]
     print("OBSERVATION "+json.dumps(dict(**spec,**result,attempts=attempts,seconds=round(time.monotonic()-start,3)),allow_nan=False))
-

@@ -60,4 +60,3 @@ if __name__=="__main__":
         rows=[x for x in data if x['track']==track]
         print(track,len(rows),sum(x["feasible"] for x in rows))
     (ROOT/"cohort.json").write_text(json.dumps(data,separators=(',',':'),allow_nan=False)+"\n")
-

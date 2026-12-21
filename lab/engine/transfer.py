@@ -45,9 +45,11 @@ def policy(k,prior,order,oracle,random=False):
         else:
             c=k[:,ids]
             alpha=np.linalg.solve(c[ids,:]+.15*np.eye(i),c.T)
-            mean=prior+(np.array(values)-prior[ids])@alpha
+            mean=prior+np.einsum('i,ij->j',np.array(values)-prior[ids],alpha)
             sigma=np.sqrt(np.clip(1.-np.sum(c*alpha.T,axis=1),0.,1.))
             score=mean+.55*sigma
+            if not np.all(np.isfinite(score)):
+                raise ArithmeticError('nonfinite acquisition')
             score[ids]=-np.inf
             take=int(np.argmax(np.round(score,10)))
         ids.append(int(take))
@@ -67,7 +69,7 @@ def replay(source,target,seed,axis,limit):
     labels=np.array([r['elongation'] for r in source])
     labels=(labels.mean()-labels)/max(labels.std(),1e-8)
     def predict(y):
-        scores=project@y
+        scores=np.einsum('ij,j->i',project,y)
         return .5+.18*np.clip((scores-scores.mean())/max(scores.std(),1e-8),-2,2)
     truth=np.array([int(r["feasible"] and (r[axis]>=limit if axis=="gradient" else r[axis]<=limit)) for r in target])
     traces=[]
@@ -103,4 +105,3 @@ def run(seed,axis):
         "advantage challenged" if primary['advantage'] else "no robust advantage")
     return dict(axis=axis,threshold=limit,seed=seed,source_count=len(source),primary=primary,
                 critic=stress,omitted_author=drop,decision=decision)
-
