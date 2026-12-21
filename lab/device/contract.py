@@ -14,6 +14,7 @@ EXPOSED=set(TRAIN)|{25893,25898,28416,28584}
 FIRST=list(range(29561,29577))
 SECOND=[29578,29580,29581,29582,29583,29584,29585,29586]
 THIRD=[29593,29609,29610,29615,29616,29617,29619,29625]
+FOURTH=[29628,29633,29637,29638,29639,29640,29641,29642]
 DEVICES=("freegs","process")
 BASE="https://s3.echo.stfc.ac.uk/mast/level1/shots/"
 CREDIT="UKAEA FAIR-MAST, Level 1 AIR analysed outer strike point heat flux. Adapted by Ignition."
@@ -43,6 +44,7 @@ def plan(a,key):
     require(key!="mast-air-transfer" or shots==FIRST,"Changed initial cohort")
     require(key!="mast-air-memory" or shots==SECOND,"Changed follow-up cohort")
     require(key!="mast-air-thermal" or native and shots==THIRD and a["base"]=="mast-air-memory","Changed third cohort")
+    require(key!="mast-air-recurrence" or native and shots==FOURTH and a["base"]=="mast-air-thermal","Changed fourth cohort")
     keys(a["adapter"],"layout decode")
     for k in ("layout","decode"):
         string(a["adapter"],k,10,4500)

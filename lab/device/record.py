@@ -113,6 +113,8 @@ def history(root):
                 require("adapter" not in raw and "engines" not in raw and raw["base"] in scores,
                         "Use a scored base and a compact native proposal")
                 parent=locks[raw["base"]]["plan"]
+                if k=="mast-air-recurrence":
+                    require(raw["native"]==parent["native"],"Changed matched native engine")
                 raw=dict(raw,adapter=parent["adapter"],engines=parent["engines"])
             a=plan(raw,k)
             b=audit(read(votes[k]),k) if k in votes else None

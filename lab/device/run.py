@@ -61,6 +61,8 @@ def train(root,out,run,code,revision,cache,deck):
         blocks=list(pool.map(lambda n:mast.read_block(n,adapter,cache,0),a["shots"]))
         if "native" in a:
             prediction=plugin.batch(m,parts,blocks)
+            if a["id"]=="mast-air-recurrence":
+                for block in blocks:block["matchedThermal"]=True
             extra["plugin"]=plugin.provenance(m,parts,training,prediction)
         pulses=[forecast.lock_one(block,a["observer"],model) for block in blocks]
     lock=record.verify(dict(id=a["id"],plan=a,audit=b,run=run,code=code,ledger=revision,

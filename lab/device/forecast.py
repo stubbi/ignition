@@ -133,7 +133,8 @@ def forecast(block,body,beta):
     adaptive=coherent(q,lag,trend,trust,scatter)
     additional={}
     if "native" in block:
-        additional=dict(native=block["native"],nativeTau=block["nativeTau"],adaptive=adaptive.tolist())
+        response=thermal(q,adaptive,np.asarray(block["native"]))
+        additional=dict(thermal=response.tolist(),native=block["native"],nativeTau=block["nativeTau"],adaptive=adaptive.tolist())
     custom=execute(body,dict(radiusMm=x.tolist(),history=q.tolist(),dt=dt,horizon=N,
                              original=baseline.tolist(),transport=prior.tolist(),**additional))
     require(isinstance(custom,list) and len(custom)==len(x) and
@@ -144,7 +145,7 @@ def forecast(block,body,beta):
                assimilation=prior+gain*residual+.5*trust*trend,
                coherent=adaptive)
     if "native" in block:
-        preds["thermal"]=thermal(q,adaptive,np.asarray(block["native"]))
+        preds["thermal"]=response
     return {k:v.round(9).tolist() for k,v in preds.items()},checks
 
 
@@ -179,5 +180,5 @@ def lock_one(block,observer,model):
                 checks=checks,metadata=block["metadata"],hashes=block["hashes"],
                 layout=block["layout"],future=block["future"],original=curves["original"],
                 persistence=curves["persistence"],repair=curves[model["winner"]],
-                incumbent=curves["coherent" if "native" in block else "assimilation"],
+                incumbent=curves["thermal" if block.get("matchedThermal") else "coherent" if "native" in block else "assimilation"],
                 challenger=curves["agent"],**({"native":block["native"]} if "native" in block else {}))
