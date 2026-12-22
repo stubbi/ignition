@@ -5,102 +5,6 @@
   "license": "https://creativecommons.org/licenses/by-sa/4.0/",
   "candidates": [
     {
-      "shot": 29578,
-      "shape": [
-        1142,
-        300
-      ],
-      "chunks": [
-        571,
-        150
-      ],
-      "metadata": "ba533c01b450223a2b7dc1bc5e9ecba8a8ee17650f8c14ccc1286adcdaedad45"
-    },
-    {
-      "shot": 29580,
-      "shape": [
-        1142,
-        300
-      ],
-      "chunks": [
-        571,
-        150
-      ],
-      "metadata": "aa1b1e8967cdab7fc8b1d34e94ddc2a97157b6886ba7d0443a93df0a63df25cb"
-    },
-    {
-      "shot": 29581,
-      "shape": [
-        1142,
-        300
-      ],
-      "chunks": [
-        571,
-        150
-      ],
-      "metadata": "ed40218c482ddf6a917c6c09331bdc9b3bd62a8af40e1d2f7b3c26facec9d11f"
-    },
-    {
-      "shot": 29582,
-      "shape": [
-        1142,
-        300
-      ],
-      "chunks": [
-        571,
-        150
-      ],
-      "metadata": "1de732e48afb31eddeddbc022311659a1e8282e2e0dbe7cc0db83a088f3b6f8a"
-    },
-    {
-      "shot": 29583,
-      "shape": [
-        1142,
-        300
-      ],
-      "chunks": [
-        571,
-        150
-      ],
-      "metadata": "109d05a7b84e666262c1259604aa070c1864532c7e083e700fa72c1b6b438ecb"
-    },
-    {
-      "shot": 29584,
-      "shape": [
-        944,
-        300
-      ],
-      "chunks": [
-        472,
-        150
-      ],
-      "metadata": "e49a51086398896afd9fc04a4b0169b05e8b29269e1bc548ecb871e389f0beda"
-    },
-    {
-      "shot": 29585,
-      "shape": [
-        1054,
-        300
-      ],
-      "chunks": [
-        527,
-        150
-      ],
-      "metadata": "83980c8fb18062f942d7610be650a27dd00d2f1511d433e489ad7828676f96df"
-    },
-    {
-      "shot": 29586,
-      "shape": [
-        1142,
-        300
-      ],
-      "chunks": [
-        571,
-        150
-      ],
-      "metadata": "59cb6d3b8da8c9b8ec636c254486dd375d8bb459211f4a0ef5b9338c3e510b18"
-    },
-    {
       "shot": 29587,
       "shape": [
         320,
@@ -159,18 +63,6 @@
         150
       ],
       "metadata": "3603dd5d0d85a549e4267f3feaeb8339e0556200d2f2b18c9c37525160fcf2ff"
-    },
-    {
-      "shot": 29593,
-      "shape": [
-        1142,
-        300
-      ],
-      "chunks": [
-        571,
-        150
-      ],
-      "metadata": "726a59f51936908291d02a95bd3d47eb6f7c372681f20977d95c130170079ae9"
     },
     {
       "shot": 29595,
@@ -305,30 +197,6 @@
       "metadata": "28dffcf4c7fd0f263e323e33de4f352c782e9ec983d8e95dce90a8cf0f127c2d"
     },
     {
-      "shot": 29609,
-      "shape": [
-        1142,
-        300
-      ],
-      "chunks": [
-        571,
-        150
-      ],
-      "metadata": "e340b7439bca7ba4b22a2a3882419ceaf4981b0103ed67700818b282d5f25bdf"
-    },
-    {
-      "shot": 29610,
-      "shape": [
-        1142,
-        300
-      ],
-      "chunks": [
-        571,
-        150
-      ],
-      "metadata": "d9c6d2676a1840f92d2c5d6cedf95a67d3e2ba23aaab95eb4765695b9c67a8b0"
-    },
-    {
       "shot": 29611,
       "shape": [
         1020,
@@ -377,42 +245,6 @@
       "metadata": "ce436f93329743b045eb7259a4024197ace2775f35dbacbffd9bcd0e40c4c8f0"
     },
     {
-      "shot": 29615,
-      "shape": [
-        1142,
-        300
-      ],
-      "chunks": [
-        571,
-        150
-      ],
-      "metadata": "7d645cb2b7d7335ab6e996f4e1fa1457a9d2a685f573b2289acb71bc321caee9"
-    },
-    {
-      "shot": 29616,
-      "shape": [
-        1142,
-        300
-      ],
-      "chunks": [
-        571,
-        150
-      ],
-      "metadata": "2cc5c96fb125a9d5bded6bea3936a61b23bfb9f69e7a67362f15608ecccf10b4"
-    },
-    {
-      "shot": 29617,
-      "shape": [
-        1142,
-        300
-      ],
-      "chunks": [
-        571,
-        150
-      ],
-      "metadata": "d36e4610f2f74efa40941b7f94f320392f140aa27dba0e8c8017579941fe6291"
-    },
-    {
       "shot": 29618,
       "shape": [
         314,
@@ -423,18 +255,6 @@
         300
       ],
       "metadata": "2a64516554c57cc0df7ab66789c7d4e615b79d43b7a9556266bc722cd4b9d9a5"
-    },
-    {
-      "shot": 29619,
-      "shape": [
-        1142,
-        300
-      ],
-      "chunks": [
-        571,
-        150
-      ],
-      "metadata": "967b18319472009910129f3416dd67ac9ef606afc4b6988867c57a1605077f93"
     },
     {
       "shot": 29621,
@@ -449,18 +269,6 @@
       "metadata": "3c93eff0d05f9f44e2ce0cfbea2ca9c25ff0a5b4f9364628cda8962885940c58"
     },
     {
-      "shot": 29625,
-      "shape": [
-        1142,
-        300
-      ],
-      "chunks": [
-        571,
-        150
-      ],
-      "metadata": "1ede9744936af51b7b50aab271c2c2963d4c587389e99fd917bdb40cc368f8bb"
-    },
-    {
       "shot": 29626,
       "shape": [
         314,
@@ -471,18 +279,6 @@
         300
       ],
       "metadata": "2df6a3d8210231e8891115e048cfa04d0fbef37183e4c20d62f9a2a45f99e110"
-    },
-    {
-      "shot": 29628,
-      "shape": [
-        1142,
-        300
-      ],
-      "chunks": [
-        571,
-        150
-      ],
-      "metadata": "f90c4ec5508b2b08462c3792b7642017e9980430d989d6af6e73a9fee13fdb7a"
     },
     {
       "shot": 29629,
@@ -533,18 +329,6 @@
       "metadata": "c5356ad199acdd412db322783f7c95e9bebc9ca5836a46b679d9f37b44823653"
     },
     {
-      "shot": 29633,
-      "shape": [
-        1142,
-        300
-      ],
-      "chunks": [
-        571,
-        150
-      ],
-      "metadata": "322b011bf43b9ec76fdbb54e20d9e9718efcae46763a7ab80006f8752afec562"
-    },
-    {
       "shot": 29634,
       "shape": [
         919,
@@ -579,78 +363,6 @@
         300
       ],
       "metadata": "b3e03a8af8891c23b3d4cc00e90d8e35ee1a0ae87d4cb502cf63aa45c087f8cf"
-    },
-    {
-      "shot": 29637,
-      "shape": [
-        1142,
-        300
-      ],
-      "chunks": [
-        571,
-        150
-      ],
-      "metadata": "5972c50d039c296e88dcfc4369593d586de356a1743a4bcd08316420fedc7ee8"
-    },
-    {
-      "shot": 29638,
-      "shape": [
-        1142,
-        300
-      ],
-      "chunks": [
-        571,
-        150
-      ],
-      "metadata": "f5eea98e1b47cf036363e54cb6e36ed5df3ae49bb8a83ee71b81ecf04e7505c4"
-    },
-    {
-      "shot": 29639,
-      "shape": [
-        1142,
-        300
-      ],
-      "chunks": [
-        571,
-        150
-      ],
-      "metadata": "d5c5088d02a9c66adadc74949b166ae656a2168266c287d0024884d321d58d0b"
-    },
-    {
-      "shot": 29640,
-      "shape": [
-        1142,
-        300
-      ],
-      "chunks": [
-        571,
-        150
-      ],
-      "metadata": "42182a5e4b3e4ef6199b500c20e30fcafa96ecc1276d285d91cd7f85acbc7062"
-    },
-    {
-      "shot": 29641,
-      "shape": [
-        1142,
-        300
-      ],
-      "chunks": [
-        571,
-        150
-      ],
-      "metadata": "b606324db2ffaf544de685417a76cf38782071110e5318615354a9d6c0d4c26b"
-    },
-    {
-      "shot": 29642,
-      "shape": [
-        1142,
-        300
-      ],
-      "chunks": [
-        571,
-        150
-      ],
-      "metadata": "5241ca4678fd542d044c9438641d6f425e4c8c55a57f22bc760f06ef4f8c0536"
     },
     {
       "shot": 29643,
@@ -723,6 +435,66 @@
         150
       ],
       "metadata": "de1aaa47cceafa320c3a0cc0894ef1153dec208f28d5026df75f1057cdb5b4c4"
+    },
+    {
+      "shot": 29732,
+      "shape": [
+        821,
+        300
+      ],
+      "chunks": [
+        411,
+        150
+      ],
+      "metadata": "9ff30919f6bf47075fa2e7425fb4bdb7696611d9fcdf3202e3965fb06538badc"
+    },
+    {
+      "shot": 29733,
+      "shape": [
+        330,
+        300
+      ],
+      "chunks": [
+        165,
+        300
+      ],
+      "metadata": "3db83d7b4d92f5c4f89c4d292dd21e8a898249fbc4ab622ac20360de0968a80b"
+    },
+    {
+      "shot": 29734,
+      "shape": [
+        334,
+        300
+      ],
+      "chunks": [
+        167,
+        300
+      ],
+      "metadata": "cc7da263b365583c70b3fb188950b375e389b2620a3dae658b6672b15a173525"
+    },
+    {
+      "shot": 29735,
+      "shape": [
+        337,
+        300
+      ],
+      "chunks": [
+        169,
+        300
+      ],
+      "metadata": "3744eadf969aeb9456854e60707359e1241d7d7e198387b161eb1f5ea7cfb94f"
+    },
+    {
+      "shot": 29737,
+      "shape": [
+        1338,
+        300
+      ],
+      "chunks": [
+        669,
+        150
+      ],
+      "metadata": "5c294554b3c5aa3c894be533e13534c60249567f9dd2997d282bce6254481280"
     }
   ]
 }
