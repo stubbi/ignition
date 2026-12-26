@@ -5,102 +5,6 @@
   "license": "https://creativecommons.org/licenses/by-sa/4.0/",
   "candidates": [
     {
-      "shot": 29587,
-      "shape": [
-        320,
-        300
-      ],
-      "chunks": [
-        160,
-        300
-      ],
-      "metadata": "7f0a7586590ce927032df741f1f4756cebe5c2fdbae05c2ed92ff07b5e3ff47a"
-    },
-    {
-      "shot": 29588,
-      "shape": [
-        314,
-        300
-      ],
-      "chunks": [
-        157,
-        300
-      ],
-      "metadata": "19906bab106cdc4d07badf40529848a379f67a9905ed20daef00aedb6cb2bd0a"
-    },
-    {
-      "shot": 29590,
-      "shape": [
-        1032,
-        300
-      ],
-      "chunks": [
-        516,
-        150
-      ],
-      "metadata": "b9bcf58709d2c4d7efd5dcaf4274ae28f84f7fa7eccd429a6bcd5c580a49bb43"
-    },
-    {
-      "shot": 29591,
-      "shape": [
-        1002,
-        300
-      ],
-      "chunks": [
-        501,
-        150
-      ],
-      "metadata": "2b4812af70a9fab4ee4bff536fff5cfe8845a51c268a9def073fa5110668aa66"
-    },
-    {
-      "shot": 29592,
-      "shape": [
-        1076,
-        300
-      ],
-      "chunks": [
-        538,
-        150
-      ],
-      "metadata": "3603dd5d0d85a549e4267f3feaeb8339e0556200d2f2b18c9c37525160fcf2ff"
-    },
-    {
-      "shot": 29595,
-      "shape": [
-        1070,
-        300
-      ],
-      "chunks": [
-        535,
-        150
-      ],
-      "metadata": "8d2b87f4b8ecc04d64a2c4ee92d335c885791886719c37943bef6ae53958a08d"
-    },
-    {
-      "shot": 29596,
-      "shape": [
-        950,
-        300
-      ],
-      "chunks": [
-        475,
-        150
-      ],
-      "metadata": "204d45c5f8b821d7fb8ecf630718f68ab63c1607bdd52cf5dea8b72a09ad69bb"
-    },
-    {
-      "shot": 29597,
-      "shape": [
-        1048,
-        300
-      ],
-      "chunks": [
-        524,
-        150
-      ],
-      "metadata": "222aec362562f9f527b1442f20715428e1b9ec19dd6e030b471c7092a4da852c"
-    },
-    {
       "shot": 29598,
       "shape": [
         911,
@@ -495,6 +399,102 @@
         150
       ],
       "metadata": "5c294554b3c5aa3c894be533e13534c60249567f9dd2997d282bce6254481280"
+    },
+    {
+      "shot": 29738,
+      "shape": [
+        1338,
+        300
+      ],
+      "chunks": [
+        669,
+        150
+      ],
+      "metadata": "81222162c1b353ac002270ad4c11d96ee437c2ec24817a166c72afe0f9bb788a"
+    },
+    {
+      "shot": 29739,
+      "shape": [
+        1181,
+        300
+      ],
+      "chunks": [
+        591,
+        150
+      ],
+      "metadata": "19b66dfff01cb4456868393b1feed1f1cb206476650d7146cde91ef1840f283b"
+    },
+    {
+      "shot": 29741,
+      "shape": [
+        989,
+        300
+      ],
+      "chunks": [
+        495,
+        150
+      ],
+      "metadata": "a1f019431f1d55e6498e34761489ad831c70b281408e0c08f8efda63220511d7"
+    },
+    {
+      "shot": 29742,
+      "shape": [
+        1181,
+        300
+      ],
+      "chunks": [
+        591,
+        150
+      ],
+      "metadata": "9dd2d953c5b8c5c87791d97883614f3a26936bee161498df029a8b7a66439e93"
+    },
+    {
+      "shot": 29743,
+      "shape": [
+        1181,
+        300
+      ],
+      "chunks": [
+        591,
+        150
+      ],
+      "metadata": "6df085738a35ecddf563440c7b29b41e1c4477aad378464f388aa660ce75991d"
+    },
+    {
+      "shot": 29746,
+      "shape": [
+        1181,
+        300
+      ],
+      "chunks": [
+        591,
+        150
+      ],
+      "metadata": "f8869a55662d881b1a85fc5e7a6b924c4eb75a792750fa8736c1d4b48588d675"
+    },
+    {
+      "shot": 29747,
+      "shape": [
+        825,
+        300
+      ],
+      "chunks": [
+        413,
+        150
+      ],
+      "metadata": "ed4d7829bbb0975e4ed77e5d7ac36169843edf269c74fec64e5319bba349b2f7"
+    },
+    {
+      "shot": 29748,
+      "shape": [
+        976,
+        300
+      ],
+      "chunks": [
+        488,
+        150
+      ],
+      "metadata": "b4534c86049efdafeeae083eccf14477bbc1ed1d1452f7f0637d9286ea8afb09"
     }
   ]
 }
