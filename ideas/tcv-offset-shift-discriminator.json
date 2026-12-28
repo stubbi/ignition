@@ -1,0 +1,76 @@
+{
+  "id": "tcv-offset-shift-discriminator",
+  "focus": "P5",
+  "consumer": "G1",
+  "extends": "tcv-field-transfer",
+  "title": "Additive-background versus coordinate-shift discriminator for TCV exhaust profiles",
+  "bottleneck": "P5 remains the highest-ranked tractable gap at 71, ahead of P4 coil buildability at 68 and P8 fuel closure at 61. P4 and P8 can block a pilot independently, but the exposed TCV transfer miss and the latest MAST forecast show that exhaust-model choices are already being made through profiles whose amplitude response may not transfer. A transport-law change, a mapped-coordinate error, and an additive diagnostic background can all change peak and profile residuals, yet they imply different downstream choices: revise transport, improve equilibrium/strike-point registration, or recalibrate the diagnostic chain. The pending X3 metrology gate addresses independent spatial evidence; this narrower analysis asks whether a constant offset is even numerically capable of explaining enough of the two-field discrepancy to deserve priority.",
+  "question": "Across the complete published TCV-X21 forward and reversed inferred parallel-heat-flux profiles, does a bounded additive background reduce symmetric uncertainty-weighted full-profile error by at least 10% beyond the best multiplicative response and allowed mapped-coordinate shift, under every declared shift and offset bound?",
+  "hypothesis": "For every declared case, adding one bounded constant background to the best multiplicative and coordinate-shift mapping reduces the symmetric normalized uncertainty-weighted RMSE by at least 10% relative to the identical fit constrained to zero background.",
+  "decision": "If the claim survives all cases, G1-facing exhaust evidence should require amplitude-range and zero-offset calibration before choosing a new transport law; the result would motivate, but not validate, a dynamic-range amendment to X3. If it fails any case, a constant background is not a robust explanation and effort should prioritize independent coordinate registration and physical transport or halo tests. Either outcome prevents the MAST amplitude correction or this retrospective TCV contrast from being treated as plant evidence.",
+  "method": "Use every row of both public TCV-X21 arrays [mapped coordinate mm, inferred parallel heat flux MW/m², reported error MW/m²]. In each direction, linearly interpolate or endpoint-extrapolate the source profile at target coordinate plus a trial shift. Weights are 1/(sigma_source²+sigma_target²+floor²). At deterministic 0.25 mm shift increments within the declared bound, fit a positive multiplicative response in [0.25,4] first with zero offset and then with a constant offset bounded by offsetCapFrac times the target peak magnitude. Normalize weighted RMSE by the target weighted RMS, minimize over the same shift grid, repeat in the opposite direction, and average the two directional losses. The returned percentage is 100(L_zero-L_offset)/L_zero. Ten percent is a preregistered material reduction larger than a small numerical fit gain. The zero-offset control returns exactly zero by construction. Design and thresholds were chosen after exposure to the published TCV transfer miss and MAST summaries; no claim is blind.",
+  "limits": "This is retrospective numerical discrimination on exposed profiles. A fitted constant can absorb broad-halo evolution, radiation, incident-power differences, sheath changes, correlated calibration error, or forward-model inadequacy; it cannot identify detector physics. Endpoint extrapolation preserves every target row but increases model dependence at the boundaries. Reported point errors do not encode full spatial covariance, and symmetric fitting does not restore independence between field directions. The primary source reports mapped inferred parallel heat flux, not surface-normal loading or component lifetime. The decisive measurement remains a preregistered matched forward/reversed experiment with independent equilibrium and camera-coordinate registration, dark/offset and gain calibration across amplitude, time-resolved footprint motion, and a held-out direction.",
+  "source": "https://doi.org/10.1088/1741-4326/ac4cde",
+  "model": "tcv-analysis",
+  "metric": "Symmetric weighted-RMSE reduction from additive offset",
+  "unit": "%",
+  "rule": ">=",
+  "threshold": 10,
+  "cases": [
+    {
+      "label": "No coordinate-shift allowance",
+      "x": {
+        "shiftCapMm": 0,
+        "offsetCapFrac": 0.2,
+        "errorFloorMw": 0.02,
+        "shiftStepMm": 0.25
+      }
+    },
+    {
+      "label": "One-millimetre shift allowance",
+      "x": {
+        "shiftCapMm": 1,
+        "offsetCapFrac": 0.2,
+        "errorFloorMw": 0.02,
+        "shiftStepMm": 0.25
+      }
+    },
+    {
+      "label": "Two-millimetre shift allowance",
+      "x": {
+        "shiftCapMm": 2,
+        "offsetCapFrac": 0.2,
+        "errorFloorMw": 0.02,
+        "shiftStepMm": 0.25
+      }
+    },
+    {
+      "label": "Tighter ten-percent offset bound",
+      "x": {
+        "shiftCapMm": 2,
+        "offsetCapFrac": 0.1,
+        "errorFloorMw": 0.02,
+        "shiftStepMm": 0.25
+      }
+    },
+    {
+      "label": "Larger uncertainty floor",
+      "x": {
+        "shiftCapMm": 2,
+        "offsetCapFrac": 0.2,
+        "errorFloorMw": 0.05,
+        "shiftStepMm": 0.25
+      }
+    }
+  ],
+  "control": {
+    "x": {
+      "shiftCapMm": 1,
+      "offsetCapFrac": 0,
+      "errorFloorMw": 0.02,
+      "shiftStepMm": 0.25
+    },
+    "expected": 0
+  },
+  "code": "const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));\nconst interp=(rows,z)=>{let lo=0,hi=rows.length-1;if(z<=rows[0][0])hi=1;else if(z>=rows[hi][0])lo=hi-1;else{while(hi-lo>1){const m=(lo+hi)>>1;if(rows[m][0]<=z)lo=m;else hi=m;}}const a=rows[lo],b=rows[hi],t=(z-a[0])/(b[0]-a[0]);return [a[1]+t*(b[1]-a[1]),Math.abs(a[2]+t*(b[2]-a[2]))];};\nconst directional=(src,dst,withOffset)=>{let best=Infinity;const cap=Math.abs(x.shiftCapMm),step=x.shiftStepMm,count=Math.round(2*cap/step);\nfor(let u=0;u<=count;u++){const shift=cap===0?0:-cap+u*step,pairs=[];let sw=0,sx=0,sy=0,sxx=0,sxy=0,syy=0,maxY=0;\nfor(const row of dst){const q=interp(src,row[0]+shift),w=1/(q[1]*q[1]+row[2]*row[2]+x.errorFloorMw*x.errorFloorMw),f=q[0],y=row[1];pairs.push([f,y,w]);sw+=w;sx+=w*f;sy+=w*y;sxx+=w*f*f;sxy+=w*f*y;syy+=w*y*y;maxY=Math.max(maxY,Math.abs(y));}\nlet a,b=0;if(withOffset&&x.offsetCapFrac>0){const det=sxx*sw-sx*sx;a=(sxy*sw-sx*sy)/(det+Number.EPSILON);b=(sxx*sy-sx*sxy)/(det+Number.EPSILON);const bc=x.offsetCapFrac*maxY;for(let k=0;k<2;k++){a=clamp(a,.25,4);b=clamp((sy-a*sx)/sw,-bc,bc);a=clamp((sxy-b*sx)/(sxx+Number.EPSILON),.25,4);}}else a=clamp(sxy/(sxx+Number.EPSILON),.25,4);\nlet e=0;for(const p of pairs)e+=p[2]*(p[1]-a*p[0]-b)**2;const loss=Math.sqrt(e/sw)/(Math.sqrt(syy/sw)+Number.EPSILON);if(loss<best)best=loss;}\nreturn best;};\nif(x.offsetCapFrac===0)return 0;\nconst no=.5*(directional(tcv.forward,tcv.reversed,false)+directional(tcv.reversed,tcv.forward,false));\nconst yes=.5*(directional(tcv.forward,tcv.reversed,true)+directional(tcv.reversed,tcv.forward,true));\nreturn 100*(no-Math.min(no,yes))/(no+Number.EPSILON);"
+}
