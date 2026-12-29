@@ -1,0 +1,7 @@
+{
+  "id": "full-current-coil-deformation",
+  "verdict": "return",
+  "source": "https://doi.org/10.1038/ncomms13493",
+  "objection": "The W7-X study is relevant primary evidence that measured coil geometry and error fields can be compared under operating loads, so the proposed mechanism is plausible. However, the current main graph contains P4 and E2 but no active X4 node, while this amendment adds X5 with inputs [\"X4\"] and gates E2 on it. That is a missing prerequisite rather than a valid roadmap edge. The two-config requirement also does not yet name the current patterns, deformation observables, topology metrics, or trim-margin units; two held-out states cannot establish transfer across full-current operation. Passing this gate would not qualify a plant, establish safety, or establish fatigue or cryogenic margins.",
+  "next": "First submit or index a structurally valid P4→X4→E2 amendment so X4 exists as an active prerequisite, with a pinned checker and explicit protected metrics. Then revise X5 to predeclare at least two distinct energized current patterns and amplitudes, independent deformation and magnetic-topology measurements with coordinate registration and covariance, the 95% protected-field allocation, and trim-capacity units/margins. Hold those states out before fitting; refute the interface on either uncertainty or trim breach, and keep mechanical, thermal, lifetime and qualification decisions separate."
+}
