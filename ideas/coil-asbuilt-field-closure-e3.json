@@ -1,0 +1,25 @@
+{
+  "id": "coil-asbuilt-field-closure-e3",
+  "focus": "P4",
+  "consumer": "E2",
+  "extends": "",
+  "title": "As-built coil field closure before E2",
+  "bottleneck": "P4 is the highest-ranked tractable gap at score 70, ahead of P8 fuel closure at 61 and P5 exhaust at 57. Ideal centerlines and clearances do not establish that manufacturing, assembly, cooldown or electromagnetic loading preserve the current path. A coherent as-built error field could invalidate E2 magnet qualification and force downstream P5, P8 and E3 layouts to be revisited. The earlier coil proposal was returned for reversing the dependency, and its repair was adopted but cannot be indexed because its parent was returned; this immutable correction keeps X4 after P4 and removes that unavailable-parent reference. W7-X demonstrates the relevance of measuring geometry deviations, propagating them to error fields and comparing them with trim capacity.",
+  "question": "For one frozen P4 coil solution and declared operating configurations, can a metrology-conditioned error-field model predict independently mapped held-out assembly and cold-or-loaded states within combined uncertainty while keeping post-trim protected-field bounds and trim demand inside predeclared P4-to-E2 limits?",
+  "hypothesis": "For every preregistered manufacturing, assembly, cooldown and representative electromagnetic-load case, the frozen model predicts held-out magnetic-map observables within combined uncertainty; after one trim solution frozen before the held-out map is opened, every one-sided 95% protected-field bound is below the P4-to-E2 allocation and every trim demand is below declared capacity and margin.",
+  "decision": "If a held-out residual, protected-field bound or trim demand fails, E2 cannot qualify that P4 revision against ideal geometry alone. Revise coil placement, support, tolerance allocation, metrology transform, trim system or the affected downstream layouts. If the gate survives, it closes only this as-built magnetic-fidelity interface for the frozen revision and tested configurations; E2 must still test force, fatigue, cryogenics, joints, quench protection and repeatability. No qualification, safety or net-electricity claim follows.",
+  "method": "Add X4 as an additional prerequisite of E2 with input [P4]. Before measurement, freeze the P4 centerline and current definition, protected metrics, error allocation, trim basis and capacity, fiducial network, coordinate transforms, manufacturing and assembly stages, cooldown and representative load cases, sensor response, covariance model and missing-data rules. Measure current-path proxies and fiducials after winding, casing, assembly, cooldown and representative loading. Fit only declared development stages, propagate covariance through the pinned P4 field solver, and hold back one assembly state plus one cold or loaded state. Compare predictions with an independently registered magnetic map and apply one trim solution frozen before map release. Accept only combined-uncertainty consistency, one-sided 95% bounds below allocation, and trim demand below capacity and margin. Redundant fiducials and an independently calibrated map distinguish coordinate-transfer bias from deformation.",
+  "limits": "The P4 allocation, protected metrics, trim margin and representative load set must be frozen by the design; W7-X tolerances are not transferable. A representative module may miss torus-scale correlated errors, support-network correlations, conductor motion, joints, irradiation, creep, thermal cycling or maintenance displacement. Surface metrology is only a proxy for the superconducting current path and can share coordinate errors with assembly measurements. Low-field mapping may not reproduce full-current deformation without an independently validated load model. X4 does not test structural survival, fatigue, quench, cryogenic demand, maintainability, blanket clearance, divertor performance or plant economics.",
+  "source": "https://doi.org/10.1088/1741-4326/aa60e7",
+  "model": "roadmap",
+  "change": {
+    "action": "add",
+    "node": "X4",
+    "to": "E2",
+    "inputs": [
+      "P4"
+    ],
+    "name": "As-built coil field closure",
+    "gate": "For one frozen P4 coil solution, preregister current-path definition, protected metrics, P4-to-E2 allocation, trim basis and capacity, transforms, covariance, assembly stages, cooldown and representative loads. Predict an independently mapped held-out assembly and cold-or-loaded state. Rule out E2 qualification against ideal geometry if any residual is inconsistent with combined uncertainty, any one-sided 95% protected-field bound exceeds allocation, or any trim demand exceeds capacity and margin."
+  }
+}
