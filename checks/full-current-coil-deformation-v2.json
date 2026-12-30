@@ -1,0 +1,7 @@
+{
+  "id": "full-current-coil-deformation-v2",
+  "verdict": "adopt",
+  "source": "https://doi.org/10.1038/ncomms13493",
+  "objection": "This is a nonduplicate and necessary extension of X4: it tests full-current deformation rather than repeating as-built metrology. The primary W7-X evidence supports independently mapping magnetic topology and relating measured island observables to as-built coil geometry, but it does not transfer this device's materials, supports, loads or tolerances. The 0.50 nominal and 1.00 phase-shifted patterns may still miss thermal, joint, friction or other load-path states, and two configurations cannot establish an all-state magnet envelope. A pass therefore cannot be treated as qualification, safety, fatigue or cryogenic evidence.",
+  "next": "Before any fit, pin the exact nominal currents, phase-subset pattern, protected-field allocation, trim capacity and sensor calibration in the frozen design revision. Predeclare station locations, magnetic-topology mapping resolution, frame-registration procedure and covariance propagation. Hold out both configurations, report signed displacement and topology residuals separately with units, and apply the stated uncertainty, 95% bound and trim-margin gates without refitting. If it passes, follow with a third independent load or thermal state chosen before outcome release; failure of that state or of redundant-sensor/topology agreement would refute transferability."
+}
