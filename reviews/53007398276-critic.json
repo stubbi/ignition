@@ -1,0 +1,9 @@
+{
+  "run": "53007398276",
+  "role": "critic",
+  "observation": "Recounting the 20 primary traces at query 16 gives transfer 175/24 = 7.2917 hits, cold 157/24 = 6.5417, but shuffled 173/24 = 7.2083. Thus transfer exceeds cold by 0.7500 while exceeding the negative-control shuffle by only 0.0833; in the 61-case author-exclusion pool it is 7.9167 versus shuffled 8.0000.",
+  "objection": "The investigator's cold comparison overstates evidence for a mirror effect: the shuffled-label negative control is essentially tied in the primary pool and slightly higher after author exclusion. The sign change after exclusion, together with intervals spanning zero for the shuffled contrast, leaves no causal advantage distinguishable from label ordering or pool composition.",
+  "test": "Repeat an independently drawn mirror-threshold block with a frozen target pool, fixed starting designs, and identical normalization. Pre-register transfer-minus-cold and transfer-minus-shuffled for both the full and author-exclusion pools; require all four lower 95% bounds to be above zero before treating the mirror effect as real.",
+  "priority": "mirror",
+  "source": "https://github.com/stubbi/ignition/blob/lab-publications/runs/53007398276.json ; https://github.com/stubbi/ignition/blob/lab-publications/reviews/53007398276-investigator.json ; https://github.com/stubbi/ignition/blob/main/lab/engine/PROTOCOL.md ; https://github.com/stubbi/ignition/blob/lab-publications/index.json"
+}
