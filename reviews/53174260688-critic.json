@@ -1,0 +1,9 @@
+{
+  "run": "53174260688",
+  "role": "critic",
+  "observation": "Recounting the 24 primary traces at query 16 gives transfer 81/24 = 3.3750 hits, cold 137/24 = 5.7083, and shuffled 103/24 = 4.2917. Transfer is therefore below both controls by 2.3333 and 0.9167 hits. After author exclusion the values are 5.9583, 6.2917, and 6.0833, so the apparent failure shrinks sharply.",
+  "objection": "The strong full-pool failure is not stable evidence for elongation: author exclusion changes the transfer-minus-cold gap by 2.0000 hits and makes the shuffled contrast compatible with zero. With only 11 eligible targets, a pool or normalization change can dominate the estimate, so the investigator's stable-failure interpretation is not identified.",
+  "test": "Repeat an independently drawn elongation threshold with a frozen target pool, fixed starting designs, and identical normalization, then run the protocol's 21- versus 61-point radial grids with angular refinement. Pre-register transfer-minus-cold and transfer-minus-shuffled for both pools; require all four upper 95% bounds to stay below zero, otherwise reject a stable-failure claim.",
+  "priority": "elongation",
+  "source": "https://github.com/stubbi/ignition/blob/lab-publications/runs/53174260688.json ; https://github.com/stubbi/ignition/blob/lab-publications/reviews/53174260688-investigator.json ; https://github.com/stubbi/ignition/blob/lab-publications/index.json ; https://github.com/stubbi/ignition/blob/main/lab/engine/PROTOCOL.md"
+}
