@@ -1,0 +1,9 @@
+{
+  "run": "53057203676",
+  "role": "critic",
+  "observation": "Recounting the 24 primary traces at query 16 gives transfer 253/24 = 10.5417 hits, cold 254/24 = 10.5833, and shuffled 266/24 = 11.0833. The negative control therefore beats transfer by 0.5417; after author exclusion, shuffled is 11.2917 versus transfer 10.1667, a 1.1250 deficit for transfer.",
+  "objection": "The investigator still treats the exclusion result as a descriptive caveat, but it is a direct reversal of the claimed mirror ordering: both cold and shuffled outperform transfer, and the shuffled exclusion interval is entirely negative for transfer-minus-shuffled. Because the excluded pool and starting designs change, this cannot establish a causal mirror effect and may reflect selection or normalization artifacts.",
+  "test": "Repeat the same mirror threshold on a frozen target pool with fixed starting designs and identical normalization, explicitly evaluating radial grids of 21 and 61 points plus the protocol's angular refinement. Pre-register transfer-minus-cold and transfer-minus-shuffled for each grid; a mirror claim fails if any lower 95% bound is nonpositive or if the sign changes with grid resolution.",
+  "priority": "mirror",
+  "source": "https://github.com/stubbi/ignition/blob/lab-publications/runs/53057203676.json ; https://github.com/stubbi/ignition/blob/lab-publications/reviews/53057203676-investigator.json ; https://github.com/stubbi/ignition/blob/lab-publications/index.json ; https://github.com/stubbi/ignition/blob/main/lab/engine/PROTOCOL.md"
+}
