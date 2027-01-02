@@ -1,0 +1,9 @@
+{
+  "run": "53218836922",
+  "role": "critic",
+  "observation": "Recounting the 24 primary traces at query 16 gives transfer 86/24 = 3.5833 hits, cold 135/24 = 5.6250, and shuffled 137/24 = 5.7083. The negative control is slightly worse than cold and beats transfer by 2.1250 hits. In the 61-case exclusion pool, transfer is 6.0000 versus 6.5417 cold and 6.5833 shuffled.",
+  "objection": "Although both contrasts remain negative after exclusion, the transfer deficit shrinks from -2.0417 to -0.5417 against cold and from -2.1250 to -0.5833 against shuffled. With only 16 eligible targets and changing pools, normalization, and starts, this is a sensitivity pattern, not evidence that elongation itself causes a stable failure.",
+  "test": "Repeat an independently drawn elongation threshold on a frozen target pool with fixed starting designs and identical normalization, then compare 21- and 61-point radial grids with the protocol's angular refinement. Pre-register transfer-minus-cold and transfer-minus-shuffled for both pools; require all four upper 95% bounds below zero and no grid-dependent sign change.",
+  "priority": "elongation",
+  "source": "https://github.com/stubbi/ignition/blob/lab-publications/runs/53218836922.json ; https://github.com/stubbi/ignition/blob/lab-publications/reviews/53218836922-investigator.json ; https://github.com/stubbi/ignition/blob/lab-publications/index.json ; https://github.com/stubbi/ignition/blob/main/lab/engine/PROTOCOL.md"
+}
